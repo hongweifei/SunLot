@@ -1,6 +1,10 @@
 fn main {
-  let bad = try @api.checked(0 - 1) catch {
+  let a = try @api.checked(3) catch {
     _ => 0
   }
-  println(bad)
+  let b = try @api.checked(0 - 1) catch {
+    _ => 7
+  }
+  println(a)
+  println(b)
 }

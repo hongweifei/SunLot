@@ -748,10 +748,16 @@ fn LowerCtx::lower_expr(
       let (v, ty) = self.lower_try_body(b, env, try_expr.body, meta, [], 0)
       match ty {
         @ir.TErrorResult(ok_ty, _) => {
-          let merge = b.add_block(b.fresh_label("尝试合"))
           let slot = b.add_slot(self.fresh("尝试值"), ok_ty, true, false)
           let ok_block = b.add_block(b.fresh_label("尝试正常"))
           let err_block = b.add_block(b.fresh_label("尝试错误"))
+          let arm_blocks : Array[Int] = []
+          let next_blocks : Array[Int] = []
+          for _ in try_expr.catches {
+            arm_blocks.push(b.add_block(b.fresh_label("捕获")))
+            next_blocks.push(b.add_block(b.fresh_label("捕获下")))
+          }
+          let merge = b.add_block(b.fresh_label("尝试合"))
           b.emit(instr_branch_error(v, ok_block, err_block))
           b.set_block(ok_block)
           let ok_val = b.new_value(ok_ty)
@@ -761,19 +767,19 @@ fn LowerCtx::lower_expr(
           b.set_block(err_block)
           let err_val = b.new_value(@ir.TError(None))
           b.emit(instr_get_error(err_val, v))
-          for arm in try_expr.catches {
+          for arm_index, arm in try_expr.catches {
             let (cond, binds) = self.lower_pattern_test(b, err_val, @ir.TError(None), arm.pattern, meta)
-            let arm_block = b.add_block(b.fresh_label("捕获"))
-            let next_block = b.add_block(b.fresh_label("捕获下"))
-            b.emit(instr_cond_jump(cond, arm_block, [], next_block, []))
-            b.set_block(arm_block)
+            b.emit(instr_cond_jump(
+              cond, arm_blocks[arm_index], [], next_blocks[arm_index], [],
+            ))
+            b.set_block(arm_blocks[arm_index])
             let arm_env = env.copy()
             self.bind_pattern_values(b, arm_env, binds)
             let (cv, _) = self.lower_expr(b, arm_env, arm.body, Some(ok_ty))
             let coerced = lower_coerce(self, b, cv, b.value_ty(cv), ok_ty, meta)
             b.emit(instr_slot_write(slot, coerced))
             b.emit(instr_jump(merge, []))
-            b.set_block(next_block)
+            b.set_block(next_blocks[arm_index])
           }
           self.emit_error_escape(b, err_val, meta)
           b.set_block(merge)

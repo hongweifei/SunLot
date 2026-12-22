@@ -130,7 +130,7 @@ fn emit_instruction_control_a(
     @ir.RefInc => {
       load_value(asm, value_offsets, instr.operands[0])
       asm.test_reg_reg(RAX, RAX)
-      let skip = block_label(func_index, 0) + "_增引跳过" + instr_index.to_string()
+      let skip = block_label(func_index, 0) + "_增引跳过" + asm.pos().to_string()
       let jz = asm.jcc_rel32_placeholder(CEqual)
       asm.add_label_fixup(jz, skip)
       asm.load_mem(RCX, RAX, 0, @ir.W64, false)
@@ -142,7 +142,7 @@ fn emit_instruction_control_a(
     @ir.RefDec => {
       load_value(asm, value_offsets, instr.operands[0])
       asm.test_reg_reg(RAX, RAX)
-      let skip = block_label(func_index, 0) + "_减引跳过" + instr_index.to_string()
+      let skip = block_label(func_index, 0) + "_减引跳过" + asm.pos().to_string()
       let jz = asm.jcc_rel32_placeholder(CEqual)
       asm.add_label_fixup(jz, skip)
       asm.load_mem(RCX, RAX, 0, @ir.W64, false)
@@ -155,7 +155,7 @@ fn emit_instruction_control_a(
       // 减少被替换值的引用计数，增加新值的引用计数，最后写入槽位。
       asm.mov_reg_mem_rbp(RDX, slot_offsets[instr.slot])
       asm.test_reg_reg(RDX, RDX)
-      let skip_replaced = block_label(func_index, 0) + "_被替换值减引完成" + instr_index.to_string()
+      let skip_replaced = block_label(func_index, 0) + "_被替换值减引完成" + asm.pos().to_string()
       let jz_replaced = asm.jcc_rel32_placeholder(CEqual)
       asm.add_label_fixup(jz_replaced, skip_replaced)
       asm.load_mem(RCX, RDX, 0, @ir.W64, false)
@@ -165,7 +165,7 @@ fn emit_instruction_control_a(
       asm.define_label(skip_replaced)
       load_value(asm, value_offsets, instr.operands[0])
       asm.test_reg_reg(RAX, RAX)
-      let skip_new = block_label(func_index, 0) + "_替换新" + instr_index.to_string()
+      let skip_new = block_label(func_index, 0) + "_替换新" + asm.pos().to_string()
       let jz_new = asm.jcc_rel32_placeholder(CEqual)
       asm.add_label_fixup(jz_new, skip_new)
       asm.load_mem(RCX, RAX, 0, @ir.W64, false)

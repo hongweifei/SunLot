@@ -107,6 +107,7 @@ pub fn verify_lock_file(SunProject) -> Result[Unit, @公共.Diagnostic]
 pub fn write_lock_file(SunProject) -> Result[String, @公共.Diagnostic]
 
 // Errors
+type MbtiFailure
 
 // Types and methods
 pub(all) struct DependencyManifest {
@@ -161,6 +162,12 @@ pub(all) enum ManifestValue {
   BoolValue(Bool)
   StringArrayValue(Array[String])
 }
+
+type MbtiCtx
+
+type MbtiMethodGroup
+
+type MbtiParams
 
 pub(all) struct ModuleManifest {
   file : String

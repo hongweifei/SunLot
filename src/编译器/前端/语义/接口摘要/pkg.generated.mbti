@@ -12,9 +12,13 @@ pub fn api_func_signature_text(String, Array[String], Array[@语义.Type], @语�
 
 pub fn api_is_public(@前端.Visibility) -> Bool
 
-pub fn api_method_summary(String, Array[String], @语义.FuncType) -> @语义.InterfaceMethodSummary
+pub fn api_method_summary(String, Array[String], @语义.FuncType, Array[String?], Array[String]) -> @语义.InterfaceMethodSummary
 
 pub fn api_package_dependencies(@语义.SymbolTable, String) -> Array[String]
+
+pub fn api_param_kind_from_text(String) -> @前端.ParamKind?
+
+pub fn api_param_kind_text(@前端.ParamKind) -> String
 
 pub fn api_public_fields(Array[@语义.FieldInfo]) -> Array[@语义.InterfaceFieldSummary]
 

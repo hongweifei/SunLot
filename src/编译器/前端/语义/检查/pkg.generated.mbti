@@ -14,6 +14,10 @@ pub fn analyze_package_parts(@前端.PackageNode, String, String, Array[@前端.
 
 pub fn analyze_package_parts_with_tests(@前端.PackageNode, String, String, Array[@前端.ModuleNode], Array[@语义.BuiltinTypeRule], Array[@语义.TestDeclarationInput]) -> Result[@语义.SemanticOutput, Array[@公共.Diagnostic]]
 
+pub fn api_param_kinds(Array[ParamSpec]) -> Array[String]
+
+pub fn api_param_labels(Array[ParamSpec]) -> Array[String?]
+
 pub fn check_modules(Array[@前端.ModuleNode]) -> CheckResult
 
 // Errors

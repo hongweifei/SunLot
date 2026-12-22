@@ -303,6 +303,7 @@ pub(all) struct StructInfo {
   fields : Array[FieldInfo]
   visibility : @ast.Visibility
   type_params : Array[String]
+  derives : Array[String]
   meta : @ast.NodeMeta
 }
 
@@ -331,6 +332,7 @@ pub(all) struct EnumInfo {
   visibility : @ast.Visibility
   is_error : Bool
   type_params : Array[String]
+  derives : Array[String]
   meta : @ast.NodeMeta
 }
 

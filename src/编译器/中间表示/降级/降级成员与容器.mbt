@@ -170,6 +170,70 @@ fn LowerCtx::lower_call_sig_arguments(
   (values, tys)
 }
 
+///|
+/// 由小于与大于谓词构造三路比较结果。
+fn LowerCtx::lower_three_way(
+  self : LowerCtx,
+  b : FuncBuilder,
+  less : Int,
+  greater : Int,
+  meta : @ast.NodeMeta,
+) -> Int {
+  let _ = self
+  let _ = meta
+  let slot = b.add_slot("三路比较", ty_i32(), true, false)
+  let less_block = b.add_block(b.fresh_label("比较小"))
+  let greater_block = b.add_block(b.fresh_label("比较大"))
+  let equal_block = b.add_block(b.fresh_label("比较等"))
+  let merge = b.add_block(b.fresh_label("比较合"))
+  b.emit(instr_cond_jump(less, less_block, [], greater_block, []))
+  b.set_block(less_block)
+  let minus = self.int_const(b, ty_i32(), -1L)
+  b.emit(instr_slot_write(slot, minus))
+  b.emit(instr_jump(merge, []))
+  b.set_block(greater_block)
+  let gt_slot = b.add_block(b.fresh_label("比较更大"))
+  b.emit(instr_cond_jump(greater, gt_slot, [], equal_block, []))
+  b.set_block(gt_slot)
+  let one = self.int_const(b, ty_i32(), 1L)
+  b.emit(instr_slot_write(slot, one))
+  b.emit(instr_jump(merge, []))
+  b.set_block(equal_block)
+  let zero = self.int_const(b, ty_i32(), 0L)
+  b.emit(instr_slot_write(slot, zero))
+  b.emit(instr_jump(merge, []))
+  b.set_block(merge)
+  let out = b.new_value(ty_i32())
+  b.emit(instr_slot_read(out, slot))
+  out
+}
+
+///|
+/// 把布尔值转换为 0 或 1。
+fn LowerCtx::lower_bool_int(
+  self : LowerCtx,
+  b : FuncBuilder,
+  value : Int,
+) -> Int {
+  let slot = b.add_slot("布尔整数", ty_i32(), true, false)
+  let true_block = b.add_block(b.fresh_label("布尔真"))
+  let false_block = b.add_block(b.fresh_label("布尔假"))
+  let merge = b.add_block(b.fresh_label("布尔合"))
+  b.emit(instr_cond_jump(value, true_block, [], false_block, []))
+  b.set_block(true_block)
+  let one = self.int_const(b, ty_i32(), 1L)
+  b.emit(instr_slot_write(slot, one))
+  b.emit(instr_jump(merge, []))
+  b.set_block(false_block)
+  let zero = self.int_const(b, ty_i32(), 0L)
+  b.emit(instr_slot_write(slot, zero))
+  b.emit(instr_jump(merge, []))
+  b.set_block(merge)
+  let out = b.new_value(ty_i32())
+  b.emit(instr_slot_read(out, slot))
+  out
+}
+
 fn LowerCtx::lower_call(
   self : LowerCtx,
   b : FuncBuilder,
@@ -346,6 +410,69 @@ fn LowerCtx::lower_call(
           _ => {
             self.report(meta, "类型“" + ty_name(rv_ty) + "”没有长度成员。")
             lower_default_value(self, b, ty_i32(), meta)
+          }
+        }
+        return (result, ty_i32())
+      }
+      let rv_ty = b.value_ty(rv)
+      if name == "to_string" {
+        let text = self.to_text(b, rv, rv_ty, meta)
+        return (text, @ir.TText)
+      }
+      if name == "hash" {
+        let result = match rv_ty {
+          @ir.TInt(_, _) => lower_coerce(self, b, rv, rv_ty, ty_i32(), meta)
+          @ir.TChar => lower_coerce(self, b, rv, rv_ty, ty_i32(), meta)
+          @ir.TBool => self.lower_bool_int(b, rv)
+          @ir.TText => self.runtime_call(
+            b, "运行库_文本哈希", [rv], ty_i32(), meta,
+          )
+          _ => {
+            self.report(meta, "类型“" + ty_name(rv_ty) + "”没有哈希成员。")
+            self.int_const(b, ty_i32(), 0L)
+          }
+        }
+        return (result, ty_i32())
+      }
+      if name == "equal" || name == "compare" {
+        if call.args.length() != 1 {
+          self.report(meta, "标量方法需要且仅需要一个实参。")
+          let out = lower_default_value(self, b, @ir.TBool, meta)
+          return (out, @ir.TBool)
+        }
+        let (other, other_ty) = self.lower_expr(b, env, call.args[0], Some(rv_ty))
+        let right = lower_coerce(self, b, other, other_ty, rv_ty, meta)
+        if name == "equal" {
+          let out = b.new_value(@ir.TBool)
+          match rv_ty {
+            @ir.TText => {
+              let eq = self.runtime_call(
+                b, "运行库_文本相等", [rv, right], @ir.TBool, meta,
+              )
+              return (eq, @ir.TBool)
+            }
+            @ir.TFloat(_) => b.emit(instr_float_cmp(@ir.PEqual, out, rv, right))
+            _ => b.emit(instr_int_cmp(@ir.PEqual, out, rv, right))
+          }
+          return (out, @ir.TBool)
+        }
+        let result = match rv_ty {
+          @ir.TText => self.runtime_call(
+            b, "运行库_文本比较", [rv, right], ty_i32(), meta,
+          )
+          @ir.TFloat(_) => {
+            let less = b.new_value(@ir.TBool)
+            b.emit(instr_float_cmp(@ir.PLess, less, rv, right))
+            let greater = b.new_value(@ir.TBool)
+            b.emit(instr_float_cmp(@ir.PGreater, greater, rv, right))
+            self.lower_three_way(b, less, greater, meta)
+          }
+          _ => {
+            let less = b.new_value(@ir.TBool)
+            b.emit(instr_int_cmp(@ir.PLess, less, rv, right))
+            let greater = b.new_value(@ir.TBool)
+            b.emit(instr_int_cmp(@ir.PGreater, greater, rv, right))
+            self.lower_three_way(b, less, greater, meta)
           }
         }
         return (result, ty_i32())
@@ -533,6 +660,23 @@ fn LowerCtx::lower_member(
   member : @ast.MemberExpr,
   meta : @ast.NodeMeta,
 ) -> (Int, Ty) {
+  match member.object.kind {
+    @ast.ExprKind::Var(type_name) =>
+      match self.enum_ids.get(type_name) {
+        Some(owner) => match self.ctor_owner.get(member.member_name) {
+          Some(ctor_owner) => if ctor_owner == owner {
+            let tag = self.enum_case_tag(member.member_name)
+            let rty = @ir.TEnum(owner)
+            let r = b.new_value(rty)
+            b.emit(instr_enum_new(r, owner, tag, []))
+            return (r, rty)
+          }
+          None => ()
+        }
+        None => ()
+      }
+    _ => ()
+  }
   let (obj, obj_ty) = self.lower_expr(b, env, member.object, None)
   let name = member.member_name
   if name == "length" || name == "长度" {

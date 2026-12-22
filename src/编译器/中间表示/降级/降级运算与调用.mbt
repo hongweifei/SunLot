@@ -454,6 +454,49 @@ fn LowerCtx::lower_package_call(
     let _ = self.runtime_call(b, "退出", [coerced], @ir.TUnit, meta)
     return (-1, @ir.TUnit)
   }
+  if target == "moonbitlang/core/builtin" && actual_member == "not" {
+    if call.args.length() != 1 {
+      self.report(meta, "包限定调用“@" + alias + "." + member + "”：not 需要且仅需要一个实参。")
+      return (lower_default_value(self, b, @ir.TBool, meta), @ir.TBool)
+    }
+    let (value, value_ty) = self.lower_expr(b, env, call.args[0], Some(@ir.TBool))
+    let cond = lower_coerce(self, b, value, value_ty, @ir.TBool, meta)
+    let result = b.new_value(@ir.TBool)
+    b.emit(instr_unary(@ir.BoolNot, result, cond))
+    return (result, @ir.TBool)
+  }
+  if target == "moonbitlang/core/builtin" && actual_member == "compare" {
+    if call.args.length() != 2 {
+      self.report(meta, "包限定调用“@" + alias + "." + member + "”：compare 需要两个实参。")
+      return (lower_default_value(self, b, ty_i32(), meta), ty_i32())
+    }
+    let left_ty = match self.infer_expr_type(env, call.args[0]) {
+      Some(found) => found
+      None => @ir.TRawPtr
+    }
+    let (left, left_actual) = self.lower_expr(b, env, call.args[0], Some(left_ty))
+    let (right, right_actual) = self.lower_expr(b, env, call.args[1], Some(left_ty))
+    let lhs = lower_coerce(self, b, left, left_actual, left_ty, meta)
+    let rhs = lower_coerce(self, b, right, right_actual, left_ty, meta)
+    let result = match left_ty {
+      @ir.TText => self.runtime_call(b, "运行库_文本比较", [lhs, rhs], ty_i32(), meta)
+      @ir.TFloat(_) => {
+        let less = b.new_value(@ir.TBool)
+        b.emit(instr_float_cmp(@ir.PLess, less, lhs, rhs))
+        let greater = b.new_value(@ir.TBool)
+        b.emit(instr_float_cmp(@ir.PGreater, greater, lhs, rhs))
+        self.lower_three_way(b, less, greater, meta)
+      }
+      _ => {
+        let less = b.new_value(@ir.TBool)
+        b.emit(instr_int_cmp(@ir.PLess, less, lhs, rhs))
+        let greater = b.new_value(@ir.TBool)
+        b.emit(instr_int_cmp(@ir.PGreater, greater, lhs, rhs))
+        self.lower_three_way(b, less, greater, meta)
+      }
+    }
+    return (result, ty_i32())
+  }
   if target == "moonbitlang/core/builtin" && actual_member == "println" {
     if call.args.length() != 1 {
       self.report(meta, "包限定调用“@" + alias + "." + member + "”：println 需要且仅需要一个实参。")

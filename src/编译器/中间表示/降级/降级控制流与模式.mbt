@@ -29,8 +29,8 @@ fn LowerCtx::lower_if_expr(
   let then_block = b.add_block(b.fresh_label("如果真"))
   let else_block = b.add_block(b.fresh_label("如果假"))
   let merge_block = b.add_block(b.fresh_label("如果合"))
-  b.emit(instr_cond_jump(cond_val, then_block, [], else_block, []))
   if ty_equal(result_ty, @ir.TUnit) {
+    b.emit(instr_cond_jump(cond_val, then_block, [], else_block, []))
     b.set_block(then_block)
     let _ = self.lower_block_value(b, env, ifexpr.then_block, None, [], 0)
     if !b.current_terminated() { b.emit(instr_jump(merge_block, [])) }
@@ -48,6 +48,7 @@ fn LowerCtx::lower_if_expr(
   let slot = b.add_slot(self.fresh("条件值"), result_ty, true, false)
   let init = lower_default_value(self, b, result_ty, meta)
   b.emit(instr_slot_write(slot, init))
+  b.emit(instr_cond_jump(cond_val, then_block, [], else_block, []))
   b.set_block(then_block)
   let (tv, tt) = self.lower_block_value(b, env, ifexpr.then_block, Some(result_ty), [], 0)
   if !b.current_terminated() {
@@ -178,6 +179,34 @@ fn LowerCtx::lower_closure_expr(
   (result, fty)
 }
 
+///|
+/// 读取错误结果是否处于错误状态；结果以布尔值给出，供模式条件使用。
+fn LowerCtx::lower_error_flag(
+  self : LowerCtx,
+  b : FuncBuilder,
+  value : Int,
+  meta : @ast.NodeMeta,
+) -> Int {
+  let _ = meta
+  let slot = b.add_slot(self.fresh("错误标志"), @ir.TBool, true, false)
+  let ok_block = b.add_block(b.fresh_label("结果正常"))
+  let err_block = b.add_block(b.fresh_label("结果错误"))
+  let merge = b.add_block(b.fresh_label("标志合"))
+  b.emit(instr_branch_error(value, ok_block, err_block))
+  b.set_block(err_block)
+  let yes = self.bool_const(b, true)
+  b.emit(instr_slot_write(slot, yes))
+  b.emit(instr_jump(merge, []))
+  b.set_block(ok_block)
+  let no = self.bool_const(b, false)
+  b.emit(instr_slot_write(slot, no))
+  b.emit(instr_jump(merge, []))
+  b.set_block(merge)
+  let out = b.new_value(@ir.TBool)
+  b.emit(instr_slot_read(out, slot))
+  out
+}
+
 fn LowerCtx::lower_pattern_test(
   self : LowerCtx,
   b : FuncBuilder,
@@ -244,10 +273,9 @@ fn LowerCtx::lower_pattern_test(
       match value_ty {
         @ir.TErrorResult(ok_ty, _) =>
           if name == "Success" || name == "成功" || name == "Some" || name == "有值" {
-            let err_val = b.new_value(@ir.TError(None))
-            b.emit(instr_get_error(err_val, value))
+            let has_error = self.lower_error_flag(b, value, pat.meta)
             let cond = b.new_value(@ir.TBool)
-            b.emit(instr_unary(@ir.RefIsNull, cond, err_val))
+            b.emit(instr_unary(@ir.BoolNot, cond, has_error))
             if args.length() > 0 {
               let ok_val = b.new_value(ok_ty)
               b.emit(instr_unwrap_normal(ok_val, value))
@@ -260,11 +288,10 @@ fn LowerCtx::lower_pattern_test(
             }
             return (cond, binds)
           } else if name == "Failure" || name == "错误" || name == "None" || name == "无值" {
-            let err_val = b.new_value(@ir.TError(None))
-            b.emit(instr_get_error(err_val, value))
-            let cond = b.new_value(@ir.TBool)
-            b.emit(instr_unary(@ir.RefNonNull, cond, err_val))
+            let cond = self.lower_error_flag(b, value, pat.meta)
             if args.length() > 0 {
+              let err_val = b.new_value(@ir.TError(None))
+              b.emit(instr_get_error(err_val, value))
               let (sub_cond, sub_binds) =
                 self.lower_pattern_test(b, err_val, @ir.TError(None), args[0], pat.meta)
               let combined = b.new_value(@ir.TBool)

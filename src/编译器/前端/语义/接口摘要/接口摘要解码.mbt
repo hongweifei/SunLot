@@ -337,6 +337,7 @@ fn SummaryTokenReader::read_type_summary(
   let symbol_name = self.read_token()
   let kind = self.read_token()
   let type_params = self.read_strings()
+  let derives = self.read_strings()
   let visibility = self.read_visibility()
   let fields = self.read_field_summaries()
   let variant_count = self.read_int()
@@ -355,6 +356,7 @@ fn SummaryTokenReader::read_type_summary(
     symbol_name: symbol_name,
     kind: kind,
     type_params: type_params,
+    derives: derives,
     visibility: visibility,
     fields: fields,
     variants: variants,
@@ -362,6 +364,22 @@ fn SummaryTokenReader::read_type_summary(
     alias_target: alias_target,
     signature: signature,
   }
+}
+
+///|
+/// 读取可选字符串列表。
+fn SummaryTokenReader::read_optional_strings(
+  self : SummaryTokenReader,
+) -> Array[String?] raise SemanticError {
+  let count = self.read_int()
+  if count < 0 {
+    raise api_summary_error("可选字符串列表长度不能为负数")
+  }
+  let result : Array[String?] = []
+  for _ in 0..<count {
+    result.push(self.read_optional_string())
+  }
+  result
 }
 
 ///|
@@ -373,6 +391,8 @@ fn SummaryTokenReader::read_method_summary(
     name: self.read_token(),
     type_params: self.read_strings(),
     param_types: self.read_types(),
+    param_labels: self.read_optional_strings(),
+    param_kinds: self.read_strings(),
     return_type: self.read_type(),
     error_effects: self.read_types(),
     signature: self.read_token(),
@@ -389,6 +409,8 @@ fn SummaryTokenReader::read_function_summary(
     symbol_name: self.read_token(),
     type_params: self.read_strings(),
     param_types: self.read_types(),
+    param_labels: self.read_optional_strings(),
+    param_kinds: self.read_strings(),
     return_type: self.read_type(),
     error_effects: self.read_types(),
     signature: self.read_token(),
@@ -410,6 +432,11 @@ pub fn interface_summary_from_text(
     let package_name = reader.read_token()
     let package_path = reader.read_token()
     let interface_version = reader.read_token()
+    if interface_version != "2" {
+      raise api_summary_error(
+        "接口摘要版本必须为 2，实际为：" + interface_version,
+      )
+    }
     let digest = reader.read_token()
     let dependencies = reader.read_strings()
     let function_count = reader.read_int()
@@ -487,6 +514,8 @@ pub fn interface_summary_from_text(
     let impls : Array[InterfaceImplSummary] = []
     for _ in 0..<impl_count {
       let trait_name = reader.read_optional_string()
+      let trait_package = reader.read_optional_string()
+      let impl_type_params = reader.read_strings()
       let trait_arguments = reader.read_types()
       let for_type = reader.read_type()
       let method_count = reader.read_int()
@@ -500,6 +529,8 @@ pub fn interface_summary_from_text(
       let signature = reader.read_token()
       impls.push({
         trait_name: trait_name,
+        trait_package: trait_package,
+        type_params: impl_type_params,
         trait_arguments: trait_arguments,
         for_type: for_type,
         methods: methods,

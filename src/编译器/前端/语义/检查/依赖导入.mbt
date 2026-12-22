@@ -161,6 +161,7 @@ using @iface {
   api_func_signature_text,
   api_is_public,
   api_method_summary,
+  api_param_kind_text,
   api_package_dependencies,
   api_public_fields,
   api_sort_strings,

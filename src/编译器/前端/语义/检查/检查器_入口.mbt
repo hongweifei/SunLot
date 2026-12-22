@@ -42,6 +42,7 @@ struct TraitMethodInfo {
   name : String
   type_params : Array[String]
   func_type : FuncType
+  param_specs : Array[ParamSpec]
 }
 
 ///|
@@ -57,6 +58,7 @@ struct CheckedTraitInfo {
 struct CheckedImplInfo {
   pkg : String
   trait_id : NamedTypeId?
+  type_params : Array[String]
   trait_args : Array[Type]
   for_type : Type
   methods : Array[TraitMethodInfo]

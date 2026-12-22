@@ -469,7 +469,30 @@ fn Checker::check_call_member(
           }
         }
         None => match self.table.resolve_type(self.current_pkg, qualifier, None) {
-          Found(type_symbol) => match type_symbol.kind {
+          Found(type_symbol) => {
+            let impl_key = type_symbol.pkg + "::" + type_symbol.name + "::" +
+              member_expr.member_name
+            match self.impl_methods.get(impl_key) {
+              Some(impl_info) => {
+                let result = self.check_function_call(
+                  impl_info.func_type, call.args, call.arg_labels,
+                  Some(impl_info.param_specs), [], call.meta,
+                )
+                self.record_call_resolution({
+                  callee_symbol_key: impl_info.symbol_key,
+                  callee_display_name: member_expr.member_name,
+                  is_builtin: false,
+                  type_arguments: impl_info.trait_arguments,
+                  trait_dispatch: impl_info.trait_id is Some(_),
+                  trait_id: impl_info.trait_id,
+                  trait_method_name: Some(member_expr.member_name),
+                  impl_target: Some(impl_info.symbol_key),
+                })
+                return result
+              }
+              None => ()
+            }
+            match type_symbol.kind {
             EnumType | ErrorType => match self.table.resolve_constructor(
               self.current_pkg, member_expr.member_name, Some(qualifier),
             ) {
@@ -494,6 +517,7 @@ fn Checker::check_call_member(
               member_expr.object, member_expr.member_name, call.args,
               call.arg_labels, call.meta, expected,
             )
+          }
           }
           Invisible(symbol) => raise SemanticError(
             meta_diagnostic(

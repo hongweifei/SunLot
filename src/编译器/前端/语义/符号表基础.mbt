@@ -383,7 +383,25 @@ fn lookup_value(scope : PackageScope, raw_name : String, requesting : String) ->
             Found(symbol) => Found(symbol)
             Invisible(symbol) => Invisible(symbol)
             NotAType(symbol) => Found(symbol)
-            NotFound => NotFound
+            NotFound => match scope.constructors.get(constructor_name) {
+              Some(constructor) => {
+                let symbol = make_symbol(
+                  constructor.pkg,
+                  constructor.name,
+                  constructor.display_name,
+                  Constructor(constructor.enum_id),
+                  constructor.visibility,
+                  constructor.meta,
+                  None,
+                )
+                if constructor_visible(constructor, requesting) {
+                  Found(symbol)
+                } else {
+                  Invisible(symbol)
+                }
+              }
+              None => NotFound
+            }
           }
         }
       }

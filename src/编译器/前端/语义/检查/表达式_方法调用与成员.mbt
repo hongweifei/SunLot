@@ -83,6 +83,54 @@ fn Checker::check_method_call(
     }
     None => ()
   }
+  let scalar_method : (String, Type)? = match receiver_ty {
+    Text | StringView | Bytes | BytesView | Char | Bool | Byte |
+    Int(_) | Float(_) =>
+      match method_name {
+        "to_string" => Some(("to_string", Text))
+        "hash" => Some(("hash", signed_int(Bits32)))
+        "equal" => Some(("equal", Bool))
+        "compare" => Some(("compare", signed_int(Bits32)))
+        _ => None
+      }
+    _ => None
+  }
+  match scalar_method {
+    Some((name, result_ty)) => {
+      let mut effects = receiver_info.effects
+      if name == "equal" || name == "compare" {
+        if args.length() != 1 {
+          raise SemanticError(
+            meta_diagnostic(
+              meta, SE_ARGUMENT_COUNT,
+              "标量方法“" + name + "”需要且仅需要一个实参",
+            ),
+          )
+        }
+        let arg_info = self.check_expr(args[0], Some(receiver_ty))
+        effects = merge_effects(effects, arg_info.effects)
+      } else if args.length() != 0 {
+        raise SemanticError(
+          meta_diagnostic(
+            meta, SE_ARGUMENT_COUNT,
+            "标量方法“" + name + "”不接受实参",
+          ),
+        )
+      }
+      self.record_call_resolution({
+        callee_symbol_key: name,
+        callee_display_name: name,
+        is_builtin: true,
+        type_arguments: [],
+        trait_dispatch: false,
+        trait_id: None,
+        trait_method_name: Some(name),
+        impl_target: None,
+      })
+      return { ty: result_ty, effects }
+    }
+    None => ()
+  }
   match receiver_ty {
     TraitObject(id) | TraitObjectInst(id, _) => match self.traits.get(id.key()) {
       Some(trait_info) => {
@@ -150,7 +198,7 @@ fn Checker::check_method_call(
           )
         }
       }
-      None => abort("内部错误：特质信息缺失")
+      None => abort("内部错误：特质信息缺失（" + id.key() + "）")
     }
     _ => ()
   }

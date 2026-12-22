@@ -70,15 +70,44 @@ pub fn api_func_signature_text(
 
 ///|
 /// 构造方法摘要。
+///|
+/// 参数传入方式在接口摘要中的稳定文本。
+pub fn api_param_kind_text(kind : @ast.ParamKind) -> String {
+  match kind {
+    @ast.ParamKind::Positional => "positional"
+    @ast.ParamKind::Labelled => "labelled"
+    @ast.ParamKind::Default => "default"
+    @ast.ParamKind::Optional => "optional"
+  }
+}
+
+///|
+/// 从接口摘要文本还原参数传入方式。
+pub fn api_param_kind_from_text(text : String) -> @ast.ParamKind? {
+  match text {
+    "positional" => Some(@ast.ParamKind::Positional)
+    "labelled" => Some(@ast.ParamKind::Labelled)
+    "default" => Some(@ast.ParamKind::Default)
+    "optional" => Some(@ast.ParamKind::Optional)
+    _ => None
+  }
+}
+
+///|
+/// 构造带调用布局的方法摘要。
 pub fn api_method_summary(
   name : String,
   type_params : Array[String],
   func_type : FuncType,
+  param_labels : Array[String?],
+  param_kinds : Array[String],
 ) -> InterfaceMethodSummary {
   {
     name: name,
     type_params: type_params,
     param_types: func_type.params,
+    param_labels: param_labels,
+    param_kinds: param_kinds,
     return_type: func_type.ret,
     error_effects: func_type.errors,
     signature: api_func_signature_text(

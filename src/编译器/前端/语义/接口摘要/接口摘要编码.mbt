@@ -46,6 +46,18 @@ fn api_write_optional_string(
 }
 
 ///|
+/// 写入可选字符串列表。
+fn api_write_optional_strings(
+  builder : StringBuilder,
+  values : Array[String?],
+) -> Unit {
+  api_write_token(builder, values.length().to_string())
+  for value in values {
+    api_write_optional_string(builder, value)
+  }
+}
+
+///|
 /// 写入字符串列表。
 fn api_write_strings(builder : StringBuilder, values : Array[String]) -> Unit {
   api_write_token(builder, values.length().to_string())
@@ -285,6 +297,7 @@ fn api_write_type_summary(
   api_write_token(builder, item.symbol_name)
   api_write_token(builder, item.kind)
   api_write_strings(builder, item.type_params)
+  api_write_strings(builder, item.derives)
   api_write_visibility(builder, item.visibility)
   api_write_field_summaries(builder, item.fields)
   api_write_token(builder, item.variants.length().to_string())
@@ -317,6 +330,8 @@ fn api_write_method_summary(
   api_write_token(builder, method.name)
   api_write_strings(builder, method.type_params)
   api_write_types(builder, method.param_types)
+  api_write_optional_strings(builder, method.param_labels)
+  api_write_strings(builder, method.param_kinds)
   api_write_type(builder, method.return_type)
   api_write_types(builder, method.error_effects)
   api_write_token(builder, method.signature)
@@ -332,6 +347,8 @@ fn api_write_function_summary(
   api_write_token(builder, item.symbol_name)
   api_write_strings(builder, item.type_params)
   api_write_types(builder, item.param_types)
+  api_write_optional_strings(builder, item.param_labels)
+  api_write_strings(builder, item.param_kinds)
   api_write_type(builder, item.return_type)
   api_write_types(builder, item.error_effects)
   api_write_token(builder, item.signature)
@@ -385,6 +402,8 @@ pub fn interface_summary_to_text(summary : InterfaceSummary) -> String {
   api_write_token(builder, summary.impls.length().to_string())
   for item in summary.impls {
     api_write_optional_string(builder, item.trait_name)
+    api_write_optional_string(builder, item.trait_package)
+    api_write_strings(builder, item.type_params)
     api_write_types(builder, item.trait_arguments)
     api_write_type(builder, item.for_type)
     api_write_token(builder, item.methods.length().to_string())

@@ -367,7 +367,7 @@ test "语义公开入口分析并过滤接口摘要" {
   assert_eq(summary.module_name, "示例")
   assert_eq(summary.package_name, "主包")
   assert_eq(summary.package_path, "示例/主包")
-  assert_eq(summary.interface_version, "1")
+  assert_eq(summary.interface_version, "2")
   assert_eq(summary.digest.length() > 0, true)
   assert_eq(api_has_function(summary, "公开函数"), true)
   assert_eq(api_has_function(summary, "私有函数"), false)

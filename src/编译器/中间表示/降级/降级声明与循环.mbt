@@ -200,6 +200,7 @@ fn new_lower_ctx(
     current_ret: @ir.TUnit,
     current_errors: [],
     error_captures: [],
+    current_function_name: "",
     temp_id: 0,
   }
 }
@@ -219,6 +220,8 @@ fn LowerCtx::lower_function_impl(
   sig : LowerSig,
 ) -> Unit {
   let b = new_func_builder(decl.name, "sunlot_" + decl.name, @ir.CInternal)
+  let saved_name = self.current_function_name
+  self.current_function_name = decl.name
   let ir_ret = if sig.fallible { @ir.TErrorResult(sig.ret, sig.errors) } else { sig.ret }
   b.set_return_type(ir_ret)
   let saved_fallible = self.current_fallible
@@ -277,6 +280,7 @@ fn LowerCtx::lower_function_impl(
   self.current_fallible = saved_fallible
   self.current_ret = saved_ret
   self.current_errors = saved_errors
+  self.current_function_name = saved_name
   let finished = b.finish()
   self.module.functions[sig.index] = finished
 }
@@ -555,6 +559,79 @@ fn LowerCtx::collect_globals_and_entry(
 }
 
 ///|
+/// 把类型表达式中的 Self 替换为实现目标类型。
+fn lower_subst_self_type(
+  te : @ast.TypeExpr,
+  self_te : @ast.TypeExpr,
+) -> @ast.TypeExpr {
+  let recurse = fn(inner : @ast.TypeExpr) -> @ast.TypeExpr {
+    lower_subst_self_type(inner, self_te)
+  }
+  match te.kind {
+    @ast.TypeKind::SelfType => self_te
+    @ast.TypeKind::Named(name, alias, args) => {
+      let mapped : Array[@ast.TypeExpr] = []
+      for arg in args {
+        mapped.push(recurse(arg))
+      }
+      { ..te, kind: @ast.TypeKind::Named(name, alias, mapped) }
+    }
+    @ast.TypeKind::Tuple(items) => {
+      let mapped : Array[@ast.TypeExpr] = []
+      for item in items {
+        mapped.push(recurse(item))
+      }
+      { ..te, kind: @ast.TypeKind::Tuple(mapped) }
+    }
+    @ast.TypeKind::Array(elem) =>
+      { ..te, kind: @ast.TypeKind::Array(recurse(elem)) }
+    @ast.TypeKind::FixedArray(elem) =>
+      { ..te, kind: @ast.TypeKind::FixedArray(recurse(elem)) }
+    @ast.TypeKind::Map(key, value) =>
+      { ..te, kind: @ast.TypeKind::Map(recurse(key), recurse(value)) }
+    @ast.TypeKind::Option(elem) =>
+      { ..te, kind: @ast.TypeKind::Option(recurse(elem)) }
+    @ast.TypeKind::Result(ok, err) =>
+      { ..te, kind: @ast.TypeKind::Result(recurse(ok), recurse(err)) }
+    @ast.TypeKind::Ref(elem) =>
+      { ..te, kind: @ast.TypeKind::Ref(recurse(elem)) }
+    @ast.TypeKind::Function(params, ret) => {
+      let mapped : Array[@ast.TypeExpr] = []
+      for param in params {
+        mapped.push(recurse(param))
+      }
+      let mapped_ret : @ast.TypeExpr? = match ret {
+        Some(found) => Some(recurse(found))
+        None => None
+      }
+      { ..te, kind: @ast.TypeKind::Function(mapped, mapped_ret) }
+    }
+    _ => te
+  }
+}
+
+///|
+/// 把声明参数与返回类型中的 Self 替换为具体类型。
+fn lower_bind_impl_self(
+  decl : @ast.FunctionDecl,
+  self_te : @ast.TypeExpr,
+) -> @ast.FunctionDecl {
+  let params : Array[@ast.Param] = []
+  for param in decl.params {
+    let type_expr : @ast.TypeExpr? = match param.type_expr {
+      Some(found) => Some(lower_subst_self_type(found, self_te))
+      None => None
+    }
+    params.push({ ..param, type_expr })
+  }
+  let return_type : @ast.TypeExpr? = match decl.return_type {
+    Some(found) => Some(lower_subst_self_type(found, self_te))
+    None => None
+  }
+  { ..decl, params, return_type }
+}
+
+///|
 /// 取实现目标类型在降级层的类型键。
 fn lower_impl_type_key(type_expr : @ast.TypeExpr) -> String {
   match type_expr.kind {
@@ -610,7 +687,8 @@ fn LowerCtx::collect_functions(
         for method in impl_decl.methods {
           let symbol = "#impl:" + type_key + "::" + method.name
           self.impl_methods[type_key + "::" + method.name] = symbol
-          decls.push({ ..method, name: symbol })
+          let bound = lower_bind_impl_self(method, impl_decl.for_type)
+          decls.push({ ..bound, name: symbol })
         }
       }
       _ => ()

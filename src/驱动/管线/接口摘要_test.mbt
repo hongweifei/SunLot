@@ -31,7 +31,7 @@ test "接口摘要生成 SUNI1 文本并可往返解析" {
   assert_eq(summary.module_name, "示例")
   assert_eq(summary.package_name, "库")
   assert_eq(summary.package_path, "示例/库")
-  assert_eq(summary.interface_version, "1")
+  assert_eq(summary.interface_version, "2")
   assert_eq(summary_has_function(summary, "平方"), true)
   assert_eq(summary_has_function(summary, "加法"), false)
   assert_eq(@iface.interface_summary_to_text(summary), text)

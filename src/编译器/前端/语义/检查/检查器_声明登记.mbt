@@ -1,6 +1,75 @@
 // SunLot 语义层 · 职责：包级声明第一遍登记、函数签名、特质声明与实现声明。
 
 ///|
+/// 预登记包内命名类型与特质的名称，供字段、方法与其他签名互相引用。
+fn Checker::predeclare_package_types(
+  self : Checker,
+  pkg : String,
+  package_node : @ast.PackageNode,
+) -> Unit {
+  for item in package_node.items {
+    match item.kind {
+      @ast.TopItemKind::Struct(decl) => {
+        let id : NamedTypeId = {
+          pkg,
+          name: map_type_name(decl.name),
+          display_name: decl.name,
+        }
+        let names : Array[String] = []
+        for param in decl.type_params {
+          names.push(map_type_param_name(param.name))
+        }
+        self.structs[id.key()] = {
+          id,
+          fields: [],
+          visibility: decl.visibility,
+          type_params: names,
+          derives: decl.derives,
+          meta: decl.meta,
+        }
+      }
+      @ast.TopItemKind::Enum(decl) | @ast.TopItemKind::ErrorType(decl) => {
+        let id : NamedTypeId = {
+          pkg,
+          name: map_type_name(decl.name),
+          display_name: decl.name,
+        }
+        let names : Array[String] = []
+        for param in decl.type_params {
+          names.push(map_type_param_name(param.name))
+        }
+        self.enums[id.key()] = {
+          id,
+          variants: [],
+          visibility: decl.visibility,
+          is_error: decl.is_error,
+          type_params: names,
+          derives: decl.derives,
+          meta: decl.meta,
+        }
+      }
+      @ast.TopItemKind::Trait(decl) => {
+        let id : NamedTypeId = {
+          pkg,
+          name: map_type_name(decl.name),
+          display_name: decl.name,
+        }
+        let names : Array[String] = []
+        for param in decl.type_params {
+          names.push(map_type_param_name(param.name))
+        }
+        self.traits[id.key()] = {
+          id,
+          methods: [],
+          type_params: names,
+        }
+      }
+      _ => ()
+    }
+  }
+}
+
+///|
 /// 第一遍：登记包内记录、枚举、错误类型、函数签名与带标注顶层名称。
 fn Checker::pass1_package(
   self : Checker,
@@ -8,6 +77,7 @@ fn Checker::pass1_package(
   package_node : @ast.PackageNode,
 ) -> Unit raise SemanticError {
   self.current_pkg = pkg
+  self.predeclare_package_types(pkg, package_node)
   for item in package_node.items {
     match item.kind {
       @ast.TopItemKind::Import(_) => ()
@@ -335,6 +405,7 @@ fn Checker::register_trait_decl(
         ret: ret_type,
         errors: errors,
       },
+      param_specs: param_specs_of(method.params),
     })
   }
   let id : NamedTypeId = {
@@ -376,7 +447,10 @@ fn Checker::register_impl_decl(
           TraitType => {
             let found_info = match self.traits.get(full_key(symbol.pkg, symbol.name)) {
               Some(found) => found
-              None => abort("内部错误：特质信息缺失")
+              None => abort(
+                "内部错误：特质信息缺失（" + symbol.pkg + "::" + symbol.name +
+                "，实现目标 " + trait_name + "）"
+              )
             }
             let resolved_args : Array[Type] = []
             for arg_expr in trait_arg_exprs {
@@ -561,6 +635,7 @@ fn Checker::register_impl_decl(
       name: method.name,
       type_params: method_type_param_names,
       func_type: func_type,
+      param_specs: param_specs_of(method.params),
     })
     let info : FunctionInfo = {
       pkg: pkg,
@@ -582,6 +657,7 @@ fn Checker::register_impl_decl(
       Some(info) => Some(info.id)
       None => None
     },
+    type_params: impl_type_param_names,
     trait_args: trait_args,
     for_type: self_type,
     methods: impl_method_infos,

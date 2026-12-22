@@ -3,6 +3,7 @@ import {
   "moonbitlang/parser/handrolled_parser" @mb_hand,
   "moonbitlang/lexer" @mb_lex,
   "moonbitlang/parser/syntax" @mb_ast,
+  "moonbitlang/parser/attribute" @mb_attribute,
   "moonbitlang/lexer/basic" @mb_basic,
   "moonbitlang/core/list" @list,
   "sunlot/公共" @pub,

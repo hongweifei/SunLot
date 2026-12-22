@@ -157,16 +157,6 @@ fn register_enum_like(
         ),
       )
     }
-    let constructor_symbol = make_symbol(
-      package_full,
-      mapped_variant,
-      variant.name,
-      Constructor(enum_id),
-      visibility,
-      variant.meta,
-      None,
-    )
-    register_symbol(scope, constructor_symbol)
     let constructor_ref : ConstructorRef = {
       pkg: package_full,
       enum_id: enum_id,

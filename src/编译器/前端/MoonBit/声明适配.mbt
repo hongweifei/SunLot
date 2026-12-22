@@ -153,6 +153,41 @@ fn mb_deriving_names(
 }
 
 ///|
+/// 从属性表达式读取派生名称。
+fn mb_derive_attribute_name(expr : @mb_attribute.Expr) -> String? {
+  match expr {
+    @mb_attribute.Expr::Ident(id) => Some(id.name)
+    _ => None
+  }
+}
+
+///|
+/// 从类型声明的属性列表提取 `#derive(...)` 名称。
+fn mb_derive_attrs(
+  attrs : @list.List[@mb_attribute.Attribute],
+) -> Array[String] {
+  let result : Array[String] = []
+  for attr in attrs.to_array() {
+    match attr.parsed {
+      Some(@mb_attribute.Expr::Apply(id, props)) =>
+        if id.qual is None && id.name == "derive" {
+          for prop in props.to_array() {
+            match prop {
+              @mb_attribute.Prop::Expr(expr) => match mb_derive_attribute_name(expr) {
+                Some(name) => result.push(name)
+                None => ()
+              }
+              @mb_attribute.Prop::Labeled(_, _) => ()
+            }
+          }
+        }
+      _ => ()
+    }
+  }
+  result
+}
+
+///|
 fn mb_field_decl(
   file : String,
   source : String,
@@ -236,6 +271,17 @@ fn mb_type_decl(
   let meta = mb_meta(file, source, decl.loc)
   let visibility = mb_visibility(decl.type_vis)
   let derives = mb_deriving_names(decl.deriving)
+  for name in mb_derive_attrs(decl.attrs) {
+    let mut exists = false
+    for existing in derives {
+      if existing == name {
+        exists = true
+      }
+    }
+    if !exists {
+      derives.push(name)
+    }
+  }
   let type_params : Array[@ast.TypeParam] = []
   for param in decl.params.to_array() {
     let name = match param.name {

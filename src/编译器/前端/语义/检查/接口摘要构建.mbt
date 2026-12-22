@@ -132,6 +132,8 @@ fn api_build_interface_summary(
             symbol_name: symbol.name,
             type_params: info.type_param_names,
             param_types: info.func_type.params,
+            param_labels: api_param_labels(info.param_specs),
+            param_kinds: api_param_kinds(info.param_specs),
             return_type: info.func_type.ret,
             error_effects: error_effects,
             signature: api_func_signature_text(
@@ -178,6 +180,7 @@ fn api_build_interface_summary(
             symbol_name: symbol.name,
             kind: "记录",
             type_params: info.type_params,
+            derives: info.derives,
             visibility: symbol.visibility,
             fields: fields,
             variants: [],
@@ -211,6 +214,7 @@ fn api_build_interface_summary(
             symbol_name: symbol.name,
             kind: kind,
             type_params: info.type_params,
+            derives: info.derives,
             visibility: symbol.visibility,
             fields: [],
             variants: variants,
@@ -227,12 +231,14 @@ fn api_build_interface_summary(
         TraitType => {
           let info = match checker.traits.get(full_key(full_pkg, mapped_name)) {
             Some(found) => found
-            None => abort("内部错误：特质信息缺失")
+            None => abort("内部错误：特质信息缺失（" + full_pkg + "::" + mapped_name + "）")
           }
           let methods : Array[InterfaceMethodSummary] = []
           for method in info.methods {
             methods.push(api_method_summary(
               method.name, method.type_params, method.func_type,
+              api_param_labels(method.param_specs),
+              api_param_kinds(method.param_specs),
             ))
           }
           let method_texts : Array[String] = []
@@ -261,6 +267,7 @@ fn api_build_interface_summary(
             symbol_name: symbol.name,
             kind: "类型别名",
             type_params: [],
+            derives: [],
             visibility: symbol.visibility,
             fields: [],
             variants: [],
@@ -283,6 +290,7 @@ fn api_build_interface_summary(
             symbol_name: symbol.name,
             kind: "细化类型",
             type_params: [],
+            derives: [],
             visibility: symbol.visibility,
             fields: [],
             variants: [],
@@ -323,6 +331,8 @@ fn api_build_interface_summary(
         for method in impl_info.methods {
           let summary = api_method_summary(
             method.name, method.type_params, method.func_type,
+            api_param_labels(method.param_specs),
+            api_param_kinds(method.param_specs),
           )
           method_texts.push(summary.signature)
           methods.push(summary)
@@ -345,6 +355,15 @@ fn api_build_interface_summary(
             Some(trait_id) => Some(trait_id.display_name)
             None => None
           },
+          trait_package: match impl_info.trait_id {
+            Some(trait_id) => if trait_id.pkg != full_pkg {
+              Some(trait_id.pkg)
+            } else {
+              None
+            }
+            None => None
+          },
+          type_params: impl_info.type_params,
           trait_arguments: impl_info.trait_args,
           for_type: impl_info.for_type,
           methods: methods,
@@ -355,7 +374,7 @@ fn api_build_interface_summary(
       }
     }
   }
-  let interface_version = "1"
+  let interface_version = "2"
   let digest = api_stable_digest(api_summary_canonical(
     module_name,
     package_name,
@@ -516,4 +535,24 @@ fn api_build_output(
     initialization_order: initialization_order,
     diagnostics: [],
   }
+}
+
+///|
+/// 提取参数标签列表。
+pub fn api_param_labels(specs : Array[ParamSpec]) -> Array[String?] {
+  let result : Array[String?] = []
+  for spec in specs {
+    result.push(spec.label)
+  }
+  result
+}
+
+///|
+/// 提取参数传入方式文本列表。
+pub fn api_param_kinds(specs : Array[ParamSpec]) -> Array[String] {
+  let result : Array[String] = []
+  for spec in specs {
+    result.push(api_param_kind_text(spec.kind))
+  }
+  result
 }

@@ -89,17 +89,42 @@ pub fn load_import_modules(
 ) -> Result[Array[@ast.ModuleNode], Array[@pub.Diagnostic]] {
   let bindings : Array[@iface.LoadedModuleBinding] = []
   let diagnostics : Array[@pub.Diagnostic] = []
+  let seen : Map[String, Bool] = Map([])
+  let queue : Array[String] = []
   for import_item in pkg.config.imports {
-    match compiled_bindings.get(import_item.path) {
-      Some(binding) => bindings.push(binding)
+    queue.push(import_item.path)
+  }
+  let mut index = 0
+  while index < queue.length() {
+    let path = queue[index]
+    index = index + 1
+    if seen.get(path) is Some(_) {
+      continue
+    }
+    seen[path] = true
+    let binding : @iface.LoadedModuleBinding? = match compiled_bindings.get(path) {
+      Some(found) => Some(found)
       None =>
-        match @proj.load_ecosystem_binding(import_item.path, Some(project_root)) {
-          Ok(binding) => bindings.push(binding)
-          Err(items) =>
+        match @proj.load_ecosystem_binding(path, Some(project_root)) {
+          Ok(found) => Some(found)
+          Err(items) => {
             for item in items {
               diagnostics.push(item)
             }
+            None
+          }
         }
+    }
+    match binding {
+      Some(found) => {
+        bindings.push(found)
+        for dependency in found.interface_summary.dependencies {
+          if seen.get(dependency) is None {
+            queue.push(dependency)
+          }
+        }
+      }
+      None => ()
     }
   }
   if diagnostics.length() > 0 {

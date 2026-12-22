@@ -262,18 +262,29 @@ fn api_summary_type_params(
 /// 生成合成函数参数列表。
 fn api_summary_params(
   types : Array[Type],
+  labels : Array[String?],
+  kinds : Array[String],
   current_pkg : String,
   meta : @ast.NodeMeta,
 ) -> Array[@ast.Param] raise SemanticError {
   let result : Array[@ast.Param] = []
   for i in 0..<types.length() {
+    let kind = if i < kinds.length() {
+      match api_param_kind_from_text(kinds[i]) {
+        Some(found) => found
+        None => @ast.ParamKind::Positional
+      }
+    } else {
+      @ast.ParamKind::Positional
+    }
+    let label = if i < labels.length() { labels[i] } else { None }
     result.push(@ast.Param::{
-      name: "参数" + i.to_string(),
+      name: match label { Some(text) => text; None => "参数" + i.to_string() },
       pattern: None,
       type_expr: Some(api_summary_type_expr(types[i], current_pkg, meta)),
       is_mut: false,
-      kind: @ast.ParamKind::Positional,
-      label: None,
+      kind: kind,
+      label: label,
       default_value: None,
       meta: meta,
     })
@@ -341,13 +352,13 @@ fn api_summary_module_node(
               type_params: api_summary_type_params(ty_summary.type_params, meta),
               fields: fields,
               visibility: ty_summary.visibility,
-              derives: [],
+              derives: ty_summary.derives,
               meta: meta,
             }),
             meta: meta,
           })
         }
-        "枚举" | "错误类型" => {
+        "枚举" | "错误类型" | "不透明错误类型" => {
           let variants : Array[@ast.EnumVariantDecl] = []
           for variant in ty_summary.variants {
             let payload = match variant.payload {
@@ -379,13 +390,14 @@ fn api_summary_module_node(
               meta: meta,
             })
           }
-          let is_error = ty_summary.kind == "错误类型"
+          let is_error = ty_summary.kind == "错误类型" ||
+            ty_summary.kind == "不透明错误类型"
           let decl = @ast.EnumDecl::{
             name: ty_summary.name,
             type_params: api_summary_type_params(ty_summary.type_params, meta),
             variants: variants,
             visibility: ty_summary.visibility,
-            derives: [],
+            derives: ty_summary.derives,
             is_error: is_error,
             meta: meta,
           }
@@ -400,6 +412,20 @@ fn api_summary_module_node(
               meta: meta,
             })
           }
+        }
+        "不透明类型" => {
+          items.push(@ast.TopItem::{
+            kind: @ast.TopItemKind::Enum(@ast.EnumDecl::{
+              name: ty_summary.name,
+              type_params: api_summary_type_params(ty_summary.type_params, meta),
+              variants: [],
+              visibility: ty_summary.visibility,
+              derives: [],
+              is_error: false,
+              meta: meta,
+            }),
+            meta: meta,
+          })
         }
         "类型别名" => {
           let target = match ty_summary.alias_target {
@@ -444,7 +470,10 @@ fn api_summary_module_node(
         methods.push(@ast.MethodSig::{
           name: method.name,
           type_params: api_summary_type_params(method.type_params, meta),
-          params: api_summary_params(method.param_types, current_pkg, meta),
+          params: api_summary_params(
+            method.param_types, method.param_labels, method.param_kinds,
+            current_pkg, meta,
+          ),
           return_type: Some(
             api_summary_type_expr(method.return_type, current_pkg, meta),
           ),
@@ -471,8 +500,12 @@ fn api_summary_module_node(
           for arg in impl_summary.trait_arguments {
             args.push(api_summary_type_expr(arg, current_pkg, meta))
           }
+          let alias = match impl_summary.trait_package {
+            Some(pkg) => Some(default_package_alias(pkg))
+            None => None
+          }
           Some(@ast.TypeExpr::{
-            kind: @ast.TypeKind::Named(trait_name, None, args),
+            kind: @ast.TypeKind::Named(trait_name, alias, args),
             meta: meta,
           })
         }
@@ -484,7 +517,10 @@ fn api_summary_module_node(
           name: method.name,
           kind: @ast.FunctionKind::Extern,
           type_params: api_summary_type_params(method.type_params, meta),
-          params: api_summary_params(method.param_types, current_pkg, meta),
+          params: api_summary_params(
+            method.param_types, method.param_labels, method.param_kinds,
+            current_pkg, meta,
+          ),
           return_type: Some(
             api_summary_type_expr(method.return_type, current_pkg, meta),
           ),
@@ -499,7 +535,7 @@ fn api_summary_module_node(
       }
       items.push(@ast.TopItem::{
         kind: @ast.TopItemKind::Impl(@ast.ImplDecl::{
-          type_params: [],
+          type_params: api_summary_type_params(impl_summary.type_params, meta),
           trait_type: trait_type,
           for_type: api_summary_type_expr(
             impl_summary.for_type, current_pkg, meta,
@@ -519,7 +555,8 @@ fn api_summary_module_node(
             function_summary.type_params, meta,
           ),
           params: api_summary_params(
-            function_summary.param_types, current_pkg, meta,
+            function_summary.param_types, function_summary.param_labels,
+            function_summary.param_kinds, current_pkg, meta,
           ),
           return_type: Some(api_summary_type_expr(
             function_summary.return_type, current_pkg, meta,

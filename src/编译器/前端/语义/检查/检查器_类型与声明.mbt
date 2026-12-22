@@ -91,7 +91,7 @@ fn Checker::type_from_resolution(
           } else {
             TraitObject(id)
           }
-          None => abort("内部错误：特质信息缺失")
+          None => abort("内部错误：特质信息缺失（" + id.key() + "）")
         }
       }
       RefinedType => self.ensure_refined_type(
@@ -221,7 +221,7 @@ fn Checker::named_type_with_args(
     TraitType => {
       let info = match self.traits.get(id.key()) {
         Some(found) => found
-        None => abort("内部错误：特质信息缺失")
+        None => abort("内部错误：特质信息缺失（" + id.key() + "）")
       }
       if info.type_params.length() != resolved_args.length() {
         raise SemanticError(
@@ -524,25 +524,6 @@ fn Checker::resolve_effect_spec(
   }
 }
 
-
-///|
-/// 检查泛型与 derive 声明的支持范围。
-fn check_unsupported_decl_prefix(
-  name : String,
-  type_params : Array[@ast.TypeParam],
-  derives : Array[String],
-  meta : @ast.NodeMeta,
-) -> Unit raise SemanticError {
-  let _ = type_params
-  if derives.length() > 0 {
-    raise SemanticError(
-      meta_diagnostic(
-        meta, SE_UNSUPPORTED,
-        "当前版本尚未支持 derive 属性（声明“" + name + "”）",
-      ),
-    )
-  }
-}
 
 ///|
 /// 解析类型参数列表并建立当前泛型参数表。
@@ -919,9 +900,6 @@ fn Checker::register_struct_info(
   pkg : String,
   decl : @ast.StructDecl,
 ) -> Unit raise SemanticError {
-  check_unsupported_decl_prefix(
-    decl.name, decl.type_params, decl.derives, decl.meta,
-  )
   let id : NamedTypeId = {
     pkg: pkg,
     name: map_type_name(decl.name),
@@ -934,6 +912,7 @@ fn Checker::register_struct_info(
     fields: [],
     visibility: decl.visibility,
     type_params: type_param_names,
+    derives: decl.derives,
     meta: decl.meta,
   }
   let fields : Array[FieldInfo] = []
@@ -963,6 +942,7 @@ fn Checker::register_struct_info(
     fields: fields,
     visibility: decl.visibility,
     type_params: type_param_names,
+    derives: decl.derives,
     meta: decl.meta,
   }
   self.result_types[id.key()] = id
@@ -976,9 +956,6 @@ fn Checker::register_enum_info(
   decl : @ast.EnumDecl,
   is_error : Bool,
 ) -> Unit raise SemanticError {
-  check_unsupported_decl_prefix(
-    decl.name, decl.type_params, decl.derives, decl.meta,
-  )
   let id : NamedTypeId = {
     pkg: pkg,
     name: map_type_name(decl.name),
@@ -992,6 +969,7 @@ fn Checker::register_enum_info(
     visibility: decl.visibility,
     is_error: is_error,
     type_params: type_param_names,
+    derives: decl.derives,
     meta: decl.meta,
   }
   let variants : Array[VariantInfo] = []
@@ -1044,6 +1022,7 @@ fn Checker::register_enum_info(
     visibility: decl.visibility,
     is_error: is_error,
     type_params: type_param_names,
+    derives: decl.derives,
     meta: decl.meta,
   }
   self.result_types[id.key()] = id

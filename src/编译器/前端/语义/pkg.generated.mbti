@@ -316,6 +316,7 @@ pub(all) struct EnumInfo {
   visibility : @前端.Visibility
   is_error : Bool
   type_params : Array[String]
+  derives : Array[String]
   meta : @前端.NodeMeta
 }
 
@@ -408,6 +409,8 @@ pub(all) struct InterfaceFunctionSummary {
   symbol_name : String
   type_params : Array[String]
   param_types : Array[Type]
+  param_labels : Array[String?]
+  param_kinds : Array[String]
   return_type : Type
   error_effects : Array[Type]
   signature : String
@@ -415,6 +418,8 @@ pub(all) struct InterfaceFunctionSummary {
 
 pub(all) struct InterfaceImplSummary {
   trait_name : String?
+  trait_package : String?
+  type_params : Array[String]
   trait_arguments : Array[Type]
   for_type : Type
   methods : Array[InterfaceMethodSummary]
@@ -425,6 +430,8 @@ pub(all) struct InterfaceMethodSummary {
   name : String
   type_params : Array[String]
   param_types : Array[Type]
+  param_labels : Array[String?]
+  param_kinds : Array[String]
   return_type : Type
   error_effects : Array[Type]
   signature : String
@@ -465,6 +472,7 @@ pub(all) struct InterfaceTypeSummary {
   symbol_name : String
   kind : String
   type_params : Array[String]
+  derives : Array[String]
   visibility : @前端.Visibility
   fields : Array[InterfaceFieldSummary]
   variants : Array[InterfaceVariantSummary]
@@ -627,6 +635,7 @@ pub(all) struct StructInfo {
   fields : Array[FieldInfo]
   visibility : @前端.Visibility
   type_params : Array[String]
+  derives : Array[String]
   meta : @前端.NodeMeta
 }
 

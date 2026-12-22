@@ -16,6 +16,27 @@ pub fn parse_mbt(
       items.push(item)
     }
   }
+  let expanded : Array[@ast.TopItem] = []
+  for item in items {
+    expanded.push(item)
+    match item.kind {
+      @ast.TopItemKind::Struct(decl) => {
+        for generated in derive_items_for_decl(
+          decl.name, decl.type_params, decl.fields, [], decl.derives, decl.meta,
+        ) {
+          expanded.push(generated)
+        }
+      }
+      @ast.TopItemKind::Enum(decl) | @ast.TopItemKind::ErrorType(decl) => {
+        for generated in derive_items_for_decl(
+          decl.name, decl.type_params, [], decl.variants, decl.derives, decl.meta,
+        ) {
+          expanded.push(generated)
+        }
+      }
+      _ => ()
+    }
+  }
   let start : @pub.SourcePos = { line: 1, column: 1 }
   let end = source_end_position(source)
   let meta : @ast.NodeMeta = {
@@ -25,7 +46,7 @@ pub fn parse_mbt(
   }
   {
     name: None,
-    items: items,
+    items: expanded,
     meta: meta,
   }
 }

@@ -151,6 +151,7 @@ struct LowerCtx {
   mut current_ret : Ty
   mut current_errors : Array[Int]
   error_captures : Array[ErrorCapture]
+  mut current_function_name : String
   mut temp_id : Int
 }
 
@@ -180,7 +181,14 @@ fn lower_diag(file : String, line : Int, column : Int, message : String) -> @pub
 
 fn LowerCtx::report(self : LowerCtx, meta : @ast.NodeMeta, message : String) -> Unit {
   let file = if meta.file.length() > 0 { meta.file } else { self.source_file }
-  self.diagnostics.push(lower_diag(file, meta.span.start.line, meta.span.start.column, message))
+  let context = if self.current_function_name.length() > 0 {
+    "函数“" + self.current_function_name + "”："
+  } else {
+    ""
+  }
+  self.diagnostics.push(lower_diag(
+    file, meta.span.start.line, meta.span.start.column, context + message,
+  ))
 }
 
 fn LowerCtx::fresh(self : LowerCtx, prefix : String) -> String {

@@ -39,6 +39,8 @@ pub(all) struct InterfaceFunctionSummary {
   symbol_name : String
   type_params : Array[String]
   param_types : Array[Type]
+  param_labels : Array[String?]
+  param_kinds : Array[String]
   return_type : Type
   error_effects : Array[Type]
   signature : String
@@ -90,6 +92,7 @@ pub(all) struct InterfaceTypeSummary {
   symbol_name : String
   kind : String
   type_params : Array[String]
+  derives : Array[String]
   visibility : @ast.Visibility
   fields : Array[InterfaceFieldSummary]
   variants : Array[InterfaceVariantSummary]
@@ -104,6 +107,8 @@ pub(all) struct InterfaceMethodSummary {
   name : String
   type_params : Array[String]
   param_types : Array[Type]
+  param_labels : Array[String?]
+  param_kinds : Array[String]
   return_type : Type
   error_effects : Array[Type]
   signature : String
@@ -124,6 +129,8 @@ pub(all) struct InterfaceTraitSummary {
 /// 接口摘要中的特质实现或固有实现。
 pub(all) struct InterfaceImplSummary {
   trait_name : String?
+  trait_package : String?
+  type_params : Array[String]
   trait_arguments : Array[Type]
   for_type : Type
   methods : Array[InterfaceMethodSummary]

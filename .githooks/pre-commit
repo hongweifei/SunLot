@@ -23,7 +23,7 @@ if [ -n "$python_cmd" ]; then
     echo "错误：生成构建标识失败。" >&2
     status=1
   fi
-  if ! "$python_cmd" 工具/版本.py 校验; then
+  if ! "$python_cmd" 工具/版本.py 校验 --待提交; then
     status=1
   fi
 else

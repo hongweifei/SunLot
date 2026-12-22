@@ -194,7 +194,7 @@ def bump(part: str) -> None:
     set_version(f"{major}.{minor}.{patch}")
 
 
-def check() -> list[str]:
+def check(pending: bool = False) -> list[str]:
     problems: list[str] = []
     try:
         version = read_version()
@@ -243,13 +243,14 @@ def check() -> list[str]:
                 problems.append(
                     f"构建标识版本（{match.group('version')}）与 VERSION（{version}）不一致。"
                 )
-            committed = head_digest()
-            if committed is None:
+            expected = source_digest("index") if pending else head_digest()
+            if expected is None:
                 print("提示：仓库尚无提交，跳过源码摘要校验。")
-            elif match.group("digest") != committed:
+            elif match.group("digest") != expected:
+                label = "暂存内容" if pending else "HEAD"
                 problems.append(
-                    "构建标识的源码摘要与 HEAD 不一致："
-                    f"标识为 {match.group('digest')}，HEAD 为 {committed}；"
+                    f"构建标识的源码摘要与{label}不一致："
+                    f"标识为 {match.group('digest')}，{label}为 {expected}；"
                     "请执行 python 工具/版本.py 生成构建标识 并提交。"
                 )
     return problems
@@ -259,7 +260,10 @@ def main(argv: list[str]) -> int:
     parser = argparse.ArgumentParser(description="SunLot 版本工具")
     subparsers = parser.add_subparsers(dest="command", required=True)
 
-    subparsers.add_parser("校验", aliases=["check"], help="校验版本一致性与构建标识")
+    check_parser = subparsers.add_parser("校验", aliases=["check"], help="校验版本一致性与构建标识")
+    check_parser.add_argument(
+        "--待提交", "--pending", action="store_true", help="校验暂存内容的源码摘要（提交前使用）"
+    )
 
     stamp_parser = subparsers.add_parser("生成构建标识", aliases=["stamp"], help="按暂存内容重写构建标识")
     stamp_parser.add_argument("--发布", "--release", action="store_true", help="标记为发布构建")
@@ -280,7 +284,7 @@ def main(argv: list[str]) -> int:
     release = getattr(args, "发布", False)
     try:
         if command in ("校验", "check"):
-            problems = check()
+            problems = check(pending=getattr(args, "待提交", False))
             for problem in problems:
                 print("错误：" + problem, file=sys.stderr)
             if problems:

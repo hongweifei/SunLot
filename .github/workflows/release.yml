@@ -39,9 +39,9 @@ jobs:
             asset: sun-macos-aarch64
     steps:
       - name: 检出源码
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
       - name: 安装 Python
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@v6
         with:
           python-version: "3.12"
       - name: 安装 MoonBit
@@ -94,7 +94,7 @@ jobs:
           cp "$binary" "发行/${{ matrix.asset }}"
           "$binary" version
       - name: 上传产物
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: sun-${{ matrix.name }}
           path: 发行/
@@ -106,7 +106,7 @@ jobs:
     needs: build
     steps:
       - name: 检出源码
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
       - name: 校验标签与版本
         shell: bash
         run: |
@@ -118,7 +118,7 @@ jobs:
             exit 1
           fi
       - name: 下载产物
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           path: 发行
           merge-multiple: true

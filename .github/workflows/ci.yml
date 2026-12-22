@@ -32,9 +32,9 @@ jobs:
           - macos-latest
     steps:
       - name: 检出源码
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
       - name: 安装 Python
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@v6
         with:
           python-version: "3.12"
       - name: 安装 MoonBit
@@ -72,9 +72,9 @@ jobs:
     runs-on: windows-latest
     steps:
       - name: 检出源码
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
       - name: 安装 Python
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@v6
         with:
           python-version: "3.12"
       - name: 安装 MoonBit
@@ -88,4 +88,4 @@ jobs:
         run: moon update
       - name: 运行测试套件
         shell: bash
-        run: python 测试/run.py --套件 根检查 根测试 双语法 内建原语 优化 格式结构 驱动
+        run: python 测试/run.py --套件 根检查 根测试 双语法 内建原语 优化 格式结构

@@ -218,6 +218,8 @@ python 测试/run.py --套件 平台 --目标 windows-x86_64
 
 `测试/辅助/` 提供环境、进程、工程与断言辅助；`测试/集成/` 覆盖驱动、运行库、平台、优化流程、内建原语与交叉验证；`测试/单元/` 覆盖双语法、内建原语、优化与格式结构。`测试/脚本/验证.sh` 与 `测试/脚本/验证AArch64.sh` 是统一入口的薄包装，调用 `测试/run.py --套件 交叉验证`。
 
+持续集成在 Windows、Linux 与 macOS 主机上执行版本校验、`moon check`、`moon test` 与 `sun` 构建，并在 Windows 主机上运行不依赖 WSL/QEMU 的根检查、根测试与单元套件；完整 `--全部` 在具备 WSL/QEMU 的本机或专用主机执行。
+
 ## 版本与发布
 
 发布版本的权威来源是仓库根目录的 `VERSION` 文件。`moon.mod` 的 `version`、`src/公共/版本.mbt` 的 `COMPILER_VERSION`、`测试/moon.mod` 的模块版本与 `sunlot` 依赖版本由版本工具同步，`sun version` 输出的版本号同源：

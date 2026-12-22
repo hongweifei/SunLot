@@ -24,10 +24,14 @@ fn link_signature_ty(ty : @sem.Type) -> @ir.Ty {
     @sem.Type::Char => @ir.TChar
     @sem.Type::Text => @ir.TText
     @sem.Type::Bytes => @ir.TBytes
+    @sem.Type::Option(elem) =>
+      @ir.TErrorResult(link_signature_ty(elem), [])
+    @sem.Type::Result(ok, _) =>
+      @ir.TErrorResult(link_signature_ty(ok), [])
     @sem.Type::Array(_) | @sem.Type::FixedArray(_) | @sem.Type::ArrayView(_) |
     @sem.Type::ArrayViewMut(_) | @sem.Type::BytesView | @sem.Type::StringView |
     @sem.Type::Map(_, _) | @sem.Type::Tuple(_) | @sem.Type::Func(_) |
-    @sem.Type::Option(_) | @sem.Type::Result(_, _) | @sem.Type::Ref(_) |
+    @sem.Type::Ref(_) |
     @sem.Type::Struct(_) | @sem.Type::StructInst(_, _) | @sem.Type::Enum(_) |
     @sem.Type::EnumInst(_, _) | @sem.Type::TraitObject(_) |
     @sem.Type::TraitObjectInst(_, _) | @sem.Type::NamedError(_) |
@@ -51,6 +55,7 @@ pub fn link_signatures_from_summary(
       params.push(link_signature_ty(ty))
     }
     let kinds : Array[String] = []
+    let labels : Array[String?] = []
     if fn_summary.param_kinds.length() == fn_summary.param_types.length() {
       for kind in fn_summary.param_kinds {
         kinds.push(kind)
@@ -60,11 +65,26 @@ pub fn link_signatures_from_summary(
         kinds.push("positional")
       }
     }
+    if fn_summary.param_labels.length() == fn_summary.param_types.length() {
+      for label in fn_summary.param_labels {
+        labels.push(label)
+      }
+    } else {
+      for _ in fn_summary.param_types {
+        labels.push(None)
+      }
+    }
+    let defaults : Array[@lower.LinkedDefaultValue?] = []
+    for _ in fn_summary.param_types {
+      defaults.push(None)
+    }
     signatures[summary.package_path + "::" + fn_summary.name] = {
       params,
       ret: link_signature_ty(fn_summary.return_type),
       fallible: fn_summary.error_effects.length() > 0,
+      param_labels: labels,
       param_kinds: kinds,
+      param_defaults: defaults,
     }
   }
   signatures
@@ -142,7 +162,7 @@ pub fn prefix_ecosystem_module(
   }
   let functions : Array[@ir.Function] = []
   for func in module.functions {
-    let mut preserved = false
+    let mut preserved = @pub.text_starts_with(func.name, "__外部链接:")
     for name in runtime_function_names {
       if name == func.name {
         preserved = true
@@ -176,11 +196,13 @@ pub fn lower_ecosystem_source(
   runtime_declarations : Array[@ast.TopItem],
   target_params : @lower.TargetParams,
   runtime_function_names : Array[String],
+  linked_signatures : Map[String, @lower.LinkedFunctionSignature],
 ) -> Result[@ir.Module, Array[@pub.Diagnostic]] {
-  let lowered = match lower_semantic_with_runtime(
+  let lowered = match lower_semantic_with_runtime_links(
     item.semantic,
     runtime_declarations,
     target_params,
+    linked_signatures,
   ) {
     Ok(value) => value
     Err(diagnostics) => return Err(diagnostics)
@@ -188,4 +210,57 @@ pub fn lower_ecosystem_source(
   let entry_name = "__生态包入口_" + @driver.safe_file_stem(item.spec.package_name)
   let detached = detach_module_entry(lowered, entry_name)
   Ok(prefix_ecosystem_module(detached, item.spec.package_name, runtime_function_names))
+}
+
+///|
+/// 把默认参数的字面量初值转换为链接默认值；非字面量保持为空。
+fn link_default_literal(expr : @ast.Expr) -> @lower.LinkedDefaultValue? {
+  match expr.kind {
+    @ast.ExprKind::Literal(@ast.Literal::Unit) => Some(@lower.LinkedDefaultValue::Unit)
+    @ast.ExprKind::Literal(@ast.Literal::Bool(value)) => Some(@lower.LinkedDefaultValue::Bool(value))
+    @ast.ExprKind::Literal(@ast.Literal::Int(value)) =>
+      Some(@lower.LinkedDefaultValue::Int(value.to_int64()))
+    @ast.ExprKind::Literal(@ast.Literal::Int64(value)) =>
+      Some(@lower.LinkedDefaultValue::Int(value))
+    @ast.ExprKind::Literal(@ast.Literal::Float(value)) =>
+      Some(@lower.LinkedDefaultValue::Float(value))
+    @ast.ExprKind::Literal(@ast.Literal::String(value)) =>
+      Some(@lower.LinkedDefaultValue::Text(value))
+    _ => None
+  }
+}
+
+///|
+/// 由接口摘要与源码声明构造链接签名，补入字面量默认参数值。
+pub fn link_signatures_from_analyzed(
+  item : AnalyzedPackage,
+) -> Map[String, @lower.LinkedFunctionSignature] {
+  let signatures = link_signatures_from_summary(item.semantic.interface_summary)
+  for top_item in item.package_node.items {
+    match top_item.kind {
+      @ast.TopItemKind::Function(decl) => {
+        let key = item.spec.package_name + "::" + decl.name
+        match signatures.get(key) {
+          Some(signature) => {
+            let defaults : Array[@lower.LinkedDefaultValue?] = []
+            for param in decl.params {
+              let value = if param.kind == @ast.ParamKind::Default {
+                match param.default_value {
+                  Some(expr) => link_default_literal(expr)
+                  None => None
+                }
+              } else {
+                None
+              }
+              defaults.push(value)
+            }
+            signatures[key] = { ..signature, param_defaults: defaults }
+          }
+          None => ()
+        }
+      }
+      _ => ()
+    }
+  }
+  signatures
 }

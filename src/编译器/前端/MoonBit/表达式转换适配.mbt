@@ -675,8 +675,32 @@ fn mb_expr(
       unsupported_node(file, source, loc, "证明断言表达式")
     @mb_ast.Expr::ProofLet(loc~, ..) =>
       unsupported_node(file, source, loc, "证明绑定表达式")
-    @mb_ast.Expr::TemplateWriting(loc~, ..) =>
-      unsupported_node(file, source, loc, "模板写入表达式")
+    @mb_ast.Expr::TemplateWriting(expr~, template~, is_conditional~, loc~) => {
+      if is_conditional {
+        unsupported_node(file, source, loc, "条件模板写入表达式")
+      }
+      let meta = mb_meta(file, source, loc)
+      let receiver = mb_expr(file, source, expr)
+      let member : @ast.Expr = {
+        kind: @ast.ExprKind::Member({
+          object: receiver,
+          member_name: "write_string",
+          meta,
+        }),
+        meta,
+      }
+      {
+        kind: @ast.ExprKind::Call({
+          callee: member,
+          args: [mb_expr(file, source, template)],
+          arg_labels: [None],
+          style: @ast.CallStyle::Method,
+          type_args: [],
+          meta,
+        }),
+        meta,
+      }
+    }
     @mb_ast.Expr::StaticAssert(..) =>
       unsupported_node(file, source, @mb_ast.no_location, "静态断言表达式")
   }

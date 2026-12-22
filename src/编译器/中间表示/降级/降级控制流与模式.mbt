@@ -97,6 +97,26 @@ fn LowerCtx::lower_match_expr(
       @ir.TUnit
     }
   }
+  if ty_equal(result_ty, @ir.TUnit) {
+    let merge = b.add_block(b.fresh_label("匹配合"))
+    for arm in match_expr.arms {
+      let (cond, binds) = self.lower_pattern_test(b, scrut, scrut_ty, arm.pattern, meta)
+      let arm_block = b.add_block(b.fresh_label("匹配臂"))
+      let next_block = b.add_block(b.fresh_label("匹配下"))
+      b.emit(instr_cond_jump(cond, arm_block, [], next_block, []))
+      b.set_block(arm_block)
+      let arm_env = env.copy()
+      self.bind_pattern_values(b, arm_env, binds)
+      let _ = self.lower_expr(b, arm_env, arm.body, Some(@ir.TUnit))
+      if !b.current_terminated() {
+        b.emit(instr_jump(merge, []))
+      }
+      b.set_block(next_block)
+    }
+    if !b.current_terminated() { b.emit(instr_jump(merge, [])) }
+    b.set_block(merge)
+    return (-1, @ir.TUnit)
+  }
   let slot = b.add_slot(self.fresh("匹配值"), result_ty, true, false)
   let init = lower_default_value(self, b, result_ty, meta)
   b.emit(instr_slot_write(slot, init))
@@ -272,7 +292,7 @@ fn LowerCtx::lower_pattern_test(
       }
       match value_ty {
         @ir.TErrorResult(ok_ty, _) =>
-          if name == "Success" || name == "成功" || name == "Some" || name == "有值" {
+          if name == "Ok" || name == "Success" || name == "成功" || name == "Some" || name == "有值" {
             let has_error = self.lower_error_flag(b, value, pat.meta)
             let cond = b.new_value(@ir.TBool)
             b.emit(instr_unary(@ir.BoolNot, cond, has_error))
@@ -287,7 +307,7 @@ fn LowerCtx::lower_pattern_test(
               return (combined, binds)
             }
             return (cond, binds)
-          } else if name == "Failure" || name == "错误" || name == "None" || name == "无值" {
+          } else if name == "Err" || name == "Failure" || name == "错误" || name == "None" || name == "无值" {
             let cond = self.lower_error_flag(b, value, pat.meta)
             if args.length() > 0 {
               let err_val = b.new_value(@ir.TError(None))

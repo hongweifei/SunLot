@@ -748,13 +748,15 @@ fn LowerCtx::lower_expr(
       let (v, ty) = self.lower_try_body(b, env, try_expr.body, meta, [], 0)
       match ty {
         @ir.TErrorResult(ok_ty, _) => {
+          let merge = b.add_block(b.fresh_label("尝试合"))
+          let slot = b.add_slot(self.fresh("尝试值"), ok_ty, true, false)
           let ok_block = b.add_block(b.fresh_label("尝试正常"))
           let err_block = b.add_block(b.fresh_label("尝试错误"))
           b.emit(instr_branch_error(v, ok_block, err_block))
           b.set_block(ok_block)
           let ok_val = b.new_value(ok_ty)
           b.emit(instr_unwrap_normal(ok_val, v))
-          let merge = b.add_block(b.fresh_label("尝试合"))
+          b.emit(instr_slot_write(slot, ok_val))
           b.emit(instr_jump(merge, []))
           b.set_block(err_block)
           let err_val = b.new_value(@ir.TError(None))
@@ -769,16 +771,14 @@ fn LowerCtx::lower_expr(
             self.bind_pattern_values(b, arm_env, binds)
             let (cv, _) = self.lower_expr(b, arm_env, arm.body, Some(ok_ty))
             let coerced = lower_coerce(self, b, cv, b.value_ty(cv), ok_ty, meta)
-            let slot = b.add_slot(self.fresh("捕获值"), ok_ty, true, false)
             b.emit(instr_slot_write(slot, coerced))
             b.emit(instr_jump(merge, []))
             b.set_block(next_block)
-            let _ = slot
           }
           self.emit_error_escape(b, err_val, meta)
           b.set_block(merge)
           let result = b.new_value(ok_ty)
-          b.emit(instr_slot_read(result, b.func.slots.length() - 1))
+          b.emit(instr_slot_read(result, slot))
           (result, ok_ty)
         }
         _ => {

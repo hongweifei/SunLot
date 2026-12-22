@@ -6,6 +6,14 @@ fn mb_collect_expr(
   stmts : Array[@ast.Stmt],
   allow_tail : Bool,
 ) -> @ast.Expr? raise @pub.CompileError {
+  if allow_tail {
+    match expr {
+      @mb_ast.Expr::Match(..) |
+      @mb_ast.Expr::If(..) =>
+        return Some(mb_expr(file, source, expr))
+      _ => ()
+    }
+  }
   match expr {
     @mb_ast.Expr::Let(pattern~, expr~, body~, loc~) => {
       let meta = mb_meta(file, source, loc)

@@ -34,11 +34,13 @@ pub fn interface_text_from_output(@语义.SemanticOutput) -> String
 
 pub fn interface_text_from_source(String, String, String) -> Result[String, Array[@公共.Diagnostic]]
 
+pub fn link_signatures_from_analyzed(AnalyzedPackage) -> Map[String, @降级.LinkedFunctionSignature]
+
 pub fn link_signatures_from_summary(@语义.InterfaceSummary) -> Map[String, @降级.LinkedFunctionSignature]
 
 pub fn load_import_modules(String, @工程.PackageSpec, Map[String, @接口摘要.LoadedModuleBinding]) -> Result[Array[@前端.ModuleNode], Array[@公共.Diagnostic]]
 
-pub fn lower_ecosystem_source(AnalyzedPackage, Array[@前端.TopItem], @降级.TargetParams, Array[String]) -> Result[@中间表示.Module, Array[@公共.Diagnostic]]
+pub fn lower_ecosystem_source(AnalyzedPackage, Array[@前端.TopItem], @降级.TargetParams, Array[String], Map[String, @降级.LinkedFunctionSignature]) -> Result[@中间表示.Module, Array[@公共.Diagnostic]]
 
 pub fn lower_semantic_with_runtime(@语义.SemanticOutput, Array[@前端.TopItem], @降级.TargetParams) -> Result[@中间表示.Module, Array[@公共.Diagnostic]]
 

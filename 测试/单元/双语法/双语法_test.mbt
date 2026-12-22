@@ -98,15 +98,109 @@ fn ds_strip_surface(text : String) -> String {
 }
 
 ///|
+/// 把尾部的条件或匹配语句规范为表达式尾，使两种语法的值尾结构一致。
+fn ds_normalize_value_tail(block : @ast.Block) -> @ast.Block {
+  if block.tail is Some(_) || block.stmts.length() == 0 {
+    return block
+  }
+  let last = block.stmts[block.stmts.length() - 1]
+  let tail : @ast.Expr? = match last.kind {
+    @ast.StmtKind::If(if_stmt) =>
+      Some(@ast.expr(
+        @ast.ExprKind::IfExpr({
+          condition: if_stmt.condition,
+          then_block: if_stmt.then_block,
+          else_block: if_stmt.else_block,
+          meta: if_stmt.meta,
+        }),
+        if_stmt.meta,
+      ))
+    @ast.StmtKind::Match(match_stmt) => {
+      let arms : Array[@ast.MatchArm] = []
+      for arm in match_stmt.arms {
+        arms.push({
+          pattern: arm.pattern,
+          guard_expr: arm.guard_expr,
+          body: @ast.expr(@ast.ExprKind::BlockExpr(arm.body), arm.body.meta),
+          meta: arm.meta,
+        })
+      }
+      Some(@ast.expr(
+        @ast.ExprKind::MatchExpr({
+          scrutinee: match_stmt.scrutinee,
+          arms,
+          meta: match_stmt.meta,
+        }),
+        match_stmt.meta,
+      ))
+    }
+    _ => None
+  }
+  match tail {
+    Some(value) => {
+      let stmts : Array[@ast.Stmt] = []
+      for index in 0..<(block.stmts.length() - 1) {
+        stmts.push(block.stmts[index])
+      }
+      { ..block, stmts, tail: Some(value) }
+    }
+    None => block
+  }
+}
+
+///|
+/// 把尾部条件或匹配语句转换为表达式语句。
+fn ds_tail_statement_as_expr_stmt(stmt : @ast.Stmt) -> @ast.Stmt {
+  let tail : @ast.Expr? = match stmt.kind {
+    @ast.StmtKind::If(if_stmt) =>
+      Some(@ast.expr(
+        @ast.ExprKind::IfExpr({
+          condition: if_stmt.condition,
+          then_block: if_stmt.then_block,
+          else_block: if_stmt.else_block,
+          meta: if_stmt.meta,
+        }),
+        if_stmt.meta,
+      ))
+    @ast.StmtKind::Match(match_stmt) => {
+      let arms : Array[@ast.MatchArm] = []
+      for arm in match_stmt.arms {
+        arms.push({
+          pattern: arm.pattern,
+          guard_expr: arm.guard_expr,
+          body: @ast.expr(@ast.ExprKind::BlockExpr(arm.body), arm.body.meta),
+          meta: arm.meta,
+        })
+      }
+      Some(@ast.expr(
+        @ast.ExprKind::MatchExpr({
+          scrutinee: match_stmt.scrutinee,
+          arms,
+          meta: match_stmt.meta,
+        }),
+        match_stmt.meta,
+      ))
+    }
+    _ => None
+  }
+  match tail {
+    Some(expr_value) =>
+      @ast.stmt(@ast.StmtKind::ExprStmt(expr_value), stmt.meta)
+    None => stmt
+  }
+}
+
+///|
 /// 将根包规范为程序级结构：SunLot 顶层声明/语句与 MoonBit 主函数体置于同一层次。
 fn ds_canonical_package(pkg : @ast.PackageNode) -> @ast.PackageNode {
   let meta = ds_dummy_meta()
   let items : Array[@ast.TopItem] = []
-  for item in pkg.items {
+  for item_index, item in pkg.items {
     match item.kind {
       @ast.TopItemKind::Function(decl) if decl.kind == @ast.FunctionKind::Main =>
         match decl.body {
-          Some(body) => {
+          Some(raw_body) => {
+            let body = ds_normalize_value_tail(raw_body)
             for stmt in body.stmts {
               items.push(@ast.TopItem::{
                 kind: @ast.TopItemKind::Statement(stmt),
@@ -150,14 +244,26 @@ fn ds_canonical_package(pkg : @ast.PackageNode) -> @ast.PackageNode {
         })
       @ast.TopItemKind::Function(decl) =>
         items.push(@ast.TopItem::{
-          kind: @ast.TopItemKind::Function(decl),
+          kind: @ast.TopItemKind::Function({
+            ..decl,
+            body: match decl.body {
+              Some(body) => Some(ds_normalize_value_tail(body))
+              None => None
+            },
+          }),
           meta,
         })
-      @ast.TopItemKind::Statement(stmt) =>
+      @ast.TopItemKind::Statement(stmt) => {
+        let normalized = if item_index + 1 == pkg.items.length() {
+          ds_tail_statement_as_expr_stmt(stmt)
+        } else {
+          stmt
+        }
         items.push(@ast.TopItem::{
-          kind: @ast.TopItemKind::Statement(stmt),
+          kind: @ast.TopItemKind::Statement(normalized),
           meta,
         })
+      }
       @ast.TopItemKind::Struct(decl) =>
         items.push(@ast.TopItem::{
           kind: @ast.TopItemKind::Struct(decl),

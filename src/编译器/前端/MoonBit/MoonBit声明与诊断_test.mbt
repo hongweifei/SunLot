@@ -174,16 +174,22 @@ test "空花括号在块上下文为空块，在表达式上下文保留空映�
       match decl.body {
         Some(body) => {
           let mut saw_empty_arm = false
-          for stmt in body.stmts {
-            match stmt.kind {
-              @ast.StmtKind::Match(match_stmt) =>
-                for arm in match_stmt.arms {
-                  if arm.body.stmts.length() == 0 && arm.body.tail is None {
-                    saw_empty_arm = true
+          match body.tail {
+            Some(tail) =>
+              match tail.kind {
+                @ast.ExprKind::MatchExpr(match_expr) =>
+                  for arm in match_expr.arms {
+                    match arm.body.kind {
+                      @ast.ExprKind::BlockExpr(block) =>
+                        if block.stmts.length() == 0 && block.tail is None {
+                          saw_empty_arm = true
+                        }
+                      _ => ()
+                    }
                   }
-                }
-              _ => ()
-            }
+                _ => ()
+              }
+            None => ()
           }
           assert_eq(saw_empty_arm, true)
         }

@@ -423,6 +423,67 @@ fn LowerCtx::lower_runtime_call_checked(
 
 ///|
 /// 为已编译源码包的函数创建链接桩并返回调用结果。
+///|
+/// 按标签查找链接函数参数下标。
+fn linked_param_index_by_label(
+  labels : Array[String?],
+  name : String,
+) -> Int {
+  for index, label in labels {
+    match label {
+      Some(found) => if found == name {
+        return index
+      }
+      None => ()
+    }
+  }
+  -1
+}
+
+///|
+/// 为省略的默认参数生成字面量值。
+fn LowerCtx::lower_linked_default(
+  self : LowerCtx,
+  b : FuncBuilder,
+  value : LinkedDefaultValue,
+  ty : Ty,
+  meta : @ast.NodeMeta,
+) -> Int {
+  match value {
+    LinkedDefaultValue::Unit => -1
+    LinkedDefaultValue::Bool(flag) => {
+      let result = b.new_value(@ir.TBool)
+      b.emit(instr_const_bool(result, flag))
+      result
+    }
+    LinkedDefaultValue::Int(number) => {
+      let result = b.new_value(ty)
+      b.emit(instr_const_int(result, number))
+      result
+    }
+    LinkedDefaultValue::Float(number) => {
+      let result = b.new_value(ty)
+      b.emit(instr_const_float(result, number))
+      result
+    }
+    LinkedDefaultValue::Text(text) => {
+      let index = self.module.add_constant(@ir.CText(text))
+      let result = b.new_value(@ir.TText)
+      b.emit(instr_const_text(result, index))
+      result
+    }
+  }
+}
+
+///|
+/// 取可选参数的内部类型。
+fn linked_optional_inner(ty : Ty) -> Ty {
+  match ty {
+    @ir.TErrorResult(inner, _) => inner
+    _ => ty
+  }
+}
+
 fn LowerCtx::lower_linked_call(
   self : LowerCtx,
   b : FuncBuilder,
@@ -432,39 +493,142 @@ fn LowerCtx::lower_linked_call(
   call : @ast.CallExpr,
   meta : @ast.NodeMeta,
 ) -> (Int, Ty) {
-  let fallback_ty = decl.ret
-  if decl.fallible {
-    self.report(meta, "源码链接暂不支持带错误效应的包函数“" + key + "”。")
-    return (lower_default_value(self, b, fallback_ty, meta), fallback_ty)
+  let base_ret = match self.checked_type_of(meta) {
+    Some(found) => found
+    None => decl.ret
   }
-  for kind in decl.param_kinds {
-    if kind != "positional" {
+  let stub_ret = if decl.fallible {
+    @ir.TErrorResult(base_ret, [])
+  } else {
+    base_ret
+  }
+  let fallback_ty = stub_ret
+  let values_by_param : Array[Int] = []
+  let tys_by_param : Array[Ty] = []
+  let provided : Array[Bool] = []
+  for _ in decl.params {
+    values_by_param.push(-1)
+    tys_by_param.push(@ir.TRawPtr)
+    provided.push(false)
+  }
+  let mut positional = 0
+  for arg_index, arg in call.args {
+    let label = if arg_index < call.arg_labels.length() {
+      call.arg_labels[arg_index]
+    } else {
+      None
+    }
+    let param_index = match label {
+      Some(name) => linked_param_index_by_label(decl.param_labels, name)
+      None => {
+        let mut found = -1
+        let mut index = positional
+        while index < decl.params.length() {
+          if !provided[index] {
+            found = index
+            positional = index + 1
+            break
+          }
+          index = index + 1
+        }
+        found
+      }
+    }
+    if param_index < 0 {
+      let label_text : String = match label {
+        Some(name) => name
+        None => "位置"
+      }
       self.report(
         meta,
-        "源码链接暂不支持标签、可选或默认参数（函数“" + key + "”）。",
+        "源码链接调用“" + key + "”没有与标签“" + label_text + "”匹配的参数。",
+      )
+      return (lower_default_value(self, b, fallback_ty, meta), fallback_ty)
+    }
+    let kind = if param_index < decl.param_kinds.length() {
+      decl.param_kinds[param_index]
+    } else {
+      "positional"
+    }
+    let param_ty = decl.params[param_index]
+    let expected_ty = if kind == "optional" {
+      linked_optional_inner(param_ty)
+    } else {
+      param_ty
+    }
+    let (value, value_ty) = self.lower_expr(b, env, arg, Some(expected_ty))
+    let coerced = lower_coerce(self, b, value, value_ty, expected_ty, meta)
+    if kind == "optional" {
+      let wrapped = self.lower_option_some(b, coerced, param_ty, meta)
+      values_by_param[param_index] = wrapped
+      tys_by_param[param_index] = param_ty
+    } else {
+      values_by_param[param_index] = coerced
+      tys_by_param[param_index] = param_ty
+    }
+    provided[param_index] = true
+  }
+  for index in 0..<decl.params.length() {
+    if provided[index] {
+      continue
+    }
+    let kind = if index < decl.param_kinds.length() {
+      decl.param_kinds[index]
+    } else {
+      "positional"
+    }
+    let param_ty = decl.params[index]
+    if kind == "optional" {
+      let none = self.lower_option_none(b, param_ty, meta)
+      values_by_param[index] = none
+      tys_by_param[index] = param_ty
+    } else if kind == "default" {
+      let default_value = if index < decl.param_defaults.length() {
+        decl.param_defaults[index]
+      } else {
+        None
+      }
+      match default_value {
+        Some(value) => {
+          let lowered = self.lower_linked_default(b, value, param_ty, meta)
+          values_by_param[index] = lowered
+          tys_by_param[index] = param_ty
+        }
+        None => {
+          self.report(
+            meta,
+            "源码链接调用“" + key + "”省略的默认参数不是字面量，当前只支持字面量默认值。",
+          )
+          return (lower_default_value(self, b, fallback_ty, meta), fallback_ty)
+        }
+      }
+    } else {
+      self.report(
+        meta,
+        "源码链接调用“" + key + "”缺少第 " + (index + 1).to_string() + " 个实参。",
       )
       return (lower_default_value(self, b, fallback_ty, meta), fallback_ty)
     }
   }
-  if call.args.length() != decl.params.length() {
-    self.report(
-      meta,
-      "源码链接调用“" + key + "”需要 " + decl.params.length().to_string() +
-      " 个实参，实际为 " + call.args.length().to_string() + " 个。",
-    )
-    return (lower_default_value(self, b, fallback_ty, meta), fallback_ty)
-  }
   let sig = match self.linked_stubs.get(key) {
-    Some(found) => found
+    Some(found) => {
+      if !ty_equal(found.ret, stub_ret) {
+        self.report(
+          meta,
+          "链接函数“" + key + "”在不同调用点的返回类型不一致，需要单态化。",
+        )
+      }
+      found
+    }
     None => {
       let name = 链接桩名称(key)
       let stub_builder = new_func_builder(name, "sunlot_" + name, @ir.CInternal)
-      stub_builder.set_return_type(decl.ret)
+      stub_builder.set_return_type(stub_ret)
       for index, ty in decl.params {
         ignore(stub_builder.add_param("参数" + index.to_string(), ty))
       }
-      let default_value = lower_default_value(self, stub_builder, decl.ret, meta)
-      if ty_equal(decl.ret, @ir.TUnit) {
+      let default_value = lower_default_value(self, stub_builder, stub_ret, meta)
+      if ty_equal(stub_ret, @ir.TUnit) {
         stub_builder.emit(instr_return_unit())
       } else {
         stub_builder.emit(instr_return(default_value))
@@ -474,8 +638,8 @@ fn LowerCtx::lower_linked_call(
         name,
         index,
         params: decl.params,
-        ret: decl.ret,
-        fallible: false,
+        ret: stub_ret,
+        fallible: decl.fallible,
         errors: [],
         is_external: false,
         external_index: -1,
@@ -487,10 +651,12 @@ fn LowerCtx::lower_linked_call(
     }
   }
   let values : Array[Int] = []
-  for index, arg in call.args {
-    let (value, value_ty) = self.lower_expr(b, env, arg, Some(sig.params[index]))
+  for index in 0..<decl.params.length() {
     values.push(
-      lower_coerce(self, b, value, value_ty, sig.params[index], meta),
+      lower_coerce(
+        self, b, values_by_param[index], tys_by_param[index],
+        sig.params[index], meta,
+      ),
     )
   }
   let result = if ty_equal(sig.ret, @ir.TUnit) {
@@ -498,7 +664,11 @@ fn LowerCtx::lower_linked_call(
   } else {
     b.new_value(sig.ret)
   }
-  b.emit(instr_call(sig.index, values, result))
+  if decl.fallible {
+    b.emit(instr_call_fallible(sig.index, values, result))
+  } else {
+    b.emit(instr_call(sig.index, values, result))
+  }
   (result, sig.ret)
 }
 

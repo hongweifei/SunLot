@@ -376,6 +376,49 @@ pub fn 链接桩名称(key : String) -> String {
 }
 
 ///|
+/// 判断类型是否为泛型占位错误结果。
+fn is_generic_error_result(ty : Ty) -> Bool {
+  match ty {
+    @ir.TErrorResult(@ir.TRawPtr, errors) => errors.length() == 0
+    _ => false
+  }
+}
+
+///|
+/// 把函数内的泛型占位错误结果替换为调用点确定的错误结果类型。
+fn specialize_error_result_function(
+  func : @ir.Function,
+  target_ty : Ty,
+) -> @ir.Function {
+  let remap = fn(ty : Ty) -> Ty {
+    if is_generic_error_result(ty) {
+      target_ty
+    } else {
+      ty
+    }
+  }
+  let params : Array[@ir.Param] = []
+  for param in func.params {
+    params.push({ ..param, ty: remap(param.ty) })
+  }
+  let slots : Array[@ir.Slot] = []
+  for slot in func.slots {
+    slots.push({ ..slot, ty: remap(slot.ty), root: @ir.is_managed(remap(slot.ty)) })
+  }
+  let values : Array[Ty] = []
+  for ty in func.values {
+    values.push(remap(ty))
+  }
+  {
+    ..func,
+    params,
+    slots,
+    values,
+    ret_ty: target_ty,
+  }
+}
+
+///|
 /// 把链接桩改写为对已编译源码包函数的真实调用。
 fn link_external_stub(
   module : Module,
@@ -394,7 +437,25 @@ fn link_external_stub(
       lower_diag("<链接>", 1, 1, "外部函数「" + key + "」没有对应的源码编译实现。"),
     )
   }
-  let actual = module.functions[actual_index]
+  let mut actual = module.functions[actual_index]
+  let target_is_result = match stub.ret_ty {
+    @ir.TErrorResult(_, _) => true
+    _ => false
+  }
+  if target_is_result && is_generic_error_result(actual.ret_ty) {
+    actual = specialize_error_result_function(actual, stub.ret_ty)
+    module.functions[actual_index] = actual
+  }
+  if !ty_equal(actual.ret_ty, stub.ret_ty) {
+    return Err(
+      lower_diag(
+        "<链接>",
+        1,
+        1,
+        "外部函数「" + key + "」的返回类型与调用点不一致，需要单态化。",
+      ),
+    )
+  }
   let values : Array[Ty] = []
   let instrs : Array[@ir.Instr] = []
   let args : Array[Int] = []
@@ -408,10 +469,18 @@ fn link_external_stub(
     -1
   } else {
     let value = values.length()
-    values.push(stub.ret_ty)
+    values.push(actual.ret_ty)
     value
   }
-  instrs.push(@ir.instr_call(actual_index, args, result))
+  let is_fallible = match stub.ret_ty {
+    @ir.TErrorResult(_, _) => true
+    _ => false
+  }
+  if is_fallible {
+    instrs.push(@ir.instr_call_fallible(actual_index, args, result))
+  } else {
+    instrs.push(@ir.instr_call(actual_index, args, result))
+  }
   if ty_equal(stub.ret_ty, @ir.TUnit) {
     instrs.push(@ir.instr_return_unit())
   } else {
@@ -428,6 +497,45 @@ fn link_external_stub(
   }
   module.functions[stub_index] = linked
   Ok(())
+}
+
+///|
+/// 取链接桩键中的包路径。
+fn link_key_package(key : String) -> String {
+  let chars = key.to_array()
+  let mut split_index = -1
+  for index, ch in chars {
+    if ch == ':' && split_index < 0 {
+      split_index = index
+    }
+  }
+  if split_index <= 0 {
+    key
+  } else {
+    String::from_array(chars[0:split_index])
+  }
+}
+
+///|
+/// 列出缺少实现且仍需源码编译的包路径。
+pub fn 缺失链接包(module : Module) -> Array[String] {
+  let packages : Array[String] = []
+  let seen : Map[String, Bool] = Map([])
+  let prefix = "__外部链接:"
+  for func in module.functions {
+    if @pub.text_starts_with(func.name, prefix) {
+      let chars = func.name.to_array()
+      let key = String::from_array(chars[prefix.length():chars.length()])
+      if module.find_function(key) < 0 {
+        let package_path = link_key_package(key)
+        if seen.get(package_path) is None {
+          seen[package_path] = true
+          packages.push(package_path)
+        }
+      }
+    }
+  }
+  packages
 }
 
 ///|

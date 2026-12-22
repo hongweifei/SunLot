@@ -180,6 +180,59 @@ fn ecosystem_source_imports(
 }
 
 ///|
+/// 装载源码包依赖的接口签名，供跨包调用生成链接桩。
+fn load_dependency_signatures(
+  project_root : String,
+  source : @proj.EcosystemSourcePackage,
+  link_signatures : Map[String, @lower.LinkedFunctionSignature],
+  loaded : Map[String, Bool],
+) -> Unit {
+  for dependency in source.dependencies {
+    if @lower.生态包使用运行库映射(dependency) || loaded.get(dependency) is Some(_) {
+      continue
+    }
+    loaded[dependency] = true
+    match @proj.load_ecosystem_binding(dependency, Some(project_root)) {
+      Ok(binding) => {
+        let signatures = @pipe.link_signatures_from_summary(
+          binding.interface_summary,
+        )
+        for key in signatures.keys() {
+          if signatures.get(key) is Some(value) {
+            link_signatures[key] = value
+          }
+        }
+      }
+      Err(_) => ()
+    }
+  }
+}
+
+///|
+/// 把源码包路径加入待编译队列，已入队或已编译的路径跳过。
+fn enqueue_source(
+  root : String,
+  path : String,
+  queued : Map[String, Bool],
+  compiled : Map[String, Bool],
+  queue : Array[String],
+) -> Unit {
+  if queued.get(path) is Some(_) || compiled.get(path) is Some(_) {
+    return
+  }
+  if @lower.生态包使用运行库映射(path) {
+    return
+  }
+  match @proj.ecosystem_source_package(path, Some(root)) {
+    Ok(_) => {
+      queued[path] = true
+      queue.push(path)
+    }
+    Err(_) => ()
+  }
+}
+
+///|
 /// 运行库函数名集合，用于生态包模块合并时保留运行库声明。
 fn runtime_function_names(
   declarations : Array[@ast.TopItem],
@@ -236,20 +289,34 @@ fn compile_project(
   let mut merged = runtime_module
   let preserved_names = runtime_function_names(runtime_declarations)
   let link_signatures : Map[String, @lower.LinkedFunctionSignature] = Map([])
+  let source_queue : Array[String] = []
+  let queued : Map[String, Bool] = Map([])
+  let compiled_sources : Map[String, Bool] = Map([])
+  let loaded_signatures : Map[String, Bool] = Map([])
   for path in ecosystem_source_imports(project, analyzed) {
+    enqueue_source(project.root, path, queued, compiled_sources, source_queue)
+  }
+  let mut source_index = 0
+  while source_index < source_queue.length() {
+    let path = source_queue[source_index]
+    source_index = source_index + 1
+    if compiled_sources.get(path) is Some(_) {
+      continue
+    }
     let source = match @proj.ecosystem_source_package(path, Some(project.root)) {
       Ok(value) => value
       Err(diagnostics) => return Err(diagnostics)
     }
+    load_dependency_signatures(
+      project.root, source, link_signatures, loaded_signatures,
+    )
     let source_item = match @pipe.analyze_ecosystem_source(
       project.root, source, Map([]),
     ) {
       Ok(value) => value
       Err(diagnostics) => return Err(diagnostics)
     }
-    let signatures = @pipe.link_signatures_from_summary(
-      source_item.semantic.interface_summary,
-    )
+    let signatures = @pipe.link_signatures_from_analyzed(source_item)
     for key in signatures.keys() {
       if signatures.get(key) is Some(value) {
         link_signatures[key] = value
@@ -260,11 +327,18 @@ fn compile_project(
       runtime_declarations,
       target_params,
       preserved_names,
+      link_signatures,
     ) {
       Ok(value) => value
       Err(diagnostics) => return Err(diagnostics)
     }
     merged = @ir.合并模块(merged, source_ir)
+    compiled_sources[path] = true
+    for dependency in @lower.缺失链接包(merged) {
+      enqueue_source(
+        project.root, dependency, queued, compiled_sources, source_queue,
+      )
+    }
   }
   for item in analyzed {
     if item.spec.package_name == main_package {

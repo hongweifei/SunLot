@@ -209,10 +209,26 @@ fn mb_impl_items(
       }
       let decl = mb_function_from_top(file, source, fun_decl, decl_body, loc)
       let meta = decl.meta
-      items.push({
-        kind: @ast.TopItemKind::Function(decl),
-        meta: meta,
-      })
+      match fun_decl.type_name {
+        Some(type_name) => {
+          let impl_decl : @ast.ImplDecl = {
+            type_params: [],
+            trait_type: None,
+            for_type: mb_type_name_expr(file, source, type_name),
+            methods: [decl],
+            meta: meta,
+          }
+          items.push({
+            kind: @ast.TopItemKind::Impl(impl_decl),
+            meta: meta,
+          })
+        }
+        None =>
+          items.push({
+            kind: @ast.TopItemKind::Function(decl),
+            meta: meta,
+          })
+      }
     }
     @mb_ast.Impl::TopLetDef(binder~, ty~, expr~, vis~, is_constant~, loc~, ..) => {
       let meta = mb_meta(file, source, loc)
@@ -364,8 +380,11 @@ fn mb_impl_items(
     }
     @mb_ast.Impl::TopUsing(loc~, ..) =>
       unsupported_node(file, source, loc, "using 声明")
-    @mb_ast.Impl::TopExtend(loc~, ..) =>
-      unsupported_node(file, source, loc, "extend 声明")
+    @mb_ast.Impl::TopExtend(loc~, ..) => {
+      let _ = loc
+      let _ = source
+      let _ = file
+    }
     @mb_ast.Impl::TopView(loc~, ..) =>
       unsupported_node(file, source, loc, "视图声明")
   }

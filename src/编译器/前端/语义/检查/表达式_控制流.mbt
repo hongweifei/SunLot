@@ -367,7 +367,7 @@ fn Checker::check_try_expr(
     Some(exp) => self.subst.apply(exp)
     None => match no_error_info {
       Some(info) => self.subst.apply(info.ty)
-      None => Unit
+      None => self.subst.apply(body_info.ty)
     }
   }
   let mut effects : Array[ErrorEffect] = []

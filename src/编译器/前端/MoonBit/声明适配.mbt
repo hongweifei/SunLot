@@ -80,9 +80,6 @@ fn mb_function_from_top(
   decl_body : @mb_ast.DeclBody,
   loc : @mb_basic.Location,
 ) -> @ast.FunctionDecl raise @pub.CompileError {
-  if fun_decl.type_name is Some(_) {
-    unsupported_node(file, source, fun_decl.loc, "带类型名的关联函数定义")
-  }
   let name = fun_decl.name.name
   let base_kind = if name == "main" {
     @ast.FunctionKind::Main
@@ -373,8 +370,30 @@ fn mb_type_decl(
     }
     @mb_ast.TypeDesc::Abstract =>
       unsupported_node(file, source, decl.loc, "抽象类型声明")
-    @mb_ast.TypeDesc::TupleStruct(_) =>
-      unsupported_node(file, source, decl.loc, "元组结构体声明")
+    @mb_ast.TypeDesc::TupleStruct(types) => {
+      let converted_fields : Array[@ast.FieldDecl] = []
+      for index, ty in types.to_array() {
+        converted_fields.push({
+          name: index.to_string(),
+          type_expr: mb_type(file, source, ty),
+          is_mut: false,
+          visibility: @ast.Visibility::Private,
+          meta: mb_meta(file, source, decl.loc),
+        })
+      }
+      let struct_decl : @ast.StructDecl = {
+        name: decl.tycon,
+        type_params: type_params,
+        fields: converted_fields,
+        visibility: visibility,
+        derives: derives,
+        meta: meta,
+      }
+      {
+        kind: @ast.TopItemKind::Struct(struct_decl),
+        meta: meta,
+      }
+    }
     @mb_ast.TypeDesc::ExtensibleEnum(_) =>
       unsupported_node(file, source, decl.loc, "可扩展枚举声明")
     @mb_ast.TypeDesc::ExtendEnum(..) =>

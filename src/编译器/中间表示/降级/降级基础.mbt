@@ -124,12 +124,24 @@ struct ErrorCapture {
 }
 
 ///|
+/// 链接签名的字面量默认值。
+pub(all) enum LinkedDefaultValue {
+  Unit
+  Bool(Bool)
+  Int(Int64)
+  Float(Double)
+  Text(String)
+}
+
+///|
 /// 外部源码包函数的链接签名：参数与返回类型、是否带错误效应。
 pub(all) struct LinkedFunctionSignature {
   params : Array[Ty]
   ret : Ty
   fallible : Bool
+  param_labels : Array[String?]
   param_kinds : Array[String]
+  param_defaults : Array[LinkedDefaultValue?]
 }
 
 struct LowerCtx {
@@ -151,6 +163,7 @@ struct LowerCtx {
   funcs : Map[String, LowerSig]
   linked_signatures : Map[String, LinkedFunctionSignature]
   linked_stubs : Map[String, LowerSig]
+  mut generic_params : Map[String, Bool]
   globals : Map[String, Ty]
   diagnostics : Array[@pub.Diagnostic]
   source_file : String
@@ -306,6 +319,9 @@ fn LowerCtx::resolve_type(self : LowerCtx, te : @ast.TypeExpr) -> Ty {
       }
       if name == "ArrayViewMut" || name == "可变数组视图" || name == "可变表视图" {
         return @ir.TArray(@ir.TRawPtr)
+      }
+      if self.generic_params.get(name) is Some(_) {
+        return @ir.TRawPtr
       }
       match self.aliases.get(name) {
         Some(target) => return self.resolve_type(target)

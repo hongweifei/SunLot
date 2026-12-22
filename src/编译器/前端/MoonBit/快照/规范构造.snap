@@ -638,8 +638,10 @@
                     lang: MoonBit,
                   },
                 },
+              ],
+              tail: Some(
                 {
-                  kind: If(
+                  kind: IfExpr(
                     {
                       condition: {
                         kind: Binary(
@@ -705,8 +707,7 @@
                     lang: MoonBit,
                   },
                 },
-              ],
-              tail: None,
+              ),
               meta: {
                 file: "快照.mbt",
                 span: { start: { line: 2, column: 3 }, end: { line: 13, column: 4 } },
@@ -1058,9 +1059,10 @@
           ),
           body: Some(
             {
-              stmts: [
+              stmts: [],
+              tail: Some(
                 {
-                  kind: Match(
+                  kind: MatchExpr(
                     {
                       scrutinee: {
                         kind: Var("opt"),
@@ -1078,8 +1080,7 @@
                           },
                           guard_expr: None,
                           body: {
-                            stmts: [],
-                            tail: Some({ kind: ..., meta: ... }),
+                            kind: Var("v"),
                             meta: { file: "快照.mbt", span: { start: ..., end: ... }, lang: MoonBit },
                           },
                           meta: {
@@ -1095,8 +1096,7 @@
                           },
                           guard_expr: None,
                           body: {
-                            stmts: [],
-                            tail: Some({ kind: ..., meta: ... }),
+                            kind: Literal(Int(0)),
                             meta: { file: "快照.mbt", span: { start: ..., end: ... }, lang: MoonBit },
                           },
                           meta: {
@@ -1119,8 +1119,7 @@
                     lang: MoonBit,
                   },
                 },
-              ],
-              tail: None,
+              ),
               meta: {
                 file: "快照.mbt",
                 span: { start: { line: 29, column: 3 }, end: { line: 32, column: 4 } },

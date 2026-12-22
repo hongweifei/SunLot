@@ -191,6 +191,7 @@ fn new_lower_ctx(
     funcs: Map([]),
     linked_signatures: Map([]),
     linked_stubs: Map([]),
+    generic_params: Map([]),
     globals: Map([]),
     diagnostics: [],
     source_file,
@@ -687,10 +688,17 @@ fn LowerCtx::collect_functions(
       @ast.TopItemKind::Impl(impl_decl) => {
         let type_key = lower_impl_type_key(impl_decl.for_type)
         for method in impl_decl.methods {
-          let symbol = "#impl:" + type_key + "::" + method.name
-          self.impl_methods[type_key + "::" + method.name] = symbol
-          let bound = lower_bind_impl_self(method, impl_decl.for_type)
-          decls.push({ ..bound, name: symbol })
+      let symbol = "#impl:" + type_key + "::" + method.name
+      self.impl_methods[type_key + "::" + method.name] = symbol
+      let bound = lower_bind_impl_self(method, impl_decl.for_type)
+      let type_params : Array[@ast.TypeParam] = []
+      for param in impl_decl.type_params {
+        type_params.push(param)
+      }
+      for param in bound.type_params {
+        type_params.push(param)
+      }
+      decls.push({ ..bound, name: symbol, type_params })
         }
       }
       _ => ()
@@ -701,6 +709,10 @@ fn LowerCtx::collect_functions(
     if self.find_sig(decl.name) is Some(_) {
       self.report(decl.meta, "函数“" + decl.name + "”重复定义。")
       continue
+    }
+    self.generic_params = Map([])
+    for param in decl.type_params {
+      self.generic_params[param.name] = true
     }
     let (ret, params) = self.resolve_decl_type(decl)
     let (fallible, errors) = self.decl_effect_info(decl)

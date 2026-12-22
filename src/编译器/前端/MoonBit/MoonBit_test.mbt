@@ -303,9 +303,16 @@ test "MoonBit 控制流、模式与错误捕获转换" {
                   @ast.LoopStmtKind::While(_, _) => saw_while = true
                   _ => ()
                 }
-              @ast.StmtKind::If(_) => saw_if = true
               _ => ()
             }
+          }
+          match body.tail {
+            Some(tail) =>
+              match tail.kind {
+                @ast.ExprKind::IfExpr(_) => saw_if = true
+                _ => ()
+              }
+            None => ()
           }
           assert_eq(saw_loop, true)
           assert_eq(saw_while, true)
@@ -373,28 +380,30 @@ test "MoonBit 控制流、模式与错误捕获转换" {
       match decl.body {
         Some(body) => {
           let mut saw_match = false
-          for stmt in body.stmts {
-            match stmt.kind {
-              @ast.StmtKind::Match(match_stmt) => {
-                saw_match = true
-                assert_eq(match_stmt.arms.length(), 2)
-                match match_stmt.arms[0].pattern.kind {
-                  @ast.PatternKind::Constructor(name, _, args) => {
-                    assert_eq(name, "Some")
-                    assert_eq(args.length(), 1)
+          match body.tail {
+            Some(tail) =>
+              match tail.kind {
+                @ast.ExprKind::MatchExpr(match_expr) => {
+                  saw_match = true
+                  assert_eq(match_expr.arms.length(), 2)
+                  match match_expr.arms[0].pattern.kind {
+                    @ast.PatternKind::Constructor(name, _, args) => {
+                      assert_eq(name, "Some")
+                      assert_eq(args.length(), 1)
+                    }
+                    _ => assert_true(false)
                   }
-                  _ => assert_true(false)
-                }
-                match match_stmt.arms[1].pattern.kind {
-                  @ast.PatternKind::Constructor(name, _, args) => {
-                    assert_eq(name, "None")
-                    assert_eq(args.length(), 0)
+                  match match_expr.arms[1].pattern.kind {
+                    @ast.PatternKind::Constructor(name, _, args) => {
+                      assert_eq(name, "None")
+                      assert_eq(args.length(), 0)
+                    }
+                    _ => assert_true(false)
                   }
-                  _ => assert_true(false)
                 }
+                _ => ()
               }
-              _ => ()
-            }
+            None => ()
           }
           assert_eq(saw_match, true)
         }
@@ -420,27 +429,29 @@ test "MoonBit 控制流、模式与错误捕获转换" {
             _ => assert_true(false)
           }
           let mut saw_match = false
-          for stmt in body.stmts {
-            match stmt.kind {
-              @ast.StmtKind::Match(match_stmt) => {
-                saw_match = true
-                assert_eq(match_stmt.arms.length(), 3)
-                match match_stmt.arms[0].pattern.kind {
-                  @ast.PatternKind::Literal(@ast.Literal::Int(value)) =>
-                    assert_eq(value, 0)
-                  _ => assert_true(false)
+          match body.tail {
+            Some(tail) =>
+              match tail.kind {
+                @ast.ExprKind::MatchExpr(match_expr) => {
+                  saw_match = true
+                  assert_eq(match_expr.arms.length(), 3)
+                  match match_expr.arms[0].pattern.kind {
+                    @ast.PatternKind::Literal(@ast.Literal::Int(value)) =>
+                      assert_eq(value, 0)
+                    _ => assert_true(false)
+                  }
+                  match match_expr.arms[1].pattern.kind {
+                    @ast.PatternKind::Or(_, _) => ()
+                    _ => assert_true(false)
+                  }
+                  match match_expr.arms[2].pattern.kind {
+                    @ast.PatternKind::Var(name) => assert_eq(name, "n")
+                    _ => assert_true(false)
+                  }
                 }
-                match match_stmt.arms[1].pattern.kind {
-                  @ast.PatternKind::Or(_, _) => ()
-                  _ => assert_true(false)
-                }
-                match match_stmt.arms[2].pattern.kind {
-                  @ast.PatternKind::Var(name) => assert_eq(name, "n")
-                  _ => assert_true(false)
-                }
+                _ => ()
               }
-              _ => ()
-            }
+            None => ()
           }
           assert_eq(saw_match, true)
         }
@@ -492,6 +503,57 @@ test "MoonBit 内建标量类型静态方法转换为内建函数名" {
                 _ => abort("静态方法调用未转换为调用表达式")
               }
             None => abort("缺少函数体尾表达式")
+          }
+        None => abort("缺少函数体")
+      }
+    _ => abort("缺少函数声明")
+  }
+}
+
+test "MoonBit 元组结构体、关联函数、extend 与模板写入转换" {
+  let source =
+    "struct Pair(Int32, Int32)\n" +
+    "pub fn Pair::sum(self : Pair) -> Int32 { self.0 + self.1 }\n" +
+    "pub extend Pair with Show::{output}\n" +
+    "fn log_value(x : Int32) -> Unit {\n" +
+    "  let logger = x\n" +
+    "  logger <+ \"值\"\n" +
+    "}\n"
+  let pkg = mbt_parse_ok("扩展构造.mbt", source)
+  assert_eq(pkg.items.length(), 3)
+  match pkg.items[0].kind {
+    @ast.TopItemKind::Struct(decl) => {
+      assert_eq(decl.name, "Pair")
+      assert_eq(decl.fields.length(), 2)
+      assert_eq(decl.fields[0].name, "0")
+      assert_eq(decl.fields[1].name, "1")
+    }
+    _ => abort("元组结构体未转换为记录声明")
+  }
+  match pkg.items[1].kind {
+    @ast.TopItemKind::Impl(impl_decl) => {
+      assert_eq(impl_decl.trait_type is None, true)
+      assert_eq(impl_decl.methods.length(), 1)
+      assert_eq(impl_decl.methods[0].name, "sum")
+    }
+    _ => abort("关联函数未转换为固有实现方法")
+  }
+  match pkg.items[2].kind {
+    @ast.TopItemKind::Function(decl) =>
+      match decl.body {
+        Some(body) =>
+          match body.tail {
+            Some(tail) =>
+              match tail.kind {
+                @ast.ExprKind::Call(call) =>
+                  match call.callee.kind {
+                    @ast.ExprKind::Member(member) =>
+                      assert_eq(member.member_name, "write_string")
+                    _ => abort("模板写入未转换为成员调用")
+                  }
+                _ => abort("模板写入缺少调用表达式")
+              }
+            None => abort("缺少模板写入尾表达式")
           }
         None => abort("缺少函数体")
       }

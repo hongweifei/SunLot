@@ -334,7 +334,26 @@ fn LowerCtx::lower_call(
     b.emit(instr_error_new(result, 0, msg, payload))
     return (result, @ir.TError(None))
   }
-  if name == "Success" || name == "成功" {
+  if name == "Err" {
+    if call.args.length() != 1 {
+      self.report(meta, "失败构造需要一个实参。")
+      let ty = match expected {
+        Some(@ir.TErrorResult(_, _) as result_ty) => result_ty
+        _ => @ir.TErrorResult(@ir.TRawPtr, [])
+      }
+      return (lower_default_value(self, b, ty, meta), ty)
+    }
+    let ty = match expected {
+      Some(@ir.TErrorResult(_, _) as result_ty) => result_ty
+      _ => @ir.TErrorResult(@ir.TRawPtr, [])
+    }
+    let (err_value, _) = self.lower_expr(b, env, call.args[0], None)
+    let result = b.new_value(ty)
+    let ok = self.int_const(b, ty_i32(), 0L)
+    b.emit(instr_new_error_result(result, ok, err_value))
+    return (result, ty)
+  }
+  if name == "Ok" || name == "Success" || name == "成功" {
     let value_ty = if call.args.length() > 0 {
       let (arg, ty) = self.lower_expr(b, env, call.args[0], None)
       let zero = lower_default_value(self, b, @ir.TError(None), meta)

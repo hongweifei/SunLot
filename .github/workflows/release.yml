@@ -85,9 +85,19 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          binary=$(find _build -type f -name "${{ matrix.binary }}" | head -n 1)
+          binary=""
+          for candidate in "_build/native/debug/build/驱动/sun/${{ matrix.binary }}" "_build/native/debug/build/驱动/sun/sun" "_build/native/debug/build/驱动/sun/sun.exe"; do
+            if [ -f "$candidate" ]; then
+              binary=$candidate
+              break
+            fi
+          done
           if [ -z "$binary" ]; then
-            echo "错误：未找到构建产物 ${{ matrix.binary }}。" >&2
+            binary=$(find _build -type f \( -name "sun" -o -name "sun.exe" \) | head -n 1)
+          fi
+          if [ -z "$binary" ]; then
+            echo "错误：未找到 sun 构建产物。" >&2
+            find _build -type f | head -n 20 >&2
             exit 1
           fi
           mkdir -p 发行

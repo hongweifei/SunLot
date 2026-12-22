@@ -28,7 +28,7 @@ fn chinese_unit_value(ch : Char) -> Int64 {
 }
 
 ///|
-/// 解析中文数字为整数（不含小数部分）。非法书写返回 None。
+/// 解析中文数字的整数部分；非法书写返回 None。
 pub fn parse_chinese_integer(text : String) -> Int64? {
   let chars = text.to_array()
   if chars.length() == 0 {

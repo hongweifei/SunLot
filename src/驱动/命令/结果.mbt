@@ -16,7 +16,7 @@ pub fn success_outcome(stdout_text : String) -> CommandOutcome {
 }
 
 ///|
-/// 构造仅含一条问题的失败结果。
+/// 构造包含一条问题的失败结果。
 pub fn failure_outcome(diagnostic : @pub.Diagnostic) -> CommandOutcome {
   { exit_code: 0, diagnostics: [diagnostic], stdout_text: "" }
 }

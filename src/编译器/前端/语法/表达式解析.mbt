@@ -172,7 +172,7 @@ fn expr_ends_terminal_string(expr : @ast.Expr) -> Bool {
 }
 
 ///|
-/// 判断当前位置之后（在同一自然句内、括号嵌套之外）是否出现受事标记「的」。
+/// 判断当前位置右侧（同一自然句内、括号嵌套范围外）是否出现受事标记「的」。
 fn Parser::has_designator_ahead(self : Parser) -> Bool {
   let total = self.scanner.char_count()
   let mut cursor = self.scanner.offset() + 1

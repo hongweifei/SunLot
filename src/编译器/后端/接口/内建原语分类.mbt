@@ -44,7 +44,7 @@ fn starts_with(text : String, prefix : String) -> Bool {
   true
 }
 
-/// 返回内建名所属功能族；未知名称返回空。
+/// 返回内建名所属功能族；已知名称返回功能族，其余返回空。
 pub fn builtin_family_of(name : String) -> BuiltinFamily? {
   let globals : Array[String] = ["%abort", "%eprintln", "%error.to_string", "%identity", "%ignore", "%loc_to_string", "%panic", "%println", "%refeq", "%unsafe_is_unique_ref"]
   for item in globals {

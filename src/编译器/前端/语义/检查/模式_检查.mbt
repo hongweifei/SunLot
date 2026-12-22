@@ -320,7 +320,7 @@ fn Checker::check_literal_pattern(
 }
 
 ///|
-/// 检查模式并返回其绑定名称列表；不直接写入作用域，由调用者在分支作用域中定义。
+/// 检查模式并返回其绑定名称列表；绑定名称由调用者在分支作用域中定义。
 fn Checker::check_pattern(
   self : Checker,
   pattern : @ast.Pattern,

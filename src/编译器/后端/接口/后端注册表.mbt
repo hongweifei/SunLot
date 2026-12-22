@@ -191,7 +191,7 @@ fn backend_available_text() -> String {
   "[" + names.join("、") + "]"
 }
 
-/// 按规范标识查找后端；未知或未注册返回 SF1001。
+/// 按规范标识查找后端；注册表外目标返回 SF1001。
 pub fn 查找后端(identifier : String) -> Result[CompileBackend, @pub.Diagnostic] {
   for backend in 内置后端注册表 {
     if backend.后端标识 == identifier {

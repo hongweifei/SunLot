@@ -73,7 +73,7 @@ fn mbti_type_expr(text : String) -> @ast.TypeExpr? {
 }
 
 ///|
-/// 解析一条 `.mbti` 公开函数声明为统一语法树函数声明；无法识别返回 None。
+/// 解析一条 `.mbti` 公开函数声明为统一语法树函数声明；识别失败时返回 None。
 fn mbti_function_decl(line : String, file : String, line_number : Int) -> @ast.FunctionDecl? {
   let trimmed = line.trim().to_owned()
   if !@pub.text_starts_with(trimmed, "pub fn") {
@@ -105,7 +105,7 @@ fn mbti_function_decl(line : String, file : String, line_number : Int) -> @ast.F
       }
       let name_chars = raw.to_array()
       let mut name_end = name_chars.length()
-      // 约束部分在 `:` 或 `:` 之后忽略，仅保留类型参数名。
+      // 约束部分从 `:` 开始；类型参数解析保留参数名。
       let colon_index = @pub.text_index_of_char(raw, ':')
       if colon_index >= 0 {
         name_end = colon_index
@@ -157,7 +157,7 @@ fn mbti_function_decl(line : String, file : String, line_number : Int) -> @ast.F
     if raw.length() == 0 {
       continue
     }
-    // 参数类型取顶层冒号之后内容；没有冒号时整体为类型。
+    // 参数类型取顶层冒号之后内容；冒号缺省时以整体作为类型。
     let mut type_text = raw
     let label = "p" + param_index.to_string()
     // 查找顶层冒号。

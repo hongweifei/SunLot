@@ -193,7 +193,7 @@ pub fn SymbolTable::resolve_constructor(
               }
             }
             _ => {
-              // 非枚举类型继续按导入包别名解析。
+              // 其余类型继续按导入包别名解析。
               match self.resolve_package_alias(pkg, qualifier_name) {
                 Some(target) => {
                   let actual_name = self.resolve_member_target(

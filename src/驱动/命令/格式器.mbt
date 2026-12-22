@@ -49,7 +49,7 @@ fn render_format_diffs(
 }
 
 ///|
-/// 按前端格式差异检查入口检查文件格式；无差异返回空文本，有差异返回中文差异文本。
+/// 按前端格式差异检查入口检查文件格式；差异为空时返回空文本，存在差异时返回中文差异文本。
 pub fn format_check_text(
   file : String,
   source : String,

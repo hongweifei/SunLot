@@ -94,7 +94,7 @@ fn Parser::parse_top_item(self : Parser) -> @ast.TopItem raise @pub.CompileError
   if name.length() == 0 {
     self.error_at(start, @pub.SL_SYNTAX, "顶层项缺少名称或声明关键字。")
   }
-  // 名称后的圆括号类型标注只属于变量与固定名称声明；先于关键字跳过读取。
+  // 名称后的圆括号类型标注适用于变量与固定名称声明；先于关键字跳过读取。
   let annotation_mark = self.scanner.mark()
   let early_type_ann = self.parse_type_annotation_after_name()
   if self.scanner.at_text("固定") {

@@ -94,7 +94,7 @@ fn emit_instruction(
         @ir.IntOr => asm.or_reg_reg(RAX, RDX)
         @ir.IntXor => asm.xor_reg_reg(RAX, RDX)
         @ir.IntDiv | @ir.IntRem => {
-          // 除数移入 rcx，避免 cqo 覆盖 rdx 中的除数。
+          // 除数移入 rcx，使 cqo 仅改写 rdx。
           asm.mov_reg_reg(RCX, RDX)
           if signed {
             asm.cqo()

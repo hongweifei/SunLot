@@ -389,7 +389,7 @@ fn copy_block_args(
   if args.length() == 0 {
     return
   }
-  // 先暂存全部源值，再写入目标参数槽位，避免交换参数时相互覆盖。
+  // 先暂存全部源值，再写入目标参数槽位，保证交换参数时各值保持原样。
   let total = @ir.align_up(args.length() * 8, 16)
   asm.sub_sp(total)
   for i in 0..<args.length() {

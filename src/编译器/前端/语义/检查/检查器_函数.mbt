@@ -85,7 +85,7 @@ fn enum_value_type(info : EnumInfo, args : Array[Type]) -> Type {
 }
 
 ///|
-/// 从期望类型中取命名类型实例的类型实参；不匹配时返回空值。
+/// 从期望类型中取命名类型实例的类型实参；类型实参缺失时返回空值。
 fn Checker::expected_named_args(
   self : Checker,
   expected : Type?,

@@ -43,7 +43,7 @@ pub(all) struct Module {
   externals : Array[ExternDecl]
   initializers : Array[Int]
   exports : Array[Export]
-  /// 入口函数编号；未设置为 -1。
+  /// 入口函数编号；缺省值为 -1。
   entry_func : Int
 }
 
@@ -112,7 +112,7 @@ pub fn Module::add_function(self : Module, func : Function) -> Int {
   index
 }
 
-/// 按函数名查找函数编号；找不到返回 -1。
+/// 按函数名查找函数编号；查找失败返回 -1。
 pub fn Module::find_function(self : Module, name : String) -> Int {
   for i, func in self.functions {
     if func.name == name {
@@ -129,7 +129,7 @@ pub fn Module::add_external(self : Module, decl : ExternDecl) -> Int {
   index
 }
 
-/// 按声明名查找外部声明编号；找不到返回 -1。
+/// 按声明名查找外部声明编号；查找失败返回 -1。
 pub fn Module::find_external(self : Module, name : String) -> Int {
   for i, decl in self.externals {
     if decl.name == name {
@@ -146,7 +146,7 @@ pub fn Module::add_global(self : Module, global : Global) -> Int {
   index
 }
 
-/// 按全局名称查找全局编号；找不到返回 -1。
+/// 按全局名称查找全局编号；查找失败返回 -1。
 pub fn Module::find_global(self : Module, name : String) -> Int {
   for i, global in self.globals {
     if global.name == name {

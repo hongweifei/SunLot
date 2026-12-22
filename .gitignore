@@ -36,7 +36,7 @@ __pycache__/
 venv/
 *.egg-info/
 
-# 日志与临时文件
+# 日志与运行缓存文件
 *.log
 *.tmp
 .tmp/

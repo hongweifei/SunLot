@@ -1,6 +1,6 @@
 ///|
 /// 优化不变量对照测试：常量折叠、死代码删除、最终校验与重复优化幂等。
-/// 端到端运行结果对照由同目录 `run.py` 在优化关闭/开启下执行同一程序比较。
+/// 端到端运行结果对照由 `测试/集成/优化流程/套件.py` 在优化关闭/开启下执行同一程序比较。
 
 fn opt_const_module() -> @ir.Module {
   let builder = @ir.new_func_builder("合计", "sunlot_合计", @ir.CInternal)

@@ -8,7 +8,7 @@ pub(all) struct Slot {
   id : Int
   name : String
   ty : Ty
-  /// 是否允许写入；参数与不可变局部为假。
+  /// 是否允许写入；参数与不可变局部返回假。
   mutable : Bool
   /// 是否存放受管理引用并在安全点进入根集合。
   root : Bool

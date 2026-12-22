@@ -64,7 +64,7 @@ fn validate_function(module : Module, func : Function) -> Unit raise ValidationE
       }
     }
   }
-  // 清理区检查：按控制流传播清理栈，保证合并点一致且无下溢。
+  // 清理区检查：按控制流传播清理栈，保证合并点一致并检测栈下溢。
   let block_count = func.blocks.length()
   if block_count > 0 {
     let stacks : Array[Array[Int]] = []

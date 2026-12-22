@@ -6,7 +6,7 @@ pub fn stable_hash64(text : String) -> UInt64 {
     let code = ch.to_int()
     hash = hash ^ (code.to_uint64() & 0xFFUL)
     hash = hash * 0x100000001b3UL
-    // 对非 ASCII 标量按 UTF-8 三字节继续混入，使同一码点的结果确定。
+    // 对 ASCII 范围外的标量按 UTF-8 三字节继续混入，使同一码点的结果确定。
     if code > 0x7F {
       hash = hash ^ ((code >> 8).to_uint64() & 0xFFUL)
       hash = hash * 0x100000001b3UL

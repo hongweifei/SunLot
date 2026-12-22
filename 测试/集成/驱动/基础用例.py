@@ -99,7 +99,7 @@ def compile_and_run_case(
         project = make_project(
             work / f"{case_id}_{lang}_{target.split('-')[0]}",
             source,
-            package_name="M1用例",
+            package_name="基础用例",
         )
         compiled, artifacts = build_project(sun, project, target)
         if compiled.returncode != 0 or not artifacts:

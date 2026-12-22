@@ -1,10 +1,10 @@
-// SunLot 语义层 · 职责：完整 core 内建原语补充规则数据。
+// SunLot 语义层 · 职责：完整 core 内建原语规则数据。
 
 ///|
-/// 由 docs/一致性验证.md 内建原语完整名单生成的补充规则表。
+/// 由 docs/一致性验证.md 内建原语完整名单生成的规则表。
 
 ///|
-/// 补充内建原语规则，覆盖完整 297 项 core 内建名与 core 导入名称。
+/// 内建原语规则覆盖完整 297 项 core 内建名与 core 导入名称。
 fn builtin_extra_type_rules() -> Array[BuiltinTypeRule] {
   [
     make_rule_full("%array.clamped_view", "编译器内建原语", "表[T]", "可变表视图[T]", "创建表视图", false, false),

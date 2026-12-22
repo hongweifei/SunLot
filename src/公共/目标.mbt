@@ -48,7 +48,7 @@ pub fn target_text(target : Target) -> String {
 }
 
 ///|
-/// 解析目标三元组；非法目标返回 None。
+/// 解析目标三元组；解析失败时返回 None。
 pub fn parse_target(text : String) -> Target? {
   match text {
     "windows-x86_64" => Some(Target::WindowsX86_64)
@@ -135,7 +135,7 @@ pub fn target_is_native(target : Target) -> Bool {
 }
 
 ///|
-/// 目标是否为宿主机原生目标推断默认值；无法判定时退回 Linux x86_64。
+/// 目标是否为宿主机原生目标推断默认值；宿主环境变量缺省时采用 Linux x86_64。
 pub fn default_host_target() -> Target {
   match @env.get_env_var("OS") {
     Some(os) =>

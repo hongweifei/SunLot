@@ -23,7 +23,7 @@ pub fn has_side_effect(op : Opcode) -> Bool {
   }
 }
 
-/// 判断指令是否为可安全删除的纯计算（不含可能触发陷阱的除、余与转换）。
+/// 判断指令是否为可安全删除的纯计算；除、余与可能触发陷阱的转换归入可观察运算。
 pub fn is_pure_deletable(op : Opcode) -> Bool {
   match op {
     ConstInt | ConstFloat | ConstBool | ConstChar | ConstText | ConstBytes

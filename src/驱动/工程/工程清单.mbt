@@ -15,7 +15,7 @@ pub(all) struct LocalDependency {
 }
 
 ///|
-/// 从 MoonBit 生态包的 `moon.mod` 文本中读取字符串字段（只读使用）。
+/// 按只读协议从 MoonBit 生态包的 `moon.mod` 文本中读取字符串字段。
 pub fn manifest_field_value(text : String, field_name : String) -> String? {
   for line in @pub.text_split_char(@pub.normalize_newlines(text), '\n') {
     let chars = line.to_array()

@@ -7,7 +7,7 @@ pub(all) struct SourcePos {
 }
 
 ///|
-/// 源位置区段：起点包含，终点不包含。
+/// 源位置区段：起点包含，终点落在区段之外。
 #derive(Debug, Eq)
 pub(all) struct Span {
   start : SourcePos
@@ -89,7 +89,7 @@ pub const SL_INVALID_NUMBER : String = "SL1004"
 pub const SL_SYNTAX : String = "SL2001"
 
 ///|
-/// 语法面尚不支持构造的错误码。
+/// 当前语法面映射范围之外构造的错误码。
 pub const SL_UNSUPPORTED_SYNTAX : String = "SL2002"
 
 ///|
@@ -157,7 +157,7 @@ pub fn span(
 }
 
 ///|
-/// 取源文本中指定行的内容，行号从 1 开始。行尾的回车符与换行符不计入内容。
+/// 取源文本中指定行的内容，行号从 1 开始；内容以行尾回车符或换行符为界。
 pub fn source_line_text(source : String, line : Int) -> String {
   let chars = source.to_array()
   let mut current_line = 1

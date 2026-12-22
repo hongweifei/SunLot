@@ -1,4 +1,4 @@
-// SunLot 语义层 · 职责：内建包对基础包的依赖导入。
+// SunLot 语义层 · 职责：内建包对语义父包的依赖导入。
 
 using @sem {
   type BuiltinConstructor,

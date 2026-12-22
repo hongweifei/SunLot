@@ -122,7 +122,7 @@ fn effective_code(code : String, message : String) -> String {
 }
 
 ///|
-/// 由统一语法树节点元信息构造语义诊断。语义层不持有源文本，源行文本留空并由驱动按文件与行号回填。
+/// 由统一语法树节点元信息构造语义诊断。源行文本由驱动按文件与行号回填。
 pub fn meta_diagnostic(
   meta : @ast.NodeMeta,
   code : String,

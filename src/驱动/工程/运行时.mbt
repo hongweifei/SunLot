@@ -144,7 +144,7 @@ fn is_runtime_test_source(name : String) -> Bool {
 }
 
 ///|
-/// 收集目录内的 `.sun` 源文件（递归），按路径字典序稳定排序；目录不存在时返回空数组。
+/// 收集目录内的 `.sun` 源文件（递归），按路径字典序稳定排序；目录缺省时返回空数组。
 fn collect_sunlot_directory(directory : String) -> Array[String] {
   let files : Array[String] = []
   if !@fs.path_exists(directory) {
@@ -177,7 +177,7 @@ fn collect_sunlot_directory(directory : String) -> Array[String] {
 }
 
 ///|
-/// 仅收集目录直接包含的 `.sun` 源文件，按路径字典序稳定排序。
+/// 收集目录直接包含的 `.sun` 源文件，按路径字典序稳定排序。
 fn collect_sunlot_flat(directory : String) -> Array[String] {
   let files : Array[String] = []
   if !@fs.path_exists(directory) {

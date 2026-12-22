@@ -135,7 +135,7 @@ fn Scanner::hits_stop(self : Scanner, stops : Array[String], extra : Array[Strin
 }
 
 ///|
-/// 扫描中文名称：连续汉字与阿拉伯数字（不能以数字开头），
+/// 扫描中文名称：由连续汉字、阿拉伯数字与下划线组成，首字符为汉字，
 /// 优先匹配最长已登记名称，其次在终止词、标点、空白处结束。
 pub fn Scanner::parse_identifier(
   self : Scanner,
@@ -144,7 +144,7 @@ pub fn Scanner::parse_identifier(
   self.skip_space()
   let start = self.index
   let stops = default_name_stops()
-  // 最长已登记名称优先；紧随其后的字符仍构成标识符且该位置不属于终止词时，
+  // 最长已登记名称优先；紧随其后的字符仍构成标识符且该位置位于终止词边界之外时，
   // 把整个连续汉字串当作新的名称，避免把「数列」误切成已登记的「数」与「列」。
   let mut best_len = 0
   for name in self.registered {
@@ -231,7 +231,7 @@ pub fn Scanner::parse_identifier(
 }
 
 ///|
-/// 返回当前位置起始的最长已登记名称（不消费扫描位置）。
+/// 返回当前位置起始的最长已登记名称，保持扫描位置不变。
 pub fn Scanner::registered_prefix(self : Scanner) -> String? {
   let mut best = ""
   let mut best_len = 0
@@ -477,7 +477,7 @@ fn signature_record(
 }
 
 ///|
-/// 从源文本预登记函数名与声明参数个数。预扫描只识别函数声明头部，
+/// 从源文本预登记函数名与声明参数个数。预扫描识别函数声明头部，
 /// 跳过字符串、注释和类型括号，供输出顿号与省略「求」的工具句消歧。
 pub fn collect_function_arities(source : String) -> Array[(String, Int)] {
   let chars = source.to_array()

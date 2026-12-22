@@ -165,7 +165,7 @@ pub fn Scanner::starts_text_at(self : Scanner, at : Int, text : String) -> Bool 
 }
 
 ///|
-/// 跳过空白、换行与不属于类型标注的圆括号附注。
+/// 跳过行内空白。
 pub fn Scanner::skip_space(self : Scanner) -> Unit {
   while self.index < self.chars.length() &&
     is_inline_space(self.chars[self.index]) {
@@ -174,7 +174,7 @@ pub fn Scanner::skip_space(self : Scanner) -> Unit {
 }
 
 ///|
-/// 跳过空白、换行与圆括号附注（附注可嵌套，不跨行）。
+/// 跳过空白、注释与圆括号附注（附注可嵌套，单行内解析）。
 pub fn Scanner::skip_trivia(self : Scanner) -> Unit {
   let mut running = true
   while running {
@@ -329,8 +329,8 @@ pub fn Scanner::line_indent(self : Scanner, line_no : Int) -> Int {
 }
 
 ///|
-/// 从当前索引向前跳过空白与空行，返回下一个非空行的缩进数；若未遇到换行则返回 None。
-/// 不消费扫描器位置。
+/// 从当前索引向前查找下一非空行；找到时返回 `(true, 缩进数)`，否则返回 `(false, 0)`。
+/// 扫描器位置保持不变。
 pub fn Scanner::next_line_indent(self : Scanner) -> (Bool, Int) {
   let chars = self.chars
   let mut cursor = self.index

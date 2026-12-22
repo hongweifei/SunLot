@@ -191,7 +191,7 @@ fn collect_directory_sources(
 }
 
 ///|
-/// 收集显式文件与目录中的源文件；目录按稳定顺序展开，重复路径只保留一次。
+/// 收集显式文件与目录中的源文件；目录按稳定顺序展开，重复路径按首次出现保留。
 pub fn collect_source_paths(
   paths : Array[String],
 ) -> Result[Array[String], @pub.Diagnostic] {

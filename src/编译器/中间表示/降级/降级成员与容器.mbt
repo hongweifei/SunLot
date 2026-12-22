@@ -26,7 +26,7 @@ fn LowerCtx::lower_call(
       }
       name = member.member_name
       if self.ctor_owner.get(member.member_name) is Some(_) {
-        // 枚举构造子的类型名前缀只用于限定，不产生运行时接收者。
+        // 枚举构造子的类型名前缀用于限定，运行时直接使用构造子值。
       } else {
         match member.object.kind {
           @ast.ExprKind::Var(obj) => {

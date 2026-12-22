@@ -24,7 +24,7 @@ purpose : String,
       true
     _ => false
   }
-  // 可常量折叠仅适用于无错误效应的标量纯运算与长度、比较查询。
+  // 可常量折叠标记覆盖无错误效应的标量纯运算与长度、比较查询。
   let constant = !error_effect &&
     (name.starts_with("%i32") || name.starts_with("%i64") ||
       name.starts_with("%u32") || name.starts_with("%u64") ||

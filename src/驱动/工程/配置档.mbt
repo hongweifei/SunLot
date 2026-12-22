@@ -170,7 +170,7 @@ pub fn resolve_project_profile(
 }
 
 ///|
-/// 按命令行选择模块；未指定时单模块工程选择自身，工作区选择全部成员。
+/// 按命令行选择模块；命令行缺省时单模块工程选择自身，工作区选择全部成员。
 pub fn select_modules(
   project : SunProject,
   options : @driver.Options,

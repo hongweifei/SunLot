@@ -52,7 +52,7 @@ pub(all) enum FieldOwnerKind {
 }
 
 ///|
-/// 字段访问与方法目标的规范描述，与运行时字段偏移无关。
+/// 字段访问与方法目标的规范描述，独立于运行时字段偏移。
 #derive(Eq, Debug)
 pub(all) struct FieldAccessResolution {
   owner_type_id : NamedTypeId?
@@ -201,7 +201,7 @@ pub fn empty_node_semantic_metadata() -> NodeSemanticMetadata {
 }
 
 ///|
-/// 判断节点语义元数据是否没有任何字段。
+/// 判断节点语义元数据的字段是否全部为空。
 pub fn node_semantic_metadata_is_empty(meta : NodeSemanticMetadata) -> Bool {
   match (meta.call, meta.field, meta.enum_construct, meta.struct_construct,
     meta.pattern_match, meta.closure, meta.refinement, meta.error_flow,

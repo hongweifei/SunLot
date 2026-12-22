@@ -30,7 +30,7 @@ fn Parser::slice_index_value(
 
 ///|
 /// 尝试解析 `的<起点>到<终点>` 切片后缀；起点写作 `开头` 或 `第N项`，
-/// 终点写作 `末尾` 或 `第N项`。失败时恢复到 `的` 之后，交由字段与下标规则处理。
+/// 终点写作 `末尾` 或 `第N项`。失败时恢复到 `的` 右侧位置，交由字段与下标规则处理。
 fn Parser::parse_slice_suffix(
   self : Parser,
   current : @ast.Expr,

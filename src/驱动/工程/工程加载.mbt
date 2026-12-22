@@ -433,7 +433,7 @@ fn has_legacy_manifest(path : String) -> Bool {
 }
 
 ///|
-/// 为无清单的单文件或目录创建直接源文件工程，仅供检查/构建直接源文件使用。
+/// 为直接提供的单文件或目录创建源文件工程，供检查与构建使用。
 fn load_standalone_project(location : ProjectLocation) -> Result[SunProject, @pub.Diagnostic] {
   let root = location.root
   if has_legacy_manifest(root) {

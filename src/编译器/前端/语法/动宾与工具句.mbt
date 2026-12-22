@@ -36,7 +36,7 @@ fn Parser::ensure_evaluation_call(self : Parser, expr : @ast.Expr) -> @ast.Expr 
 }
 
 ///|
-/// 消费语句开头的篇章连接词及其逗号；连接词不属于表达式与语句节点。
+/// 消费语句开头的篇章连接词及其逗号；连接词独立于表达式与语句节点。
 fn Parser::try_consume_connective(self : Parser) -> Bool {
   let words = [
     "接着", "随后", "然后", "于是", "因此", "然而", "而且", "首先", "另外",

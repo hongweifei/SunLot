@@ -91,7 +91,7 @@ fn lower_test_manifest(
   }
 }
 
-/// 从语义输出生成TestManifest结构（不写出文件）。
+/// 从语义输出生成内存中的TestManifest结构。
 pub fn 生成测试清单(
   semantic_output : @sem.SemanticOutput,
   target : String,

@@ -53,7 +53,7 @@ pub fn text_ends_with(text : String, suffix : String) -> Bool {
 }
 
 ///|
-/// 返回指定字符在文本中首次出现的下标；未找到返回 -1。
+/// 返回指定字符在文本中首次出现的下标；缺省时返回 -1。
 pub fn text_index_of_char(text : String, needle : Char) -> Int {
   let chars = text.to_array()
   for index, ch in chars {
@@ -102,7 +102,7 @@ pub fn text_repeat(text : String, count : Int) -> String {
 }
 
 ///|
-/// 转义为 JSON 字符串内容（不含两侧引号）。
+/// 转义为 JSON 字符串内容；两侧双引号由调用方添加。
 pub fn json_escape_text(text : String) -> String {
   let builder = StringBuilder()
   for ch in text.to_array() {

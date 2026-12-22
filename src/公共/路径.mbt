@@ -29,7 +29,7 @@ pub fn path_last_segment(path : String) -> String {
 }
 
 ///|
-/// 返回路径的父目录；没有父目录时返回空文本。
+/// 返回路径的父目录；根路径返回空文本。
 pub fn path_parent(path : String) -> String {
   let normalized = normalize_slashes(path)
   let chars = normalized.to_array()
@@ -65,7 +65,7 @@ pub fn path_join(directory : String, name : String) -> String {
 }
 
 ///|
-/// 替换路径扩展名；没有扩展名时追加新扩展名。
+/// 替换路径扩展名；扩展名缺省时追加新扩展名。
 pub fn replace_extension(path : String, extension : String) -> String {
   let chars = path.to_array()
   let mut last_sep = -1
@@ -86,7 +86,7 @@ pub fn replace_extension(path : String, extension : String) -> String {
 }
 
 ///|
-/// 计算路径相对于基准目录的相对路径（统一斜杠）；路径不在基准目录下时返回规范路径。
+/// 计算路径相对于基准目录的相对路径（统一斜杠）；路径位于基准目录之外时返回规范路径。
 pub fn relative_path(base : String, path : String) -> String {
   let base_norm = normalize_slashes(base)
   let path_norm = normalize_slashes(path)

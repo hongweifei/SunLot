@@ -1,7 +1,7 @@
 // SunLot 语义层 · 职责：名称映射、符号与作用域基础结构、名称查找与符号登记。
 
 ///|
-/// 判断字符串是否以 ASCII 大写字母开头。非 ASCII 字母（含汉字）返回否。
+/// 判断字符串是否以 ASCII 大写字母开头。ASCII 字母之外的字符（含汉字）返回否。
 pub fn starts_with_ascii_upper(text : String) -> Bool {
   let chars = text.to_array()
   if chars.length() == 0 {
@@ -13,7 +13,7 @@ pub fn starts_with_ascii_upper(text : String) -> Bool {
 }
 
 ///|
-/// 统一类型名映射：未以 ASCII 大写字母开头时加前缀 T。
+/// 统一类型名映射：以 ASCII 大写字母开头时保留原名，其余名称加前缀 T。
 pub fn map_type_name(name : String) -> String {
   if starts_with_ascii_upper(name) {
     name
@@ -23,7 +23,7 @@ pub fn map_type_name(name : String) -> String {
 }
 
 ///|
-/// 统一构造子映射：未以 ASCII 大写字母开头时加前缀 V。
+/// 统一构造子映射：以 ASCII 大写字母开头时保留原名，其余名称加前缀 V。
 pub fn map_constructor_name(name : String) -> String {
   if starts_with_ascii_upper(name) {
     name
@@ -33,7 +33,7 @@ pub fn map_constructor_name(name : String) -> String {
 }
 
 ///|
-/// 统一模块级常量映射：未以 ASCII 大写字母开头时加前缀 K。
+/// 统一模块级常量映射：以 ASCII 大写字母开头时保留原名，其余名称加前缀 K。
 pub fn map_constant_name(name : String) -> String {
   if starts_with_ascii_upper(name) {
     name
@@ -43,7 +43,7 @@ pub fn map_constant_name(name : String) -> String {
 }
 
 ///|
-/// 统一类型参数映射：未以 ASCII 大写字母开头时加前缀 P。
+/// 统一类型参数映射：以 ASCII 大写字母开头时保留原名，其余名称加前缀 P。
 pub fn map_type_param_name(name : String) -> String {
   if starts_with_ascii_upper(name) {
     name

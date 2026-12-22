@@ -109,7 +109,7 @@ fn build_host_command(
 extern "C" fn host_system(command : Bytes) -> Int32 = "_wsystem"
 
 ///|
-/// 非 Windows 宿主进程执行声明。
+/// POSIX 宿主进程执行声明。
 #cfg(not(platform="windows"))
 #borrow(command)
 extern "C" fn host_system(command : Bytes) -> Int32 = "system"

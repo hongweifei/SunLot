@@ -7,7 +7,7 @@
 pub(all) struct DataLayout {
   /// 数据区字节内容。
   data : Array[Byte]
-  /// 模块常量池各条目在数据区中的偏移；未布局条目为 -1。
+  /// 模块常量池各条目在数据区中的偏移；条目偏移缺省为 -1。
   const_offsets : Array[Int]
   /// 全局变量在数据区中的偏移。
   global_offsets : Array[Int]

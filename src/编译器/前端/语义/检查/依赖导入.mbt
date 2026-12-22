@@ -1,4 +1,4 @@
-// SunLot 语义层 · 职责：检查包对基础、内建与接口摘要包的依赖导入。
+// SunLot 语义层 · 职责：检查包对语义父包、内建与接口摘要包的依赖导入。
 
 using @sem {
   type BuiltinConstructor,

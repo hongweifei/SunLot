@@ -95,7 +95,7 @@ fn Parser::expect(
 }
 
 ///|
-/// 语法所需的全角圆括号按原始字符读取，不作为附注跳过。
+/// 语法所需的全角圆括号按原始字符读取，仅跳过空白。
 fn Parser::expect_paren_raw(
   self : Parser,
   ch : Char,
@@ -223,7 +223,7 @@ fn Parser::longest_function_prefix(self : Parser) -> String? {
 }
 
 ///|
-/// 解析名称后紧跟的圆括号类型标注。仅在声明与参数上下文调用；没有时返回 None 并保持位置。
+/// 解析名称后紧跟的圆括号类型标注。在声明与参数上下文调用；存在标注时返回类型，否则返回 None 并保持位置。
 fn Parser::parse_type_annotation_after_name(self : Parser) -> @ast.TypeExpr? raise @pub.CompileError {
   let mark = self.scanner.mark()
   self.scanner.skip_space()
@@ -479,7 +479,7 @@ fn Parser::parse_inline_group(self : Parser) -> @ast.Block raise @pub.CompileErr
       if self.scanner.at_text("否则") {
         running = false
         self.last_terminated = true
-        // 保留当前位置于「否则」之前
+        // 扫描位置停留在「否则」的起始处
         continue
       }
       continue

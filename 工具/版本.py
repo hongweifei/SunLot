@@ -7,9 +7,9 @@
 - `src/公共/版本.mbt` 的 `COMPILER_VERSION` 与 `COMPILER_BUILD_ID`；
 - `测试/moon.mod` 的 `version` 字段与 `sunlot` 依赖版本。
 
-构建标识格式为 `sunlot/<版本>+<开发|发布>.<源码摘要>`。源码摘要取自已提交源码树
-（排除 `src/公共/版本.mbt`）的 SHA-256 前 12 位，因此同一提交的标识可复算，开发
-构建与发布构建只相差构建通道字段。开发构建的标识由 `pre-commit` 钩子按暂存内容
+构建标识格式为 `sunlot/<版本>+<开发|发布>.<源码摘要>`。源码摘要覆盖已提交源码树中
+`src/公共/版本.mbt` 之外的文件，取 SHA-256 前 12 位；同一提交的标识可复算，开发
+构建与发布构建仅在构建通道字段上不同。开发构建的标识由 `pre-commit` 钩子按暂存内容
 写入；发布构建的标识由发布工作流在构建前以 `--发布` 重新生成。
 """
 
@@ -48,7 +48,7 @@ BUILD_ID_RE = re.compile(r"^sunlot/(?P<version>[^+\s]+)\+(?P<channel>开发|发�
 
 
 class VersionError(RuntimeError):
-    """版本工具无法继续执行的错误。"""
+    """版本工具执行失败时报告的错误。"""
 
 
 def _read(path: Path) -> str:
@@ -122,7 +122,7 @@ def _entries(source: str) -> list[tuple[bytes, bytes, bytes]]:
 
 
 def source_digest(source: str) -> str:
-    """按源码树计算 12 位摘要，排除构建标识所在文件。"""
+    """按源码树计算 12 位摘要，摘要覆盖构建标识所在文件之外的源码文件。"""
     payload = sorted(
         path + b"\0" + mode + b" " + object_id + b"\n"
         for mode, object_id, path in _entries(source)

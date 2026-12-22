@@ -4,7 +4,7 @@
 /// 节点转换失败时抛出统一中文诊断，保持显式失败。
 
 ///|
-/// 计算一行文本中指定 UTF-8 字节偏移之前包含的 Unicode 标量数量，返回从 1 开始的列号。
+/// 计算一行文本中指定 UTF-8 字节偏移左侧包含的 Unicode 标量数量，返回从 1 开始的列号。
 fn scalar_column_at_byte(line_text : String, byte_offset : Int) -> Int {
   let chars = line_text.to_array()
   let mut index = 0

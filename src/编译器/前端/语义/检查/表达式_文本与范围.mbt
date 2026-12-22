@@ -1,7 +1,7 @@
 // SunLot 语义层 · 职责：文本插值、可输出类型与范围表达式检查。
 
 ///|
-/// 判断类型是否支持直接输出或文本插值（M1 无 Show trait，仅支持基础标量类型）。
+/// 判断类型是否支持直接输出或文本插值。M1 支持基础标量类型。
 fn Checker::require_showable_type(
   self : Checker,
   ty : Type,

@@ -1,5 +1,5 @@
 ///|
-/// 在列表项上下文解析子模式，禁止把列表分隔顿号吸收为枚举构造子字段。
+/// 在列表项上下文解析子模式，将列表分隔顿号保留为分隔符，避免吸收为枚举构造子字段。
 fn Parser::parse_sub_pattern(self : Parser) -> @ast.Pattern raise @pub.CompileError {
   let saved = self.suppress_pattern_fields
   self.suppress_pattern_fields = true
@@ -9,7 +9,7 @@ fn Parser::parse_sub_pattern(self : Parser) -> @ast.Pattern raise @pub.CompileEr
 }
 
 ///|
-/// 判断顿号之后是否为构造子字段绑定「字段名为模式」。
+/// 判断顿号右侧是否为构造子字段绑定「字段名为模式」。
 fn Parser::looks_like_constructor_field(self : Parser) -> Bool {
   let mark = self.scanner.mark()
   self.scanner.skip_trivia()

@@ -136,7 +136,7 @@ test "PE32+ x86_64 与 ARM64 头、节、入口、导入表与 IAT" {
     "MissingSymbol",
     "PE 缺少导入符号",
   )
-  // 入口 RVA 指向 .data 之前但非 .text 范围。
+  // 入口 RVA 位于 .data 段且落在 .text 范围之外。
   let bad_entry = pe_x64.copy()
   fs_set_u32_le(bad_entry, 0x58 + 16, 0x9000)
   fs_assert_rejected(校验PE32PLUS(bad_entry, 0x8664, imports), "入口", "PE 入口越界")
@@ -159,7 +159,7 @@ test "Mach-O 64 x86_64 与 AArch64 段、装载命令、绑定流与签名" {
   fs_assert_rejected(校验MACHO64(truncated, false, imports), "装载命令", "Mach-O 截断映像")
   // 将最后一个字节（绑定流 DONE 操作码）设为非零。
   let bad_bind = mo_x64.copy()
-  // 通过扫描所有节点找到绑定流终点不现实；直接破坏 __TEXT 段 fileoff。
+  // 破坏 __TEXT 段的 fileoff，触发绑定流边界检查。
   fs_set_u64_le(bad_bind, 32 + 72 + 40, 0xFFFFFUL)
   fs_assert_rejected(校验MACHO64(bad_bind, false, imports), "文件范围越界", "Mach-O 段越界")
   // AArch64 截断末尾代码签名。

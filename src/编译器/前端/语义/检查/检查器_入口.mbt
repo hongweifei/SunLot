@@ -93,7 +93,7 @@ struct ClosureCaptureFrame {
 }
 
 ///|
-/// 检查模块列表。遇首条语义错误即停止并返回该诊断，不执行恢复性检查。
+/// 检查模块列表。遇首条语义错误即停止并返回该诊断。
 pub fn check_modules(modules : Array[@ast.ModuleNode]) -> CheckResult {
   try {
     let table = load_symbol_table(modules)

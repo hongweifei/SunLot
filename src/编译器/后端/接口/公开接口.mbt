@@ -70,7 +70,7 @@ fn write_for_target(
 
 /// 统一后端编译入口：从 IR 模块生成目标平台字节产物。
 ///
-/// 目标使用 `sunlot/公共` 的 `Target` 枚举；Wasm 与未注册目标在生成前拒绝。
+/// 目标使用 `sunlot/公共` 的 `Target` 枚举；Wasm 与注册表外目标在生成前拒绝。
 /// 调用方应传入已合并运行库与平台适配层的中间表示模块。失败返回 SB1xxx 内部诊断列表。
 pub fn 编译到目标(
   module : @ir.Module,

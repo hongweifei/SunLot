@@ -6,7 +6,7 @@
 pub const SF_CONFIG_ERROR : String = "SF1000"
 
 ///|
-/// 后端选择或注册表查找错误（未知、未注册或非规范后端标识）。
+/// 后端选择或注册表查找错误（未知、未注册或规范范围之外的后端标识）。
 pub const SF_BACKEND_SELECTION : String = "SF1001"
 
 ///|
@@ -70,7 +70,7 @@ pub const SB_TARGET_UNSUPPORTED : String = "SB1003"
 pub const SB_CAPABILITY_MISMATCH : String = "SB1004"
 
 ///|
-/// 合成位置使用缺省行列，适用于尚无真实源位置的诊断。
+/// 合成位置使用缺省行列，适用于源位置缺省的诊断。
 fn synthetic_span() -> @pub.Span {
   @pub.span(1, 1, 1, 1)
 }
@@ -419,7 +419,7 @@ pub fn exit_code_of_diagnostics(diagnostics : Array[@pub.Diagnostic]) -> Int {
 }
 
 ///|
-/// 将前端错误值转换为诊断；无法辨认时归为内部错误。
+/// 将前端错误值转换为诊断；辨认失败时归为内部错误。
 pub fn diagnostic_of_error(error : Error) -> @pub.Diagnostic {
   match error {
     @pub.CompileError(diag) => diag

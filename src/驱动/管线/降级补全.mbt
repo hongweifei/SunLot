@@ -10,7 +10,7 @@ fn synthetic_type_expr(
 }
 
 ///|
-/// 将语义类型转换为统一语法树类型表达式；无法表示时返回 None。
+/// 将语义类型转换为统一语法树类型表达式；超出语法树类型表达能力时返回 None。
 fn semantic_type_to_ast(
   ty : @sem.Type,
   meta : @ast.NodeMeta,
@@ -119,7 +119,7 @@ fn checked_function_signature(
 }
 
 ///|
-/// 根据表达式与参数类型推断基础返回类型，并代入语义层未固化的类型变量。
+/// 根据表达式与参数类型推断基础返回类型，并对语义层的类型变量执行代入。
 fn infer_expr_return_type(
   expr : @ast.Expr,
   param_types : Map[String, @sem.Type],

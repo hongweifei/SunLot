@@ -194,7 +194,7 @@ def bump(part: str) -> None:
     set_version(f"{major}.{minor}.{patch}")
 
 
-def check(pending: bool = False) -> list[str]:
+def check(pending: bool = False, skip_digest: bool = False) -> list[str]:
     problems: list[str] = []
     try:
         version = read_version()
@@ -243,16 +243,17 @@ def check(pending: bool = False) -> list[str]:
                 problems.append(
                     f"构建标识版本（{match.group('version')}）与 VERSION（{version}）不一致。"
                 )
-            expected = source_digest("index") if pending else head_digest()
-            if expected is None:
-                print("提示：仓库尚无提交，跳过源码摘要校验。")
-            elif match.group("digest") != expected:
-                label = "暂存内容" if pending else "HEAD"
-                problems.append(
-                    f"构建标识的源码摘要与{label}不一致："
-                    f"标识为 {match.group('digest')}，{label}为 {expected}；"
-                    "请执行 python 工具/版本.py 生成构建标识 并提交。"
-                )
+            if not skip_digest:
+                expected = source_digest("index") if pending else head_digest()
+                if expected is None:
+                    print("提示：仓库尚无提交，跳过源码摘要校验。")
+                elif match.group("digest") != expected:
+                    label = "暂存内容" if pending else "HEAD"
+                    problems.append(
+                        f"构建标识的源码摘要与{label}不一致："
+                        f"标识为 {match.group('digest')}，{label}为 {expected}；"
+                        "请执行 python 工具/版本.py 生成构建标识 并提交。"
+                    )
     return problems
 
 
@@ -263,6 +264,12 @@ def main(argv: list[str]) -> int:
     check_parser = subparsers.add_parser("校验", aliases=["check"], help="校验版本一致性与构建标识")
     check_parser.add_argument(
         "--待提交", "--pending", action="store_true", help="校验暂存内容的源码摘要（提交前使用）"
+    )
+    check_parser.add_argument(
+        "--不校验摘要",
+        "--skip-digest",
+        action="store_true",
+        help="只校验版本字段、语义版本格式与构建标识格式（pull_request 合并树使用）",
     )
 
     stamp_parser = subparsers.add_parser("生成构建标识", aliases=["stamp"], help="按暂存内容重写构建标识")
@@ -284,7 +291,10 @@ def main(argv: list[str]) -> int:
     release = getattr(args, "发布", False)
     try:
         if command in ("校验", "check"):
-            problems = check(pending=getattr(args, "待提交", False))
+            problems = check(
+                pending=getattr(args, "待提交", False),
+                skip_digest=getattr(args, "不校验摘要", False),
+            )
             for problem in problems:
                 print("错误：" + problem, file=sys.stderr)
             if problems:

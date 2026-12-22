@@ -55,8 +55,13 @@ jobs:
         shell: bash
         run: moon update
       - name: 校验版本
+        if: github.event_name != 'pull_request'
         shell: bash
         run: python 工具/版本.py 校验
+      - name: 校验版本（合并树）
+        if: github.event_name == 'pull_request'
+        shell: bash
+        run: python 工具/版本.py 校验 --不校验摘要
       - name: 检查编译
         shell: bash
         run: moon check

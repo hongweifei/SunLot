@@ -232,6 +232,8 @@ python 工具/版本.py 生成构建标识     # 按暂存内容重写构建标�
 
 构建标识格式为 `sunlot/<版本>+<开发|发布>.<源码摘要>`，源码摘要取自已提交源码树（排除 `src/公共/版本.mbt`）的 SHA-256 前 12 位，同一提交的标识可复算。开发构建的标识由 `pre-commit` 钩子按暂存内容写入；发布构建由发布工作流在构建前执行 `生成构建标识 --发布`，两种通道的标识策略固定且可区分。
 
+`python 工具/版本.py 校验 --不校验摘要` 只校验版本字段、语义版本格式与构建标识格式，供 `pull_request` 在合并提交树上执行；push 到 `main` 与 `release/X.Y` 分支使用完整校验。
+
 发布流程：更新 `VERSION` 并提交，创建 annotated 标签 `v<版本>`，推送 `main` 与标签。`.github/workflows/release.yml` 校验标签与 `VERSION` 一致后，在 Windows x86_64、Linux x86_64、macOS AArch64 主机上构建 `sun`、生成 SHA-256 校验和并上传 GitHub Release。标签不可变；发布后需要维护时从标签创建 `release/X.Y` 分支。
 
 ## 分支与提交

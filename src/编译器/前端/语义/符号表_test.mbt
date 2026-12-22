@@ -26,6 +26,9 @@ fn param_decl(name : String, m : @ast.NodeMeta) -> @ast.Param {
     pattern: None,
     type_expr: Some(named_type("整数", m)),
     is_mut: true,
+    kind: @ast.ParamKind::Positional,
+    label: None,
+    default_value: None,
     meta: m,
   }
 }

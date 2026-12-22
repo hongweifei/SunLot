@@ -169,6 +169,7 @@ fn LowerCtx::lower_closure_expr(
     is_external: false,
     external_index: -1,
     is_syscall: false,
+    param_specs: [],
   }
   let zero = lower_default_value(self, b, @ir.TRawPtr, meta)
   let fty = @ir.TFunc(ps, ret, [])
@@ -242,7 +243,7 @@ fn LowerCtx::lower_pattern_test(
       }
       match value_ty {
         @ir.TErrorResult(ok_ty, _) =>
-          if name == "Success" || name == "成功" {
+          if name == "Success" || name == "成功" || name == "Some" || name == "有值" {
             let err_val = b.new_value(@ir.TError(None))
             b.emit(instr_get_error(err_val, value))
             let cond = b.new_value(@ir.TBool)
@@ -258,7 +259,7 @@ fn LowerCtx::lower_pattern_test(
               return (combined, binds)
             }
             return (cond, binds)
-          } else if name == "Failure" || name == "错误" {
+          } else if name == "Failure" || name == "错误" || name == "None" || name == "无值" {
             let err_val = b.new_value(@ir.TError(None))
             b.emit(instr_get_error(err_val, value))
             let cond = b.new_value(@ir.TBool)

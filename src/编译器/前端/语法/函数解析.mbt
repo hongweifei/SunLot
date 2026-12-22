@@ -26,6 +26,9 @@ fn Parser::parse_params(self : Parser) -> Array[@ast.Param] raise @pub.CompileEr
       pattern: None,
       type_expr: type_expr,
       is_mut: true,
+      kind: @ast.ParamKind::Positional,
+      label: None,
+      default_value: None,
       meta: self.meta_from(start),
     })
     if self.scanner.consume_char_if('、') {

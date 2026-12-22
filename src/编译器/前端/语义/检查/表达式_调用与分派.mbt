@@ -1,28 +1,199 @@
 // SunLot 语义层 · 职责：函数调用、限定名调用与调用目标分派。
 
 ///|
-/// 检查函数类型调用：参数数量、参数类型与错误效应传播。
+/// 取可选参数在函数内部承载的类型。
+fn optional_inner_type(ty : Type) -> Type? {
+  match ty {
+    Option(inner) => Some(inner)
+    _ => None
+  }
+}
+
+///|
+/// 按标签与调用方式对齐实参到形参，返回形参下标到实参下标的映射。
+fn Checker::align_arguments(
+  self : Checker,
+  func_type : FuncType,
+  args : Array[@ast.Expr],
+  labels : Array[String?],
+  specs : Array[ParamSpec]?,
+  meta : @ast.NodeMeta,
+) -> Array[Int] raise SemanticError {
+  let count = func_type.params.length()
+  let mapping : Array[Int] = []
+  let bound : Array[Bool] = []
+  for _ in 0..<count {
+    mapping.push(-1)
+    bound.push(false)
+  }
+  if args.length() != labels.length() {
+    raise SemanticError(
+      meta_diagnostic(meta, SE_ARGUMENT_COUNT, "实参与实参标签数量不一致"),
+    )
+  }
+  match specs {
+    None => {
+      for label in labels {
+        match label {
+          Some(_) => {
+            raise SemanticError(
+              meta_diagnostic(
+                meta, SE_ARGUMENT_COUNT,
+                "该调用目标不接受标签实参",
+              ),
+            )
+          }
+          None => ()
+        }
+      }
+      if args.length() != count {
+        raise SemanticError(
+          meta_diagnostic(
+            meta, SE_ARGUMENT_COUNT,
+            "参数数量不匹配：期望 " + count.to_string() + " 个，实际为 " +
+            args.length().to_string() + " 个",
+          ),
+        )
+      }
+      for i in 0..<count {
+        mapping[i] = i
+        bound[i] = true
+      }
+      return mapping
+    }
+    Some(specs) => {
+      if specs.length() != count {
+        raise SemanticError(
+          meta_diagnostic(
+            meta, SE_ARGUMENT_COUNT,
+            "函数签名参数数量与调用布局不一致",
+          ),
+        )
+      }
+      let mut next_positional = 0
+      for i in 0..<args.length() {
+        let label = labels[i]
+        match label {
+          Some(name) => {
+            let mut found = -1
+            for j in 0..<specs.length() {
+              match specs[j].label {
+                Some(candidate) => if candidate == name && !bound[j] {
+                  found = j
+                }
+                None => ()
+              }
+            }
+            if found < 0 {
+              raise SemanticError(
+                meta_diagnostic(
+                  args[i].meta, SE_ARGUMENT_COUNT,
+                  "未定义或重复的参数标签“" + name + "”",
+                ),
+              )
+            }
+            mapping[found] = i
+            bound[found] = true
+          }
+          None => {
+            let mut found = -1
+            while next_positional < specs.length() && found < 0 {
+              if !bound[next_positional] &&
+                specs[next_positional].kind == @ast.ParamKind::Positional {
+                found = next_positional
+              }
+              next_positional = next_positional + 1
+            }
+            if found < 0 {
+              raise SemanticError(
+                meta_diagnostic(
+                  args[i].meta, SE_ARGUMENT_COUNT,
+                  "位置实参超出形参列表：该函数只接受标签实参",
+                ),
+              )
+            }
+            mapping[found] = i
+            bound[found] = true
+          }
+        }
+      }
+      for j in 0..<specs.length() {
+        if !bound[j] {
+          match specs[j].kind {
+            @ast.ParamKind::Positional => {
+              raise SemanticError(
+                meta_diagnostic(
+                  meta, SE_ARGUMENT_COUNT,
+                  "缺少位置参数“" + func_type_text_param(j, func_type) + "”",
+                ),
+              )
+            }
+            @ast.ParamKind::Labelled => {
+              raise SemanticError(
+                meta_diagnostic(
+                  meta, SE_ARGUMENT_COUNT,
+                  "缺少标签参数“" + param_spec_label_text(specs[j]) + "”",
+                ),
+              )
+            }
+            _ => ()
+          }
+        }
+      }
+      mapping
+    }
+  }
+}
+
+///|
+/// 取参数标签文本，用于缺参诊断。
+fn param_spec_label_text(spec : ParamSpec) -> String {
+  match spec.label {
+    Some(label) => label
+    None => ""
+  }
+}
+
+///|
+/// 形参的描述文本，用于缺参诊断。
+fn func_type_text_param(index : Int, func_type : FuncType) -> String {
+  if index < func_type.params.length() {
+    type_text(func_type.params[index])
+  } else {
+    index.to_string()
+  }
+}
+
+///|
+/// 检查函数类型调用：参数数量、标签、参数类型与错误效应传播。
 fn Checker::check_function_call(
   self : Checker,
   func_type : FuncType,
   args : Array[@ast.Expr],
+  labels : Array[String?],
+  specs : Array[ParamSpec]?,
   callee_effects : Array[ErrorEffect],
   meta : @ast.NodeMeta,
 ) -> ExprInfo raise SemanticError {
-  if args.length() != func_type.params.length() {
-    raise SemanticError(
-      meta_diagnostic(
-        meta, SE_ARGUMENT_COUNT,
-        "参数数量不匹配：期望 " + func_type.params.length().to_string() +
-        " 个，实际为 " + args.length().to_string() + " 个",
-      ),
-    )
-  }
+  let mapping = self.align_arguments(func_type, args, labels, specs, meta)
   let mut effects = callee_effects
-  for i in 0..<args.length() {
-    let param_ty = self.subst.apply(func_type.params[i])
-    let arg_info = self.check_expr(args[i], Some(param_ty))
-    effects = merge_effects(effects, arg_info.effects)
+  for j in 0..<func_type.params.length() {
+    let actual = mapping[j]
+    if actual >= 0 {
+      let mut param_ty = self.subst.apply(func_type.params[j])
+      match specs {
+        Some(items) => if j < items.length() &&
+          items[j].kind == @ast.ParamKind::Optional {
+          match optional_inner_type(param_ty) {
+            Some(inner) => param_ty = inner
+            None => ()
+          }
+        }
+        None => ()
+      }
+      let arg_info = self.check_expr(args[actual], Some(param_ty))
+      effects = merge_effects(effects, arg_info.effects)
+    }
   }
   let ret_ty = self.subst.apply(func_type.ret)
   for error_ty in func_type.errors {
@@ -68,7 +239,8 @@ fn Checker::check_call(
       match callee_ty {
         Func(func_type) => {
           let result = self.check_function_call(
-            func_type, call.args, callee_info.effects, call.meta,
+            func_type, call.args, call.arg_labels, None, callee_info.effects,
+            call.meta,
           )
           let callee_symbol = self.symbol_reference_for_expr(call.callee, callee_ty)
           let (key, display) = match callee_symbol {
@@ -123,14 +295,18 @@ fn Checker::check_call_var(
     }
     if segments.length() == 2 {
       match self.table.resolve_value(self.current_pkg, raw_last, Some(segments[0])) {
-        Found(symbol) => return self.dispatch_symbol_call(symbol, call.args, call.meta)
+        Found(symbol) => return self.dispatch_symbol_call(
+          symbol, call.args, call.arg_labels, call.meta,
+        )
         Invisible(symbol) => raise SemanticError(
           meta_diagnostic(
             call.meta, SE_MEMBER_ERROR,
             "名称“" + symbol.display_name + "”在当前包不可见",
           ),
         )
-        NotAType(symbol) => return self.dispatch_symbol_call(symbol, call.args, call.meta)
+        NotAType(symbol) => return self.dispatch_symbol_call(
+          symbol, call.args, call.arg_labels, call.meta,
+        )
         NotFound => ()
       }
     }
@@ -154,8 +330,12 @@ fn Checker::check_call_var(
       Some(symbol) => match symbol.ty {
         Some(ty) => match self.subst.apply(ty) {
           Func(func_type) => {
+            let specs = match self.functions.get(full_key(symbol.pkg, symbol.name)) {
+              Some(info) => Some(info.param_specs)
+              None => None
+            }
             let result = self.check_function_call(
-              func_type, call.args, [], call.meta,
+              func_type, call.args, call.arg_labels, specs, [], call.meta,
             )
             self.record_call_resolution({
               callee_symbol_key: full_key(symbol.pkg, symbol.name),
@@ -182,14 +362,18 @@ fn Checker::check_call_var(
       None => ()
     }
     match self.table.resolve_value(self.current_pkg, name, None) {
-      Found(symbol) => self.dispatch_symbol_call(symbol, call.args, call.meta)
+      Found(symbol) => self.dispatch_symbol_call(
+        symbol, call.args, call.arg_labels, call.meta,
+      )
       Invisible(symbol) => raise SemanticError(
         meta_diagnostic(
           call.meta, SE_MEMBER_ERROR,
           "名称“" + symbol.display_name + "”在当前包不可见",
         ),
       )
-      NotAType(symbol) => self.dispatch_symbol_call(symbol, call.args, call.meta)
+      NotAType(symbol) => self.dispatch_symbol_call(
+        symbol, call.args, call.arg_labels, call.meta,
+      )
       NotFound => match resolve_builtin_constructor(name) {
         Some(ctor) => self.check_prelude_constructor_call(
           ctor, call.args, call.meta, expected,
@@ -239,14 +423,18 @@ fn Checker::check_call_member(
         self.current_pkg, surface_alias, member_expr.member_name,
       )
       match self.table.resolve_in_package(target, actual, self.current_pkg) {
-        Found(symbol) => self.dispatch_symbol_call(symbol, call.args, call.meta)
+        Found(symbol) => self.dispatch_symbol_call(
+          symbol, call.args, call.arg_labels, call.meta,
+        )
         Invisible(symbol) => raise SemanticError(
           meta_diagnostic(
             call.meta, SE_MEMBER_ERROR,
             "包“" + surface_alias + "”中的成员“" + member_expr.member_name + "”对当前包不可见",
           ),
         )
-        NotAType(symbol) => self.dispatch_symbol_call(symbol, call.args, call.meta)
+        NotAType(symbol) => self.dispatch_symbol_call(
+          symbol, call.args, call.arg_labels, call.meta,
+        )
         NotFound => raise SemanticError(
           meta_diagnostic(
             call.meta, SE_UNDEFINED_NAME,
@@ -263,7 +451,7 @@ fn Checker::check_call_member(
           )
           match self.table.resolve_in_package(target, actual, self.current_pkg) {
             Found(symbol) => self.dispatch_symbol_call(
-              symbol, call.args, call.meta,
+              symbol, call.args, call.arg_labels, call.meta,
             )
             Invisible(symbol) => raise SemanticError(
               meta_diagnostic(
@@ -273,7 +461,7 @@ fn Checker::check_call_member(
               ),
             )
             NotAType(symbol) => self.dispatch_symbol_call(
-              symbol, call.args, call.meta,
+              symbol, call.args, call.arg_labels, call.meta,
             )
             NotFound => raise SemanticError(
               meta_diagnostic(
@@ -307,7 +495,8 @@ fn Checker::check_call_member(
               )
             }
             _ => self.check_method_call(
-              member_expr.object, member_expr.member_name, call.args, call.meta, expected,
+              member_expr.object, member_expr.member_name, call.args,
+              call.arg_labels, call.meta, expected,
             )
           }
           Invisible(symbol) => raise SemanticError(
@@ -331,22 +520,25 @@ fn Checker::check_call_member(
               )
             }
             None => self.check_method_call(
-              member_expr.object, member_expr.member_name, call.args, call.meta,
-              expected,
+              member_expr.object, member_expr.member_name, call.args,
+              call.arg_labels, call.meta, expected,
             )
           }
           _ => self.check_method_call(
-            member_expr.object, member_expr.member_name, call.args, call.meta, expected,
+            member_expr.object, member_expr.member_name, call.args,
+            call.arg_labels, call.meta, expected,
           )
         }
       }
     } else {
       self.check_method_call(
-        member_expr.object, member_expr.member_name, call.args, call.meta, expected,
+        member_expr.object, member_expr.member_name, call.args,
+        call.arg_labels, call.meta, expected,
       )
     }
     _ => self.check_method_call(
-      member_expr.object, member_expr.member_name, call.args, call.meta, expected,
+      member_expr.object, member_expr.member_name, call.args, call.arg_labels,
+      call.meta, expected,
     )
   }
 }
@@ -357,6 +549,7 @@ fn Checker::dispatch_symbol_call(
   self : Checker,
   symbol : Symbol,
   args : Array[@ast.Expr],
+  labels : Array[String?],
   meta : @ast.NodeMeta,
 ) -> ExprInfo raise SemanticError {
   match symbol.kind {
@@ -442,7 +635,9 @@ fn Checker::dispatch_symbol_call(
           None => ()
         }
       }
-      let result = self.check_function_call(func_type, args, [], meta)
+      let result = self.check_function_call(
+        func_type, args, labels, Some(info.param_specs), [], meta,
+      )
       match inferred_mapping {
         Some(mapping) => {
           for param_name in info.type_param_names {
@@ -520,7 +715,9 @@ fn Checker::dispatch_symbol_call(
       }
       match self.subst.apply(ty) {
         Func(func_type) => {
-          let result = self.check_function_call(func_type, args, [], meta)
+          let result = self.check_function_call(
+            func_type, args, labels, None, [], meta,
+          )
           self.record_call_resolution({
             callee_symbol_key: full_key(symbol.pkg, symbol.name),
             callee_display_name: symbol.display_name,

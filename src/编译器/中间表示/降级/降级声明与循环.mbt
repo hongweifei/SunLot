@@ -187,6 +187,7 @@ fn new_lower_ctx(
     ctor_owner: Map([]),
     ctor_tag: Map([]),
     ctor_fields: Map([]),
+    impl_methods: Map([]),
     funcs: Map([]),
     globals: Map([]),
     diagnostics: [],
@@ -312,6 +313,7 @@ fn LowerCtx::lower_function_decl(
     is_external: false,
     external_index: -1,
     is_syscall: false,
+    param_specs: lower_param_specs(decl.params),
   }
   self.funcs[name] = sig
   self.lower_function_impl(decl, sig)
@@ -466,6 +468,7 @@ fn entry_call_stmt(name : String, meta : @ast.NodeMeta) -> @ast.Stmt {
   let call : @ast.CallExpr = {
     callee,
     args: [],
+    arg_labels: [],
     style: @ast.CallStyle::Direct,
     type_args: [],
     meta,
@@ -551,6 +554,49 @@ fn LowerCtx::collect_globals_and_entry(
   entry
 }
 
+///|
+/// 取实现目标类型在降级层的类型键。
+fn lower_impl_type_key(type_expr : @ast.TypeExpr) -> String {
+  match type_expr.kind {
+    @ast.TypeKind::Named(name, _, _) => name
+    @ast.TypeKind::Array(_) => "Array"
+    @ast.TypeKind::FixedArray(_) => "FixedArray"
+    @ast.TypeKind::Map(_, _) => "Map"
+    @ast.TypeKind::Option(_) => "Option"
+    @ast.TypeKind::Result(_, _) => "Result"
+    @ast.TypeKind::Tuple(_) => "Tuple"
+    @ast.TypeKind::Function(_, _) => "Function"
+    @ast.TypeKind::SelfType => "Self"
+    _ => "Any"
+  }
+}
+
+///|
+/// 取中间表示类型在降级层的类型键。
+fn LowerCtx::lower_value_type_key(self : LowerCtx, ty : Ty) -> String {
+  match ty {
+    @ir.TStruct(id) => self.struct_name_of(id)
+    @ir.TEnum(id) => self.enum_name_of(id)
+    @ir.TBool => "Bool"
+    @ir.TChar => "Char"
+    @ir.TText => "String"
+    @ir.TBytes => "Bytes"
+    @ir.TInt(@ir.I8, @ir.Signed) => "Int8"
+    @ir.TInt(@ir.I16, @ir.Signed) => "Int16"
+    @ir.TInt(@ir.I32, @ir.Signed) => "Int"
+    @ir.TInt(@ir.I64, @ir.Signed) => "Int64"
+    @ir.TInt(@ir.I8, @ir.Unsigned) => "Byte"
+    @ir.TInt(@ir.I16, @ir.Unsigned) => "UInt16"
+    @ir.TInt(@ir.I32, @ir.Unsigned) => "UInt"
+    @ir.TInt(@ir.I64, @ir.Unsigned) => "UInt64"
+    @ir.TFloat(@ir.F32) => "Float"
+    @ir.TFloat(@ir.F64) => "Double"
+    @ir.TUnit => "Unit"
+    @ir.TError(_) => "Error"
+    _ => ty_name(ty)
+  }
+}
+
 fn LowerCtx::collect_functions(
   self : LowerCtx,
   items : Array[@ast.TopItem],
@@ -560,8 +606,11 @@ fn LowerCtx::collect_functions(
     match item.kind {
       @ast.TopItemKind::Function(decl) => decls.push(decl)
       @ast.TopItemKind::Impl(impl_decl) => {
+        let type_key = lower_impl_type_key(impl_decl.for_type)
         for method in impl_decl.methods {
-          decls.push(method)
+          let symbol = "#impl:" + type_key + "::" + method.name
+          self.impl_methods[type_key + "::" + method.name] = symbol
+          decls.push({ ..method, name: symbol })
         }
       }
       _ => ()
@@ -602,6 +651,7 @@ fn LowerCtx::collect_functions(
         is_external: true,
         external_index: ext_index,
         is_syscall,
+        param_specs: lower_param_specs(decl.params),
       }
     } else {
       let ir_ret = if fallible { @ir.TErrorResult(ret, errors) } else { ret }
@@ -621,6 +671,7 @@ fn LowerCtx::collect_functions(
         is_external: false,
         external_index: -1,
         is_syscall: false,
+        param_specs: lower_param_specs(decl.params),
       }
       normal.push(decl)
     }

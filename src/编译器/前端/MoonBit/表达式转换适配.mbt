@@ -90,7 +90,7 @@ fn mb_expr(
     @mb_ast.Expr::Constr(constr~, loc~) =>
       mb_constr_callee(file, source, constr, loc)
     @mb_ast.Expr::Apply(func~, args~, loc~) => {
-      let converted_args = mb_arguments(file, source, loc, args)
+      let (converted_args, converted_labels) = mb_arguments(file, source, loc, args)
       let (callee, style, type_args) = match func {
         @mb_ast.Expr::ArrayGet(array~, index~, ..) => {
           match array {
@@ -124,6 +124,7 @@ fn mb_expr(
       let call : @ast.CallExpr = {
         callee: callee,
         args: converted_args,
+        arg_labels: converted_labels,
         style: style,
         type_args: type_args,
         meta: meta,
@@ -479,10 +480,11 @@ fn mb_expr(
         }),
         meta: meta,
       }
-      let converted_args = mb_arguments(file, source, loc, args)
+      let (converted_args, converted_labels) = mb_arguments(file, source, loc, args)
       let call : @ast.CallExpr = {
         callee: callee,
         args: converted_args,
+        arg_labels: converted_labels,
         style: @ast.CallStyle::Method,
         type_args: [],
         meta: meta,

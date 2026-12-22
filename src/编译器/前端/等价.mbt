@@ -165,11 +165,19 @@ fn eq_pattern(left : Pattern, right : Pattern) -> Bool {
 
 ///|
 fn eq_param(left : Param, right : Param) -> Bool {
-  if left.name != right.name || left.is_mut != right.is_mut {
+  if left.name != right.name || left.is_mut != right.is_mut ||
+    left.kind != right.kind || left.label != right.label {
     return false
   }
   if !eq_opt_type(left.type_expr, right.type_expr) {
     return false
+  }
+  match (left.default_value, right.default_value) {
+    (None, None) => ()
+    (Some(a), Some(b)) => if !eq_expr(a, b) {
+      return false
+    }
+    _ => return false
   }
   match (left.pattern, right.pattern) {
     (None, None) => true
@@ -345,7 +353,8 @@ fn eq_expr(left : Expr, right : Expr) -> Bool {
       lu.op == ru.op && eq_expr(lu.operand, ru.operand)
     (ExprKind::Call(lc), ExprKind::Call(rc)) =>
       lc.style == rc.style && eq_expr(lc.callee, rc.callee) &&
-      eq_expr_array(lc.args, rc.args) && eq_type_array(lc.type_args, rc.type_args)
+      eq_expr_array(lc.args, rc.args) && lc.arg_labels == rc.arg_labels &&
+      eq_type_array(lc.type_args, rc.type_args)
     (ExprKind::Member(lm), ExprKind::Member(rm)) =>
       lm.member_name == rm.member_name && eq_expr(lm.object, rm.object)
     (ExprKind::Index(li), ExprKind::Index(ri)) =>

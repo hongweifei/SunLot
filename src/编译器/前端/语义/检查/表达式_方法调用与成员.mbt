@@ -7,6 +7,7 @@ fn Checker::check_method_call(
   receiver : @ast.Expr,
   method_name : String,
   args : Array[@ast.Expr],
+  labels : Array[String?],
   meta : @ast.NodeMeta,
   expected : Type?,
 ) -> ExprInfo raise SemanticError {
@@ -19,14 +20,52 @@ fn Checker::check_method_call(
       for arg in args {
         all_args.push(arg)
       }
+      let all_labels : Array[String?] = [None]
+      for label in labels {
+        all_labels.push(label)
+      }
+      let mut func_type = impl_info.func_type
+      let call_type_arguments = impl_info.trait_arguments
+      if impl_info.type_params.length() > 0 {
+        let type_args : Array[Type] = match self.pending_type_args {
+          Some(explicit) => {
+            self.pending_type_args = None
+            if explicit.length() != impl_info.type_params.length() {
+              raise SemanticError(
+                meta_diagnostic(
+                  meta, SE_ARGUMENT_COUNT,
+                  "泛型方法“" + method_name + "”需要 " +
+                  impl_info.type_params.length().to_string() +
+                  " 个类型实参，实际为 " + explicit.length().to_string() + " 个",
+                ),
+              )
+            }
+            explicit
+          }
+          None => self.fresh_type_args(impl_info.type_params.length())
+        }
+        let mapping = build_type_mapping(impl_info.type_params, type_args)
+        let mapped_params : Array[Type] = []
+        for param_ty in func_type.params {
+          mapped_params.push(self.instantiate_generic_type(param_ty, mapping))
+        }
+        func_type = FuncType::{
+          params: mapped_params,
+          ret: self.instantiate_generic_type(func_type.ret, mapping),
+          errors: instantiate_type_array(self, func_type.errors, mapping),
+        }
+        for ty in type_args {
+          call_type_arguments.push(self.subst.apply(ty))
+        }
+      }
       let result = self.check_function_call(
-        impl_info.func_type, all_args, [], meta,
+        func_type, all_args, all_labels, Some(impl_info.param_specs), [], meta,
       )
       self.record_call_resolution({
         callee_symbol_key: impl_info.symbol_key,
         callee_display_name: method_name,
         is_builtin: false,
-        type_arguments: impl_info.trait_arguments,
+        type_arguments: call_type_arguments,
         trait_dispatch: impl_info.trait_id is Some(_),
         trait_id: impl_info.trait_id,
         trait_method_name: Some(method_name),
@@ -75,8 +114,12 @@ fn Checker::check_method_call(
               ret: self.instantiate_generic_type(method.func_type.ret, mapping),
               errors: instantiate_type_array(self, method.func_type.errors, mapping),
             }
+            let all_labels : Array[String?] = [None]
+            for label in labels {
+              all_labels.push(label)
+            }
             let result = self.check_function_call(
-              instantiated, all_args, [], meta,
+              instantiated, all_args, all_labels, None, [], meta,
             )
             let trait_method_key = id.key() + "::" + method_name
             self.record_call_resolution({

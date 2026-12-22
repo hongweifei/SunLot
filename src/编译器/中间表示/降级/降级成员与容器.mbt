@@ -1,3 +1,175 @@
+///|
+/// 构造可选值的空值表示。
+fn LowerCtx::lower_option_none(
+  self : LowerCtx,
+  b : FuncBuilder,
+  ty : Ty,
+  meta : @ast.NodeMeta,
+) -> Int {
+  let ok_ty = match ty {
+    @ir.TErrorResult(ok, _) => ok
+    _ => @ir.TRawPtr
+  }
+  let ok = lower_default_value(self, b, ok_ty, meta)
+  let empty_index = self.module.add_constant(@ir.CText(""))
+  let message = b.new_value(@ir.TText)
+  b.emit(instr_const_text(message, empty_index))
+  let payload = self.int_const(b, ty_i64(), 0L)
+  let err = b.new_value(@ir.TError(None))
+  b.emit(instr_error_new(err, 0, message, payload))
+  let result = b.new_value(ty)
+  b.emit(instr_new_error_result(result, ok, err))
+  result
+}
+
+///|
+/// 构造可选值的有值表示。
+fn LowerCtx::lower_option_some(
+  self : LowerCtx,
+  b : FuncBuilder,
+  value : Int,
+  ty : Ty,
+  meta : @ast.NodeMeta,
+) -> Int {
+  let zero = lower_default_value(self, b, @ir.TError(None), meta)
+  let result = b.new_value(ty)
+  b.emit(instr_new_error_result(result, value, zero))
+  result
+}
+
+///|
+/// 按标签、默认值与可选值规则生成调用实参。
+fn LowerCtx::lower_call_sig_arguments(
+  self : LowerCtx,
+  b : FuncBuilder,
+  env : Array[LowerVar],
+  sig : LowerSig,
+  args : Array[@ast.Expr],
+  labels : Array[String?],
+  receiver : Int?,
+  meta : @ast.NodeMeta,
+) -> (Array[Int], Array[Ty]) {
+  let count = sig.params.length()
+  let specs = sig.param_specs
+  let mapping : Array[Int] = []
+  let bound : Array[Bool] = []
+  for _ in 0..<count {
+    mapping.push(-1)
+    bound.push(false)
+  }
+  let use_labels = labels.length() == args.length()
+  if receiver is Some(_) && count > 0 {
+    mapping[0] = -2
+    bound[0] = true
+  }
+  let mut next_positional = 0
+  for i in 0..<args.length() {
+    let label : String? = if use_labels { labels[i] } else { None }
+    match label {
+      Some(name) => {
+        let mut found = -1
+        for j in 0..<count {
+          let spec_label = if j < specs.length() { specs[j].label } else { None }
+          match spec_label {
+            Some(candidate) => if candidate == name && !bound[j] {
+              found = j
+            }
+            None => ()
+          }
+        }
+        if found < 0 {
+          self.report(args[i].meta, "未定义或重复的参数标签“" + name + "”。")
+        } else {
+          mapping[found] = i
+          bound[found] = true
+        }
+      }
+      None => {
+        let mut found = -1
+        while next_positional < count && found < 0 {
+          let kind = if next_positional < specs.length() {
+            specs[next_positional].kind
+          } else {
+            @ast.ParamKind::Positional
+          }
+          if !bound[next_positional] && kind == @ast.ParamKind::Positional {
+            found = next_positional
+          }
+          next_positional = next_positional + 1
+        }
+        if found < 0 {
+          self.report(args[i].meta, "位置实参超出形参列表。")
+        } else {
+          mapping[found] = i
+          bound[found] = true
+        }
+      }
+    }
+  }
+  let values : Array[Int] = []
+  let tys : Array[Ty] = []
+  for j in 0..<count {
+    let param_ty = sig.params[j]
+    let kind = if j < specs.length() { specs[j].kind } else { @ast.ParamKind::Positional }
+    let actual = mapping[j]
+    if actual == -2 {
+      match receiver {
+        Some(rv) => {
+          values.push(rv)
+          tys.push(param_ty)
+        }
+        None => ()
+      }
+    } else if actual >= 0 {
+      match kind {
+        @ast.ParamKind::Optional => {
+          let inner_ty = match param_ty {
+            @ir.TErrorResult(inner, _) => inner
+            _ => param_ty
+          }
+          let (v, vt) = self.lower_expr(b, env, args[actual], Some(inner_ty))
+          let coerced = lower_coerce(self, b, v, vt, inner_ty, meta)
+          let wrapped = self.lower_option_some(b, coerced, param_ty, meta)
+          values.push(wrapped)
+          tys.push(param_ty)
+        }
+        _ => {
+          let (v, vt) = self.lower_expr(b, env, args[actual], Some(param_ty))
+          values.push(lower_coerce(self, b, v, vt, param_ty, meta))
+          tys.push(param_ty)
+        }
+      }
+    } else {
+      match kind {
+        @ast.ParamKind::Default => {
+          match (if j < specs.length() { specs[j].default_value } else { None }) {
+            Some(default_expr) => {
+              let (v, vt) = self.lower_expr(b, env, default_expr, Some(param_ty))
+              values.push(lower_coerce(self, b, v, vt, param_ty, meta))
+              tys.push(param_ty)
+            }
+            None => {
+              self.report(meta, "参数缺少默认值。")
+              values.push(lower_default_value(self, b, param_ty, meta))
+              tys.push(param_ty)
+            }
+          }
+        }
+        @ast.ParamKind::Optional => {
+          values.push(self.lower_option_none(b, param_ty, meta))
+          tys.push(param_ty)
+        }
+        _ => {
+          self.report(meta, "缺少必需实参。")
+          values.push(lower_default_value(self, b, param_ty, meta))
+          tys.push(param_ty)
+        }
+      }
+    }
+  }
+  (values, tys)
+}
+
 fn LowerCtx::lower_call(
   self : LowerCtx,
   b : FuncBuilder,
@@ -29,18 +201,40 @@ fn LowerCtx::lower_call(
         // 枚举构造子的类型名前缀用于限定，运行时直接使用构造子值。
       } else {
         match member.object.kind {
-          @ast.ExprKind::Var(obj) => {
-            let combined = obj + "." + member.member_name
-            if self.find_sig(combined) is Some(_) {
-              name = combined
-            } else if self.find_sig(member.member_name) is None {
-              let (rv, _) = self.lower_expr(b, env, member.object, None)
+          @ast.ExprKind::Var(type_name) => {
+            let mut is_type = self.struct_ids.get(type_name) is Some(_) ||
+              self.enum_ids.get(type_name) is Some(_) ||
+              self.aliases.get(type_name) is Some(_)
+            match self.impl_methods.get(type_name + "::" + member.member_name) {
+              Some(symbol) => {
+                name = symbol
+                is_type = true
+              }
+              None => ()
+            }
+            if is_type {
+              let combined = type_name + "." + member.member_name
+              if name.length() == 0 && self.find_sig(combined) is Some(_) {
+                name = combined
+              }
+            } else {
+              let (rv, rv_ty) = self.lower_expr(b, env, member.object, None)
               receiver = Some(rv)
+              let type_key = self.lower_value_type_key(rv_ty)
+              match self.impl_methods.get(type_key + "::" + member.member_name) {
+                Some(symbol) => name = symbol
+                None => ()
+              }
             }
           }
           _ => {
-            let (rv, _) = self.lower_expr(b, env, member.object, None)
+            let (rv, rv_ty) = self.lower_expr(b, env, member.object, None)
             receiver = Some(rv)
+            let type_key = self.lower_value_type_key(rv_ty)
+            match self.impl_methods.get(type_key + "::" + member.member_name) {
+              Some(symbol) => name = symbol
+              None => ()
+            }
           }
         }
       }
@@ -99,6 +293,34 @@ fn LowerCtx::lower_call(
     let res = b.new_value(@ir.TErrorResult(value_ty, []))
     b.emit(instr_new_error_result(res, dummy, zero))
     return (res, @ir.TErrorResult(value_ty, []))
+  }
+  if name == "Some" || name == "有值" {
+    if call.args.length() != 1 {
+      self.report(meta, "有值构造需要一个实参。")
+      let ty = match expected { Some(t) => t; None => @ir.TErrorResult(@ir.TRawPtr, []) }
+      return (lower_default_value(self, b, ty, meta), ty)
+    }
+    let inner_ty = match expected {
+      Some(@ir.TErrorResult(inner, _)) => inner
+      Some(other) => other
+      None => @ir.TRawPtr
+    }
+    let (value, value_ty) = self.lower_expr(b, env, call.args[0], Some(inner_ty))
+    let coerced = lower_coerce(self, b, value, value_ty, inner_ty, meta)
+    let ty = @ir.TErrorResult(inner_ty, [])
+    let result = self.lower_option_some(b, coerced, ty, meta)
+    return (result, ty)
+  }
+  if name == "None" || name == "无值" {
+    if call.args.length() != 0 {
+      self.report(meta, "无值构造不接受实参。")
+    }
+    let ty = match expected {
+      Some(@ir.TErrorResult(_, _) as result_ty) => result_ty
+      _ => @ir.TErrorResult(@ir.TRawPtr, [])
+    }
+    let result = self.lower_option_none(b, ty, meta)
+    return (result, ty)
   }
   if name == "设置退出码" {
     if call.args.length() == 1 {
@@ -200,28 +422,9 @@ fn LowerCtx::lower_call(
   }
   match sig_opt {
     Some(sig) => {
-      let vals : Array[Int] = []
-      let tys : Array[Ty] = []
-      let mut offset = 0
-      match receiver {
-        Some(rv) => {
-          vals.push(rv)
-          tys.push(b.value_ty(rv))
-          offset = 1
-        }
-        None => ()
-      }
-      for i in 0..<call.args.length() {
-        let param_index = i + offset
-        let exp = if param_index < sig.params.length() {
-          Some(sig.params[param_index])
-        } else {
-          None
-        }
-        let (v, vt) = self.lower_expr(b, env, call.args[i], exp)
-        vals.push(v)
-        tys.push(vt)
-      }
+      let (vals, tys) = self.lower_call_sig_arguments(
+        b, env, sig, call.args, call.arg_labels, receiver, meta,
+      )
       self.call_named(b, name, vals, tys, meta, expected)
     }
     None => {

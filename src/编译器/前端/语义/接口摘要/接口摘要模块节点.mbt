@@ -272,6 +272,9 @@ fn api_summary_params(
       pattern: None,
       type_expr: Some(api_summary_type_expr(types[i], current_pkg, meta)),
       is_mut: false,
+      kind: @ast.ParamKind::Positional,
+      label: None,
+      default_value: None,
       meta: meta,
     })
   }

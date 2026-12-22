@@ -80,10 +80,15 @@ fn make_call(
   style : @ast.CallStyle,
   meta : @ast.NodeMeta,
 ) -> @ast.Expr {
+  let labels : Array[String?] = []
+  for _ in args {
+    labels.push(None)
+  }
   let expr : @ast.Expr = {
     kind: @ast.ExprKind::Call({
       callee: callee,
       args: args,
+      arg_labels: labels,
       style: style,
       type_args: [],
       meta: meta,

@@ -44,6 +44,8 @@ type GlobalInfo
 
 type ImplMethodInfo
 
+type ParamSpec
+
 type ResolvedCtor
 
 type TraitMethodInfo

@@ -284,6 +284,9 @@ fn mb_parameters(
               pattern: None,
               type_expr: ty_expr,
               is_mut: false,
+              kind: @ast.ParamKind::Positional,
+              label: None,
+              default_value: None,
               meta: mb_meta(file, source, loc),
             })
           }
@@ -297,6 +300,9 @@ fn mb_parameters(
               pattern: None,
               type_expr: ty_expr,
               is_mut: false,
+              kind: @ast.ParamKind::Positional,
+              label: None,
+              default_value: None,
               meta: mb_meta(file, source, binder.loc),
             })
           }
@@ -310,6 +316,9 @@ fn mb_parameters(
               pattern: None,
               type_expr: ty_expr,
               is_mut: false,
+              kind: @ast.ParamKind::Labelled,
+              label: Some(binder.name),
+              default_value: None,
               meta: mb_meta(file, source, binder.loc),
             })
           }
@@ -318,25 +327,37 @@ fn mb_parameters(
               None => None
               Some(value) => Some(mb_type(file, source, value))
             }
-            let _ = default
             result.push({
               name: binder.name,
               pattern: None,
               type_expr: ty_expr,
               is_mut: false,
+              kind: @ast.ParamKind::Default,
+              label: Some(binder.name),
+              default_value: Some(mb_expr(file, source, default)),
               meta: mb_meta(file, source, binder.loc),
             })
           }
           @mb_ast.Parameter::QuestionOptional(binder~, ty~) => {
             let ty_expr = match ty {
               None => None
-              Some(value) => Some(mb_type(file, source, value))
+              Some(value) => {
+                let inner = mb_type(file, source, value)
+                let meta = mb_meta(file, source, value.loc())
+                Some(@ast.TypeExpr::{
+                  kind: @ast.TypeKind::Option(inner),
+                  meta,
+                })
+              }
             }
             result.push({
               name: binder.name,
               pattern: None,
               type_expr: ty_expr,
               is_mut: false,
+              kind: @ast.ParamKind::Optional,
+              label: Some(binder.name),
+              default_value: None,
               meta: mb_meta(file, source, binder.loc),
             })
           }

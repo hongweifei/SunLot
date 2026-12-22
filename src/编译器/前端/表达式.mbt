@@ -81,6 +81,8 @@ pub(all) enum CallStyle {
 pub(all) struct CallExpr {
   callee : Expr
   args : Array[Expr]
+  /// 与 args 一一对应的标签；位置实参为 None。
+  arg_labels : Array[String?]
   style : CallStyle
   type_args : Array[TypeExpr]
   meta : NodeMeta

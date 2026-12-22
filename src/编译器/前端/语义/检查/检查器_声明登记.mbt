@@ -185,6 +185,7 @@ fn Checker::register_function_signature(
     name: decl.name,
     func_type: func_type,
     param_types: param_types,
+    param_specs: param_specs_of(decl.params),
     type_param_names: type_param_names,
     type_param_constraints: constraints,
     raise_polymorphic: raise_polymorphic,
@@ -360,7 +361,7 @@ fn Checker::register_impl_decl(
 ) -> Unit raise SemanticError {
   let saved_tp = self.current_type_params
   let saved_self = self.current_self_type
-  let _ = self.enter_type_params(decl.type_params)
+  let impl_type_param_names = self.enter_type_params(decl.type_params)
   let self_type = self.resolve_type_expr(decl.for_type, false)
   self.current_self_type = Some(self_type)
   let mut trait_info : CheckedTraitInfo? = None
@@ -431,13 +432,38 @@ fn Checker::register_impl_decl(
     None => ()
   }
   for method in decl.methods {
-    if method.type_params.length() > 0 {
-      raise SemanticError(
-        meta_diagnostic(
-          method.meta, SE_UNSUPPORTED,
-          "当前版本尚未支持泛型实现方法“" + method.name + "”",
-        ),
-      )
+    let method_type_param_names = self.enter_extra_type_params(method.type_params)
+    let method_constraints : Map[String, Array[NamedTypeId]] = Map([])
+    for type_param in method.type_params {
+      let mapped_param = map_type_param_name(type_param.name)
+      let trait_ids : Array[NamedTypeId] = []
+      for constraint in type_param.constraints {
+        match constraint.kind {
+          @ast.TypeKind::Named(trait_name, _, _) => match self.table.resolve_type(
+            self.current_pkg, trait_name, None,
+          ) {
+            Found(symbol) => if symbol.kind == TraitType {
+              trait_ids.push(NamedTypeId::{
+                pkg: symbol.pkg,
+                name: symbol.name,
+                display_name: symbol.display_name,
+              })
+            }
+            _ => ()
+          }
+          _ => ()
+        }
+      }
+      if trait_ids.length() > 0 {
+        method_constraints[mapped_param] = trait_ids
+      }
+    }
+    let all_type_param_names : Array[String] = []
+    for name in impl_type_param_names {
+      all_type_param_names.push(name)
+    }
+    for name in method_type_param_names {
+      all_type_param_names.push(name)
     }
     let param_types : Array[Type] = []
     for param in method.params {
@@ -528,10 +554,12 @@ fn Checker::register_impl_decl(
       trait_arguments: trait_args,
       symbol_key: full_key(pkg, synthetic_name),
       func_type: func_type,
+      param_specs: param_specs_of(method.params),
+      type_params: method_type_param_names,
     }
     impl_method_infos.push({
       name: method.name,
-      type_params: [],
+      type_params: method_type_param_names,
       func_type: func_type,
     })
     let info : FunctionInfo = {
@@ -539,12 +567,14 @@ fn Checker::register_impl_decl(
       name: synthetic_name,
       func_type: func_type,
       param_types: param_types,
-      type_param_names: [],
-      type_param_constraints: Map([]),
+      param_specs: param_specs_of(method.params),
+      type_param_names: all_type_param_names,
+      type_param_constraints: method_constraints,
       raise_polymorphic: false,
       inferred_errors: [],
     }
     self.functions[full_key(pkg, synthetic_name)] = info
+    self.restore_type_params(self.type_params_with(impl_type_param_names))
   }
   self.checked_impls.push({
     pkg: pkg,

@@ -62,6 +62,7 @@ fn expr_call(
     @ast.ExprKind::Call(@ast.CallExpr::{
       callee: expr_var(name, meta),
       args: args,
+      arg_labels: [],
       style: @ast.CallStyle::Direct,
       type_args: [],
       meta: meta,
@@ -174,6 +175,9 @@ fn param(name : String, type_name : String, meta : @ast.NodeMeta) -> @ast.Param 
     pattern: None,
     type_expr: Some(type_named(type_name, meta)),
     is_mut: true,
+    kind: @ast.ParamKind::Positional,
+    label: None,
+    default_value: None,
     meta: meta,
   }
 }
@@ -662,6 +666,7 @@ test "MoonBit 枚举位置载荷构造与模式匹配" {
           @ast.ExprKind::Call(@ast.CallExpr::{
             callee: expr_var("T形状::V圆形", meta),
             args: [expr_int(3, meta)],
+            arg_labels: [],
             style: @ast.CallStyle::Constructor,
             type_args: [],
             meta: meta,

@@ -77,6 +77,28 @@ struct LowerVar {
   mutable : Bool
 }
 
+///|
+/// 降级层的参数调用布局。
+struct LowerParamSpec {
+  label : String?
+  kind : @ast.ParamKind
+  default_value : @ast.Expr?
+}
+
+///|
+/// 从声明参数列表提取降级布局。
+fn lower_param_specs(params : Array[@ast.Param]) -> Array[LowerParamSpec] {
+  let result : Array[LowerParamSpec] = []
+  for param in params {
+    result.push({
+      label: @ast.param_label(param),
+      kind: param.kind,
+      default_value: param.default_value,
+    })
+  }
+  result
+}
+
 struct LowerSig {
   name : String
   index : Int
@@ -87,6 +109,7 @@ struct LowerSig {
   is_external : Bool
   external_index : Int
   is_syscall : Bool
+  param_specs : Array[LowerParamSpec]
 }
 
 struct LowerLoop {
@@ -115,6 +138,7 @@ struct LowerCtx {
   ctor_owner : Map[String, Int]
   ctor_tag : Map[String, Int]
   ctor_fields : Map[String, Array[String]]
+  impl_methods : Map[String, String]
   funcs : Map[String, LowerSig]
   globals : Map[String, Ty]
   diagnostics : Array[@pub.Diagnostic]

@@ -16,6 +16,9 @@ test "降级：函数、参数与算术表达式生成合法 IR 模块" {
     pattern: None,
     type_expr: Some(ty),
     is_mut: false,
+    kind: @ast.ParamKind::Positional,
+    label: None,
+    default_value: None,
     meta,
   }
   let p2 : @ast.Param = {
@@ -23,6 +26,9 @@ test "降级：函数、参数与算术表达式生成合法 IR 模块" {
     pattern: None,
     type_expr: Some(ty),
     is_mut: false,
+    kind: @ast.ParamKind::Positional,
+    label: None,
+    default_value: None,
     meta,
   }
   let left : @ast.Expr = { kind: @ast.ExprKind::Var("甲"), meta }
@@ -182,6 +188,9 @@ test "降级：包限定 @env.exit 映射到运行库退出" {
     pattern: None,
     type_expr: Some(int_ty),
     is_mut: false,
+    kind: @ast.ParamKind::Positional,
+    label: None,
+    default_value: None,
     meta,
   }
   let env_exit = lower_test_function(
@@ -241,6 +250,7 @@ test "降级：包限定 @env.exit 映射到运行库退出" {
   let call : @ast.CallExpr = {
     callee,
     args: [arg],
+    arg_labels: [],
     style: @ast.CallStyle::Direct,
     type_args: [],
     meta,
@@ -334,6 +344,7 @@ test "降级：未知包限定调用返回 SI 诊断" {
   let call : @ast.CallExpr = {
     callee,
     args: [],
+    arg_labels: [],
     style: @ast.CallStyle::Direct,
     type_args: [],
     meta,
@@ -378,6 +389,9 @@ test "降级：输出语句拼接值后只写出一次换行" {
     pattern: None,
     type_expr: Some(text_ty),
     is_mut: false,
+    kind: @ast.ParamKind::Positional,
+    label: None,
+    default_value: None,
     meta,
   }
   let write_text = lower_test_function(

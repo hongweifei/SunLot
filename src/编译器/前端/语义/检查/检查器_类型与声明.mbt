@@ -613,6 +613,86 @@ fn Checker::restore_type_params(self : Checker, saved : Map[String, Bool]) -> Un
 }
 
 ///|
+/// 以名称列表重建当前类型参数表。
+fn Checker::type_params_with(
+  self : Checker,
+  names : Array[String],
+) -> Map[String, Bool] {
+  let result : Map[String, Bool] = Map([])
+  for name in names {
+    result[name] = true
+  }
+  result
+}
+
+///|
+/// 在已有类型参数表上追加方法类型参数。
+fn Checker::enter_extra_type_params(
+  self : Checker,
+  type_params : Array[@ast.TypeParam],
+) -> Array[String] raise SemanticError {
+  let saved = self.current_type_params
+  let next : Map[String, Bool] = Map([])
+  for name in saved.keys() {
+    if saved.get(name) is Some(_) {
+      next[name] = true
+    }
+  }
+  self.current_type_params = next
+  let names : Array[String] = []
+  for type_param in type_params {
+    let mapped = map_type_param_name(type_param.name)
+    if next.get(mapped) is Some(_) {
+      raise SemanticError(
+        meta_diagnostic(
+          type_param.meta, SE_DUPLICATE_DEFINITION,
+          "类型参数“" + type_param.name + "”重复声明",
+        ),
+      )
+    }
+    next[mapped] = true
+    names.push(mapped)
+    for constraint in type_param.constraints {
+      match constraint.kind {
+        @ast.TypeKind::Named(trait_name, _, []) => match self.table.resolve_type(
+          self.current_pkg, trait_name, None,
+        ) {
+          Found(symbol) => match symbol.kind {
+            TraitType => ()
+            _ => raise SemanticError(
+              meta_diagnostic(
+                constraint.meta, SE_TYPE_MISMATCH,
+                "类型参数约束“" + trait_name + "”不属于特质类型",
+              ),
+            )
+          }
+          Invisible(symbol) => raise SemanticError(
+            meta_diagnostic(
+              constraint.meta, SE_MEMBER_ERROR,
+              "特质“" + symbol.display_name + "”在当前包不可见",
+            ),
+          )
+          _ => raise SemanticError(
+            meta_diagnostic(
+              constraint.meta, SE_UNDEFINED_NAME,
+              "未定义的特质：“" + trait_name + "”",
+            ),
+          )
+        }
+        _ => raise SemanticError(
+          meta_diagnostic(
+            constraint.meta, SE_TYPE_MISMATCH,
+            "类型参数约束必须引用特质类型",
+          ),
+        )
+      }
+    }
+  }
+  self.current_type_params = next
+  names
+}
+
+///|
 /// 判断表达式是否为可常量求值的纯表达式。
 fn expr_is_constant(expr : @ast.Expr, value_name : String) -> Bool {
   match expr.kind {

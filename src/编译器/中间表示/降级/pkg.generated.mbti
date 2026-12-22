@@ -33,6 +33,8 @@ pub(all) struct LowerOptions {
   collect_all_diagnostics : Bool
 }
 
+type LowerParamSpec
+
 type LowerSig
 
 type LowerVar

@@ -17,6 +17,10 @@ pub fn meta(String, SourceLang, Int32, Int32, Int32, Int32) -> NodeMeta
 
 pub fn meta_of(String, SourceLang, @公共.SourcePos, @公共.SourcePos) -> NodeMeta
 
+pub fn param_allow_omit(Param) -> Bool
+
+pub fn param_label(Param) -> String?
+
 pub fn snapshot_diagnostic(@公共.Diagnostic) -> String
 
 pub fn snapshot_module(ModuleNode) -> String
@@ -106,6 +110,7 @@ pub(all) struct Block {
 pub(all) struct CallExpr {
   callee : Expr
   args : Array[Expr]
+  arg_labels : Array[String?]
   style : CallStyle
   type_args : Array[TypeExpr]
   meta : NodeMeta
@@ -486,7 +491,18 @@ pub(all) struct Param {
   pattern : Pattern?
   type_expr : TypeExpr?
   is_mut : Bool
+  kind : ParamKind
+  label : String?
+  default_value : Expr?
   meta : NodeMeta
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum ParamKind {
+  Positional
+  Labelled
+  Default
+  Optional
 }
 
 #derive(Eq, @debug.Debug)

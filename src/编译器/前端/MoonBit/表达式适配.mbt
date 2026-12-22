@@ -114,15 +114,25 @@ fn mb_arguments(
   source : String,
   loc : @mb_basic.Location,
   args : @list.List[@mb_ast.Argument],
-) -> Array[@ast.Expr] raise @pub.CompileError {
-  let result : Array[@ast.Expr] = []
+) -> (Array[@ast.Expr], Array[String?]) raise @pub.CompileError {
+  let _ = loc
+  let values : Array[@ast.Expr] = []
+  let labels : Array[String?] = []
   for arg in args.to_array() {
-    match arg.kind {
-      @mb_ast.ArgumentKind::Positional => result.push(mb_expr(file, source, arg.value))
-      _ => unsupported_node(file, source, loc, "标签实参或可选实参")
+    let label : String? = match arg.kind {
+      @mb_ast.ArgumentKind::Positional => None
+      @mb_ast.ArgumentKind::Labelled(label) => Some(label.name)
+      @mb_ast.ArgumentKind::LabelledPun(label) => Some(label.name)
+      @mb_ast.ArgumentKind::LabelledOption(label~, ..) => Some(label.name)
+      @mb_ast.ArgumentKind::LabelledOptionPun(label~, question_loc~) => {
+        let _ = question_loc
+        Some(label.name)
+      }
     }
+    values.push(mb_expr(file, source, arg.value))
+    labels.push(label)
   }
-  result
+  (values, labels)
 }
 
 ///|

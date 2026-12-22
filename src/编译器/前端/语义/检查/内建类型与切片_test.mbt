@@ -20,6 +20,7 @@ fn it_static_call(
     @ast.ExprKind::Call(@ast.CallExpr::{
       callee: callee,
       args: args,
+      arg_labels: [],
       style: @ast.CallStyle::Direct,
       type_args: [],
       meta: meta,
@@ -249,6 +250,7 @@ test "类型限定构造子成员调用不按值名称解析" {
     @ast.ExprKind::Call(@ast.CallExpr::{
       callee: callee,
       args: [expr_int(3, meta)],
+      arg_labels: [],
       style: @ast.CallStyle::Constructor,
       type_args: [],
       meta: meta,

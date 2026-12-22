@@ -34,6 +34,7 @@ test "表达式与语句节点构造器" {
     ExprKind::Call(CallExpr::{
       callee: variable,
       args: [literal],
+      arg_labels: [],
       style: CallStyle::Patient,
       type_args: [],
       meta: m,

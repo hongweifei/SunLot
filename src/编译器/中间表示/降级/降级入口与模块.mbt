@@ -219,6 +219,7 @@ fn LowerCtx::lower_test_function(self : LowerCtx, decl : @ast.TestDecl) -> Strin
     is_external: false,
     external_index: -1,
     is_syscall: false,
+    param_specs: [],
   }
   fn_name
 }

@@ -1,12 +1,35 @@
 // SunLot 语义层 · 职责：检查器状态、入口、节点元数据挂接与基础构造。
 
 ///|
+/// 参数的调用布局：标签、传入方式与默认值。
+struct ParamSpec {
+  label : String?
+  kind : @ast.ParamKind
+  default_value : @ast.Expr?
+}
+
+///|
+/// 从声明参数列表提取调用布局。
+fn param_specs_of(params : Array[@ast.Param]) -> Array[ParamSpec] {
+  let result : Array[ParamSpec] = []
+  for param in params {
+    result.push({
+      label: @ast.param_label(param),
+      kind: param.kind,
+      default_value: param.default_value,
+    })
+  }
+  result
+}
+
+///|
 /// 函数检查信息。
 struct FunctionInfo {
   pkg : String
   name : String
   func_type : FuncType
   param_types : Array[Type]
+  param_specs : Array[ParamSpec]
   type_param_names : Array[String]
   type_param_constraints : Map[String, Array[NamedTypeId]]
   raise_polymorphic : Bool
@@ -83,6 +106,8 @@ struct ImplMethodInfo {
   trait_arguments : Array[Type]
   symbol_key : String
   func_type : FuncType
+  param_specs : Array[ParamSpec]
+  type_params : Array[String]
 }
 
 ///|

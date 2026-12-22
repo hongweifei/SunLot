@@ -212,3 +212,56 @@ test "空花括号在块上下文为空块，在表达式上下文保留空映�
     _ => assert_true(false)
   }
 }
+
+test "MoonBit 标签、默认与可选参数转换" {
+  let source =
+    "fn merge(x : Int32, y~ : Int32, z? : Int32, w~ : Int32 = 5) -> Int32 {\n" +
+    "  x + y\n" +
+    "}\n" +
+    "fn main {\n" +
+    "  println(merge(1, y=2, z=3, w=4))\n" +
+    "}\n"
+  let pkg = mbt_parse_ok("标签参数.mbt", source)
+  match pkg.items[0].kind {
+    @ast.TopItemKind::Function(decl) => {
+      assert_eq(decl.params.length(), 4)
+      assert_eq(decl.params[1].kind, @ast.ParamKind::Labelled)
+      assert_eq(decl.params[1].label, Some("y"))
+      assert_eq(decl.params[2].kind, @ast.ParamKind::Optional)
+      assert_eq(decl.params[2].label, Some("z"))
+      match decl.params[2].type_expr {
+        Some(ty) =>
+          match ty.kind {
+            @ast.TypeKind::Option(_) => ()
+            _ => assert_true(false)
+          }
+        None => assert_true(false)
+      }
+      assert_eq(decl.params[3].kind, @ast.ParamKind::Default)
+      assert_eq(decl.params[3].default_value is Some(_), true)
+    }
+    _ => assert_true(false)
+  }
+  match pkg.items[1].kind {
+    @ast.TopItemKind::Function(decl) =>
+      match decl.body {
+        Some(body) =>
+          match body.stmts[0].kind {
+            @ast.StmtKind::Display(values) =>
+              match values[0].kind {
+                @ast.ExprKind::Call(call) => {
+                  assert_eq(call.args.length(), 4)
+                  assert_eq(call.arg_labels.length(), 4)
+                  assert_eq(call.arg_labels[1], Some("y"))
+                  assert_eq(call.arg_labels[2], Some("z"))
+                  assert_eq(call.arg_labels[3], Some("w"))
+                }
+                _ => assert_true(false)
+              }
+            _ => assert_true(false)
+          }
+        None => assert_true(false)
+      }
+    _ => assert_true(false)
+  }
+}

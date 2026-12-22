@@ -237,6 +237,16 @@ pub(all) struct TypeParam {
 }
 
 ///|
+/// 参数传入方式。
+#derive(Debug, Eq)
+pub(all) enum ParamKind {
+  Positional
+  Labelled
+  Default
+  Optional
+}
+
+///|
 /// 函数参数。
 #derive(Debug, Eq)
 pub(all) struct Param {
@@ -244,5 +254,29 @@ pub(all) struct Param {
   pattern : Pattern?
   type_expr : TypeExpr?
   is_mut : Bool
+  kind : ParamKind
+  label : String?
+  default_value : Expr?
   meta : NodeMeta
+}
+
+///|
+/// 参数是否接受调用方省略实参。
+pub fn param_allow_omit(param : Param) -> Bool {
+  match param.kind {
+    Default | Optional => true
+    _ => false
+  }
+}
+
+///|
+/// 参数在调用点使用的标签。
+pub fn param_label(param : Param) -> String? {
+  match param.kind {
+    Positional => None
+    _ => match param.label {
+      Some(label) => Some(label)
+      None => Some(param.name)
+    }
+  }
 }

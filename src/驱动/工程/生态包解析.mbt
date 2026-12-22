@@ -190,6 +190,9 @@ fn mbti_function_decl(line : String, file : String, line_number : Int) -> @ast.F
       pattern: None,
       type_expr: Some(param_ty),
       is_mut: false,
+      kind: @ast.ParamKind::Positional,
+      label: None,
+      default_value: None,
       meta,
     })
     param_index = param_index + 1

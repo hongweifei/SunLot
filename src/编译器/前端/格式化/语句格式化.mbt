@@ -309,26 +309,33 @@ fn append_match_lines(
     if arm.body.stmts.length() == 0 {
       lines.push(line_text(level + 2, arm_terminator))
     } else {
-      for stmt_index, branch_stmt in arm.body.stmts {
-        let terminator = if stmt_index + 1 == arm.body.stmts.length() {
-          arm_terminator
-        } else {
-          "，"
-        }
-        append_statement_lines(ctx, branch_stmt, level + 2, lines, terminator)
-      }
+       for stmt_index, branch_stmt in arm.body.stmts {
+         let is_last = stmt_index + 1 == arm.body.stmts.length()
+         let terminator = if is_last {
+           arm_terminator
+         } else {
+           "，"
+         }
+         append_statement_lines(ctx, branch_stmt, level + 2, lines, terminator)
+         if is_last && statement_is_group(branch_stmt) {
+           append_group_terminator(lines, arm_terminator)
+         }
+       }
     }
     if arm.body.tail is Some(tail) {
-      append_rendered_line(
-        lines,
-        level + 2,
-        "",
-        expr_text(ctx, tail, level + 2),
-        arm_terminator,
-      )
-    }
-  }
-}
+       append_rendered_line(
+         lines,
+         level + 2,
+         "",
+         expr_text(ctx, tail, level + 2),
+         arm_terminator,
+       )
+     }
+   }
+   if match_stmt.arms.length() > 0 {
+     append_group_terminator(lines, "。")
+   }
+ }
 
 ///|
 fn append_try_catch_lines(
@@ -430,27 +437,55 @@ fn append_statement_lines(
 }
 
 ///|
-fn append_block_lines(
-  ctx : FormatContext,
-  block : @ast.Block,
-  level : Int,
-  lines : Array[String],
-) -> Unit {
-  for stmt in block.stmts {
-    append_statement_lines(ctx, stmt, level, lines, "。")
-  }
-  match block.tail {
-    Some(value) =>
-      append_rendered_line(
-        lines,
-        level,
-        "",
-        expr_text(ctx, value, level),
-        "。",
-      )
-    None => ()
-  }
-}
+ fn statement_is_group(stmt : @ast.Stmt) -> Bool {
+   match stmt.kind {
+     @ast.StmtKind::If(_) |
+     @ast.StmtKind::Loop(_) |
+     @ast.StmtKind::Match(_) |
+     @ast.StmtKind::TryCatch(_) |
+     @ast.StmtKind::Block(_) => true
+     _ => false
+   }
+ }
+
+ ///|
+ fn append_group_terminator(lines : Array[String], terminator : String) -> Unit {
+   if lines.length() == 0 {
+     return
+   }
+   let last = lines.length() - 1
+   lines[last] = lines[last] + terminator
+ }
+
+ ///|
+ fn append_block_lines(
+   ctx : FormatContext,
+   block : @ast.Block,
+   level : Int,
+   lines : Array[String],
+ ) -> Unit {
+   let has_tail = block.tail is Some(_)
+   let count = block.stmts.length()
+   for index, stmt in block.stmts {
+     let is_last = index + 1 == count && !has_tail
+     let terminator = if is_last { "。" } else { "，" }
+     append_statement_lines(ctx, stmt, level, lines, terminator)
+     if is_last && statement_is_group(stmt) {
+       append_group_terminator(lines, "。")
+     }
+   }
+   match block.tail {
+     Some(value) =>
+       append_rendered_line(
+         lines,
+         level,
+         "",
+         expr_text(ctx, value, level),
+         "。",
+       )
+     None => ()
+   }
+ }
 
 ///|
 fn block_to_text(

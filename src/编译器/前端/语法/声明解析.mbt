@@ -308,7 +308,6 @@ fn string_has_non_blank(text : String) -> Bool {
 
 ///|
 fn Parser::parse_test_decl(self : Parser, start : @pub.SourcePos) -> @ast.TopItem raise @pub.CompileError {
-  let base_indent = self.line_indent()
   self.expect("测试", "此处应为关键字「测试」。")
   self.scanner.skip_trivia()
   let name_start = self.scanner.position()
@@ -369,7 +368,7 @@ fn Parser::parse_test_decl(self : Parser, start : @pub.SourcePos) -> @ast.TopIte
     }
     empty_block
   } else {
-    self.parse_group_after_colon(base_indent)
+    self.parse_group_after_colon()
   }
   self.last_terminated = true
   let meta = self.meta_from(start)
@@ -392,10 +391,9 @@ fn Parser::parse_test_decl(self : Parser, start : @pub.SourcePos) -> @ast.TopIte
 ///|
 fn Parser::parse_module_init(self : Parser) -> @ast.TopItem raise @pub.CompileError {
   let start = self.scanner.position()
-  let base_indent = self.line_indent()
   self.expect("模块初始化", "此处应为「模块初始化」。")
   self.expect("：", "模块初始化缺少冒号「：」。")
-  let block = self.parse_group_after_colon(base_indent)
+  let block = self.parse_group_after_colon()
   let meta = self.meta_from(start)
   self.last_terminated = true
   {

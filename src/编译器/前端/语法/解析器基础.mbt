@@ -238,11 +238,6 @@ fn Parser::parse_type_annotation_after_name(self : Parser) -> @ast.TypeExpr? rai
 }
 
 ///|
-fn Parser::line_indent(self : Parser) -> Int {
-  self.scanner.line_indent(self.scanner.line)
-}
-
-///|
 pub fn parse_program(
   file : String,
   source : String,
@@ -439,19 +434,13 @@ fn Parser::parse_payload_fields(self : Parser) -> Array[@ast.FieldDecl] raise @p
 }
 
 ///|
-/// 解析冒号后的语句组：若下一非空行缩进大于当前行则为缩进组；否则按标点分组。
-fn Parser::parse_group_after_colon(self : Parser, base_indent : Int) -> @ast.Block raise @pub.CompileError {
-  let (has_next_line, next_indent) = self.scanner.next_line_indent()
-  if has_next_line && next_indent > base_indent {
-    // 推进到下一内容行
-    self.scanner.skip_trivia()
-    return self.parse_indented_group(base_indent)
-  }
-  self.parse_inline_group()
+/// 解析冒号后的语句组：由标点界定，换行与缩进仅用于排版。
+fn Parser::parse_group_after_colon(self : Parser) -> @ast.Block raise @pub.CompileError {
+  self.parse_punctuation_group()
 }
 
 ///|
-fn Parser::parse_inline_group(self : Parser) -> @ast.Block raise @pub.CompileError {
+fn Parser::parse_punctuation_group(self : Parser) -> @ast.Block raise @pub.CompileError {
   let start = self.scanner.position()
   let stmts : Array[@ast.Stmt] = []
   let mut running = true
@@ -495,7 +484,7 @@ fn Parser::parse_inline_group(self : Parser) -> @ast.Block raise @pub.CompileErr
       continue
     }
     if ended {
-      // 复合语句自身已以组句号结束；外层组继续解析下一条语句。
+      // 复合语句已结束自身语句组；外层组继续解析下一条语句。
       continue
     }
     if quote_terminal {
@@ -504,9 +493,10 @@ fn Parser::parse_inline_group(self : Parser) -> @ast.Block raise @pub.CompileErr
       continue
     }
     if self.scanner.at_text("否则") {
-      running = false
-      self.last_terminated = true
-      continue
+      self.error_here(
+        @pub.SL_SYNTAX,
+        "成立分支未用句号或分号收束，不能在缺少收束标点后直接写「否则」。",
+      )
     }
     self.error_at(
       self.scanner.position(),
@@ -515,48 +505,6 @@ fn Parser::parse_inline_group(self : Parser) -> @ast.Block raise @pub.CompileErr
     )
   }
   let meta = self.meta_from(start)
-  { stmts: stmts, tail: None, meta: meta }
-}
-
-///|
-fn Parser::parse_indented_group(self : Parser, base_indent : Int) -> @ast.Block raise @pub.CompileError {
-  let start = self.scanner.position()
-  let stmts : Array[@ast.Stmt] = []
-  let mut running = true
-  while running {
-    self.scanner.skip_trivia()
-    if self.scanner.at_end() {
-      running = false
-      continue
-    }
-    let current_line = self.scanner.line
-    let indent = self.scanner.line_indent(current_line)
-    if indent <= base_indent {
-      running = false
-      continue
-    }
-    let stmt = self.parse_statement()
-    stmts.push(stmt)
-    let ended = self.last_terminated
-    self.last_terminated = false
-    self.quote_terminal = false
-    // 缩进组内消费语句结束标点与分隔符。
-    let mut separating = true
-    while separating {
-      self.scanner.skip_space()
-      if self.scanner.consume_char_if('。') ||
-        self.scanner.consume_char_if('？') ||
-        self.scanner.consume_char_if('！') ||
-        self.scanner.consume_char_if('；') ||
-        self.scanner.consume_char_if('，') {
-        continue
-      }
-      separating = false
-    }
-    let _ = ended
-  }
-  let meta = self.meta_from(start)
-  self.last_terminated = true
   { stmts: stmts, tail: None, meta: meta }
 }
 

@@ -200,6 +200,9 @@ fn append_impl_method_lines(
       None => {
         lines.push(line_text(level, header + "："))
         append_block_lines(ctx, body, level + 1, lines)
+        if !is_last {
+          append_group_terminator(lines, "；")
+        }
       }
     }
     None => lines.push(line_text(level, header + "。"))

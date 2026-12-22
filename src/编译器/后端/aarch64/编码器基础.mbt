@@ -105,13 +105,13 @@ pub fn Assembler::resolve_labels(self : Assembler) -> Unit {
     let delta = found - fixup.offset
     if fixup.kind == 0 {
       let imm = (delta >> 2) & 0x03FFFFFF
-      let instr_old = self.read_u32(fixup.offset)
-      let new_instr = (instr_old & 0xFC000000U) | imm.to_uint()
+      let instr_bits = self.read_u32(fixup.offset)
+      let new_instr = (instr_bits & 0xFC000000U) | imm.to_uint()
       self.patch_u32(fixup.offset, new_instr)
     } else {
       let imm = (delta >> 2) & 0x7FFFF
-      let instr_old = self.read_u32(fixup.offset)
-      let new_instr = (instr_old & 0xFF00001FU) | (imm.to_uint() << 5)
+      let instr_bits = self.read_u32(fixup.offset)
+      let new_instr = (instr_bits & 0xFF00001FU) | (imm.to_uint() << 5)
       self.patch_u32(fixup.offset, new_instr)
     }
   }

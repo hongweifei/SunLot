@@ -280,7 +280,6 @@ fn Parser::parse_primary(self : Parser) -> @ast.Expr raise @pub.CompileError {
 ///|
 fn Parser::parse_anonymous_function(self : Parser, start : @pub.SourcePos) -> @ast.Expr raise @pub.CompileError {
   self.expect("无名函数", "此处应为「无名函数」。")
-  let base_indent = self.line_indent()
   let mut params : Array[@ast.Param] = []
   let mut return_type : @ast.TypeExpr? = None
   let mut effect : @ast.EffectSpec? = None
@@ -290,7 +289,7 @@ fn Parser::parse_anonymous_function(self : Parser, start : @pub.SourcePos) -> @a
     self.scanner.skip_trivia()
     if self.scanner.at_char('：') {
       ignore(self.scanner.consume_char_if('：'))
-      body = Some(self.parse_group_after_colon(base_indent))
+      body = Some(self.parse_group_after_colon())
       running = false
       continue
     }

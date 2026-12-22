@@ -236,7 +236,6 @@ fn Parser::parse_refined_type_decl(
   name : String,
   start : @pub.SourcePos,
 ) -> @ast.TopItem raise @pub.CompileError {
-  let base_indent = self.line_indent()
   self.expect("基于", "细化类型定义缺少关键字「基于」。")
   let base_type = self.parse_type()
   self.expect("，", "细化类型定义缺少逗号「，」。")
@@ -250,7 +249,7 @@ fn Parser::parse_refined_type_decl(
     self.error_here(@pub.SL_SYNTAX, "细化类型定义缺少校验时机「编译时校验」或「运行时校验」。")
   }
   self.expect("：", "细化类型定义缺少冒号「：」。")
-  let body = self.parse_group_after_colon(base_indent)
+  let body = self.parse_group_after_colon()
   let meta = self.meta_from(start)
   self.last_terminated = true
   let decl : @ast.RefinedTypeDecl = {

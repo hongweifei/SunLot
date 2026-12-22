@@ -54,7 +54,7 @@ def _make_profile_workspace(work: Path) -> Path:
     _write(app / "src" / "main.sun", "#语言 中文\n输出“工作区应用”。\n")
     _write(
         app / "src" / "工作区测试.sun",
-        "#语言 中文\n测试“工作区冒烟”如下：\n    断言真。\n",
+        "#语言 中文\n测试“工作区冒烟”如下：断言真。\n",
     )
     _write_library(workspace / "库成员", "库成员")
     return workspace

@@ -543,6 +543,28 @@ test "动宾句与结果捕获" {
 }
 
 ///|
+test "工具句调用退出码设置" {
+  let source = "输出“退出测试”。\n以七求设置退出码。\n"
+  let pkg = natural_parse_ok("退出码.sun", source)
+  assert_eq(pkg.items.length(), 2)
+  match pkg.items[1].kind {
+    @ast.TopItemKind::Statement(stmt) =>
+      match stmt.kind {
+        @ast.StmtKind::Evaluate(expr) =>
+          match expr.kind {
+            @ast.ExprKind::Call(call) => {
+              assert_eq(call.style, @ast.CallStyle::Instrument)
+              assert_eq(call.args.length(), 1)
+            }
+            _ => assert_true(false)
+          }
+        _ => assert_true(false)
+      }
+    _ => assert_true(false)
+  }
+}
+
+///|
 test "工具句缺少谓语与输出分隔错误诊断" {
   match natural_parse_error("以五。") {
     Some(diag) => assert_eq(diag.code, @pub.SL_SYNTAX)

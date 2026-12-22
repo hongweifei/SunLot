@@ -63,9 +63,8 @@ def test_single_binary_flow(reporter: Reporter, sun: Path, work: Path) -> None:
     # 写入受控双语法源与测试声明，格式文件保留未格式化空白用于 fmt 验证。
     (project / "src" / "main.sun").write_text(
         "#语言 中文\n"
-        "测试“中文测试”如下：\n"
-        "    断言真。\n"
-        "输出“你好，世界！”。\n",
+        "测试“中文测试”如下：断言真。\n"
+        "输出“你好，世界！”\n",
         encoding="utf-8",
     )
     (project / "src" / "辅助.mbt").write_text(
@@ -218,7 +217,7 @@ def test_single_binary_flow(reporter: Reporter, sun: Path, work: Path) -> None:
     # 格式化：夹具位于工程源目录，重新生成后验证 --check 与格式化。
     fmt_file = project / "src" / "格式样例.sun"
     fmt_file.parent.mkdir(parents=True, exist_ok=True)
-    fmt_file.write_text("如果甲大于零：\n输出“甲”。\n", encoding="utf-8")
+    fmt_file.write_text("如果甲大于零：输出“甲”。\n", encoding="utf-8")
     before_fmt = fmt_file.read_text(encoding="utf-8")
     pre_check = run_cmd([sun, "fmt", "--check", fmt_file], cwd=project)
     reporter.check(

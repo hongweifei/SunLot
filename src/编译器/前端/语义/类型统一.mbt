@@ -307,7 +307,7 @@ pub(all) struct StructInfo {
 }
 
 ///|
-/// 枚举构造子载荷。M1 支持无载荷、元组载荷与命名字段载荷。
+/// 枚举构造子载荷。支持无载荷、元组载荷与命名字段载荷。
 pub(all) enum VariantPayload {
   UnitPayload
   TuplePayload(Array[Type])

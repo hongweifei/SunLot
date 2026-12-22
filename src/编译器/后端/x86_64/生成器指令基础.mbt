@@ -217,7 +217,7 @@ fn emit_instruction(
     @ir.FloatAdd | @ir.FloatSub | @ir.FloatMul | @ir.FloatDiv => {
       match func.values[instr.operands[0]] {
         @ir.TFloat(@ir.F64) => ()
-        _ => abort("x86_64 后端：M1 仅支持双精度浮点运算。")
+        _ => abort("x86_64 后端：双精度浮点运算需要双精度操作数。")
       }
       load_float(asm, value_offsets, instr.operands[0], 0)
       load_float(asm, value_offsets, instr.operands[1], 1)
@@ -240,7 +240,7 @@ fn emit_instruction(
     @ir.FloatCmp => {
       match func.values[instr.operands[0]] {
         @ir.TFloat(@ir.F64) => ()
-        _ => abort("x86_64 后端：M1 仅支持双精度浮点比较。")
+        _ => abort("x86_64 后端：双精度浮点比较需要双精度操作数。")
       }
       load_float(asm, value_offsets, instr.operands[0], 0)
       load_float(asm, value_offsets, instr.operands[1], 1)

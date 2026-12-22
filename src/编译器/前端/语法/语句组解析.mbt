@@ -1,7 +1,6 @@
 ///|
 fn Parser::parse_if_stmt(self : Parser) -> @ast.Stmt raise @pub.CompileError {
   let start = self.scanner.position()
-  let base_indent = self.line_indent()
   self.expect("如果", "此处应为关键字「如果」。")
   let condition = self.parse_expression()
   let mut then_block : @ast.Block? = None
@@ -16,7 +15,7 @@ fn Parser::parse_if_stmt(self : Parser) -> @ast.Stmt raise @pub.CompileError {
     has_then_word = true
   }
   if self.scanner.consume_char_if('：') {
-    let block = self.parse_group_after_colon(base_indent)
+    let block = self.parse_group_after_colon()
     then_block = Some(block)
     consumed_terminator = true
   } else {
@@ -51,13 +50,19 @@ fn Parser::parse_if_stmt(self : Parser) -> @ast.Stmt raise @pub.CompileError {
     } else if self.quote_terminal {
       consumed_terminator = true
     }
+    self.quote_terminal = false
+    if !consumed_terminator && self.scanner.at_text("否则") {
+      self.error_here(
+        @pub.SL_SYNTAX,
+        "成立分支未用句号或分号收束，不能在缺少收束标点后直接写「否则」。",
+      )
+    }
   }
   let mut else_block : @ast.Block? = None
   self.scanner.skip_trivia()
   if self.scanner.consume_text("否则") {
-    let else_indent = self.line_indent()
     if self.scanner.consume_char_if('：') {
-      else_block = Some(self.parse_group_after_colon(else_indent))
+      else_block = Some(self.parse_group_after_colon())
     } else if self.scanner.at_text("如果") {
       let nested = self.parse_if_stmt()
       let nested_meta = nested.meta
@@ -68,6 +73,8 @@ fn Parser::parse_if_stmt(self : Parser) -> @ast.Stmt raise @pub.CompileError {
       })
     } else {
       let stmt = self.parse_statement()
+      let quote_ended = self.quote_terminal
+      self.quote_terminal = false
       let meta = stmt.meta
       else_block = Some({
         stmts: [stmt],
@@ -75,14 +82,20 @@ fn Parser::parse_if_stmt(self : Parser) -> @ast.Stmt raise @pub.CompileError {
         meta: meta,
       })
       self.scanner.skip_trivia()
-      ignore(
-        self.scanner.consume_char_if('。') ||
+      let punctuation_ended = self.scanner.consume_char_if('。') ||
         self.scanner.consume_char_if('？') ||
-        self.scanner.consume_char_if('！'),
-      )
+        self.scanner.consume_char_if('！') ||
+        self.scanner.consume_char_if('；')
+      if !punctuation_ended && !quote_ended && !self.scanner.at_char('，') {
+        self.error_here(
+          @pub.SL_SYNTAX,
+          "否则分支缺少收束句号「。」。",
+        )
+      }
     }
     consumed_terminator = true
   }
+  self.quote_terminal = false
   let meta = self.meta_from(start)
   let if_stmt : @ast.IfStmt = {
     condition: condition,
@@ -108,7 +121,6 @@ fn Parser::parse_if_stmt(self : Parser) -> @ast.Stmt raise @pub.CompileError {
 ///|
 fn Parser::parse_while_stmt(self : Parser) -> @ast.Stmt raise @pub.CompileError {
   let start = self.scanner.position()
-  let base_indent = self.line_indent()
   self.expect("当", "此处应为关键字「当」。")
   let condition = self.parse_expression()
   self.scanner.skip_trivia()
@@ -122,7 +134,7 @@ fn Parser::parse_while_stmt(self : Parser) -> @ast.Stmt raise @pub.CompileError 
     }
   }
   self.expect("：", "当型循环缺少冒号「：」。")
-  let body = self.parse_group_after_colon(base_indent)
+  let body = self.parse_group_after_colon()
   let meta = self.meta_from(start)
   let loop_stmt : @ast.LoopStmt = {
     kind: @ast.LoopStmtKind::While(condition, body),
@@ -139,7 +151,6 @@ fn Parser::parse_while_stmt(self : Parser) -> @ast.Stmt raise @pub.CompileError 
 ///|
 fn Parser::parse_for_stmt(self : Parser) -> @ast.Stmt raise @pub.CompileError {
   let start = self.scanner.position()
-  let base_indent = self.line_indent()
   self.expect("对于", "此处应为关键字「对于」。")
   self.scanner.skip_trivia()
   if self.scanner.consume_text("从") {
@@ -162,7 +173,7 @@ fn Parser::parse_for_stmt(self : Parser) -> @ast.Stmt raise @pub.CompileError {
       }
     }
     self.expect("：", "计数循环缺少冒号「：」。")
-    let body = self.parse_group_after_colon(base_indent)
+    let body = self.parse_group_after_colon()
     let meta = self.meta_from(start)
     let pattern : @ast.Pattern = {
       kind: @ast.PatternKind::Var(var_name),
@@ -197,7 +208,7 @@ fn Parser::parse_for_stmt(self : Parser) -> @ast.Stmt raise @pub.CompileError {
   self.register_name(var_name)
   let var_meta = self.meta_between(var_start, self.scanner.position())
   self.expect("：", "遍历循环缺少冒号「：」。")
-  let body = self.parse_group_after_colon(base_indent)
+  let body = self.parse_group_after_colon()
   let meta = self.meta_from(start)
   let pattern : @ast.Pattern = {
     kind: @ast.PatternKind::Var(var_name),
@@ -233,11 +244,27 @@ fn Parser::parse_pattern_classification_stmt(self : Parser) -> @ast.Stmt raise @
     let mut body_running = true
     while body_running {
       branch_stmts.push(self.parse_statement())
+      let statement_closed = self.last_terminated
+      let quote_terminal = self.quote_terminal
+      self.last_terminated = false
+      self.quote_terminal = false
       self.scanner.skip_trivia()
       if self.scanner.consume_char_if('，') {
         continue
       }
-      body_running = false
+      if self.scanner.at_char('；') ||
+        self.scanner.at_char('。') ||
+        self.scanner.at_char('？') ||
+        self.scanner.at_char('！') ||
+        self.scanner.at_end() {
+        body_running = false
+      } else if statement_closed {
+        // 复合语句已结束自身语句组，分类分支直接接续下一条语句。
+        continue
+      } else {
+        let _ = quote_terminal
+        body_running = false
+      }
     }
     let arm_meta = self.meta_from(arm_start)
     let body_block : @ast.Block = {
@@ -258,14 +285,22 @@ fn Parser::parse_pattern_classification_stmt(self : Parser) -> @ast.Stmt raise @
     if self.scanner.consume_char_if('。') ||
       self.scanner.consume_char_if('？') ||
       self.scanner.consume_char_if('！') {
+      self.scanner.skip_trivia()
+      if !(self.scanner.consume_char_if('。') ||
+        self.scanner.consume_char_if('？') ||
+        self.scanner.consume_char_if('！')) {
+        self.error_here(
+          @pub.SL_SYNTAX,
+          "分类语句缺少收束句号「。」。",
+        )
+      }
       running = false
       continue
     }
     if self.scanner.at_end() {
-      running = false
-      continue
+      self.error_here(@pub.SL_SYNTAX, "分类语句缺少收束句号「。」。")
     }
-    running = false
+    self.error_here(@pub.SL_SYNTAX, "分类分支缺少分隔分号「；」或收束句号「。」。")
   }
   let meta = self.meta_from(start)
   let match_stmt : @ast.MatchStmt = {
@@ -284,10 +319,9 @@ fn Parser::parse_pattern_classification_stmt(self : Parser) -> @ast.Stmt raise @
 ///|
 fn Parser::parse_try_stmt(self : Parser) -> @ast.Stmt raise @pub.CompileError {
   let start = self.scanner.position()
-  let base_indent = self.line_indent()
   self.expect("尝试执行", "此处应为「尝试执行」。")
   self.expect("：", "尝试执行缺少冒号「：」。")
-  let try_block = self.parse_group_after_colon(base_indent)
+  let try_block = self.parse_group_after_colon()
   let try_meta = try_block.meta
   let body : @ast.Expr = {
     kind: @ast.ExprKind::BlockExpr(try_block),
@@ -297,7 +331,6 @@ fn Parser::parse_try_stmt(self : Parser) -> @ast.Stmt raise @pub.CompileError {
   self.scanner.skip_trivia()
   if self.scanner.at_text("如果出错") {
     let err_start = self.scanner.position()
-    let err_indent = self.line_indent()
     ignore(self.scanner.consume_text("如果出错"))
     let mut pattern : @ast.Pattern = {
       kind: @ast.PatternKind::Wildcard,
@@ -326,7 +359,7 @@ fn Parser::parse_try_stmt(self : Parser) -> @ast.Stmt raise @pub.CompileError {
     }
     let _ = has_binding
     self.expect("：", "错误处理块缺少冒号「：」。")
-    let handler = self.parse_group_after_colon(err_indent)
+    let handler = self.parse_group_after_colon()
     let arm_meta = self.meta_from(err_start)
     catches.push({
       pattern: pattern,

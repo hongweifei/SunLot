@@ -67,23 +67,23 @@ fn rich_source() -> String {
     "按形状分类如下：\n" +
     "    圆形、半径为半径：返回半径；\n" +
     "    矩形、宽为宽、高为高：返回宽；\n" +
-    "    其余：返回零。\n" +
+    "    其余：返回零。。\n" +
     "元组分类函数接受值（任意），返回类型为文本：\n" +
     "    按值分类如下：\n" +
     "        元组：一、二：返回“元组”；\n" +
-    "        其余：返回“其他”。\n" +
+    "        其余：返回“其他”。。。\n" +
     "表分类函数接受值（表），返回类型为文本：\n" +
     "    按值分类如下：\n" +
     "        表：一、其余：返回“表”；\n" +
-    "        其余：返回“空”。\n" +
+    "        其余：返回“空”。。。\n" +
     "范围分类函数接受值（整数），返回类型为文本：\n" +
     "    按值分类如下：\n" +
     "        从一到十：返回“小”；\n" +
-    "        其余：返回“大”。\n" +
+    "        其余：返回“大”。。。\n" +
     "字符分类函数接受值（字符），返回类型为文本：\n" +
     "    按值分类如下：\n" +
     "        字符‘甲’：返回“甲”；\n" +
-    "        其余：返回“其他”。\n" +
+    "        其余：返回“其他”。。。\n" +
     "测试“加法交换律”如下：\n" +
     "    断言甲加乙等于乙加甲。\n" +
     "测试“空测试”如下：。\n"
@@ -191,6 +191,23 @@ test "往返 AST 忽略源位置等价" {
 }
 
 ///|
+test "嵌套语句组格式化补齐收束并保持幂等" {
+  let source =
+    "检查函数返回类型为空：\n" +
+    "    如果真：\n" +
+    "        返回空。。\n" +
+    "停机函数返回类型为空：\n" +
+    "    当假：\n" +
+    "        跳出。。\n"
+  let first = fmt_source("嵌套组.sun", source)
+  let second = fmt_source("嵌套组.sun", first)
+  assert_eq(second, first)
+  let original = fmt_parse_ok("嵌套组.sun", source)
+  let reparsed = fmt_parse_ok("嵌套组.sun", first)
+  assert_true(@ast.equal_package_ignoring_meta(original, reparsed))
+}
+
+///|
 test "规范构造快照" {
   let actual = format_snapshot_text()
   let baseline = try {
@@ -237,4 +254,21 @@ test "MoonBit 语法面保留必要空格" {
   if formatted_crlf.contains("\r") || !formatted_crlf.contains("a + b") {
     abort("MoonBit 换行统一失败")
   }
+}
+
+///|
+test "测试体与模块初始化组内用逗号分隔" {
+  let source =
+    "测试“多语句”如下：\n" +
+    "甲（整数）为一，\n" +
+    "输出甲。\n" +
+    "模块初始化：\n" +
+    "乙（整数）为二，\n" +
+    "输出乙。\n"
+  let first = fmt_source("初始化组.sun", source)
+  let second = fmt_source("初始化组.sun", first)
+  assert_eq(second, first)
+  let original = fmt_parse_ok("初始化组.sun", source)
+  let reparsed = fmt_parse_ok("初始化组.sun", first)
+  assert_true(@ast.equal_package_ignoring_meta(original, reparsed))
 }

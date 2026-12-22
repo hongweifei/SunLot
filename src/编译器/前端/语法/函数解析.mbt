@@ -48,10 +48,9 @@ fn Parser::parse_function_decl_rest(
   start : @pub.SourcePos,
   kind : @ast.FunctionKind,
 ) -> @ast.TopItem raise @pub.CompileError {
-  let base_indent = self.line_indent()
   self.register_name(name)
   self.register_function_name(name)
-  let decl = self.parse_function_common(name, type_params, visibility, kind, start, base_indent, false)
+  let decl = self.parse_function_common(name, type_params, visibility, kind, start, false)
   self.register_function_arity(name, decl.params.length())
   let meta = decl.meta
   {
@@ -69,7 +68,6 @@ fn Parser::parse_function_common(
   visibility : @ast.Visibility,
   kind : @ast.FunctionKind,
   start : @pub.SourcePos,
-  base_indent : Int,
   impl_method : Bool,
 ) -> @ast.FunctionDecl raise @pub.CompileError {
   let mut params : Array[@ast.Param] = []
@@ -83,8 +81,8 @@ fn Parser::parse_function_common(
     self.scanner.skip_trivia()
     if self.scanner.at_char('：') {
       ignore(self.scanner.consume_char_if('：'))
-      body = Some(self.parse_group_after_colon(base_indent))
-      self.last_terminated = !impl_method
+      body = Some(self.parse_group_after_colon())
+      self.last_terminated = true
       header_running = false
       continue
     }
@@ -139,17 +137,7 @@ fn Parser::parse_function_common(
       }
       body = Some(block)
       if impl_method {
-        self.scanner.skip_trivia()
-        if self.scanner.consume_char_if('；') {
-          self.last_terminated = false
-        } else if self.scanner.consume_char_if('。') {
-          self.last_terminated = true
-        } else {
-          self.error_here(
-            @pub.SL_SYNTAX,
-            "实现方法缺少方法分隔分号「；」或收束句号「。」。",
-          )
-        }
+        self.last_terminated = false
       } else {
         self.expect("。", "单表达式函数缺少收束句号「。」。")
         self.last_terminated = true
@@ -353,7 +341,6 @@ fn Parser::parse_trait_decl_rest(
 
 ///|
 fn Parser::parse_impl_decl(self : Parser, start : @pub.SourcePos) -> @ast.TopItem raise @pub.CompileError {
-  let impl_indent = self.line_indent()
   self.expect("为", "实现定义应以「为」开始。")
   let (package_alias, for_name) = self.parse_qualified_type_name()
   let for_type : @ast.TypeExpr = {
@@ -372,18 +359,16 @@ fn Parser::parse_impl_decl(self : Parser, start : @pub.SourcePos) -> @ast.TopIte
   let mut running = true
   while running {
     self.scanner.skip_trivia()
+    if self.scanner.at_end() {
+      self.error_here(@pub.SL_SYNTAX, "实现定义缺少收束句号「。」。")
+    }
     if self.scanner.at_char('。') {
       ignore(self.scanner.consume_char_if('。'))
       running = false
       continue
     }
-    if self.scanner.at_end() {
-      running = false
-      continue
-    }
     let method_start = self.scanner.position()
     self.scanner.skip_trivia()
-    let method_indent = self.scanner.line_indent(self.scanner.line)
     let method_name = self.scanner.parse_long_name(["函数"])
     if method_name.length() == 0 {
       self.error_at(method_start, @pub.SL_SYNTAX, "实现方法缺少名称。")
@@ -396,31 +381,28 @@ fn Parser::parse_impl_decl(self : Parser, start : @pub.SourcePos) -> @ast.TopIte
       @ast.Visibility::Private,
       @ast.FunctionKind::Normal,
       method_start,
-      method_indent,
       true,
     )
     methods.push(decl)
+    self.scanner.skip_trivia()
+    if self.scanner.consume_char_if('；') {
+      self.last_terminated = false
+      continue
+    }
+    if self.scanner.consume_char_if('。') {
+      self.last_terminated = true
+      running = false
+      continue
+    }
     if self.last_terminated {
       self.last_terminated = false
       running = false
       continue
     }
-    self.scanner.skip_trivia()
-    if self.scanner.consume_char_if('；') {
-      continue
-    }
-    if self.scanner.consume_char_if('。') {
-      running = false
-      continue
-    }
-    if self.scanner.at_end() {
-      running = false
-      continue
-    }
-    if self.scanner.line_indent(self.scanner.line) > impl_indent {
-      continue
-    }
-    running = false
+    self.error_here(
+      @pub.SL_SYNTAX,
+      "实现方法缺少方法分隔分号「；」或收束句号「。」。",
+    )
   }
   let meta = self.meta_from(start)
   self.last_terminated = true

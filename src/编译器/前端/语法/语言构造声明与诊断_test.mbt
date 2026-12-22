@@ -44,8 +44,8 @@ test "细化类型与按模式分类的枚举分支" {
 test "测试声明名称、测试体与过滤标记" {
   let source =
     "测试“加法交换律”如下：\n" +
-    "    甲（整数）为二。\n" +
-    "    乙（整数）为三。\n" +
+    "    甲（整数）为二，\n" +
+    "    乙（整数）为三，\n" +
     "    断言甲加乙等于乙加甲。\n" +
     "测试“空测试”如下：。\n" +
     "测试“忽略示例”，忽略，如下：\n" +
@@ -201,6 +201,21 @@ test "词法与语法诊断边界" {
   match sun_parse_error("参考（整数）为甲的长整数形式") {
     Some(diag) => assert_eq(diag.code, @pub.SL_SYNTAX)
     None => assert_true(false)
+  }
+}
+test "语法层保留未定义名称" {
+  let pkg = sun_parse_ok("未定义名称.sun", "输出合计。\n")
+  match pkg.items[0].kind {
+    @ast.TopItemKind::Statement(stmt) =>
+      match stmt.kind {
+        @ast.StmtKind::Display(args) =>
+          match args[0].kind {
+            @ast.ExprKind::Var(name) => assert_eq(name, "合计")
+            _ => assert_true(false)
+          }
+        _ => assert_true(false)
+      }
+    _ => assert_true(false)
   }
 }
 test "连接词、动宾句捕获、零参调用与默认参数类型" {

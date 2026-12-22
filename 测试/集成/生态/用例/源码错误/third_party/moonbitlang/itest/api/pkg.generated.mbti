@@ -1,0 +1,15 @@
+package "moonbitlang/itest/api"
+
+// Values
+pub fn add(Int32, y~ : Int32) -> Int32
+pub fn opt(Int32, z? : Int32) -> Int32
+pub fn with_default(Int32, y~ : Int32) -> Int32
+pub fn checked(Int32) -> Int32 raise
+
+// Errors
+
+// Types and methods
+
+// Type aliases
+
+// Traits

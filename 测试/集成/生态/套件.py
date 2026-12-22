@@ -35,7 +35,10 @@ CASES = [
     ("派生枚举", "派生枚举", "Empty\nOther\n0\nCircle(3)\nNothing\n"),
     ("核心调用", "核心调用", "-1\n1\n0\n3\n3\n"),
     ("源码调用", "源码调用", "7\n7\n"),
-    ("源码链接", "源码链接", "42\n"),
+    ("源码链接", "源码链接", "43\n"),
+    ("源码签名", "源码签名", "3\n3\n1\n8\n3\n"),
+    ("源码错误", "源码错误", "0\n"),
+    ("源码结果", "源码结果", "5\n"),
 ]
 
 CORE_IMPORTS = [
@@ -152,9 +155,51 @@ def _moonc_compare(reporter: Reporter, sun: Path, work: Path, label: str, source
     )
 
 
+def _compare_source_result(reporter: Reporter, sun: Path, work: Path) -> None:
+    fixture = FIXTURES / "源码结果"
+    project = make_project(work / "source_result_sun", fixture / "main.mbt")
+    shutil.copyfile(fixture / "sun.pkg", project / "src" / "sun.pkg")
+    compiled, artifacts = build_project(sun, project, "windows-x86_64")
+    if compiled.returncode != 0 or not artifacts:
+        reporter.fail("源码结果 moonc 对照", f"sun 构建失败：{_detail(compiled)}")
+        return
+    ran = run_cmd([artifacts[0]], timeout=60)
+    actual = decode(ran.stdout).replace("\r\n", "\n")
+    moon_project = work / "source_result_moon"
+    if moon_project.exists():
+        shutil.rmtree(moon_project)
+    (moon_project / "src").mkdir(parents=True)
+    (moon_project / "moon.mod").write_text(
+        'name = "source-result"\nversion = "0.1.0"\n', encoding="utf-8"
+    )
+    (moon_project / "src" / "moon.pkg").write_text(
+        'options("is-main": true)\n\n'
+        'import {\n  "moonbitlang/core/result",\n}\n',
+        encoding="utf-8",
+    )
+    (moon_project / "src" / "main.mbt").write_text(
+        (fixture / "main.mbt").read_text(encoding="utf-8"), encoding="utf-8"
+    )
+    completed = run_cmd(
+        [moon_executable(), "run", "src", "--target", "native"],
+        cwd=moon_project,
+        timeout=300,
+        env={"MOON_HOME": str(moon_home())},
+    )
+    if completed.returncode != 0:
+        reporter.fail("源码结果 moonc 对照", f"moonc 运行失败：{_detail(completed)}")
+        return
+    expected = decode(completed.stdout).replace("\r\n", "\n")
+    reporter.check(
+        actual == expected and ran.returncode == completed.returncode,
+        "源码结果 moonc 对照",
+        f"moonc 输出={expected!r}；sun 输出={actual!r}",
+    )
+
+
 def _source_blocker_checks(reporter: Reporter, sun: Path, work: Path, root: Path) -> None:
     cases = [
-        ("cmp", "moonbitlang/core/cmp", "package_cmp", "fn main { println(@core.maximum(1, 2)) }\n", {"SE2017", "SL2002"}),
+        ("cmp", "moonbitlang/core/cmp", "package_cmp", "fn main { println(@core.maximum(1, 2)) }\n", {"SE2017"}),
         ("debug", "moonbitlang/core/debug", "package_debug", "fn main { println(@core.to_string(1)) }\n", {"SL2002"}),
     ]
     for name, package, project_name, source, expected_codes in cases:
@@ -301,6 +346,7 @@ def run(reporter: Reporter, sun: Path, work: Path) -> None:
         _moonc_compare(reporter, sun, work, label, source)
     _compare_core(reporter, sun, work)
     _compare_source_call(reporter, sun, work)
+    _compare_source_result(reporter, sun, work)
     _source_blocker_checks(reporter, sun, work, work.parent)
     _core_import_checks(reporter, sun, work, work.parent)
 

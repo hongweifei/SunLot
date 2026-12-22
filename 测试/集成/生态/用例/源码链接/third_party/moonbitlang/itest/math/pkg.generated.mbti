@@ -1,5 +1,9 @@
 package "moonbitlang/itest/math"
 
+import {
+  "moonbitlang/itest/base",
+}
+
 // Values
 pub fn double(Int32) -> Int32
 

@@ -31,6 +31,8 @@ UNIT = {
     "格式结构": "单元/格式结构",
 }
 ROOT_SUITES = ("根检查", "根测试")
+BENCH_SUITE = "基准"
+BENCH_REPEATS = 3
 SUMMARY_RE = re.compile(r"共 (\d+) 项，通过 (\d+)，失败 (\d+)")
 
 
@@ -97,6 +99,30 @@ def _run_unit(name: str) -> tuple[bool, int, int, str]:
     return completed.returncode == 0 and int(failed) == 0, int(passed), int(failed), text
 
 
+def _run_bench() -> tuple[bool, int, int, str]:
+    completed = subprocess.run(
+        [
+            sys.executable,
+            str(REPO_ROOT / "基准" / "run.py"),
+            "--重复",
+            str(BENCH_REPEATS),
+            "--预热",
+            "1",
+            "--基线",
+            str(REPO_ROOT / "基准" / "基线.json"),
+        ],
+        cwd=str(REPO_ROOT),
+        env=_env(),
+        capture_output=True,
+    )
+    text = (completed.stdout + completed.stderr).decode("utf-8", "replace")
+    matches = SUMMARY_RE.findall(text)
+    if not matches:
+        return False, 0, 1, text
+    _, passed, failed = matches[-1]
+    return completed.returncode == 0 and int(failed) == 0, int(passed), int(failed), text
+
+
 def _print_result(name: str, ok: bool, passed: int, failed: int, output: str) -> None:
     status = "通过" if ok else "失败"
     print(f"[{status}] {name}: 通过 {passed}，失败 {failed}")
@@ -114,11 +140,15 @@ def main() -> int:
         parser.error("--全部 与 --套件 不能同时使用")
     if not args.全部 and not args.套件:
         parser.error("请使用 --全部 或 --套件 选择测试范围")
-    selected = list(ROOT_SUITES) + list(INTEGRATION) + list(UNIT) if args.全部 else args.套件
-    unknown = [name for name in selected if name not in ROOT_SUITES + tuple(INTEGRATION) + tuple(UNIT)]
+    suites = ROOT_SUITES + tuple(INTEGRATION) + tuple(UNIT) + (BENCH_SUITE,)
+    selected = list(suites) if args.全部 else args.套件
+    unknown = [name for name in selected if name not in suites]
     if unknown:
         parser.error("未知套件：" + "、".join(unknown))
-    needs_sun = any(name in ROOT_SUITES or name in INTEGRATION for name in selected)
+    needs_sun = any(
+        name in ROOT_SUITES or name in INTEGRATION or name == BENCH_SUITE
+        for name in selected
+    )
     if needs_sun:
         try:
             sun = resolve_sun()
@@ -135,6 +165,8 @@ def main() -> int:
             ok, passed, failed, output = _root_test()
         elif name in INTEGRATION:
             ok, passed, failed, output = _run_integration(name, args.目标)
+        elif name == BENCH_SUITE:
+            ok, passed, failed, output = _run_bench()
         else:
             ok, passed, failed, output = _run_unit(name)
         _print_result(name, ok, passed, failed, output)

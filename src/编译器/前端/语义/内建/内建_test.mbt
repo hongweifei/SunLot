@@ -155,3 +155,7 @@ test "内建登记条目注明来源与用途" {
   assert_eq(resolve_builtin_constructor("Success"), Some(BuiltinConstructor::ResultOk))
   assert_eq(resolve_builtin_constructor("Some"), Some(BuiltinConstructor::OptionSome))
 }
+
+test "Int32::abs 登记为内建函数" {
+  assert_eq(resolve_builtin_function("Int32::abs"), Some(BuiltinFunction::IntAbs32))
+}

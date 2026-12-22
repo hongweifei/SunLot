@@ -473,3 +473,28 @@ test "MoonBit 控制流、模式与错误捕获转换" {
     _ => assert_true(false)
   }
 }
+
+test "MoonBit 内建标量类型静态方法转换为内建函数名" {
+  let source =
+    "fn absolute(x : Int32) -> Int32 {\n" +
+    "  Int32::abs(x)\n" +
+    "}\n"
+  let pkg = mbt_parse_ok("内建静态方法.mbt", source)
+  match pkg.items[0].kind {
+    @ast.TopItemKind::Function(decl) =>
+      match decl.body {
+        Some(body) =>
+          match body.tail {
+            Some(tail_expr) =>
+              match tail_expr.kind {
+                @ast.ExprKind::Call(call) =>
+                  assert_eq(call.callee.kind, @ast.ExprKind::Var("Int32::abs"))
+                _ => abort("静态方法调用未转换为调用表达式")
+              }
+            None => abort("缺少函数体尾表达式")
+          }
+        None => abort("缺少函数体")
+      }
+    _ => abort("缺少函数声明")
+  }
+}

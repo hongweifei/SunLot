@@ -562,6 +562,11 @@ fn Checker::check_builtin_call(
       let info = self.check_expr(args[0], Some(signed_int(Bits64)))
       { ty: Float(Double), effects: info.effects }
     }
+    IntAbs32 => {
+      self.require_builtin_args(args, 1, "整数绝对值", meta)
+      let info = self.check_expr(args[0], Some(signed_int(Bits32)))
+      { ty: signed_int(Bits32), effects: info.effects }
+    }
     Panic => {
       self.require_builtin_args(args, 0, "恐慌", meta)
       { ty: Bottom, effects: [] }

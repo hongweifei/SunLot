@@ -395,12 +395,15 @@ fn Checker::check_const_decl(
   }
   let ann_ty = match decl.type_expr {
     Some(type_expr) => self.resolve_type_expr(type_expr, false)
-    None => raise SemanticError(
-      meta_diagnostic(
-        decl.meta, SE_SIGNATURE_ANNOTATION,
-        "固定名称声明必须显式标注类型：固定名称“" + decl.name + "”缺少类型标注",
-      ),
-    )
+    None => match infer_const_literal_type(decl) {
+      Some(inferred) => inferred
+      None => raise SemanticError(
+        meta_diagnostic(
+          decl.meta, SE_SIGNATURE_ANNOTATION,
+          "固定名称声明必须显式标注类型：固定名称“" + decl.name + "”缺少类型标注",
+        ),
+      )
+    }
   }
   let value_info = self.check_expr(decl.value, Some(ann_ty))
   let symbol = make_symbol(

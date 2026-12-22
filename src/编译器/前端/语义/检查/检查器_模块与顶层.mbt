@@ -27,6 +27,23 @@ fn Checker::register_global_annotated(
 }
 
 ///|
+/// 由字面量初值推断固定名称类型。
+fn infer_const_literal_type(decl : @ast.ConstDecl) -> Type? {
+  match decl.value.kind {
+    @ast.ExprKind::Literal(@ast.Literal::Unit) => Some(Unit)
+    @ast.ExprKind::Literal(@ast.Literal::Bool(_)) => Some(Bool)
+    @ast.ExprKind::Literal(@ast.Literal::Int(_)) => Some(signed_int(Bits32))
+    @ast.ExprKind::Literal(@ast.Literal::Int64(_)) => Some(signed_int(Bits64))
+    @ast.ExprKind::Literal(@ast.Literal::UInt64(_)) => Some(unsigned_int(Bits64))
+    @ast.ExprKind::Literal(@ast.Literal::Float(_)) => Some(Float(Double))
+    @ast.ExprKind::Literal(@ast.Literal::Char(_)) => Some(Char)
+    @ast.ExprKind::Literal(@ast.Literal::String(_)) => Some(Text)
+    @ast.ExprKind::Literal(@ast.Literal::Bytes(_)) => Some(Bytes)
+    _ => None
+  }
+}
+
+///|
 /// 第一遍登记顶层固定名称。
 fn Checker::register_const_annotated(
   self : Checker,
@@ -35,12 +52,15 @@ fn Checker::register_const_annotated(
 ) -> Unit raise SemanticError {
   let ty = match decl.type_expr {
     Some(type_expr) => self.resolve_type_expr(type_expr, false)
-    None => raise SemanticError(
-      meta_diagnostic(
-        decl.meta, SE_SIGNATURE_ANNOTATION,
-        "固定名称声明必须显式标注类型：固定名称“" + decl.name + "”缺少类型标注",
-      ),
-    )
+    None => match infer_const_literal_type(decl) {
+      Some(inferred) => inferred
+      None => raise SemanticError(
+        meta_diagnostic(
+          decl.meta, SE_SIGNATURE_ANNOTATION,
+          "固定名称声明必须显式标注类型：固定名称“" + decl.name + "”缺少类型标注",
+        ),
+      )
+    }
   }
   let mapped = map_constant_name(decl.name)
   let info : GlobalInfo = {

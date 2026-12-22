@@ -105,6 +105,7 @@ pub fn builtin_function_entries() -> Array[BuiltinEntry] {
     make_entry("%bytes_make", "Bytes::make", intrinsic, "创建字节串", "新建字节串"),
     make_entry("Ref::Ref", "Ref(x)", core_import, "创建保存给定值的引用单元", "分配"),
     make_entry("Ref.val", "Ref.val", core_import, "读取或写入引用单元保存的值", "结构取字段"),
+    make_entry("%i32.abs", "Int32::abs", intrinsic, "返回整数的绝对值", "整数绝对值"),
     make_entry("%i32_to_i64", "Int64::to_int", intrinsic, "整数扩展为长整数", "整数扩展"),
     make_entry("%i32_to_byte", "Byte::to_byte", intrinsic, "整数截断为八位无符号整数", "整数截断"),
     make_entry("%i32_to_u16", "UInt16::to_uint16", intrinsic, "整数截断为十六位无符号整数", "整数截断"),
@@ -232,6 +233,7 @@ pub(all) enum BuiltinFunction {
   Int64ToText
   TextCodeUnit
   Int64ToDouble
+  IntAbs32
 }
 
 ///|
@@ -270,6 +272,7 @@ pub fn resolve_builtin_function(name : String) -> BuiltinFunction? {
     "Ref::Ref" | "Ref" => Some(RefNew)
     "Ref.val" => Some(RefGet)
     "%i32_to_i64" => Some(ToInt64)
+    "Int32::abs" => Some(IntAbs32)
     "%i64_to_i32" => Some(ToInt32)
     "%i32_to_byte" => Some(ToUInt8)
     "%i32_to_u16" => Some(ToUInt16)
@@ -364,6 +367,7 @@ pub fn builtin_function_rule_name(func : BuiltinFunction) -> String {
     Int64ToText => "长整数转文本"
     TextCodeUnit => "文本取码元"
     Int64ToDouble => "长整数转数值"
+    IntAbs32 => "%i32.abs"
   }
 }
 

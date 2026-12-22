@@ -258,6 +258,7 @@ fn lower_semantic_output(
   semantic_output : @sem.SemanticOutput,
   target_params : TargetParams,
   options : LowerOptions,
+  linked_signatures : Map[String, LinkedFunctionSignature],
   for_test : Bool,
   filters : Array[String],
 ) -> Result[Module, Array[@pub.Diagnostic]] {
@@ -298,6 +299,11 @@ fn lower_semantic_output(
     None => ()
   }
   let ctx = new_lower_ctx(module, package_node.meta.file, package_aliases, package_member_aliases)
+  for key in linked_signatures.keys() {
+    if linked_signatures.get(key) is Some(value) {
+      ctx.linked_signatures[key] = value
+    }
+  }
   ctx.collect_types(package_node.items)
   ctx.populate_checked_types(semantic_output)
   let entry_stmts = ctx.collect_globals_and_entry(package_node.items)
@@ -331,7 +337,7 @@ pub fn 降级(
   target_params : TargetParams,
   options : LowerOptions,
 ) -> Result[Module, Array[@pub.Diagnostic]] {
-  lower_semantic_output(semantic_output, target_params, options, false, [])
+  lower_semantic_output(semantic_output, target_params, options, Map([]), false, [])
 }
 
 /// 测试目标降级：除普通函数外，把匹配的测试声明降级为测试入口函数并接入程序入口。
@@ -341,5 +347,106 @@ pub fn 降级测试(
   options : LowerOptions,
   filters : Array[String],
 ) -> Result[Module, Array[@pub.Diagnostic]] {
-  lower_semantic_output(semantic_output, target_params, options, true, filters)
+  lower_semantic_output(semantic_output, target_params, options, Map([]), true, filters)
+}
+
+
+///|
+/// 语义输出降级为中间表示模块，并为已编译源码包函数预留链接桩。
+pub fn 降级链接(
+  semantic_output : @sem.SemanticOutput,
+  target_params : TargetParams,
+  options : LowerOptions,
+  linked_signatures : Map[String, LinkedFunctionSignature],
+) -> Result[Module, Array[@pub.Diagnostic]] {
+  lower_semantic_output(
+    semantic_output,
+    target_params,
+    options,
+    linked_signatures,
+    false,
+    [],
+  )
+}
+
+///|
+/// 外部源码包函数的链接桩名称前缀。
+pub fn 链接桩名称(key : String) -> String {
+  "__外部链接:" + key
+}
+
+///|
+/// 把链接桩改写为对已编译源码包函数的真实调用。
+fn link_external_stub(
+  module : Module,
+  stub_index : Int,
+) -> Result[Unit, @pub.Diagnostic] {
+  let stub = module.functions[stub_index]
+  let prefix = "__外部链接:"
+  if !@pub.text_starts_with(stub.name, prefix) {
+    return Err(lower_diag("<链接>", 1, 1, "无法解析外部函数链接桩名称「" + stub.name + "」。"))
+  }
+  let chars = stub.name.to_array()
+  let key = String::from_array(chars[prefix.length():chars.length()])
+  let actual_index = module.find_function(key)
+  if actual_index < 0 {
+    return Err(
+      lower_diag("<链接>", 1, 1, "外部函数「" + key + "」没有对应的源码编译实现。"),
+    )
+  }
+  let actual = module.functions[actual_index]
+  let values : Array[Ty] = []
+  let instrs : Array[@ir.Instr] = []
+  let args : Array[Int] = []
+  for param in stub.params {
+    let value = values.length()
+    values.push(param.ty)
+    instrs.push(@ir.instr_slot_read(value, param.slot))
+    args.push(value)
+  }
+  let result = if ty_equal(stub.ret_ty, @ir.TUnit) {
+    -1
+  } else {
+    let value = values.length()
+    values.push(stub.ret_ty)
+    value
+  }
+  instrs.push(@ir.instr_call(actual_index, args, result))
+  if ty_equal(stub.ret_ty, @ir.TUnit) {
+    instrs.push(@ir.instr_return_unit())
+  } else {
+    instrs.push(@ir.instr_return(result))
+  }
+  let linked = {
+    ..stub,
+    values,
+    blocks: [{ id: 0, label: "入口", params: [], instrs }],
+    safepoints: [],
+    cleanups: [],
+    error_types: actual.error_types,
+    frame_size: 0,
+  }
+  module.functions[stub_index] = linked
+  Ok(())
+}
+
+///|
+/// 合并后链接全部外部源码包函数链接桩；任一函数缺少实现时返回显式诊断。
+pub fn 链接外部调用(
+  module : Module,
+) -> Result[Module, Array[@pub.Diagnostic]] {
+  let diagnostics : Array[@pub.Diagnostic] = []
+  for index, func in module.functions {
+    if @pub.text_starts_with(func.name, "__外部链接:") {
+      match link_external_stub(module, index) {
+        Ok(_) => ()
+        Err(diag) => diagnostics.push(diag)
+      }
+    }
+  }
+  if diagnostics.length() > 0 {
+    Err(diagnostics)
+  } else {
+    Ok(module)
+  }
 }

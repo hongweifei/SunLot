@@ -123,6 +123,15 @@ struct ErrorCapture {
   error_block : Int
 }
 
+///|
+/// 外部源码包函数的链接签名：参数与返回类型、是否带错误效应。
+pub(all) struct LinkedFunctionSignature {
+  params : Array[Ty]
+  ret : Ty
+  fallible : Bool
+  param_kinds : Array[String]
+}
+
 struct LowerCtx {
   module : Module
   struct_ids : Map[String, Int]
@@ -140,6 +149,8 @@ struct LowerCtx {
   ctor_fields : Map[String, Array[String]]
   impl_methods : Map[String, String]
   funcs : Map[String, LowerSig]
+  linked_signatures : Map[String, LinkedFunctionSignature]
+  linked_stubs : Map[String, LowerSig]
   globals : Map[String, Ty]
   diagnostics : Array[@pub.Diagnostic]
   source_file : String

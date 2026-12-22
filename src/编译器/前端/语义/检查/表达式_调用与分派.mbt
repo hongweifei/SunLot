@@ -314,12 +314,23 @@ fn Checker::check_call_var(
           "构造子“" + ctor.display_name + "”在当前包不可见",
         ),
       )
-      NotFound | QualifierNotFound => raise SemanticError(
-        meta_diagnostic(
-          call.meta, SE_UNDEFINED_NAME,
-          "未定义的函数或构造子：“" + name + "”",
-        ),
-      )
+      NotFound | QualifierNotFound => match resolve_builtin_function(name) {
+        Some(func) => {
+          let callee_key = match lookup_builtin_type_rule(name) {
+            Some(_) => name
+            None => builtin_function_rule_name(func)
+          }
+          self.check_builtin_call(
+            func, callee_key, call.args, call.meta, expected,
+          )
+        }
+        None => raise SemanticError(
+          meta_diagnostic(
+            call.meta, SE_UNDEFINED_NAME,
+            "未定义的函数或构造子：“" + name + "”",
+          ),
+        )
+      }
     }
   } else {
     match self.lookup_local_symbol(name) {

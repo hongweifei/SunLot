@@ -1383,3 +1383,82 @@ pub fn load_ecosystem_binding(
     ),
   ])
 }
+
+///|
+/// 可源码编译的生态包信息。
+pub(all) struct EcosystemSourcePackage {
+  import_path : String
+  directory : String
+  files : Array[String]
+  dependencies : Array[String]
+}
+
+///|
+/// 列出目录内可直接编译的 MoonBit 源文件，排除测试、白盒测试与基准文件。
+fn ecosystem_source_files(directory : String) -> Array[String] {
+  let files : Array[String] = []
+  let entries : Array[String] = try {
+    @fs.read_dir(directory).to_owned()
+  } catch {
+    @fs.IOError(_) => []
+  }
+  entries.mut_view().stable_sort_by(@pub.lexical_compare_text)
+  for name in entries {
+    if !@pub.text_ends_with(name, ".mbt") {
+      continue
+    }
+    if @pub.text_ends_with(name, "_test.mbt") ||
+      @pub.text_ends_with(name, "_wbtest.mbt") ||
+      @pub.text_ends_with(name, "_bench.mbt") {
+      continue
+    }
+    let full = @pub.path_join(directory, name)
+    let is_directory = try @fs.is_dir(full) catch { _ => false }
+    if !is_directory {
+      files.push(full)
+    }
+  }
+  files
+}
+
+///|
+/// 解析生态包目录与源码清单；依赖取接口摘要声明的导入包并补入 builtin。
+pub fn ecosystem_source_package(
+  import_path : String,
+  project_root : String?,
+) -> Result[EcosystemSourcePackage, Array[@pub.Diagnostic]] {
+  let directory = match resolve_ecosystem_directory(import_path, project_root) {
+    Some(value) => value
+    None =>
+      return Err([
+        @driver.config_error(
+          "无法解析包导入「" + import_path + "」的源码目录。",
+        ),
+      ])
+  }
+  let files = ecosystem_source_files(directory)
+  if files.length() == 0 {
+    return Err([
+      @driver.config_error(
+        "生态包「" + import_path + "」在目录「" + directory + "」中没有可编译的 MoonBit 源文件。",
+      ),
+    ])
+  }
+  let dependencies : Array[String] = []
+  let mut has_builtin = false
+  match load_ecosystem_binding(import_path, project_root) {
+    Ok(binding) => {
+      for dependency in binding.interface_summary.dependencies {
+        dependencies.push(dependency)
+        if dependency == "moonbitlang/core/builtin" {
+          has_builtin = true
+        }
+      }
+    }
+    Err(_) => ()
+  }
+  if !has_builtin {
+    dependencies.push("moonbitlang/core/builtin")
+  }
+  Ok({ import_path, directory, files, dependencies })
+}

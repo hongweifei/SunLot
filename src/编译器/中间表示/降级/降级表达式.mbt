@@ -84,6 +84,22 @@ fn LowerCtx::lower_semantic_builtin(
   expected : Ty?,
 ) -> (Int, Ty) {
   match func {
+    @builtin.BuiltinFunction::IntAbs32 => {
+      if args.length() != 1 {
+        self.report(meta, "整数绝对值需要一个整数实参。")
+        return (self.int_const(b, ty_i32(), 0L), ty_i32())
+      }
+      let (value, value_ty) = self.lower_expr(b, env, args[0], Some(ty_i32()))
+      let value = lower_coerce(self, b, value, value_ty, ty_i32(), meta)
+      let shift = self.int_const(b, ty_i32(), 31L)
+      let sign = b.new_value(ty_i32())
+      b.emit(instr_bin(@ir.IntShr, sign, value, shift))
+      let xor_value = b.new_value(ty_i32())
+      b.emit(instr_bin(@ir.IntXor, xor_value, value, sign))
+      let result = b.new_value(ty_i32())
+      b.emit(instr_bin(@ir.IntSub, result, xor_value, sign))
+      (result, ty_i32())
+    }
     @builtin.BuiltinFunction::FixedArrayMake => {
       if args.length() != 2 {
         self.report(meta, "定长数组新建需要长度与初始值两个实参。")

@@ -171,6 +171,14 @@ fn mb_expr(
       }
     }
     @mb_ast.Expr::Unary(op~, expr~, loc~) => {
+      let op_name = mb_operator_name(op)
+      if op_name == "-" &&
+        expr is @mb_ast.Expr::Constant(c=@mb_ast.Constant::UInt("2147483648"), ..) {
+        return {
+          kind: @ast.ExprKind::Literal(@ast.Literal::Int(-2147483648)),
+          meta: mb_meta(file, source, loc),
+        }
+      }
       let unary : @ast.UnaryExpr = {
         op: mb_unary_op(file, source, loc, mb_operator_name(op)),
         operand: mb_expr(file, source, expr),
@@ -457,6 +465,12 @@ fn mb_expr(
             meta: meta,
           }
           var_expr
+        }
+      }
+      if package_alias is None && is_builtin_scalar_type(type_name_value) {
+        return {
+          kind: @ast.ExprKind::Var(type_name_value + "::" + method_name.name),
+          meta: meta,
         }
       }
       let result : @ast.Expr = {

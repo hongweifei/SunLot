@@ -24,6 +24,8 @@ pub fn choose_main_package(Array[PackageSpec], String) -> String
 
 pub fn discover_module_packages(String, String, String, String, Bool, PackageType) -> Result[Array[PackageSpec], @公共.Diagnostic]
 
+pub fn ecosystem_source_package(String, String?) -> Result[EcosystemSourcePackage, Array[@公共.Diagnostic]]
+
 pub fn empty_project_config() -> ProjectConfig
 
 pub fn expand_local_dependency_packages(Array[PackageSpec], Array[LocalDependency], String) -> Result[Unit, @公共.Diagnostic]
@@ -116,6 +118,13 @@ pub(all) struct DependencyManifest {
   features : Array[String]
   line : Int32
   column : Int32
+}
+
+pub(all) struct EcosystemSourcePackage {
+  import_path : String
+  directory : String
+  files : Array[String]
+  dependencies : Array[String]
 }
 
 pub(all) struct LocalDependency {

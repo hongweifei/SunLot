@@ -115,6 +115,15 @@ fn mb_long_ident_name(long_ident : @mb_ast.LongIdent) -> (String?, String) {
 }
 
 ///|
+/// 判断名称是否属于 MoonBit 编译器内建标量类型。
+fn is_builtin_scalar_type(name : String) -> Bool {
+  match name {
+    "Int32" | "Int64" | "UInt32" | "UInt64" | "Int16" | "UInt16" | "Byte" |
+    "Double" | "Float" | "Char" | "Bool" => true
+    _ => false
+  }
+}
+
 fn mb_type_name_parts(
   type_name : @mb_ast.TypeName,
 ) -> (String?, String) {

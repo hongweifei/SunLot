@@ -61,8 +61,8 @@ fn parse_int_text(
   loc : @mb_basic.Location,
   text : String,
 ) -> Int raise @pub.CompileError {
-  let value = parse_unsigned_base_text(file, source, loc, text)
-  if value > 2147483647 {
+  let value = parse_int64_text(file, source, loc, text)
+  if value < -2147483648L || value > 2147483647L {
     unsupported_node(file, source, loc, "超出 32 位范围的整数字面量")
   }
   value.to_int()

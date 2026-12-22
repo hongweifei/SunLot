@@ -156,6 +156,45 @@ fn find_analyzed_package(
 }
 
 ///|
+/// 收集需要源码编译的生态包导入；已有运行库映射的包保持原语路径。
+fn ecosystem_source_imports(
+  project : @proj.SunProject,
+  analyzed : Array[@pipe.AnalyzedPackage],
+) -> Array[String] {
+  let paths : Array[String] = []
+  let seen : Map[String, Bool] = Map([])
+  for item in analyzed {
+    for import_item in item.spec.config.imports {
+      let path = import_item.path
+      if @lower.生态包使用运行库映射(path) || seen.get(path) is Some(_) {
+        continue
+      }
+      seen[path] = true
+      match @proj.ecosystem_source_package(path, Some(project.root)) {
+        Ok(_) => paths.push(path)
+        Err(_) => ()
+      }
+    }
+  }
+  paths
+}
+
+///|
+/// 运行库函数名集合，用于生态包模块合并时保留运行库声明。
+fn runtime_function_names(
+  declarations : Array[@ast.TopItem],
+) -> Array[String] {
+  let names : Array[String] = []
+  for item in declarations {
+    match item.kind {
+      @ast.TopItemKind::Function(decl) => names.push(decl.name)
+      _ => ()
+    }
+  }
+  names
+}
+
+///|
 /// 编译工程主包为原生可执行字节流；库包生成接口并按依赖顺序合并其中间表示。
 fn compile_project(
   project : @proj.SunProject,
@@ -195,14 +234,47 @@ fn compile_project(
     Err(diagnostics) => return Err(diagnostics)
   }
   let mut merged = runtime_module
+  let preserved_names = runtime_function_names(runtime_declarations)
+  let link_signatures : Map[String, @lower.LinkedFunctionSignature] = Map([])
+  for path in ecosystem_source_imports(project, analyzed) {
+    let source = match @proj.ecosystem_source_package(path, Some(project.root)) {
+      Ok(value) => value
+      Err(diagnostics) => return Err(diagnostics)
+    }
+    let source_item = match @pipe.analyze_ecosystem_source(
+      project.root, source, Map([]),
+    ) {
+      Ok(value) => value
+      Err(diagnostics) => return Err(diagnostics)
+    }
+    let signatures = @pipe.link_signatures_from_summary(
+      source_item.semantic.interface_summary,
+    )
+    for key in signatures.keys() {
+      if signatures.get(key) is Some(value) {
+        link_signatures[key] = value
+      }
+    }
+    let source_ir = match @pipe.lower_ecosystem_source(
+      source_item,
+      runtime_declarations,
+      target_params,
+      preserved_names,
+    ) {
+      Ok(value) => value
+      Err(diagnostics) => return Err(diagnostics)
+    }
+    merged = @ir.合并模块(merged, source_ir)
+  }
   for item in analyzed {
     if item.spec.package_name == main_package {
       continue
     }
-    let lowered = match @pipe.lower_semantic_with_runtime(
+    let lowered = match @pipe.lower_semantic_with_runtime_links(
       item.semantic,
       runtime_declarations,
       target_params,
+      link_signatures,
     ) {
       Ok(value) => value
       Err(diagnostics) => return Err(diagnostics)
@@ -215,15 +287,20 @@ fn compile_project(
     Some(value) => value
     None => return Err([@driver.config_error("未找到主可执行包「" + main_package + "」。")])
   }
-  let main_ir = match @pipe.lower_semantic_with_runtime(
+  let main_ir = match @pipe.lower_semantic_with_runtime_links(
     main_item.semantic,
     runtime_declarations,
     target_params,
+    link_signatures,
   ) {
     Ok(value) => value
     Err(diagnostics) => return Err(diagnostics)
   }
-  let linked = @ir.合并模块(merged, main_ir)
+  let merged = @ir.合并模块(merged, main_ir)
+  let linked = match @lower.链接外部调用(merged) {
+    Ok(value) => value
+    Err(diagnostics) => return Err(diagnostics)
+  }
   let bytes = match @pipe.compile_ir_to_bytes(linked, options.target, options.opt_level) {
     Ok(value) => value
     Err(diagnostics) => return Err(diagnostics)

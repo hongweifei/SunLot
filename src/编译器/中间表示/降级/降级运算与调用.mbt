@@ -421,6 +421,87 @@ fn LowerCtx::lower_runtime_call_checked(
   (result, sig.ret)
 }
 
+///|
+/// 为已编译源码包的函数创建链接桩并返回调用结果。
+fn LowerCtx::lower_linked_call(
+  self : LowerCtx,
+  b : FuncBuilder,
+  env : Array[LowerVar],
+  key : String,
+  decl : LinkedFunctionSignature,
+  call : @ast.CallExpr,
+  meta : @ast.NodeMeta,
+) -> (Int, Ty) {
+  let fallback_ty = decl.ret
+  if decl.fallible {
+    self.report(meta, "源码链接暂不支持带错误效应的包函数“" + key + "”。")
+    return (lower_default_value(self, b, fallback_ty, meta), fallback_ty)
+  }
+  for kind in decl.param_kinds {
+    if kind != "positional" {
+      self.report(
+        meta,
+        "源码链接暂不支持标签、可选或默认参数（函数“" + key + "”）。",
+      )
+      return (lower_default_value(self, b, fallback_ty, meta), fallback_ty)
+    }
+  }
+  if call.args.length() != decl.params.length() {
+    self.report(
+      meta,
+      "源码链接调用“" + key + "”需要 " + decl.params.length().to_string() +
+      " 个实参，实际为 " + call.args.length().to_string() + " 个。",
+    )
+    return (lower_default_value(self, b, fallback_ty, meta), fallback_ty)
+  }
+  let sig = match self.linked_stubs.get(key) {
+    Some(found) => found
+    None => {
+      let name = 链接桩名称(key)
+      let stub_builder = new_func_builder(name, "sunlot_" + name, @ir.CInternal)
+      stub_builder.set_return_type(decl.ret)
+      for index, ty in decl.params {
+        ignore(stub_builder.add_param("参数" + index.to_string(), ty))
+      }
+      let default_value = lower_default_value(self, stub_builder, decl.ret, meta)
+      if ty_equal(decl.ret, @ir.TUnit) {
+        stub_builder.emit(instr_return_unit())
+      } else {
+        stub_builder.emit(instr_return(default_value))
+      }
+      let index = self.module.add_function(stub_builder.finish())
+      let found : LowerSig = {
+        name,
+        index,
+        params: decl.params,
+        ret: decl.ret,
+        fallible: false,
+        errors: [],
+        is_external: false,
+        external_index: -1,
+        is_syscall: false,
+        param_specs: [],
+      }
+      self.linked_stubs[key] = found
+      found
+    }
+  }
+  let values : Array[Int] = []
+  for index, arg in call.args {
+    let (value, value_ty) = self.lower_expr(b, env, arg, Some(sig.params[index]))
+    values.push(
+      lower_coerce(self, b, value, value_ty, sig.params[index], meta),
+    )
+  }
+  let result = if ty_equal(sig.ret, @ir.TUnit) {
+    -1
+  } else {
+    b.new_value(sig.ret)
+  }
+  b.emit(instr_call(sig.index, values, result))
+  (result, sig.ret)
+}
+
 fn LowerCtx::lower_package_call(
   self : LowerCtx,
   b : FuncBuilder,
@@ -508,6 +589,11 @@ fn LowerCtx::lower_package_call(
     let _ = self.runtime_call(b, "写出换行", [], @ir.TUnit, meta)
     return (-1, @ir.TUnit)
   }
+  let key = target + "::" + actual_member
+  match self.linked_signatures.get(key) {
+    Some(decl) => return self.lower_linked_call(b, env, key, decl, call, meta)
+    None => ()
+  }
   match core_package_runtime_function(target, actual_member) {
     Some(runtime_name) => self.lower_runtime_call_checked(b, env, runtime_name, call.args, meta)
     None => {
@@ -518,5 +604,19 @@ fn LowerCtx::lower_package_call(
       )
       (lower_default_value(self, b, fallback_ty, meta), fallback_ty)
     }
+  }
+}
+
+
+///|
+/// 判断包是否由内建原语或运行库函数提供，避免源码编译与运行库映射重复。
+pub fn 生态包使用运行库映射(pkg_path : String) -> Bool {
+  match pkg_path {
+    "moonbitlang/core/builtin" | "moonbitlang/core/env" |
+    "moonbitlang/core/string" | "moonbitlang/core/bytes" |
+    "moonbitlang/core/array" | "moonbitlang/core/fixedarray" |
+    "moonbitlang/core/arrayview" | "moonbitlang/core/mutarrayview" |
+    "moonbitlang/core/readonlyarray" => true
+    _ => false
   }
 }

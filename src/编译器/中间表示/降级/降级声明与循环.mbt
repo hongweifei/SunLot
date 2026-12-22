@@ -189,6 +189,8 @@ fn new_lower_ctx(
     ctor_fields: Map([]),
     impl_methods: Map([]),
     funcs: Map([]),
+    linked_signatures: Map([]),
+    linked_stubs: Map([]),
     globals: Map([]),
     diagnostics: [],
     source_file,

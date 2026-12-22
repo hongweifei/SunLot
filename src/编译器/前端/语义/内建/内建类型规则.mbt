@@ -108,6 +108,7 @@ pub fn builtin_type_rules() -> Array[BuiltinTypeRule] {
     make_rule("%i32.gt", intrinsic, "整数, 整数", "真伪", "整数大于比较"),
     make_rule("%i32.ge", intrinsic, "整数, 整数", "真伪", "整数大于等于比较"),
     make_rule("%i32_compare", intrinsic, "整数, 整数", "整数", "整数比较"),
+    make_rule("%i32.abs", intrinsic, "整数", "整数", "整数绝对值"),
     make_rule("%i32_to_i64", intrinsic, "整数", "长整数", "整数扩展为长整数"),
     make_rule("%i32_to_byte", intrinsic, "整数", "字节", "整数截断为字节"),
     make_rule("%i32_to_u16", intrinsic, "整数", "十六位无符号整数", "整数截断为十六位无符号整数"),

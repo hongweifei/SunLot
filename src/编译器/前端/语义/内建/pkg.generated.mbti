@@ -97,6 +97,7 @@ pub(all) enum BuiltinFunction {
   Int64ToText
   TextCodeUnit
   Int64ToDouble
+  IntAbs32
 }
 
 // Type aliases

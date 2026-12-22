@@ -20,7 +20,7 @@ env:
   PYTHONIOENCODING: utf-8
 
 jobs:
-  检查:
+  check:
     name: 检查（${{ matrix.os }}）
     runs-on: ${{ matrix.os }}
     strategy:
@@ -64,7 +64,7 @@ jobs:
         shell: bash
         run: moon build src/驱动/sun --target native
 
-  测试:
+  test:
     name: 测试（windows-latest）
     runs-on: windows-latest
     steps:

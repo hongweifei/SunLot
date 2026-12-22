@@ -51,6 +51,9 @@ jobs:
       - name: 打印工具链版本
         shell: bash
         run: moon version --all
+      - name: 更新包索引
+        shell: bash
+        run: moon update
       - name: 校验版本
         shell: bash
         run: python 工具/版本.py 校验
@@ -80,6 +83,9 @@ jobs:
           set -euo pipefail
           powershell -NoProfile -ExecutionPolicy Bypass -Command "irm https://cli.moonbitlang.com/install/powershell.ps1 | iex"
           echo "$USERPROFILE/.moon/bin" >> "$GITHUB_PATH"
+      - name: 更新包索引
+        shell: bash
+        run: moon update
       - name: 运行测试套件
         shell: bash
         run: python 测试/run.py --套件 根检查 根测试 双语法 内建原语 优化 格式结构 驱动

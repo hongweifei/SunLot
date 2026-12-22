@@ -55,6 +55,9 @@ jobs:
             curl -fsSL https://cli.moonbitlang.com/install/unix.sh | bash
             echo "$HOME/.moon/bin" >> "$GITHUB_PATH"
           fi
+      - name: 更新包索引
+        shell: bash
+        run: moon update
       - name: 校验标签与版本
         shell: bash
         run: |

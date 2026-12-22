@@ -26,11 +26,7 @@ fn Checker::align_arguments(
     mapping.push(-1)
     bound.push(false)
   }
-  if args.length() != labels.length() {
-    raise SemanticError(
-      meta_diagnostic(meta, SE_ARGUMENT_COUNT, "实参与实参标签数量不一致"),
-    )
-  }
+  let use_labels = args.length() == labels.length()
   match specs {
     None => {
       for label in labels {
@@ -72,7 +68,7 @@ fn Checker::align_arguments(
       }
       let mut next_positional = 0
       for i in 0..<args.length() {
-        let label = labels[i]
+        let label : String? = if use_labels { labels[i] } else { None }
         match label {
           Some(name) => {
             let mut found = -1

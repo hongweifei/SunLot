@@ -399,6 +399,9 @@
                     },
                   ),
                   is_mut: true,
+                  kind: Positional,
+                  label: None,
+                  default_value: None,
                   meta: {
                     file: "快照.sun",
                     span: { start: { line: 14, column: 15 }, end: { line: 14, column: 23 } },
@@ -480,6 +483,9 @@
                     },
                   ),
                   is_mut: true,
+                  kind: Positional,
+                  label: None,
+                  default_value: None,
                   meta: {
                     file: "快照.sun",
                     span: { start: { line: 16, column: 11 }, end: { line: 16, column: 17 } },
@@ -692,6 +698,9 @@
                 },
               ),
               is_mut: true,
+              kind: Positional,
+              label: None,
+              default_value: None,
               meta: {
                 file: "快照.sun",
                 span: { start: { line: 1, column: 7 }, end: { line: 1, column: 12 } },
@@ -712,6 +721,9 @@
                 },
               ),
               is_mut: true,
+              kind: Positional,
+              label: None,
+              default_value: None,
               meta: {
                 file: "快照.sun",
                 span: { start: { line: 1, column: 13 }, end: { line: 1, column: 18 } },
@@ -797,6 +809,9 @@
                 },
               ),
               is_mut: true,
+              kind: Positional,
+              label: None,
+              default_value: None,
               meta: {
                 file: "快照.sun",
                 span: { start: { line: 2, column: 7 }, end: { line: 2, column: 12 } },
@@ -950,6 +965,9 @@
                 },
               ),
               is_mut: true,
+              kind: Positional,
+              label: None,
+              default_value: None,
               meta: {
                 file: "快照.sun",
                 span: { start: { line: 6, column: 9 }, end: { line: 6, column: 16 } },
@@ -970,6 +988,9 @@
                 },
               ),
               is_mut: true,
+              kind: Positional,
+              label: None,
+              default_value: None,
               meta: {
                 file: "快照.sun",
                 span: { start: { line: 6, column: 17 }, end: { line: 6, column: 23 } },
@@ -2015,6 +2036,7 @@
                           },
                         },
                       ],
+                      arg_labels: [None, None],
                       style: Patient,
                       type_args: [],
                       meta: {
@@ -2078,6 +2100,7 @@
                       },
                     },
                   ],
+                  arg_labels: [None],
                   style: VerbObject,
                   type_args: [],
                   meta: {
@@ -2124,6 +2147,7 @@
                       },
                     },
                     args: [],
+                    arg_labels: [],
                     style: Direct,
                     type_args: [],
                     meta: {
@@ -2281,6 +2305,9 @@
                 },
               ),
               is_mut: true,
+              kind: Positional,
+              label: None,
+              default_value: None,
               meta: {
                 file: "快照.sun",
                 span: { start: { line: 38, column: 10 }, end: { line: 38, column: 16 } },
@@ -2365,6 +2392,7 @@
                               meta: { file: "快照.sun", span: ..., lang: SunLot },
                             },
                             args: [{ kind: ..., meta: ... }],
+                            arg_labels: [None],
                             style: Instrument,
                             type_args: [],
                             meta: { file: "快照.sun", span: { start: ..., end: ... }, lang: SunLot },
@@ -2732,6 +2760,9 @@
                 },
               ),
               is_mut: true,
+              kind: Positional,
+              label: None,
+              default_value: None,
               meta: {
                 file: "快照.sun",
                 span: { start: { line: 4, column: 16 }, end: { line: 4, column: 21 } },
@@ -2819,6 +2850,9 @@
                 },
               ),
               is_mut: true,
+              kind: Positional,
+              label: None,
+              default_value: None,
               meta: {
                 file: "快照.sun",
                 span: { start: { line: 5, column: 13 }, end: { line: 5, column: 19 } },
@@ -2876,6 +2910,9 @@
                 },
               ),
               is_mut: true,
+              kind: Positional,
+              label: None,
+              default_value: None,
               meta: {
                 file: "快照.sun",
                 span: { start: { line: 6, column: 7 }, end: { line: 6, column: 12 } },
@@ -3047,6 +3084,7 @@
                       },
                     },
                   ],
+                  arg_labels: [None],
                   style: Instrument,
                   type_args: [],
                   meta: {
@@ -3133,6 +3171,9 @@
                         },
                       ),
                       is_mut: true,
+                      kind: Positional,
+                      label: None,
+                      default_value: None,
                       meta: {
                         file: "快照.sun",
                         span: { start: { line: 9, column: 25 }, end: { line: 9, column: 30 } },
@@ -3533,6 +3574,9 @@
                 },
               ),
               is_mut: true,
+              kind: Positional,
+              label: None,
+              default_value: None,
               meta: {
                 file: "快照.sun",
                 span: { start: { line: 18, column: 9 }, end: { line: 18, column: 14 } },
@@ -3661,6 +3705,9 @@
                 },
               ),
               is_mut: true,
+              kind: Positional,
+              label: None,
+              default_value: None,
               meta: {
                 file: "快照.sun",
                 span: { start: { line: 22, column: 8 }, end: { line: 22, column: 12 } },
@@ -3789,6 +3836,9 @@
                 },
               ),
               is_mut: true,
+              kind: Positional,
+              label: None,
+              default_value: None,
               meta: {
                 file: "快照.sun",
                 span: { start: { line: 26, column: 9 }, end: { line: 26, column: 14 } },
@@ -3917,6 +3967,9 @@
                 },
               ),
               is_mut: true,
+              kind: Positional,
+              label: None,
+              default_value: None,
               meta: {
                 file: "快照.sun",
                 span: { start: { line: 30, column: 9 }, end: { line: 30, column: 14 } },

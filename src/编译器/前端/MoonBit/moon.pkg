@@ -1,0 +1,14 @@
+import {
+  "moonbitlang/parser" @parser,
+  "moonbitlang/parser/handrolled_parser" @mb_hand,
+  "moonbitlang/lexer" @mb_lex,
+  "moonbitlang/parser/syntax" @mb_ast,
+  "moonbitlang/lexer/basic" @mb_basic,
+  "moonbitlang/core/list" @list,
+  "sunlot/公共" @pub,
+  "sunlot/编译器/前端" @ast,
+}
+
+import {
+  "moonbitlang/x/fs" @fs,
+} for "test"

@@ -1,0 +1,8 @@
+import {
+  "sunlot/公共" @pub,
+  "moonbitlang/core/debug" @debug,
+  "moonbitlang/core/encoding/utf8" @utf8,
+  "moonbitlang/x/fs" @fs,
+}
+
+warnings = "-test_unqualified_package"

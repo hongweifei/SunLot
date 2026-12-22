@@ -1,0 +1,833 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "sunlot/编译器/前端/语义"
+
+import {
+  "moonbitlang/core/debug",
+  "sunlot/公共",
+  "sunlot/编译器/前端",
+}
+
+// Values
+pub const SE_ALIAS_CONFLICT : String = "SE1004"
+
+pub const SE_ARGUMENT_COUNT : String = "SE2003"
+
+pub const SE_ASSIGN_TARGET : String = "SE2015"
+
+pub const SE_BUILTIN_CONFLICT : String = "SE1003"
+
+pub const SE_CIRCULAR_IMPORT : String = "SE3002"
+
+pub const SE_CONDITION_TYPE : String = "SE2005"
+
+pub const SE_CONSTRUCT_ERROR : String = "SE2009"
+
+pub const SE_DECLARATION : String = "SE2018"
+
+pub const SE_DUPLICATE_DEFINITION : String = "SE1002"
+
+pub const SE_ERROR_EFFECT : String = "SE2019"
+
+pub const SE_IMMUTABLE_BINDING : String = "SE2012"
+
+pub const SE_LITERAL_RANGE : String = "SE2014"
+
+pub const SE_LOOP_CONTROL : String = "SE2013"
+
+pub const SE_MEMBER_ERROR : String = "SE2008"
+
+pub const SE_MISSING_RETURN : String = "SE2007"
+
+pub const SE_MODULE_ERROR : String = "SE3001"
+
+pub const SE_NON_EXHAUSTIVE : String = "SE2011"
+
+pub const SE_OPERATOR_TYPE : String = "SE2004"
+
+pub const SE_PATTERN_BINDING : String = "SE2016"
+
+pub const SE_PATTERN_TYPE : String = "SE2010"
+
+pub const SE_RETURN_TYPE : String = "SE2006"
+
+pub const SE_SIGNATURE_ANNOTATION : String = "SE2002"
+
+pub const SE_TYPE_MISMATCH : String = "SE2001"
+
+pub const SE_UNDEFINED_NAME : String = "SE1001"
+
+pub const SE_UNSUPPORTED : String = "SE2017"
+
+pub const SE_VISIBILITY : String = "SE3003"
+
+pub const SUNI_INTERFACE_PACKAGE_MARKER : String = "[[SUNLOT_SUNI_INTERFACE_PACKAGE]]"
+
+pub fn builtin_generic_arity(BuiltinGeneric) -> Int32
+
+pub fn default_package_alias(String) -> String
+
+pub fn empty_node_semantic_metadata() -> NodeSemanticMetadata
+
+pub fn find_variant(EnumInfo, String) -> VariantInfo?
+
+pub fn int_type_contains(IntType, Int64) -> Bool
+
+pub fn int_type_text(IntType) -> String
+
+pub fn int_width_text(IntWidth) -> String
+
+pub fn is_builtin_constructor_name(String) -> Bool
+
+pub fn is_builtin_type_name(String) -> Bool
+
+pub fn join_text(Array[String], String) -> String
+
+pub fn load_symbol_table(Array[@前端.ModuleNode]) -> SymbolTable raise SemanticError
+
+pub fn make_enum_type(NamedTypeId, Array[Type]) -> Type
+
+pub fn make_named_error_type(NamedTypeId, Array[Type]) -> Type
+
+pub fn make_struct_type(NamedTypeId, Array[Type]) -> Type
+
+pub fn make_symbol(String, String, String, SymbolKind, @前端.Visibility, @前端.NodeMeta, Type?) -> Symbol
+
+pub fn make_trait_object_type(NamedTypeId, Array[Type]) -> Type
+
+pub fn map_constant_name(String) -> String
+
+pub fn map_constructor_name(String) -> String
+
+pub fn map_type_name(String) -> String
+
+pub fn map_type_param_name(String) -> String
+
+pub fn merge_node_semantic_metadata(NodeSemanticMetadata?, NodeSemanticMetadata) -> NodeSemanticMetadata
+
+pub fn meta_diagnostic(@前端.NodeMeta, String, String) -> @公共.Diagnostic
+
+pub fn meta_diagnostic_at(@前端.NodeMeta, @公共.SourcePos, String, String) -> @公共.Diagnostic
+
+pub fn named_type_parts(Type) -> (NamedTypeId, Array[Type])?
+
+pub fn node_end_pos(@前端.NodeMeta) -> @公共.SourcePos
+
+pub fn node_pos(@前端.NodeMeta) -> @公共.SourcePos
+
+pub fn node_semantic_metadata_is_empty(NodeSemanticMetadata) -> Bool
+
+pub fn package_analysis_input(@前端.PackageNode, String, String, Array[@前端.ModuleNode], Array[BuiltinTypeRule]) -> PackageAnalysisInput
+
+pub fn resolve_builtin_constructor(String) -> BuiltinConstructor?
+
+pub fn resolve_builtin_generic(String) -> BuiltinGeneric?
+
+pub fn resolve_builtin_scalar_type(String) -> Type?
+
+pub fn signed_int(IntWidth) -> Type
+
+pub fn split_text(String, String) -> Array[String]
+
+pub fn starts_with_ascii_upper(String) -> Bool
+
+pub fn test_declaration_input(String, @前端.Block, @前端.NodeMeta) -> TestDeclarationInput
+
+pub fn test_declaration_input_marked(String, TestMarker, Array[String], @前端.Block, @前端.NodeMeta) -> TestDeclarationInput
+
+pub fn type_equal(Type, Type) -> Bool
+
+pub fn type_has_var(Type) -> Bool
+
+pub fn type_text(Type) -> String
+
+pub fn uint64_literal_contains(IntType, UInt64) -> Bool
+
+pub fn unsigned_int(IntWidth) -> Type
+
+// Errors
+#derive(@debug.Debug)
+pub(all) suberror SemanticError {
+  SemanticError(@公共.Diagnostic)
+}
+
+// Types and methods
+#derive(Eq, @debug.Debug)
+pub(all) enum BuiltinConstructor {
+  OptionSome
+  OptionNone
+  ResultOk
+  ResultErr
+  FailureCtor
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum BuiltinGeneric {
+  ArrayKind
+  FixedArrayKind
+  ArrayViewKind
+  ArrayViewMutKind
+  MapKind
+  OptionKind
+  ResultKind
+  RefKind
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct BuiltinTypeRule {
+  name : String
+  source : String
+  params : String
+  result : String
+  purpose : String
+  error_effect : Bool
+  constant : Bool
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct CallResolution {
+  callee_symbol_key : String
+  callee_display_name : String
+  is_builtin : Bool
+  type_arguments : Array[Type]
+  trait_dispatch : Bool
+  trait_id : NamedTypeId?
+  trait_method_name : String?
+  impl_target : String?
+}
+
+pub(all) struct CheckedDeclarations {
+  nodes : Array[CheckedTypedNode]
+  functions : Array[CheckedFunctionBody]
+  top_level : Array[CheckedTopLevelResult]
+  module_inits : Array[CheckedModuleInit]
+  refinements : Map[String, RefinementMetadata]
+}
+pub fn CheckedDeclarations::children_of(Self, Int32?) -> Array[CheckedTypedNode]
+pub fn CheckedDeclarations::find_node(Self, Int32) -> CheckedTypedNode?
+pub fn CheckedDeclarations::function_body(Self, String) -> CheckedFunctionBody?
+pub fn CheckedDeclarations::refinement(Self, String) -> RefinementMetadata?
+pub fn CheckedDeclarations::root_nodes(Self) -> Array[CheckedTypedNode]
+
+pub(all) struct CheckedFunctionBody {
+  pkg : String
+  name : String
+  symbol_name : String
+  signature : FuncType
+  root_node_id : Int32
+  node_ids : Array[Int32]
+  meta : @前端.NodeMeta
+}
+
+pub(all) struct CheckedModuleInit {
+  pkg : String
+  root_node_id : Int32
+  node_ids : Array[Int32]
+  ty : Type
+  effects : Array[Type]
+  meta : @前端.NodeMeta
+}
+
+pub(all) struct CheckedTopLevelResult {
+  pkg : String
+  kind : String
+  name : String
+  root_node_id : Int32?
+  node_ids : Array[Int32]
+  ty : Type?
+  effects : Array[Type]
+  meta : @前端.NodeMeta
+}
+
+pub(all) struct CheckedTypedNode {
+  node_id : Int32
+  parent_id : Int32?
+  kind : String
+  ty : Type
+  effects : Array[Type]
+  symbol : SymbolReference?
+  expression : @前端.Expr?
+  statement : @前端.Stmt?
+  block : @前端.Block?
+  semantic : NodeSemanticMetadata?
+  meta : @前端.NodeMeta
+}
+pub fn CheckedTypedNode::call_resolution(Self) -> CallResolution?
+pub fn CheckedTypedNode::closure_metadata(Self) -> ClosureMetadata?
+pub fn CheckedTypedNode::enum_construct_resolution(Self) -> EnumConstructResolution?
+pub fn CheckedTypedNode::error_flow_resolution(Self) -> ErrorFlowResolution?
+pub fn CheckedTypedNode::field_resolution(Self) -> FieldAccessResolution?
+pub fn CheckedTypedNode::pattern_match_resolution(Self) -> MatchResolution?
+pub fn CheckedTypedNode::refinement_metadata(Self) -> RefinementMetadata?
+pub fn CheckedTypedNode::semantic_metadata(Self) -> NodeSemanticMetadata?
+pub fn CheckedTypedNode::struct_construct_resolution(Self) -> StructConstructResolution?
+pub fn CheckedTypedNode::try_catch_resolution(Self) -> TryCatchResolution?
+
+pub(all) struct ClosureCapture {
+  source_symbol_key : String
+  name : String
+  display_name : String
+  ty : Type
+  mode : ClosureCaptureMode
+  source : SymbolReference
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum ClosureCaptureMode {
+  ByValue
+  Shared
+}
+
+pub(all) struct ClosureMetadata {
+  captures : Array[ClosureCapture]
+}
+
+#derive(@debug.Debug)
+pub(all) struct ConstructorRef {
+  pkg : String
+  enum_id : NamedTypeId
+  name : String
+  display_name : String
+  visibility : @前端.Visibility
+  meta : @前端.NodeMeta
+}
+
+#derive(@debug.Debug)
+pub(all) enum ConstructorResolution {
+  Found(ConstructorRef)
+  Invisible(ConstructorRef)
+  NotFound
+  QualifierNotFound
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct EnumConstructResolution {
+  enum_type_id : NamedTypeId
+  variant_name : String
+  variant_display_name : String
+  variant_symbol_key : String
+  discriminant : Int32
+  type_arguments : Array[Type]
+  payload_fields : Array[PayloadFieldMapping]
+}
+
+pub(all) struct EnumInfo {
+  id : NamedTypeId
+  variants : Array[VariantInfo]
+  visibility : @前端.Visibility
+  is_error : Bool
+  type_params : Array[String]
+  meta : @前端.NodeMeta
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct ErrorFlowResolution {
+  effect_types : Array[Type]
+  target : ErrorPropagationTarget
+  target_function_symbol : String?
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum ErrorPropagationTarget {
+  ErrorPropagateToCaller
+  ErrorConvertToPanic
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct FieldAccessResolution {
+  owner_type_id : NamedTypeId?
+  owner_kind : FieldOwnerKind
+  field_name : String
+  field_type : Type?
+  mutable : Bool
+  method_target : String?
+}
+
+pub(all) struct FieldInfo {
+  name : String
+  ty : Type
+  mutable : Bool
+  visibility : @前端.Visibility
+  meta : @前端.NodeMeta
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum FieldOwnerKind {
+  FieldOwnerRecord
+  FieldOwnerEnum
+  FieldOwnerError
+  FieldOwnerRef
+  FieldOwnerBuiltin
+  FieldOwnerMethod
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum FloatWidth {
+  Single
+  Double
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct FuncType {
+  params : Array[Type]
+  ret : Type
+  errors : Array[Type]
+}
+
+type ImportRecord
+
+#derive(Eq, @debug.Debug)
+pub(all) enum IntSignedness {
+  Signed
+  Unsigned
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct IntType {
+  signedness : IntSignedness
+  width : IntWidth
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum IntWidth {
+  Bits8
+  Bits16
+  Bits32
+  Bits64
+}
+
+pub(all) struct InterfaceFieldSummary {
+  name : String
+  ty : Type
+  mutable : Bool
+  visibility : @前端.Visibility
+  type_text : String
+}
+
+pub(all) struct InterfaceFunctionSummary {
+  name : String
+  symbol_name : String
+  type_params : Array[String]
+  param_types : Array[Type]
+  return_type : Type
+  error_effects : Array[Type]
+  signature : String
+}
+
+pub(all) struct InterfaceImplSummary {
+  trait_name : String?
+  trait_arguments : Array[Type]
+  for_type : Type
+  methods : Array[InterfaceMethodSummary]
+  signature : String
+}
+
+pub(all) struct InterfaceMethodSummary {
+  name : String
+  type_params : Array[String]
+  param_types : Array[Type]
+  return_type : Type
+  error_effects : Array[Type]
+  signature : String
+}
+
+pub(all) enum InterfacePayloadSummary {
+  PayloadUnit
+  PayloadTuple(Array[Type])
+  PayloadRecord(Array[InterfaceFieldSummary])
+}
+
+pub(all) struct InterfaceSummary {
+  module_name : String
+  package_name : String
+  package_path : String
+  interface_version : String
+  dependencies : Array[String]
+  functions : Array[InterfaceFunctionSummary]
+  values : Array[InterfaceValueSummary]
+  types : Array[InterfaceTypeSummary]
+  error_types : Array[InterfaceTypeSummary]
+  traits : Array[InterfaceTraitSummary]
+  impls : Array[InterfaceImplSummary]
+  digest : String
+}
+
+pub(all) struct InterfaceTraitSummary {
+  name : String
+  symbol_name : String
+  type_params : Array[String]
+  methods : Array[InterfaceMethodSummary]
+  visibility : @前端.Visibility
+  signature : String
+}
+
+pub(all) struct InterfaceTypeSummary {
+  name : String
+  symbol_name : String
+  kind : String
+  type_params : Array[String]
+  visibility : @前端.Visibility
+  fields : Array[InterfaceFieldSummary]
+  variants : Array[InterfaceVariantSummary]
+  base_type : Type?
+  alias_target : Type?
+  signature : String
+}
+
+pub(all) struct InterfaceValueSummary {
+  name : String
+  symbol_name : String
+  kind : String
+  ty : Type
+  mutable : Bool
+  visibility : @前端.Visibility
+  signature : String
+}
+
+pub(all) struct InterfaceVariantSummary {
+  name : String
+  symbol_name : String
+  payload : InterfacePayloadSummary
+  signature : String
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct MatchArmResolution {
+  arm_index : Int32
+  cases : Array[PatternCaseResolution]
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct MatchResolution {
+  scrutinee_type : Type
+  arms : Array[MatchArmResolution]
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct NamedTypeId {
+  pkg : String
+  name : String
+  display_name : String
+}
+pub fn NamedTypeId::key(Self) -> String
+
+pub(all) struct NodeSemanticMetadata {
+  call : CallResolution?
+  field : FieldAccessResolution?
+  enum_construct : EnumConstructResolution?
+  struct_construct : StructConstructResolution?
+  pattern_match : MatchResolution?
+  closure : ClosureMetadata?
+  refinement : RefinementMetadata?
+  error_flow : ErrorFlowResolution?
+  try_catch : TryCatchResolution?
+}
+
+pub(all) struct PackageAnalysisInput {
+  package_node : @前端.PackageNode
+  module_name : String
+  package_name : String
+  loaded_modules : Array[@前端.ModuleNode]
+  builtin_rules : Array[BuiltinTypeRule]
+}
+
+type PackageInput
+
+pub(all) struct PackageScope {
+  full_name : String
+  module_name : String
+  imports : Map[String, String]
+  member_aliases : Map[String, String]
+  symbols : Map[String, Symbol]
+  constructors : Map[String, ConstructorRef]
+  enum_variants : Map[String, Array[ConstructorRef]]
+  traits : Map[String, TraitInfo]
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct PatternCaseResolution {
+  enum_type_id : NamedTypeId?
+  variant_name : String?
+  variant_display_name : String?
+  variant_symbol_key : String?
+  discriminant : Int32?
+  payload_fields : Array[PayloadFieldMapping]
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct PayloadFieldMapping {
+  field_name : String
+  payload_index : Int32
+  ty : Type
+  binding_name : String?
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum RefinementCheckMode {
+  CompileTime
+  Runtime
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct RefinementMetadata {
+  refined_type_id : NamedTypeId
+  base_type : Type
+  predicate_symbol_key : String
+  predicate_name : String
+  parameter_types : Array[Type]
+  mode : RefinementCheckMode
+}
+
+#derive(@debug.Debug)
+pub(all) enum Resolution {
+  Found(Symbol)
+  Invisible(Symbol)
+  NotAType(Symbol)
+  NotFound
+}
+
+pub(all) struct Scope {
+  bindings : Map[String, Symbol]
+}
+
+pub(all) struct ScopeStack {
+  scopes : Array[Scope]
+}
+pub fn ScopeStack::define(Self, Symbol) -> Bool
+pub fn ScopeStack::depth(Self) -> Int32
+pub fn ScopeStack::lookup(Self, String) -> Symbol?
+pub fn ScopeStack::lookup_current(Self, String) -> Symbol?
+pub fn ScopeStack::lookup_with_scope_index(Self, String) -> (Symbol, Int32)?
+pub fn ScopeStack::new() -> Self
+pub fn ScopeStack::pop(Self) -> Unit
+pub fn ScopeStack::push(Self) -> Unit
+
+pub(all) struct SemanticOutput {
+  success : Bool
+  typed_syntax_tree : TypedSyntaxTree
+  checked_declarations : CheckedDeclarations
+  test_declarations : Array[TestDeclarationSummary]
+  symbol_table : SymbolTable
+  type_table : Map[String, Type]
+  builtin_rules : Array[BuiltinTypeRule]
+  interface_summary : InterfaceSummary
+  dependencies : Array[String]
+  initialization_order : Array[String]
+  diagnostics : Array[@公共.Diagnostic]
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct StructConstructResolution {
+  struct_type_id : NamedTypeId
+  type_arguments : Array[Type]
+  fields : Array[PayloadFieldMapping]
+}
+
+pub(all) struct StructInfo {
+  id : NamedTypeId
+  fields : Array[FieldInfo]
+  visibility : @前端.Visibility
+  type_params : Array[String]
+  meta : @前端.NodeMeta
+}
+
+pub(all) struct Subst {
+  bindings : Map[Int32, Type]
+}
+pub fn Subst::apply(Self, Type) -> Type
+pub fn Subst::new() -> Self
+pub fn Subst::occurs(Self, Int32, Type) -> Bool
+pub fn Subst::unify(Self, Type, Type) -> Bool
+
+#derive(@debug.Debug)
+pub(all) struct Symbol {
+  pkg : String
+  name : String
+  display_name : String
+  kind : SymbolKind
+  visibility : @前端.Visibility
+  meta : @前端.NodeMeta
+  mut ty : Type?
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum SymbolKind {
+  LocalVariable(Bool)
+  GlobalVariable(Bool)
+  Constant
+  Function
+  StructType
+  EnumType
+  ErrorType
+  Constructor(NamedTypeId)
+  TraitType
+  TraitMethod(NamedTypeId)
+  TypeAlias
+  RefinedType
+}
+
+pub(all) struct SymbolReference {
+  package_name : String
+  symbol_name : String
+  display_name : String
+  kind : String
+  ty : Type?
+  local : Bool
+}
+
+pub(all) struct SymbolTable {
+  modules : Map[String, Array[String]]
+  packages : Map[String, PackageScope]
+  package_order : Array[String]
+}
+pub fn SymbolTable::has_package(Self, String) -> Bool
+pub fn SymbolTable::module_packages(Self, String) -> Array[String]?
+pub fn SymbolTable::package_scope(Self, String) -> PackageScope?
+pub fn SymbolTable::resolve_constructor(Self, String, String, String?) -> ConstructorResolution
+pub fn SymbolTable::resolve_in_package(Self, String, String, String) -> Resolution
+pub fn SymbolTable::resolve_member_target(Self, String, String, String) -> String
+pub fn SymbolTable::resolve_package_alias(Self, String, String) -> String?
+pub fn SymbolTable::resolve_trait_method(Self, String, String, String?, String) -> TraitMethodResolution
+pub fn SymbolTable::resolve_type(Self, String, String, String?) -> Resolution
+pub fn SymbolTable::resolve_value(Self, String, String, String?) -> Resolution
+pub fn SymbolTable::set_symbol_type(Self, String, String, Type) -> Unit
+pub fn SymbolTable::topological_order(Self) -> Array[String]
+
+pub(all) struct TestDeclarationInput {
+  name : String
+  marker : TestMarker
+  filter_names : Array[String]
+  body : @前端.Block
+  meta : @前端.NodeMeta
+}
+
+pub(all) struct TestDeclarationSummary {
+  pkg : String
+  name : String
+  marker : TestMarker
+  filter_names : Array[String]
+  body_type : Type
+  effects : Array[Type]
+  root_node_id : Int32
+  node_ids : Array[Int32]
+  meta : @前端.NodeMeta
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum TestMarker {
+  NormalTest
+  IgnoreTest
+  ExpectFailureTest
+}
+
+pub(all) struct TraitInfo {
+  id : NamedTypeId
+  methods : Array[String]
+  meta : @前端.NodeMeta
+}
+
+#derive(@debug.Debug)
+pub(all) struct TraitMethodRef {
+  trait_id : NamedTypeId
+  name : String
+  meta : @前端.NodeMeta
+}
+
+#derive(@debug.Debug)
+pub(all) enum TraitMethodResolution {
+  Found(TraitMethodRef)
+  Invisible(TraitMethodRef)
+  NotFound
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct TryCatchResolution {
+  captured_error_type : Type
+  uncaught_error_types : Array[Type]
+  exhaustive : Bool
+  arms : Array[MatchArmResolution]
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum Type {
+  Unit
+  Bool
+  Int(IntType)
+  Float(FloatWidth)
+  Char
+  Text
+  Byte
+  Bytes
+  BigInt
+  V128
+  Address
+  Any
+  Json
+  Regex
+  ErrorType
+  NamedError(NamedTypeId)
+  Ref(Type)
+  Array(Type)
+  FixedArray(Type)
+  ArrayView(Type)
+  ArrayViewMut(Type)
+  BytesView
+  StringView
+  Map(Type, Type)
+  Option(Type)
+  Result(Type, Type)
+  Tuple(Array[Type])
+  Func(FuncType)
+  Struct(NamedTypeId)
+  StructInst(NamedTypeId, Array[Type])
+  Enum(NamedTypeId)
+  EnumInst(NamedTypeId, Array[Type])
+  TraitObject(NamedTypeId)
+  TraitObjectInst(NamedTypeId, Array[Type])
+  NamedErrorInst(NamedTypeId, Array[Type])
+  TypeVar(Int32)
+  GenericParam(String)
+  Bottom
+  Range(Type)
+  Refined(NamedTypeId, Type)
+}
+
+pub(all) struct TypedDeclarationSummary {
+  node_id : String
+  name : String
+  symbol_name : String
+  kind : String
+  type_text : String
+  visibility : @前端.Visibility
+  public : Bool
+  type_params : Array[String]
+  error_effects : Array[Type]
+  meta : @前端.NodeMeta
+}
+
+pub(all) struct TypedSyntaxTree {
+  package_name : String
+  package_node : @前端.PackageNode
+  declarations : Array[TypedDeclarationSummary]
+  functions : Map[String, FuncType]
+  globals : Map[String, Type]
+  types : Map[String, NamedTypeId]
+  structs : Map[String, StructInfo]
+  enums : Map[String, EnumInfo]
+}
+
+pub(all) struct VariantInfo {
+  name : String
+  display_name : String
+  payload : VariantPayload
+  meta : @前端.NodeMeta
+}
+
+pub(all) enum VariantPayload {
+  UnitPayload
+  TuplePayload(Array[Type])
+  RecordPayload(Array[FieldInfo])
+}
+
+// Type aliases
+
+// Traits

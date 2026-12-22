@@ -1,0 +1,4033 @@
+# SunLot 统一语法树快照
+
+## 声明与类型
+统一语法树快照 版本=1
+{
+  name: None,
+  items: [
+    {
+      kind: Statement(
+        {
+          kind: Comment("模块说明。"),
+          meta: {
+            file: "快照.sun",
+            span: { start: { line: 2, column: 1 }, end: { line: 2, column: 8 } },
+            lang: SunLot,
+          },
+        },
+      ),
+      meta: {
+        file: "快照.sun",
+        span: { start: { line: 2, column: 1 }, end: { line: 2, column: 8 } },
+        lang: SunLot,
+      },
+    },
+    {
+      kind: Import(
+        {
+          path: "moonbitlang/core/json",
+          package_alias: Some("接口数据"),
+          member_aliases: [],
+          kind: Normal,
+          meta: {
+            file: "快照.sun",
+            span: { start: { line: 3, column: 1 }, end: { line: 3, column: 32 } },
+            lang: SunLot,
+          },
+        },
+      ),
+      meta: {
+        file: "快照.sun",
+        span: { start: { line: 3, column: 1 }, end: { line: 3, column: 32 } },
+        lang: SunLot,
+      },
+    },
+    {
+      kind: PublicList(["求和", "人员"]),
+      meta: {
+        file: "快照.sun",
+        span: { start: { line: 4, column: 1 }, end: { line: 4, column: 12 } },
+        lang: SunLot,
+      },
+    },
+    {
+      kind: Struct(
+        {
+          name: "空记录",
+          type_params: [],
+          fields: [],
+          visibility: Private,
+          derives: [],
+          meta: {
+            file: "快照.sun",
+            span: { start: { line: 5, column: 1 }, end: { line: 5, column: 9 } },
+            lang: SunLot,
+          },
+        },
+      ),
+      meta: {
+        file: "快照.sun",
+        span: { start: { line: 5, column: 1 }, end: { line: 5, column: 9 } },
+        lang: SunLot,
+      },
+    },
+    {
+      kind: Struct(
+        {
+          name: "人员",
+          type_params: [],
+          fields: [
+            {
+              name: "姓名",
+              type_expr: {
+                kind: Named("String", None, []),
+                meta: {
+                  file: "快照.sun",
+                  span: { start: { line: 6, column: 7 }, end: { line: 6, column: 9 } },
+                  lang: SunLot,
+                },
+              },
+              is_mut: true,
+              visibility: Private,
+              meta: {
+                file: "快照.sun",
+                span: { start: { line: 6, column: 4 }, end: { line: 6, column: 10 } },
+                lang: SunLot,
+              },
+            },
+            {
+              name: "年龄",
+              type_expr: {
+                kind: Named("Int32", None, []),
+                meta: {
+                  file: "快照.sun",
+                  span: { start: { line: 6, column: 14 }, end: { line: 6, column: 16 } },
+                  lang: SunLot,
+                },
+              },
+              is_mut: true,
+              visibility: Private,
+              meta: {
+                file: "快照.sun",
+                span: { start: { line: 6, column: 11 }, end: { line: 6, column: 17 } },
+                lang: SunLot,
+              },
+            },
+          ],
+          visibility: Private,
+          derives: [],
+          meta: {
+            file: "快照.sun",
+            span: { start: { line: 6, column: 1 }, end: { line: 6, column: 20 } },
+            lang: SunLot,
+          },
+        },
+      ),
+      meta: {
+        file: "快照.sun",
+        span: { start: { line: 6, column: 1 }, end: { line: 6, column: 20 } },
+        lang: SunLot,
+      },
+    },
+    {
+      kind: TypeAlias(
+        {
+          name: "成绩",
+          type_params: [],
+          target: {
+            kind: Map(
+              {
+                kind: Named("String", None, []),
+                meta: {
+                  file: "快照.sun",
+                  span: { start: { line: 7, column: 4 }, end: { line: 7, column: 6 } },
+                  lang: SunLot,
+                },
+              },
+              {
+                kind: Named("Double", None, []),
+                meta: {
+                  file: "快照.sun",
+                  span: { start: { line: 7, column: 9 }, end: { line: 7, column: 11 } },
+                  lang: SunLot,
+                },
+              },
+            ),
+            meta: {
+              file: "快照.sun",
+              span: { start: { line: 7, column: 1 }, end: { line: 7, column: 12 } },
+              lang: SunLot,
+            },
+          },
+          visibility: Private,
+          meta: {
+            file: "快照.sun",
+            span: { start: { line: 7, column: 1 }, end: { line: 7, column: 12 } },
+            lang: SunLot,
+          },
+        },
+      ),
+      meta: {
+        file: "快照.sun",
+        span: { start: { line: 7, column: 1 }, end: { line: 7, column: 12 } },
+        lang: SunLot,
+      },
+    },
+    {
+      kind: Enum(
+        {
+          name: "形状",
+          type_params: [],
+          variants: [
+            {
+              name: "圆形",
+              payload: Record(
+                [
+                  {
+                    name: "半径",
+                    type_expr: {
+                      kind: Named("Double", None, []),
+                      meta: {
+                        file: "快照.sun",
+                        span: { start: { line: 9, column: 8 }, end: { line: 9, column: 10 } },
+                        lang: SunLot,
+                      },
+                    },
+                    is_mut: true,
+                    visibility: Private,
+                    meta: {
+                      file: "快照.sun",
+                      span: { start: { line: 9, column: 5 }, end: { line: 9, column: 11 } },
+                      lang: SunLot,
+                    },
+                  },
+                ],
+              ),
+              meta: {
+                file: "快照.sun",
+                span: { start: { line: 8, column: 1 }, end: { line: 8, column: 11 } },
+                lang: SunLot,
+              },
+            },
+            {
+              name: "矩形",
+              payload: Unit,
+              meta: {
+                file: "快照.sun",
+                span: { start: { line: 8, column: 1 }, end: { line: 8, column: 11 } },
+                lang: SunLot,
+              },
+            },
+          ],
+          visibility: Private,
+          derives: [],
+          is_error: false,
+          meta: {
+            file: "快照.sun",
+            span: { start: { line: 8, column: 1 }, end: { line: 8, column: 11 } },
+            lang: SunLot,
+          },
+        },
+      ),
+      meta: {
+        file: "快照.sun",
+        span: { start: { line: 8, column: 1 }, end: { line: 8, column: 11 } },
+        lang: SunLot,
+      },
+    },
+    {
+      kind: ErrorType(
+        {
+          name: "计算错误",
+          type_params: [],
+          variants: [
+            {
+              name: "除零",
+              payload: Record(
+                [
+                  {
+                    name: "说明",
+                    type_expr: {
+                      kind: Named("String", None, []),
+                      meta: {
+                        file: "快照.sun",
+                        span: { start: { line: 11, column: 8 }, end: { line: 11, column: 10 } },
+                        lang: SunLot,
+                      },
+                    },
+                    is_mut: true,
+                    visibility: Private,
+                    meta: {
+                      file: "快照.sun",
+                      span: { start: { line: 11, column: 5 }, end: { line: 11, column: 11 } },
+                      lang: SunLot,
+                    },
+                  },
+                ],
+              ),
+              meta: {
+                file: "快照.sun",
+                span: { start: { line: 10, column: 1 }, end: { line: 10, column: 17 } },
+                lang: SunLot,
+              },
+            },
+            {
+              name: "溢出",
+              payload: Unit,
+              meta: {
+                file: "快照.sun",
+                span: { start: { line: 10, column: 1 }, end: { line: 10, column: 17 } },
+                lang: SunLot,
+              },
+            },
+          ],
+          visibility: Private,
+          derives: [],
+          is_error: true,
+          meta: {
+            file: "快照.sun",
+            span: { start: { line: 10, column: 1 }, end: { line: 10, column: 17 } },
+            lang: SunLot,
+          },
+        },
+      ),
+      meta: {
+        file: "快照.sun",
+        span: { start: { line: 10, column: 1 }, end: { line: 10, column: 17 } },
+        lang: SunLot,
+      },
+    },
+    {
+      kind: ConstDecl(
+        {
+          name: "上限",
+          type_expr: None,
+          value: {
+            kind: Literal(Int(10)),
+            meta: {
+              file: "快照.sun",
+              span: { start: { line: 12, column: 6 }, end: { line: 12, column: 7 } },
+              lang: SunLot,
+            },
+          },
+          visibility: Private,
+          meta: {
+            file: "快照.sun",
+            span: { start: { line: 12, column: 1 }, end: { line: 12, column: 8 } },
+            lang: SunLot,
+          },
+        },
+      ),
+      meta: {
+        file: "快照.sun",
+        span: { start: { line: 12, column: 1 }, end: { line: 12, column: 8 } },
+        lang: SunLot,
+      },
+    },
+    {
+      kind: Struct(
+        {
+          name: "盒子",
+          type_params: [
+            {
+              name: "元素",
+              constraints: [],
+              meta: {
+                file: "快照.sun",
+                span: { start: { line: 13, column: 9 }, end: { line: 13, column: 11 } },
+                lang: SunLot,
+              },
+            },
+          ],
+          fields: [
+            {
+              name: "值",
+              type_expr: {
+                kind: Named("元素", None, []),
+                meta: {
+                  file: "快照.sun",
+                  span: { start: { line: 13, column: 15 }, end: { line: 13, column: 17 } },
+                  lang: SunLot,
+                },
+              },
+              is_mut: true,
+              visibility: Private,
+              meta: {
+                file: "快照.sun",
+                span: { start: { line: 13, column: 13 }, end: { line: 13, column: 18 } },
+                lang: SunLot,
+              },
+            },
+          ],
+          visibility: Private,
+          derives: [],
+          meta: {
+            file: "快照.sun",
+            span: { start: { line: 13, column: 1 }, end: { line: 13, column: 21 } },
+            lang: SunLot,
+          },
+        },
+      ),
+      meta: {
+        file: "快照.sun",
+        span: { start: { line: 13, column: 1 }, end: { line: 13, column: 21 } },
+        lang: SunLot,
+      },
+    },
+    {
+      kind: Trait(
+        {
+          name: "可呈现",
+          type_params: [],
+          super_traits: [],
+          methods: [
+            {
+              name: "呈现",
+              type_params: [],
+              params: [
+                {
+                  name: "自身",
+                  pattern: None,
+                  type_expr: Some(
+                    {
+                      kind: SelfType,
+                      meta: {
+                        file: "快照.sun",
+                        span: { start: { line: 14, column: 18 }, end: { line: 14, column: 22 } },
+                        lang: SunLot,
+                      },
+                    },
+                  ),
+                  is_mut: true,
+                  meta: {
+                    file: "快照.sun",
+                    span: { start: { line: 14, column: 15 }, end: { line: 14, column: 23 } },
+                    lang: SunLot,
+                  },
+                },
+              ],
+              return_type: Some(
+                {
+                  kind: Named("String", None, []),
+                  meta: {
+                    file: "快照.sun",
+                    span: { start: { line: 14, column: 26 }, end: { line: 14, column: 28 } },
+                    lang: SunLot,
+                  },
+                },
+              ),
+              effect: None,
+              meta: {
+                file: "快照.sun",
+                span: { start: { line: 14, column: 9 }, end: { line: 14, column: 28 } },
+                lang: SunLot,
+              },
+            },
+          ],
+          visibility: Private,
+          meta: {
+            file: "快照.sun",
+            span: { start: { line: 14, column: 1 }, end: { line: 14, column: 29 } },
+            lang: SunLot,
+          },
+        },
+      ),
+      meta: {
+        file: "快照.sun",
+        span: { start: { line: 14, column: 1 }, end: { line: 14, column: 29 } },
+        lang: SunLot,
+      },
+    },
+    {
+      kind: Impl(
+        {
+          type_params: [],
+          trait_type: Some(
+            {
+              kind: Named("可呈现", None, []),
+              meta: {
+                file: "快照.sun",
+                span: { start: { line: 15, column: 1 }, end: { line: 15, column: 9 } },
+                lang: SunLot,
+              },
+            },
+          ),
+          for_type: {
+            kind: Named("人员", None, []),
+            meta: {
+              file: "快照.sun",
+              span: { start: { line: 15, column: 1 }, end: { line: 15, column: 4 } },
+              lang: SunLot,
+            },
+          },
+          methods: [
+            {
+              name: "呈现",
+              kind: Normal,
+              type_params: [],
+              params: [
+                {
+                  name: "自身",
+                  pattern: None,
+                  type_expr: Some(
+                    {
+                      kind: Named("人员", None, []),
+                      meta: {
+                        file: "快照.sun",
+                        span: { start: { line: 16, column: 14 }, end: { line: 16, column: 16 } },
+                        lang: SunLot,
+                      },
+                    },
+                  ),
+                  is_mut: true,
+                  meta: {
+                    file: "快照.sun",
+                    span: { start: { line: 16, column: 11 }, end: { line: 16, column: 17 } },
+                    lang: SunLot,
+                  },
+                },
+              ],
+              return_type: None,
+              body: Some(
+                {
+                  stmts: [
+                    {
+                      kind: Return(
+                        Some(
+                          {
+                            kind: Member({ object: ..., member_name: "姓名", meta: ... }),
+                            meta: { file: "快照.sun", span: { start: ..., end: ... }, lang: SunLot },
+                          },
+                        ),
+                      ),
+                      meta: {
+                        file: "快照.sun",
+                        span: { start: { line: 16, column: 5 }, end: { line: 16, column: 25 } },
+                        lang: SunLot,
+                      },
+                    },
+                  ],
+                  tail: None,
+                  meta: {
+                    file: "快照.sun",
+                    span: { start: { line: 16, column: 5 }, end: { line: 16, column: 25 } },
+                    lang: SunLot,
+                  },
+                },
+              ),
+              visibility: Private,
+              is_async: false,
+              effect: None,
+              extern_platform: None,
+              extern_symbols: [],
+              meta: {
+                file: "快照.sun",
+                span: { start: { line: 16, column: 5 }, end: { line: 16, column: 26 } },
+                lang: SunLot,
+              },
+            },
+          ],
+          meta: {
+            file: "快照.sun",
+            span: { start: { line: 15, column: 1 }, end: { line: 16, column: 26 } },
+            lang: SunLot,
+          },
+        },
+      ),
+      meta: {
+        file: "快照.sun",
+        span: { start: { line: 15, column: 1 }, end: { line: 16, column: 26 } },
+        lang: SunLot,
+      },
+    },
+    {
+      kind: RefinedType(
+        {
+          name: "正数",
+          type_params: [],
+          base_type: {
+            kind: Named("Int32", None, []),
+            meta: {
+              file: "快照.sun",
+              span: { start: { line: 17, column: 9 }, end: { line: 17, column: 11 } },
+              lang: SunLot,
+            },
+          },
+          value_name: "值",
+          compile_time: true,
+          body: {
+            stmts: [
+              {
+                kind: Assert(
+                  {
+                    kind: Binary(
+                      {
+                        op: Gt,
+                        left: {
+                          kind: Var("值"),
+                          meta: {
+                            file: "快照.sun",
+                            span: { start: { line: 18, column: 7 }, end: { line: 18, column: 8 } },
+                            lang: SunLot,
+                          },
+                        },
+                        right: {
+                          kind: Literal(Int(0)),
+                          meta: {
+                            file: "快照.sun",
+                            span: { start: { line: 18, column: 10 }, end: { line: 18, column: 11 } },
+                            lang: SunLot,
+                          },
+                        },
+                        meta: {
+                          file: "快照.sun",
+                          span: { start: { line: 18, column: 7 }, end: { line: 18, column: 11 } },
+                          lang: SunLot,
+                        },
+                      },
+                    ),
+                    meta: {
+                      file: "快照.sun",
+                      span: { start: { line: 18, column: 7 }, end: { line: 18, column: 11 } },
+                      lang: SunLot,
+                    },
+                  },
+                ),
+                meta: {
+                  file: "快照.sun",
+                  span: { start: { line: 18, column: 5 }, end: { line: 18, column: 11 } },
+                  lang: SunLot,
+                },
+              },
+            ],
+            tail: None,
+            meta: {
+              file: "快照.sun",
+              span: { start: { line: 18, column: 5 }, end: { line: 19, column: 1 } },
+              lang: SunLot,
+            },
+          },
+          meta: {
+            file: "快照.sun",
+            span: { start: { line: 17, column: 1 }, end: { line: 19, column: 1 } },
+            lang: SunLot,
+          },
+        },
+      ),
+      meta: {
+        file: "快照.sun",
+        span: { start: { line: 17, column: 1 }, end: { line: 19, column: 1 } },
+        lang: SunLot,
+      },
+    },
+    {
+      kind: ModuleInit(
+        {
+          stmts: [
+            {
+              kind: Display(
+                [
+                  {
+                    kind: Literal(String("初始化")),
+                    meta: {
+                      file: "快照.sun",
+                      span: { start: { line: 20, column: 7 }, end: { line: 20, column: 12 } },
+                      lang: SunLot,
+                    },
+                  },
+                ],
+              ),
+              meta: {
+                file: "快照.sun",
+                span: { start: { line: 20, column: 5 }, end: { line: 20, column: 12 } },
+                lang: SunLot,
+              },
+            },
+          ],
+          tail: None,
+          meta: {
+            file: "快照.sun",
+            span: { start: { line: 20, column: 5 }, end: { line: 21, column: 1 } },
+            lang: SunLot,
+          },
+        },
+      ),
+      meta: {
+        file: "快照.sun",
+        span: { start: { line: 19, column: 1 }, end: { line: 21, column: 1 } },
+        lang: SunLot,
+      },
+    },
+  ],
+  meta: {
+    file: "快照.sun",
+    span: { start: { line: 1, column: 1 }, end: { line: 21, column: 1 } },
+    lang: SunLot,
+  },
+}
+
+## 表达式与控制流
+统一语法树快照 版本=1
+{
+  name: None,
+  items: [
+    {
+      kind: Function(
+        {
+          name: "求和",
+          kind: Normal,
+          type_params: [],
+          params: [
+            {
+              name: "甲",
+              pattern: None,
+              type_expr: Some(
+                {
+                  kind: Named("Int32", None, []),
+                  meta: {
+                    file: "快照.sun",
+                    span: { start: { line: 1, column: 9 }, end: { line: 1, column: 11 } },
+                    lang: SunLot,
+                  },
+                },
+              ),
+              is_mut: true,
+              meta: {
+                file: "快照.sun",
+                span: { start: { line: 1, column: 7 }, end: { line: 1, column: 12 } },
+                lang: SunLot,
+              },
+            },
+            {
+              name: "乙",
+              pattern: None,
+              type_expr: Some(
+                {
+                  kind: Named("Int32", None, []),
+                  meta: {
+                    file: "快照.sun",
+                    span: { start: { line: 1, column: 15 }, end: { line: 1, column: 17 } },
+                    lang: SunLot,
+                  },
+                },
+              ),
+              is_mut: true,
+              meta: {
+                file: "快照.sun",
+                span: { start: { line: 1, column: 13 }, end: { line: 1, column: 18 } },
+                lang: SunLot,
+              },
+            },
+          ],
+          return_type: None,
+          body: Some(
+            {
+              stmts: [
+                {
+                  kind: Return(
+                    Some(
+                      {
+                        kind: Binary(
+                          {
+                            op: Add,
+                            left: { kind: Var("甲"), meta: { file: "快照.sun", span: ..., lang: SunLot } },
+                            right: { kind: Var("乙"), meta: { file: "快照.sun", span: ..., lang: SunLot } },
+                            meta: { file: "快照.sun", span: { start: ..., end: ... }, lang: SunLot },
+                          },
+                        ),
+                        meta: {
+                          file: "快照.sun",
+                          span: { start: { line: 1, column: 21 }, end: { line: 1, column: 24 } },
+                          lang: SunLot,
+                        },
+                      },
+                    ),
+                  ),
+                  meta: {
+                    file: "快照.sun",
+                    span: { start: { line: 1, column: 1 }, end: { line: 1, column: 24 } },
+                    lang: SunLot,
+                  },
+                },
+              ],
+              tail: None,
+              meta: {
+                file: "快照.sun",
+                span: { start: { line: 1, column: 1 }, end: { line: 1, column: 24 } },
+                lang: SunLot,
+              },
+            },
+          ),
+          visibility: Private,
+          is_async: false,
+          effect: None,
+          extern_platform: None,
+          extern_symbols: [],
+          meta: {
+            file: "快照.sun",
+            span: { start: { line: 1, column: 1 }, end: { line: 1, column: 25 } },
+            lang: SunLot,
+          },
+        },
+      ),
+      meta: {
+        file: "快照.sun",
+        span: { start: { line: 1, column: 1 }, end: { line: 1, column: 25 } },
+        lang: SunLot,
+      },
+    },
+    {
+      kind: Function(
+        {
+          name: "检查",
+          kind: Normal,
+          type_params: [],
+          params: [
+            {
+              name: "值",
+              pattern: None,
+              type_expr: Some(
+                {
+                  kind: Named("Int32", None, []),
+                  meta: {
+                    file: "快照.sun",
+                    span: { start: { line: 2, column: 9 }, end: { line: 2, column: 11 } },
+                    lang: SunLot,
+                  },
+                },
+              ),
+              is_mut: true,
+              meta: {
+                file: "快照.sun",
+                span: { start: { line: 2, column: 7 }, end: { line: 2, column: 12 } },
+                lang: SunLot,
+              },
+            },
+          ],
+          return_type: Some(
+            {
+              kind: Named("String", None, []),
+              meta: {
+                file: "快照.sun",
+                span: { start: { line: 2, column: 18 }, end: { line: 2, column: 20 } },
+                lang: SunLot,
+              },
+            },
+          ),
+          body: Some(
+            {
+              stmts: [
+                {
+                  kind: Return(
+                    Some(
+                      {
+                        kind: Literal(String("已检查")),
+                        meta: {
+                          file: "快照.sun",
+                          span: { start: { line: 3, column: 7 }, end: { line: 3, column: 12 } },
+                          lang: SunLot,
+                        },
+                      },
+                    ),
+                  ),
+                  meta: {
+                    file: "快照.sun",
+                    span: { start: { line: 3, column: 5 }, end: { line: 3, column: 12 } },
+                    lang: SunLot,
+                  },
+                },
+              ],
+              tail: None,
+              meta: {
+                file: "快照.sun",
+                span: { start: { line: 3, column: 5 }, end: { line: 4, column: 1 } },
+                lang: SunLot,
+              },
+            },
+          ),
+          visibility: Private,
+          is_async: false,
+          effect: None,
+          extern_platform: None,
+          extern_symbols: [],
+          meta: {
+            file: "快照.sun",
+            span: { start: { line: 2, column: 1 }, end: { line: 4, column: 1 } },
+            lang: SunLot,
+          },
+        },
+      ),
+      meta: {
+        file: "快照.sun",
+        span: { start: { line: 2, column: 1 }, end: { line: 4, column: 1 } },
+        lang: SunLot,
+      },
+    },
+    {
+      kind: Function(
+        {
+          name: "问候",
+          kind: Normal,
+          type_params: [],
+          params: [],
+          return_type: Some(
+            {
+              kind: Named("String", None, []),
+              meta: {
+                file: "快照.sun",
+                span: { start: { line: 4, column: 13 }, end: { line: 4, column: 15 } },
+                lang: SunLot,
+              },
+            },
+          ),
+          body: Some(
+            {
+              stmts: [
+                {
+                  kind: Return(
+                    Some(
+                      {
+                        kind: Literal(String("你好")),
+                        meta: {
+                          file: "快照.sun",
+                          span: { start: { line: 5, column: 7 }, end: { line: 5, column: 11 } },
+                          lang: SunLot,
+                        },
+                      },
+                    ),
+                  ),
+                  meta: {
+                    file: "快照.sun",
+                    span: { start: { line: 5, column: 5 }, end: { line: 5, column: 11 } },
+                    lang: SunLot,
+                  },
+                },
+              ],
+              tail: None,
+              meta: {
+                file: "快照.sun",
+                span: { start: { line: 5, column: 5 }, end: { line: 6, column: 1 } },
+                lang: SunLot,
+              },
+            },
+          ),
+          visibility: Private,
+          is_async: false,
+          effect: None,
+          extern_platform: None,
+          extern_symbols: [],
+          meta: {
+            file: "快照.sun",
+            span: { start: { line: 4, column: 1 }, end: { line: 6, column: 1 } },
+            lang: SunLot,
+          },
+        },
+      ),
+      meta: {
+        file: "快照.sun",
+        span: { start: { line: 4, column: 1 }, end: { line: 6, column: 1 } },
+        lang: SunLot,
+      },
+    },
+    {
+      kind: Function(
+        {
+          name: "安全除法",
+          kind: Normal,
+          type_params: [],
+          params: [
+            {
+              name: "被除数",
+              pattern: None,
+              type_expr: Some(
+                {
+                  kind: Named("Int32", None, []),
+                  meta: {
+                    file: "快照.sun",
+                    span: { start: { line: 6, column: 13 }, end: { line: 6, column: 15 } },
+                    lang: SunLot,
+                  },
+                },
+              ),
+              is_mut: true,
+              meta: {
+                file: "快照.sun",
+                span: { start: { line: 6, column: 9 }, end: { line: 6, column: 16 } },
+                lang: SunLot,
+              },
+            },
+            {
+              name: "除数",
+              pattern: None,
+              type_expr: Some(
+                {
+                  kind: Named("Int32", None, []),
+                  meta: {
+                    file: "快照.sun",
+                    span: { start: { line: 6, column: 20 }, end: { line: 6, column: 22 } },
+                    lang: SunLot,
+                  },
+                },
+              ),
+              is_mut: true,
+              meta: {
+                file: "快照.sun",
+                span: { start: { line: 6, column: 17 }, end: { line: 6, column: 23 } },
+                lang: SunLot,
+              },
+            },
+          ],
+          return_type: Some(
+            {
+              kind: Named("Int32", None, []),
+              meta: {
+                file: "快照.sun",
+                span: { start: { line: 6, column: 34 }, end: { line: 6, column: 36 } },
+                lang: SunLot,
+              },
+            },
+          ),
+          body: Some(
+            {
+              stmts: [
+                {
+                  kind: If(
+                    {
+                      condition: {
+                        kind: Binary(
+                          {
+                            op: Eq,
+                            left: { kind: Var("除数"), meta: { file: "快照.sun", span: ..., lang: SunLot } },
+                            right: {
+                              kind: Literal(...),
+                              meta: { file: "快照.sun", span: ..., lang: SunLot },
+                            },
+                            meta: { file: "快照.sun", span: { start: ..., end: ... }, lang: SunLot },
+                          },
+                        ),
+                        meta: {
+                          file: "快照.sun",
+                          span: { start: { line: 7, column: 7 }, end: { line: 7, column: 12 } },
+                          lang: SunLot,
+                        },
+                      },
+                      then_block: {
+                        stmts: [
+                          {
+                            kind: Raise({ kind: ..., meta: ... }),
+                            meta: { file: "快照.sun", span: { start: ..., end: ... }, lang: SunLot },
+                          },
+                        ],
+                        tail: None,
+                        meta: {
+                          file: "快照.sun",
+                          span: { start: { line: 8, column: 9 }, end: { line: 9, column: 5 } },
+                          lang: SunLot,
+                        },
+                      },
+                      else_block: None,
+                      meta: {
+                        file: "快照.sun",
+                        span: { start: { line: 7, column: 5 }, end: { line: 9, column: 5 } },
+                        lang: SunLot,
+                      },
+                    },
+                  ),
+                  meta: {
+                    file: "快照.sun",
+                    span: { start: { line: 7, column: 5 }, end: { line: 9, column: 5 } },
+                    lang: SunLot,
+                  },
+                },
+                {
+                  kind: Return(
+                    Some(
+                      {
+                        kind: Binary(
+                          {
+                            op: Div,
+                            left: {
+                              kind: Var("被除数"),
+                              meta: { file: "快照.sun", span: ..., lang: SunLot },
+                            },
+                            right: { kind: Var("除数"), meta: { file: "快照.sun", span: ..., lang: SunLot } },
+                            meta: { file: "快照.sun", span: { start: ..., end: ... }, lang: SunLot },
+                          },
+                        ),
+                        meta: {
+                          file: "快照.sun",
+                          span: { start: { line: 9, column: 7 }, end: { line: 9, column: 14 } },
+                          lang: SunLot,
+                        },
+                      },
+                    ),
+                  ),
+                  meta: {
+                    file: "快照.sun",
+                    span: { start: { line: 9, column: 5 }, end: { line: 9, column: 14 } },
+                    lang: SunLot,
+                  },
+                },
+              ],
+              tail: None,
+              meta: {
+                file: "快照.sun",
+                span: { start: { line: 7, column: 5 }, end: { line: 10, column: 1 } },
+                lang: SunLot,
+              },
+            },
+          ),
+          visibility: Private,
+          is_async: false,
+          effect: Some(RaiseAny),
+          extern_platform: None,
+          extern_symbols: [],
+          meta: {
+            file: "快照.sun",
+            span: { start: { line: 6, column: 1 }, end: { line: 10, column: 1 } },
+            lang: SunLot,
+          },
+        },
+      ),
+      meta: {
+        file: "快照.sun",
+        span: { start: { line: 6, column: 1 }, end: { line: 10, column: 1 } },
+        lang: SunLot,
+      },
+    },
+    {
+      kind: VarDecl(
+        {
+          name: "合计",
+          pattern: None,
+          type_expr: Some(
+            {
+              kind: Named("Int32", None, []),
+              meta: {
+                file: "快照.sun",
+                span: { start: { line: 10, column: 4 }, end: { line: 10, column: 6 } },
+                lang: SunLot,
+              },
+            },
+          ),
+          value: Some(
+            {
+              kind: Literal(Int(42)),
+              meta: {
+                file: "快照.sun",
+                span: { start: { line: 10, column: 8 }, end: { line: 10, column: 11 } },
+                lang: SunLot,
+              },
+            },
+          ),
+          is_mut: true,
+          visibility: Private,
+          meta: {
+            file: "快照.sun",
+            span: { start: { line: 10, column: 1 }, end: { line: 10, column: 12 } },
+            lang: SunLot,
+          },
+        },
+      ),
+      meta: {
+        file: "快照.sun",
+        span: { start: { line: 10, column: 1 }, end: { line: 10, column: 12 } },
+        lang: SunLot,
+      },
+    },
+    {
+      kind: VarDecl(
+        {
+          name: "名称",
+          pattern: None,
+          type_expr: Some(
+            {
+              kind: Named("String", None, []),
+              meta: {
+                file: "快照.sun",
+                span: { start: { line: 11, column: 4 }, end: { line: 11, column: 6 } },
+                lang: SunLot,
+              },
+            },
+          ),
+          value: Some(
+            {
+              kind: Literal(String("快照")),
+              meta: {
+                file: "快照.sun",
+                span: { start: { line: 11, column: 8 }, end: { line: 11, column: 12 } },
+                lang: SunLot,
+              },
+            },
+          ),
+          is_mut: true,
+          visibility: Private,
+          meta: {
+            file: "快照.sun",
+            span: { start: { line: 11, column: 1 }, end: { line: 11, column: 13 } },
+            lang: SunLot,
+          },
+        },
+      ),
+      meta: {
+        file: "快照.sun",
+        span: { start: { line: 11, column: 1 }, end: { line: 11, column: 13 } },
+        lang: SunLot,
+      },
+    },
+    {
+      kind: VarDecl(
+        {
+          name: "甲",
+          pattern: None,
+          type_expr: Some(
+            {
+              kind: Named("Int32", None, []),
+              meta: {
+                file: "快照.sun",
+                span: { start: { line: 12, column: 3 }, end: { line: 12, column: 5 } },
+                lang: SunLot,
+              },
+            },
+          ),
+          value: Some(
+            {
+              kind: Literal(Int(7)),
+              meta: {
+                file: "快照.sun",
+                span: { start: { line: 12, column: 7 }, end: { line: 12, column: 8 } },
+                lang: SunLot,
+              },
+            },
+          ),
+          is_mut: true,
+          visibility: Private,
+          meta: {
+            file: "快照.sun",
+            span: { start: { line: 12, column: 1 }, end: { line: 12, column: 9 } },
+            lang: SunLot,
+          },
+        },
+      ),
+      meta: {
+        file: "快照.sun",
+        span: { start: { line: 12, column: 1 }, end: { line: 12, column: 9 } },
+        lang: SunLot,
+      },
+    },
+    {
+      kind: VarDecl(
+        {
+          name: "乙",
+          pattern: None,
+          type_expr: Some(
+            {
+              kind: Named("Int32", None, []),
+              meta: {
+                file: "快照.sun",
+                span: { start: { line: 13, column: 3 }, end: { line: 13, column: 5 } },
+                lang: SunLot,
+              },
+            },
+          ),
+          value: Some(
+            {
+              kind: Binary(
+                {
+                  op: Div,
+                  left: {
+                    kind: Var("甲"),
+                    meta: {
+                      file: "快照.sun",
+                      span: { start: { line: 13, column: 7 }, end: { line: 13, column: 8 } },
+                      lang: SunLot,
+                    },
+                  },
+                  right: {
+                    kind: Literal(Int(2)),
+                    meta: {
+                      file: "快照.sun",
+                      span: { start: { line: 13, column: 10 }, end: { line: 13, column: 11 } },
+                      lang: SunLot,
+                    },
+                  },
+                  meta: {
+                    file: "快照.sun",
+                    span: { start: { line: 13, column: 7 }, end: { line: 13, column: 11 } },
+                    lang: SunLot,
+                  },
+                },
+              ),
+              meta: {
+                file: "快照.sun",
+                span: { start: { line: 13, column: 7 }, end: { line: 13, column: 11 } },
+                lang: SunLot,
+              },
+            },
+          ),
+          is_mut: true,
+          visibility: Private,
+          meta: {
+            file: "快照.sun",
+            span: { start: { line: 13, column: 1 }, end: { line: 13, column: 12 } },
+            lang: SunLot,
+          },
+        },
+      ),
+      meta: {
+        file: "快照.sun",
+        span: { start: { line: 13, column: 1 }, end: { line: 13, column: 12 } },
+        lang: SunLot,
+      },
+    },
+    {
+      kind: VarDecl(
+        {
+          name: "结论",
+          pattern: None,
+          type_expr: Some(
+            {
+              kind: Named("Bool", None, []),
+              meta: {
+                file: "快照.sun",
+                span: { start: { line: 14, column: 4 }, end: { line: 14, column: 6 } },
+                lang: SunLot,
+              },
+            },
+          ),
+          value: Some(
+            {
+              kind: Binary(
+                {
+                  op: And,
+                  left: {
+                    kind: Binary(
+                      {
+                        op: Gt,
+                        left: {
+                          kind: Var("甲"),
+                          meta: {
+                            file: "快照.sun",
+                            span: { start: { line: 14, column: 8 }, end: { line: 14, column: 9 } },
+                            lang: SunLot,
+                          },
+                        },
+                        right: {
+                          kind: Var("乙"),
+                          meta: {
+                            file: "快照.sun",
+                            span: { start: { line: 14, column: 11 }, end: { line: 14, column: 12 } },
+                            lang: SunLot,
+                          },
+                        },
+                        meta: {
+                          file: "快照.sun",
+                          span: { start: { line: 14, column: 8 }, end: { line: 14, column: 12 } },
+                          lang: SunLot,
+                        },
+                      },
+                    ),
+                    meta: {
+                      file: "快照.sun",
+                      span: { start: { line: 14, column: 8 }, end: { line: 14, column: 12 } },
+                      lang: SunLot,
+                    },
+                  },
+                  right: {
+                    kind: Binary(
+                      {
+                        op: Gt,
+                        left: {
+                          kind: Var("乙"),
+                          meta: {
+                            file: "快照.sun",
+                            span: { start: { line: 14, column: 13 }, end: { line: 14, column: 14 } },
+                            lang: SunLot,
+                          },
+                        },
+                        right: {
+                          kind: Literal(Int(0)),
+                          meta: {
+                            file: "快照.sun",
+                            span: { start: { line: 14, column: 16 }, end: { line: 14, column: 17 } },
+                            lang: SunLot,
+                          },
+                        },
+                        meta: {
+                          file: "快照.sun",
+                          span: { start: { line: 14, column: 13 }, end: { line: 14, column: 17 } },
+                          lang: SunLot,
+                        },
+                      },
+                    ),
+                    meta: {
+                      file: "快照.sun",
+                      span: { start: { line: 14, column: 13 }, end: { line: 14, column: 17 } },
+                      lang: SunLot,
+                    },
+                  },
+                  meta: {
+                    file: "快照.sun",
+                    span: { start: { line: 14, column: 8 }, end: { line: 14, column: 17 } },
+                    lang: SunLot,
+                  },
+                },
+              ),
+              meta: {
+                file: "快照.sun",
+                span: { start: { line: 14, column: 8 }, end: { line: 14, column: 17 } },
+                lang: SunLot,
+              },
+            },
+          ),
+          is_mut: true,
+          visibility: Private,
+          meta: {
+            file: "快照.sun",
+            span: { start: { line: 14, column: 1 }, end: { line: 14, column: 18 } },
+            lang: SunLot,
+          },
+        },
+      ),
+      meta: {
+        file: "快照.sun",
+        span: { start: { line: 14, column: 1 }, end: { line: 14, column: 18 } },
+        lang: SunLot,
+      },
+    },
+    {
+      kind: Statement(
+        {
+          kind: Display(
+            [
+              {
+                kind: StringInterp(
+                  {
+                    parts: [
+                      Text("合计为"),
+                      Expr(
+                        {
+                          kind: Var("合计"),
+                          meta: {
+                            file: "快照.sun",
+                            span: { start: { line: 15, column: 8 }, end: { line: 15, column: 10 } },
+                            lang: SunLot,
+                          },
+                        },
+                      ),
+                      Text("。"),
+                    ],
+                    meta: {
+                      file: "快照.sun",
+                      span: { start: { line: 15, column: 3 }, end: { line: 15, column: 13 } },
+                      lang: SunLot,
+                    },
+                  },
+                ),
+                meta: {
+                  file: "快照.sun",
+                  span: { start: { line: 15, column: 3 }, end: { line: 15, column: 13 } },
+                  lang: SunLot,
+                },
+              },
+            ],
+          ),
+          meta: {
+            file: "快照.sun",
+            span: { start: { line: 15, column: 1 }, end: { line: 16, column: 1 } },
+            lang: SunLot,
+          },
+        },
+      ),
+      meta: {
+        file: "快照.sun",
+        span: { start: { line: 15, column: 1 }, end: { line: 16, column: 1 } },
+        lang: SunLot,
+      },
+    },
+    {
+      kind: Statement(
+        {
+          kind: Display(
+            [
+              {
+                kind: Var("甲"),
+                meta: {
+                  file: "快照.sun",
+                  span: { start: { line: 16, column: 3 }, end: { line: 16, column: 4 } },
+                  lang: SunLot,
+                },
+              },
+              {
+                kind: Literal(String("　")),
+                meta: {
+                  file: "快照.sun",
+                  span: { start: { line: 16, column: 5 }, end: { line: 16, column: 8 } },
+                  lang: SunLot,
+                },
+              },
+              {
+                kind: Var("乙"),
+                meta: {
+                  file: "快照.sun",
+                  span: { start: { line: 16, column: 9 }, end: { line: 16, column: 10 } },
+                  lang: SunLot,
+                },
+              },
+            ],
+          ),
+          meta: {
+            file: "快照.sun",
+            span: { start: { line: 16, column: 1 }, end: { line: 16, column: 10 } },
+            lang: SunLot,
+          },
+        },
+      ),
+      meta: {
+        file: "快照.sun",
+        span: { start: { line: 16, column: 1 }, end: { line: 16, column: 10 } },
+        lang: SunLot,
+      },
+    },
+    {
+      kind: Statement(
+        {
+          kind: Assign(
+            {
+              target: {
+                kind: Var("合计"),
+                meta: {
+                  file: "快照.sun",
+                  span: { start: { line: 17, column: 1 }, end: { line: 17, column: 3 } },
+                  lang: SunLot,
+                },
+              },
+              op: Assign,
+              value: {
+                kind: Binary(
+                  {
+                    op: Add,
+                    left: {
+                      kind: Var("合计"),
+                      meta: {
+                        file: "快照.sun",
+                        span: { start: { line: 17, column: 5 }, end: { line: 17, column: 7 } },
+                        lang: SunLot,
+                      },
+                    },
+                    right: {
+                      kind: Literal(Int(1)),
+                      meta: {
+                        file: "快照.sun",
+                        span: { start: { line: 17, column: 8 }, end: { line: 17, column: 9 } },
+                        lang: SunLot,
+                      },
+                    },
+                    meta: {
+                      file: "快照.sun",
+                      span: { start: { line: 17, column: 5 }, end: { line: 17, column: 9 } },
+                      lang: SunLot,
+                    },
+                  },
+                ),
+                meta: {
+                  file: "快照.sun",
+                  span: { start: { line: 17, column: 5 }, end: { line: 17, column: 9 } },
+                  lang: SunLot,
+                },
+              },
+              meta: {
+                file: "快照.sun",
+                span: { start: { line: 17, column: 1 }, end: { line: 17, column: 9 } },
+                lang: SunLot,
+              },
+            },
+          ),
+          meta: {
+            file: "快照.sun",
+            span: { start: { line: 17, column: 1 }, end: { line: 17, column: 9 } },
+            lang: SunLot,
+          },
+        },
+      ),
+      meta: {
+        file: "快照.sun",
+        span: { start: { line: 17, column: 1 }, end: { line: 17, column: 9 } },
+        lang: SunLot,
+      },
+    },
+    {
+      kind: Statement(
+        {
+          kind: Append(
+            {
+              target: {
+                kind: Var("名称"),
+                meta: {
+                  file: "快照.sun",
+                  span: { start: { line: 18, column: 1 }, end: { line: 18, column: 3 } },
+                  lang: SunLot,
+                },
+              },
+              value: {
+                kind: Literal(String("示例")),
+                meta: {
+                  file: "快照.sun",
+                  span: { start: { line: 18, column: 7 }, end: { line: 18, column: 11 } },
+                  lang: SunLot,
+                },
+              },
+              meta: {
+                file: "快照.sun",
+                span: { start: { line: 18, column: 1 }, end: { line: 18, column: 11 } },
+                lang: SunLot,
+              },
+            },
+          ),
+          meta: {
+            file: "快照.sun",
+            span: { start: { line: 18, column: 1 }, end: { line: 18, column: 11 } },
+            lang: SunLot,
+          },
+        },
+      ),
+      meta: {
+        file: "快照.sun",
+        span: { start: { line: 18, column: 1 }, end: { line: 18, column: 11 } },
+        lang: SunLot,
+      },
+    },
+    {
+      kind: Statement(
+        {
+          kind: If(
+            {
+              condition: {
+                kind: Binary(
+                  {
+                    op: Gt,
+                    left: {
+                      kind: Var("合计"),
+                      meta: {
+                        file: "快照.sun",
+                        span: { start: { line: 19, column: 3 }, end: { line: 19, column: 5 } },
+                        lang: SunLot,
+                      },
+                    },
+                    right: {
+                      kind: Literal(Int(40)),
+                      meta: {
+                        file: "快照.sun",
+                        span: { start: { line: 19, column: 7 }, end: { line: 19, column: 9 } },
+                        lang: SunLot,
+                      },
+                    },
+                    meta: {
+                      file: "快照.sun",
+                      span: { start: { line: 19, column: 3 }, end: { line: 19, column: 9 } },
+                      lang: SunLot,
+                    },
+                  },
+                ),
+                meta: {
+                  file: "快照.sun",
+                  span: { start: { line: 19, column: 3 }, end: { line: 19, column: 9 } },
+                  lang: SunLot,
+                },
+              },
+              then_block: {
+                stmts: [
+                  {
+                    kind: Display(
+                      [
+                        {
+                          kind: Literal(String("大")),
+                          meta: {
+                            file: "快照.sun",
+                            span: { start: { line: 20, column: 7 }, end: { line: 20, column: 10 } },
+                            lang: SunLot,
+                          },
+                        },
+                      ],
+                    ),
+                    meta: {
+                      file: "快照.sun",
+                      span: { start: { line: 20, column: 5 }, end: { line: 20, column: 10 } },
+                      lang: SunLot,
+                    },
+                  },
+                ],
+                tail: None,
+                meta: {
+                  file: "快照.sun",
+                  span: { start: { line: 20, column: 5 }, end: { line: 21, column: 1 } },
+                  lang: SunLot,
+                },
+              },
+              else_block: Some(
+                {
+                  stmts: [
+                    {
+                      kind: If(
+                        {
+                          condition: {
+                            kind: Binary({ op: Eq, left: ..., right: ..., meta: ... }),
+                            meta: { file: "快照.sun", span: { start: ..., end: ... }, lang: SunLot },
+                          },
+                          then_block: {
+                            stmts: [{ kind: ..., meta: ... }],
+                            tail: None,
+                            meta: { file: "快照.sun", span: { start: ..., end: ... }, lang: SunLot },
+                          },
+                          else_block: Some(
+                            {
+                              stmts: [...],
+                              tail: None,
+                              meta: { file: "快照.sun", span: ..., lang: SunLot },
+                            },
+                          ),
+                          meta: {
+                            file: "快照.sun",
+                            span: { start: { line: 21, column: 3 }, end: { line: 25, column: 1 } },
+                            lang: SunLot,
+                          },
+                        },
+                      ),
+                      meta: {
+                        file: "快照.sun",
+                        span: { start: { line: 21, column: 3 }, end: { line: 25, column: 1 } },
+                        lang: SunLot,
+                      },
+                    },
+                  ],
+                  tail: None,
+                  meta: {
+                    file: "快照.sun",
+                    span: { start: { line: 21, column: 3 }, end: { line: 25, column: 1 } },
+                    lang: SunLot,
+                  },
+                },
+              ),
+              meta: {
+                file: "快照.sun",
+                span: { start: { line: 19, column: 1 }, end: { line: 25, column: 1 } },
+                lang: SunLot,
+              },
+            },
+          ),
+          meta: {
+            file: "快照.sun",
+            span: { start: { line: 19, column: 1 }, end: { line: 25, column: 1 } },
+            lang: SunLot,
+          },
+        },
+      ),
+      meta: {
+        file: "快照.sun",
+        span: { start: { line: 19, column: 1 }, end: { line: 25, column: 1 } },
+        lang: SunLot,
+      },
+    },
+    {
+      kind: Statement(
+        {
+          kind: Loop(
+            {
+              kind: While(
+                {
+                  kind: Binary(
+                    {
+                      op: Lt,
+                      left: {
+                        kind: Var("序号"),
+                        meta: {
+                          file: "快照.sun",
+                          span: { start: { line: 25, column: 2 }, end: { line: 25, column: 4 } },
+                          lang: SunLot,
+                        },
+                      },
+                      right: {
+                        kind: Literal(Int(10)),
+                        meta: {
+                          file: "快照.sun",
+                          span: { start: { line: 25, column: 6 }, end: { line: 25, column: 7 } },
+                          lang: SunLot,
+                        },
+                      },
+                      meta: {
+                        file: "快照.sun",
+                        span: { start: { line: 25, column: 2 }, end: { line: 25, column: 7 } },
+                        lang: SunLot,
+                      },
+                    },
+                  ),
+                  meta: {
+                    file: "快照.sun",
+                    span: { start: { line: 25, column: 2 }, end: { line: 25, column: 7 } },
+                    lang: SunLot,
+                  },
+                },
+                {
+                  stmts: [
+                    {
+                      kind: Assign(
+                        {
+                          target: {
+                            kind: Var("序号"),
+                            meta: { file: "快照.sun", span: { start: ..., end: ... }, lang: SunLot },
+                          },
+                          op: Assign,
+                          value: {
+                            kind: Binary({ op: Add, left: ..., right: ..., meta: ... }),
+                            meta: { file: "快照.sun", span: { start: ..., end: ... }, lang: SunLot },
+                          },
+                          meta: {
+                            file: "快照.sun",
+                            span: { start: { line: 26, column: 5 }, end: { line: 26, column: 10 } },
+                            lang: SunLot,
+                          },
+                        },
+                      ),
+                      meta: {
+                        file: "快照.sun",
+                        span: { start: { line: 26, column: 5 }, end: { line: 26, column: 10 } },
+                        lang: SunLot,
+                      },
+                    },
+                  ],
+                  tail: None,
+                  meta: {
+                    file: "快照.sun",
+                    span: { start: { line: 26, column: 5 }, end: { line: 27, column: 1 } },
+                    lang: SunLot,
+                  },
+                },
+              ),
+              meta: {
+                file: "快照.sun",
+                span: { start: { line: 25, column: 1 }, end: { line: 27, column: 1 } },
+                lang: SunLot,
+              },
+            },
+          ),
+          meta: {
+            file: "快照.sun",
+            span: { start: { line: 25, column: 1 }, end: { line: 27, column: 1 } },
+            lang: SunLot,
+          },
+        },
+      ),
+      meta: {
+        file: "快照.sun",
+        span: { start: { line: 25, column: 1 }, end: { line: 27, column: 1 } },
+        lang: SunLot,
+      },
+    },
+    {
+      kind: Statement(
+        {
+          kind: Loop(
+            {
+              kind: ForRange(
+                {
+                  kind: Var("数"),
+                  meta: {
+                    file: "快照.sun",
+                    span: { start: { line: 27, column: 11 }, end: { line: 27, column: 12 } },
+                    lang: SunLot,
+                  },
+                },
+                {
+                  kind: Literal(Int(1)),
+                  meta: {
+                    file: "快照.sun",
+                    span: { start: { line: 27, column: 4 }, end: { line: 27, column: 5 } },
+                    lang: SunLot,
+                  },
+                },
+                {
+                  kind: Literal(Int(5)),
+                  meta: {
+                    file: "快照.sun",
+                    span: { start: { line: 27, column: 6 }, end: { line: 27, column: 7 } },
+                    lang: SunLot,
+                  },
+                },
+                Inclusive,
+                {
+                  stmts: [
+                    {
+                      kind: Display(
+                        [
+                          {
+                            kind: Var("数"),
+                            meta: { file: "快照.sun", span: { start: ..., end: ... }, lang: SunLot },
+                          },
+                        ],
+                      ),
+                      meta: {
+                        file: "快照.sun",
+                        span: { start: { line: 28, column: 5 }, end: { line: 28, column: 8 } },
+                        lang: SunLot,
+                      },
+                    },
+                  ],
+                  tail: None,
+                  meta: {
+                    file: "快照.sun",
+                    span: { start: { line: 28, column: 5 }, end: { line: 29, column: 1 } },
+                    lang: SunLot,
+                  },
+                },
+              ),
+              meta: {
+                file: "快照.sun",
+                span: { start: { line: 27, column: 1 }, end: { line: 29, column: 1 } },
+                lang: SunLot,
+              },
+            },
+          ),
+          meta: {
+            file: "快照.sun",
+            span: { start: { line: 27, column: 1 }, end: { line: 29, column: 1 } },
+            lang: SunLot,
+          },
+        },
+      ),
+      meta: {
+        file: "快照.sun",
+        span: { start: { line: 27, column: 1 }, end: { line: 29, column: 1 } },
+        lang: SunLot,
+      },
+    },
+    {
+      kind: Statement(
+        {
+          kind: Loop(
+            {
+              kind: ForIn(
+                {
+                  kind: Var("元素"),
+                  meta: {
+                    file: "快照.sun",
+                    span: { start: { line: 29, column: 10 }, end: { line: 29, column: 12 } },
+                    lang: SunLot,
+                  },
+                },
+                {
+                  kind: Var("数列"),
+                  meta: {
+                    file: "快照.sun",
+                    span: { start: { line: 29, column: 3 }, end: { line: 29, column: 5 } },
+                    lang: SunLot,
+                  },
+                },
+                {
+                  stmts: [
+                    {
+                      kind: Display(
+                        [
+                          {
+                            kind: Var("元素"),
+                            meta: { file: "快照.sun", span: { start: ..., end: ... }, lang: SunLot },
+                          },
+                        ],
+                      ),
+                      meta: {
+                        file: "快照.sun",
+                        span: { start: { line: 30, column: 5 }, end: { line: 30, column: 9 } },
+                        lang: SunLot,
+                      },
+                    },
+                  ],
+                  tail: None,
+                  meta: {
+                    file: "快照.sun",
+                    span: { start: { line: 30, column: 5 }, end: { line: 31, column: 1 } },
+                    lang: SunLot,
+                  },
+                },
+              ),
+              meta: {
+                file: "快照.sun",
+                span: { start: { line: 29, column: 1 }, end: { line: 31, column: 1 } },
+                lang: SunLot,
+              },
+            },
+          ),
+          meta: {
+            file: "快照.sun",
+            span: { start: { line: 29, column: 1 }, end: { line: 31, column: 1 } },
+            lang: SunLot,
+          },
+        },
+      ),
+      meta: {
+        file: "快照.sun",
+        span: { start: { line: 29, column: 1 }, end: { line: 31, column: 1 } },
+        lang: SunLot,
+      },
+    },
+    {
+      kind: Statement(
+        {
+          kind: VarDecl(
+            {
+              name: "结果",
+              pattern: None,
+              type_expr: Some(
+                {
+                  kind: Named("Int32", None, []),
+                  meta: {
+                    file: "快照.sun",
+                    span: { start: { line: 31, column: 16 }, end: { line: 31, column: 18 } },
+                    lang: SunLot,
+                  },
+                },
+              ),
+              value: Some(
+                {
+                  kind: Call(
+                    {
+                      callee: {
+                        kind: Var("求和"),
+                        meta: {
+                          file: "快照.sun",
+                          span: { start: { line: 31, column: 8 }, end: { line: 31, column: 10 } },
+                          lang: SunLot,
+                        },
+                      },
+                      args: [
+                        {
+                          kind: Var("甲"),
+                          meta: {
+                            file: "快照.sun",
+                            span: { start: { line: 31, column: 4 }, end: { line: 31, column: 5 } },
+                            lang: SunLot,
+                          },
+                        },
+                        {
+                          kind: Var("乙"),
+                          meta: {
+                            file: "快照.sun",
+                            span: { start: { line: 31, column: 6 }, end: { line: 31, column: 7 } },
+                            lang: SunLot,
+                          },
+                        },
+                      ],
+                      style: Patient,
+                      type_args: [],
+                      meta: {
+                        file: "快照.sun",
+                        span: { start: { line: 31, column: 4 }, end: { line: 31, column: 10 } },
+                        lang: SunLot,
+                      },
+                    },
+                  ),
+                  meta: {
+                    file: "快照.sun",
+                    span: { start: { line: 31, column: 4 }, end: { line: 31, column: 10 } },
+                    lang: SunLot,
+                  },
+                },
+              ),
+              is_mut: true,
+              visibility: Private,
+              meta: {
+                file: "快照.sun",
+                span: { start: { line: 31, column: 4 }, end: { line: 31, column: 19 } },
+                lang: SunLot,
+              },
+            },
+          ),
+          meta: {
+            file: "快照.sun",
+            span: { start: { line: 31, column: 4 }, end: { line: 31, column: 19 } },
+            lang: SunLot,
+          },
+        },
+      ),
+      meta: {
+        file: "快照.sun",
+        span: { start: { line: 31, column: 4 }, end: { line: 31, column: 19 } },
+        lang: SunLot,
+      },
+    },
+    {
+      kind: Statement(
+        {
+          kind: Evaluate(
+            {
+              kind: Call(
+                {
+                  callee: {
+                    kind: Var("检查"),
+                    meta: {
+                      file: "快照.sun",
+                      span: { start: { line: 32, column: 4 }, end: { line: 32, column: 6 } },
+                      lang: SunLot,
+                    },
+                  },
+                  args: [
+                    {
+                      kind: Var("结果"),
+                      meta: {
+                        file: "快照.sun",
+                        span: { start: { line: 32, column: 6 }, end: { line: 32, column: 8 } },
+                        lang: SunLot,
+                      },
+                    },
+                  ],
+                  style: VerbObject,
+                  type_args: [],
+                  meta: {
+                    file: "快照.sun",
+                    span: { start: { line: 32, column: 4 }, end: { line: 32, column: 8 } },
+                    lang: SunLot,
+                  },
+                },
+              ),
+              meta: {
+                file: "快照.sun",
+                span: { start: { line: 32, column: 4 }, end: { line: 32, column: 8 } },
+                lang: SunLot,
+              },
+            },
+          ),
+          meta: {
+            file: "快照.sun",
+            span: { start: { line: 32, column: 4 }, end: { line: 32, column: 8 } },
+            lang: SunLot,
+          },
+        },
+      ),
+      meta: {
+        file: "快照.sun",
+        span: { start: { line: 32, column: 4 }, end: { line: 32, column: 8 } },
+        lang: SunLot,
+      },
+    },
+    {
+      kind: Statement(
+        {
+          kind: Display(
+            [
+              {
+                kind: Call(
+                  {
+                    callee: {
+                      kind: Var("问候"),
+                      meta: {
+                        file: "快照.sun",
+                        span: { start: { line: 33, column: 6 }, end: { line: 33, column: 8 } },
+                        lang: SunLot,
+                      },
+                    },
+                    args: [],
+                    style: Direct,
+                    type_args: [],
+                    meta: {
+                      file: "快照.sun",
+                      span: { start: { line: 33, column: 6 }, end: { line: 33, column: 8 } },
+                      lang: SunLot,
+                    },
+                  },
+                ),
+                meta: {
+                  file: "快照.sun",
+                  span: { start: { line: 33, column: 6 }, end: { line: 33, column: 8 } },
+                  lang: SunLot,
+                },
+              },
+            ],
+          ),
+          meta: {
+            file: "快照.sun",
+            span: { start: { line: 33, column: 4 }, end: { line: 33, column: 8 } },
+            lang: SunLot,
+          },
+        },
+      ),
+      meta: {
+        file: "快照.sun",
+        span: { start: { line: 33, column: 4 }, end: { line: 33, column: 8 } },
+        lang: SunLot,
+      },
+    },
+    {
+      kind: Statement(
+        {
+          kind: TryCatch(
+            {
+              body: {
+                kind: BlockExpr(
+                  {
+                    stmts: [
+                      {
+                        kind: VarDecl(
+                          {
+                            name: "值",
+                            pattern: None,
+                            type_expr: Some({ kind: ..., meta: ... }),
+                            value: Some({ kind: ..., meta: ... }),
+                            is_mut: true,
+                            visibility: Private,
+                            meta: { file: "快照.sun", span: { start: ..., end: ... }, lang: SunLot },
+                          },
+                        ),
+                        meta: {
+                          file: "快照.sun",
+                          span: { start: { line: 35, column: 5 }, end: { line: 35, column: 19 } },
+                          lang: SunLot,
+                        },
+                      },
+                    ],
+                    tail: None,
+                    meta: {
+                      file: "快照.sun",
+                      span: { start: { line: 35, column: 5 }, end: { line: 36, column: 1 } },
+                      lang: SunLot,
+                    },
+                  },
+                ),
+                meta: {
+                  file: "快照.sun",
+                  span: { start: { line: 35, column: 5 }, end: { line: 36, column: 1 } },
+                  lang: SunLot,
+                },
+              },
+              catches: [
+                {
+                  pattern: {
+                    kind: Var("原因"),
+                    meta: {
+                      file: "快照.sun",
+                      span: { start: { line: 36, column: 1 }, end: { line: 36, column: 13 } },
+                      lang: SunLot,
+                    },
+                  },
+                  body: {
+                    stmts: [
+                      {
+                        kind: Display(
+                          [
+                            {
+                              kind: Member(...),
+                              meta: { file: "快照.sun", span: ..., lang: SunLot },
+                            },
+                          ],
+                        ),
+                        meta: {
+                          file: "快照.sun",
+                          span: { start: { line: 37, column: 5 }, end: { line: 37, column: 12 } },
+                          lang: SunLot,
+                        },
+                      },
+                    ],
+                    tail: None,
+                    meta: {
+                      file: "快照.sun",
+                      span: { start: { line: 37, column: 5 }, end: { line: 38, column: 1 } },
+                      lang: SunLot,
+                    },
+                  },
+                  meta: {
+                    file: "快照.sun",
+                    span: { start: { line: 36, column: 1 }, end: { line: 38, column: 1 } },
+                    lang: SunLot,
+                  },
+                },
+              ],
+              no_error_name: None,
+              no_error_block: None,
+              meta: {
+                file: "快照.sun",
+                span: { start: { line: 34, column: 1 }, end: { line: 38, column: 1 } },
+                lang: SunLot,
+              },
+            },
+          ),
+          meta: {
+            file: "快照.sun",
+            span: { start: { line: 34, column: 1 }, end: { line: 38, column: 1 } },
+            lang: SunLot,
+          },
+        },
+      ),
+      meta: {
+        file: "快照.sun",
+        span: { start: { line: 34, column: 1 }, end: { line: 38, column: 1 } },
+        lang: SunLot,
+      },
+    },
+    {
+      kind: Function(
+        {
+          name: "释放缓冲区",
+          kind: Normal,
+          type_params: [],
+          params: [
+            {
+              name: "缓冲",
+              pattern: None,
+              type_expr: Some(
+                {
+                  kind: Named("Any", None, []),
+                  meta: {
+                    file: "快照.sun",
+                    span: { start: { line: 38, column: 13 }, end: { line: 38, column: 15 } },
+                    lang: SunLot,
+                  },
+                },
+              ),
+              is_mut: true,
+              meta: {
+                file: "快照.sun",
+                span: { start: { line: 38, column: 10 }, end: { line: 38, column: 16 } },
+                lang: SunLot,
+              },
+            },
+          ],
+          return_type: Some(
+            {
+              kind: Unit,
+              meta: {
+                file: "快照.sun",
+                span: { start: { line: 38, column: 22 }, end: { line: 38, column: 23 } },
+                lang: SunLot,
+              },
+            },
+          ),
+          body: Some(
+            {
+              stmts: [
+                {
+                  kind: Return(
+                    Some(
+                      {
+                        kind: Literal(Unit),
+                        meta: {
+                          file: "快照.sun",
+                          span: { start: { line: 39, column: 7 }, end: { line: 39, column: 8 } },
+                          lang: SunLot,
+                        },
+                      },
+                    ),
+                  ),
+                  meta: {
+                    file: "快照.sun",
+                    span: { start: { line: 39, column: 5 }, end: { line: 39, column: 8 } },
+                    lang: SunLot,
+                  },
+                },
+              ],
+              tail: None,
+              meta: {
+                file: "快照.sun",
+                span: { start: { line: 39, column: 5 }, end: { line: 40, column: 1 } },
+                lang: SunLot,
+              },
+            },
+          ),
+          visibility: Private,
+          is_async: false,
+          effect: None,
+          extern_platform: None,
+          extern_symbols: [],
+          meta: {
+            file: "快照.sun",
+            span: { start: { line: 38, column: 1 }, end: { line: 40, column: 1 } },
+            lang: SunLot,
+          },
+        },
+      ),
+      meta: {
+        file: "快照.sun",
+        span: { start: { line: 38, column: 1 }, end: { line: 40, column: 1 } },
+        lang: SunLot,
+      },
+    },
+    {
+      kind: Statement(
+        {
+          kind: Cleanup(
+            {
+              kind: Defer,
+              body: {
+                stmts: [
+                  {
+                    kind: Evaluate(
+                      {
+                        kind: Call(
+                          {
+                            callee: {
+                              kind: Var("释放缓冲区"),
+                              meta: { file: "快照.sun", span: ..., lang: SunLot },
+                            },
+                            args: [{ kind: ..., meta: ... }],
+                            style: Instrument,
+                            type_args: [],
+                            meta: { file: "快照.sun", span: { start: ..., end: ... }, lang: SunLot },
+                          },
+                        ),
+                        meta: {
+                          file: "快照.sun",
+                          span: { start: { line: 40, column: 5 }, end: { line: 40, column: 13 } },
+                          lang: SunLot,
+                        },
+                      },
+                    ),
+                    meta: {
+                      file: "快照.sun",
+                      span: { start: { line: 40, column: 5 }, end: { line: 40, column: 13 } },
+                      lang: SunLot,
+                    },
+                  },
+                ],
+                tail: None,
+                meta: {
+                  file: "快照.sun",
+                  span: { start: { line: 40, column: 5 }, end: { line: 40, column: 13 } },
+                  lang: SunLot,
+                },
+              },
+              meta: {
+                file: "快照.sun",
+                span: { start: { line: 40, column: 1 }, end: { line: 40, column: 13 } },
+                lang: SunLot,
+              },
+            },
+          ),
+          meta: {
+            file: "快照.sun",
+            span: { start: { line: 40, column: 1 }, end: { line: 40, column: 13 } },
+            lang: SunLot,
+          },
+        },
+      ),
+      meta: {
+        file: "快照.sun",
+        span: { start: { line: 40, column: 1 }, end: { line: 40, column: 13 } },
+        lang: SunLot,
+      },
+    },
+    {
+      kind: Statement(
+        {
+          kind: Match(
+            {
+              scrutinee: {
+                kind: Var("合计"),
+                meta: {
+                  file: "快照.sun",
+                  span: { start: { line: 41, column: 2 }, end: { line: 41, column: 4 } },
+                  lang: SunLot,
+                },
+              },
+              arms: [
+                {
+                  pattern: {
+                    kind: Literal(Int(1)),
+                    meta: {
+                      file: "快照.sun",
+                      span: { start: { line: 42, column: 5 }, end: { line: 42, column: 6 } },
+                      lang: SunLot,
+                    },
+                  },
+                  guard_expr: None,
+                  body: {
+                    stmts: [
+                      {
+                        kind: Display(
+                          [
+                            {
+                              kind: Literal(...),
+                              meta: { file: "快照.sun", span: ..., lang: SunLot },
+                            },
+                          ],
+                        ),
+                        meta: {
+                          file: "快照.sun",
+                          span: { start: { line: 42, column: 7 }, end: { line: 42, column: 12 } },
+                          lang: SunLot,
+                        },
+                      },
+                    ],
+                    tail: None,
+                    meta: {
+                      file: "快照.sun",
+                      span: { start: { line: 42, column: 5 }, end: { line: 42, column: 12 } },
+                      lang: SunLot,
+                    },
+                  },
+                  meta: {
+                    file: "快照.sun",
+                    span: { start: { line: 42, column: 5 }, end: { line: 42, column: 12 } },
+                    lang: SunLot,
+                  },
+                },
+                {
+                  pattern: {
+                    kind: Range(
+                      {
+                        kind: Literal(Int(2)),
+                        meta: {
+                          file: "快照.sun",
+                          span: { start: { line: 43, column: 6 }, end: { line: 43, column: 7 } },
+                          lang: SunLot,
+                        },
+                      },
+                      {
+                        kind: Literal(Int(9)),
+                        meta: {
+                          file: "快照.sun",
+                          span: { start: { line: 43, column: 8 }, end: { line: 43, column: 9 } },
+                          lang: SunLot,
+                        },
+                      },
+                      Inclusive,
+                    ),
+                    meta: {
+                      file: "快照.sun",
+                      span: { start: { line: 43, column: 5 }, end: { line: 43, column: 9 } },
+                      lang: SunLot,
+                    },
+                  },
+                  guard_expr: None,
+                  body: {
+                    stmts: [
+                      {
+                        kind: Display(
+                          [
+                            {
+                              kind: Literal(...),
+                              meta: { file: "快照.sun", span: ..., lang: SunLot },
+                            },
+                          ],
+                        ),
+                        meta: {
+                          file: "快照.sun",
+                          span: { start: { line: 43, column: 10 }, end: { line: 43, column: 15 } },
+                          lang: SunLot,
+                        },
+                      },
+                    ],
+                    tail: None,
+                    meta: {
+                      file: "快照.sun",
+                      span: { start: { line: 43, column: 5 }, end: { line: 43, column: 15 } },
+                      lang: SunLot,
+                    },
+                  },
+                  meta: {
+                    file: "快照.sun",
+                    span: { start: { line: 43, column: 5 }, end: { line: 43, column: 15 } },
+                    lang: SunLot,
+                  },
+                },
+                {
+                  pattern: {
+                    kind: Wildcard,
+                    meta: {
+                      file: "快照.sun",
+                      span: { start: { line: 44, column: 5 }, end: { line: 44, column: 7 } },
+                      lang: SunLot,
+                    },
+                  },
+                  guard_expr: None,
+                  body: {
+                    stmts: [
+                      {
+                        kind: Display(
+                          [
+                            {
+                              kind: Literal(...),
+                              meta: { file: "快照.sun", span: ..., lang: SunLot },
+                            },
+                          ],
+                        ),
+                        meta: {
+                          file: "快照.sun",
+                          span: { start: { line: 44, column: 8 }, end: { line: 44, column: 14 } },
+                          lang: SunLot,
+                        },
+                      },
+                    ],
+                    tail: None,
+                    meta: {
+                      file: "快照.sun",
+                      span: { start: { line: 44, column: 5 }, end: { line: 44, column: 14 } },
+                      lang: SunLot,
+                    },
+                  },
+                  meta: {
+                    file: "快照.sun",
+                    span: { start: { line: 44, column: 5 }, end: { line: 44, column: 14 } },
+                    lang: SunLot,
+                  },
+                },
+              ],
+              meta: {
+                file: "快照.sun",
+                span: { start: { line: 41, column: 1 }, end: { line: 44, column: 15 } },
+                lang: SunLot,
+              },
+            },
+          ),
+          meta: {
+            file: "快照.sun",
+            span: { start: { line: 41, column: 1 }, end: { line: 44, column: 15 } },
+            lang: SunLot,
+          },
+        },
+      ),
+      meta: {
+        file: "快照.sun",
+        span: { start: { line: 41, column: 1 }, end: { line: 44, column: 15 } },
+        lang: SunLot,
+      },
+    },
+  ],
+  meta: {
+    file: "快照.sun",
+    span: { start: { line: 1, column: 1 }, end: { line: 45, column: 1 } },
+    lang: SunLot,
+  },
+}
+
+## 泛型闭包与模式
+统一语法树快照 版本=1
+{
+  name: None,
+  items: [
+    {
+      kind: Enum(
+        {
+          name: "形状",
+          type_params: [],
+          variants: [
+            {
+              name: "圆形",
+              payload: Record(
+                [
+                  {
+                    name: "半径",
+                    type_expr: {
+                      kind: Named("Int32", None, []),
+                      meta: {
+                        file: "快照.sun",
+                        span: { start: { line: 2, column: 8 }, end: { line: 2, column: 10 } },
+                        lang: SunLot,
+                      },
+                    },
+                    is_mut: true,
+                    visibility: Private,
+                    meta: {
+                      file: "快照.sun",
+                      span: { start: { line: 2, column: 5 }, end: { line: 2, column: 11 } },
+                      lang: SunLot,
+                    },
+                  },
+                ],
+              ),
+              meta: {
+                file: "快照.sun",
+                span: { start: { line: 1, column: 1 }, end: { line: 1, column: 11 } },
+                lang: SunLot,
+              },
+            },
+            {
+              name: "矩形",
+              payload: Record(
+                [
+                  {
+                    name: "宽",
+                    type_expr: {
+                      kind: Named("Int32", None, []),
+                      meta: {
+                        file: "快照.sun",
+                        span: { start: { line: 3, column: 7 }, end: { line: 3, column: 9 } },
+                        lang: SunLot,
+                      },
+                    },
+                    is_mut: true,
+                    visibility: Private,
+                    meta: {
+                      file: "快照.sun",
+                      span: { start: { line: 3, column: 5 }, end: { line: 3, column: 10 } },
+                      lang: SunLot,
+                    },
+                  },
+                  {
+                    name: "高",
+                    type_expr: {
+                      kind: Named("Int32", None, []),
+                      meta: {
+                        file: "快照.sun",
+                        span: { start: { line: 3, column: 13 }, end: { line: 3, column: 15 } },
+                        lang: SunLot,
+                      },
+                    },
+                    is_mut: true,
+                    visibility: Private,
+                    meta: {
+                      file: "快照.sun",
+                      span: { start: { line: 3, column: 11 }, end: { line: 3, column: 16 } },
+                      lang: SunLot,
+                    },
+                  },
+                ],
+              ),
+              meta: {
+                file: "快照.sun",
+                span: { start: { line: 1, column: 1 }, end: { line: 1, column: 11 } },
+                lang: SunLot,
+              },
+            },
+          ],
+          visibility: Private,
+          derives: [],
+          is_error: false,
+          meta: {
+            file: "快照.sun",
+            span: { start: { line: 1, column: 1 }, end: { line: 1, column: 11 } },
+            lang: SunLot,
+          },
+        },
+      ),
+      meta: {
+        file: "快照.sun",
+        span: { start: { line: 1, column: 1 }, end: { line: 1, column: 11 } },
+        lang: SunLot,
+      },
+    },
+    {
+      kind: Function(
+        {
+          name: "恒等",
+          kind: Normal,
+          type_params: [
+            {
+              name: "元素",
+              constraints: [],
+              meta: {
+                file: "快照.sun",
+                span: { start: { line: 4, column: 11 }, end: { line: 4, column: 13 } },
+                lang: SunLot,
+              },
+            },
+          ],
+          params: [
+            {
+              name: "值",
+              pattern: None,
+              type_expr: Some(
+                {
+                  kind: Named("元素", None, []),
+                  meta: {
+                    file: "快照.sun",
+                    span: { start: { line: 4, column: 18 }, end: { line: 4, column: 20 } },
+                    lang: SunLot,
+                  },
+                },
+              ),
+              is_mut: true,
+              meta: {
+                file: "快照.sun",
+                span: { start: { line: 4, column: 16 }, end: { line: 4, column: 21 } },
+                lang: SunLot,
+              },
+            },
+          ],
+          return_type: Some(
+            {
+              kind: Named("元素", None, []),
+              meta: {
+                file: "快照.sun",
+                span: { start: { line: 4, column: 27 }, end: { line: 4, column: 29 } },
+                lang: SunLot,
+              },
+            },
+          ),
+          body: Some(
+            {
+              stmts: [
+                {
+                  kind: Return(
+                    Some(
+                      {
+                        kind: Var("值"),
+                        meta: {
+                          file: "快照.sun",
+                          span: { start: { line: 4, column: 32 }, end: { line: 4, column: 33 } },
+                          lang: SunLot,
+                        },
+                      },
+                    ),
+                  ),
+                  meta: {
+                    file: "快照.sun",
+                    span: { start: { line: 4, column: 1 }, end: { line: 4, column: 33 } },
+                    lang: SunLot,
+                  },
+                },
+              ],
+              tail: None,
+              meta: {
+                file: "快照.sun",
+                span: { start: { line: 4, column: 1 }, end: { line: 4, column: 33 } },
+                lang: SunLot,
+              },
+            },
+          ),
+          visibility: Private,
+          is_async: false,
+          effect: None,
+          extern_platform: None,
+          extern_symbols: [],
+          meta: {
+            file: "快照.sun",
+            span: { start: { line: 4, column: 1 }, end: { line: 4, column: 34 } },
+            lang: SunLot,
+          },
+        },
+      ),
+      meta: {
+        file: "快照.sun",
+        span: { start: { line: 4, column: 1 }, end: { line: 4, column: 34 } },
+        lang: SunLot,
+      },
+    },
+    {
+      kind: Function(
+        {
+          name: "输出字符",
+          kind: Extern,
+          type_params: [],
+          params: [
+            {
+              name: "字符",
+              pattern: None,
+              type_expr: Some(
+                {
+                  kind: Named("Int32", None, []),
+                  meta: {
+                    file: "快照.sun",
+                    span: { start: { line: 5, column: 16 }, end: { line: 5, column: 18 } },
+                    lang: SunLot,
+                  },
+                },
+              ),
+              is_mut: true,
+              meta: {
+                file: "快照.sun",
+                span: { start: { line: 5, column: 13 }, end: { line: 5, column: 19 } },
+                lang: SunLot,
+              },
+            },
+          ],
+          return_type: Some(
+            {
+              kind: Named("Int32", None, []),
+              meta: {
+                file: "快照.sun",
+                span: { start: { line: 5, column: 22 }, end: { line: 5, column: 24 } },
+                lang: SunLot,
+              },
+            },
+          ),
+          body: None,
+          visibility: Private,
+          is_async: false,
+          effect: None,
+          extern_platform: None,
+          extern_symbols: ["输出字符"],
+          meta: {
+            file: "快照.sun",
+            span: { start: { line: 5, column: 1 }, end: { line: 5, column: 25 } },
+            lang: SunLot,
+          },
+        },
+      ),
+      meta: {
+        file: "快照.sun",
+        span: { start: { line: 5, column: 1 }, end: { line: 5, column: 25 } },
+        lang: SunLot,
+      },
+    },
+    {
+      kind: Function(
+        {
+          name: "平方",
+          kind: Normal,
+          type_params: [],
+          params: [
+            {
+              name: "甲",
+              pattern: None,
+              type_expr: Some(
+                {
+                  kind: Named("Double", None, []),
+                  meta: {
+                    file: "快照.sun",
+                    span: { start: { line: 6, column: 9 }, end: { line: 6, column: 11 } },
+                    lang: SunLot,
+                  },
+                },
+              ),
+              is_mut: true,
+              meta: {
+                file: "快照.sun",
+                span: { start: { line: 6, column: 7 }, end: { line: 6, column: 12 } },
+                lang: SunLot,
+              },
+            },
+          ],
+          return_type: None,
+          body: Some(
+            {
+              stmts: [
+                {
+                  kind: Return(
+                    Some(
+                      {
+                        kind: Binary(
+                          {
+                            op: Mul,
+                            left: { kind: Var("甲"), meta: { file: "快照.sun", span: ..., lang: SunLot } },
+                            right: { kind: Var("甲"), meta: { file: "快照.sun", span: ..., lang: SunLot } },
+                            meta: { file: "快照.sun", span: { start: ..., end: ... }, lang: SunLot },
+                          },
+                        ),
+                        meta: {
+                          file: "快照.sun",
+                          span: { start: { line: 6, column: 15 }, end: { line: 6, column: 18 } },
+                          lang: SunLot,
+                        },
+                      },
+                    ),
+                  ),
+                  meta: {
+                    file: "快照.sun",
+                    span: { start: { line: 6, column: 1 }, end: { line: 6, column: 18 } },
+                    lang: SunLot,
+                  },
+                },
+              ],
+              tail: None,
+              meta: {
+                file: "快照.sun",
+                span: { start: { line: 6, column: 1 }, end: { line: 6, column: 18 } },
+                lang: SunLot,
+              },
+            },
+          ),
+          visibility: Private,
+          is_async: false,
+          effect: None,
+          extern_platform: None,
+          extern_symbols: [],
+          meta: {
+            file: "快照.sun",
+            span: { start: { line: 6, column: 1 }, end: { line: 6, column: 19 } },
+            lang: SunLot,
+          },
+        },
+      ),
+      meta: {
+        file: "快照.sun",
+        span: { start: { line: 6, column: 1 }, end: { line: 6, column: 19 } },
+        lang: SunLot,
+      },
+    },
+    {
+      kind: VarDecl(
+        {
+          name: "平方值",
+          pattern: None,
+          type_expr: Some(
+            {
+              kind: Function(
+                [
+                  {
+                    kind: Named("Double", None, []),
+                    meta: {
+                      file: "快照.sun",
+                      span: { start: { line: 7, column: 11 }, end: { line: 7, column: 13 } },
+                      lang: SunLot,
+                    },
+                  },
+                ],
+                Some(
+                  {
+                    kind: Named("Double", None, []),
+                    meta: {
+                      file: "快照.sun",
+                      span: { start: { line: 7, column: 16 }, end: { line: 7, column: 18 } },
+                      lang: SunLot,
+                    },
+                  },
+                ),
+              ),
+              meta: {
+                file: "快照.sun",
+                span: { start: { line: 7, column: 5 }, end: { line: 7, column: 18 } },
+                lang: SunLot,
+              },
+            },
+          ),
+          value: Some(
+            {
+              kind: FunctionRef(
+                {
+                  kind: Var("平方"),
+                  meta: {
+                    file: "快照.sun",
+                    span: { start: { line: 7, column: 21 }, end: { line: 7, column: 23 } },
+                    lang: SunLot,
+                  },
+                },
+              ),
+              meta: {
+                file: "快照.sun",
+                span: { start: { line: 7, column: 20 }, end: { line: 7, column: 27 } },
+                lang: SunLot,
+              },
+            },
+          ),
+          is_mut: true,
+          visibility: Private,
+          meta: {
+            file: "快照.sun",
+            span: { start: { line: 7, column: 1 }, end: { line: 7, column: 28 } },
+            lang: SunLot,
+          },
+        },
+      ),
+      meta: {
+        file: "快照.sun",
+        span: { start: { line: 7, column: 1 }, end: { line: 7, column: 28 } },
+        lang: SunLot,
+      },
+    },
+    {
+      kind: VarDecl(
+        {
+          name: "调用结果",
+          pattern: None,
+          type_expr: Some(
+            {
+              kind: Named("Double", None, []),
+              meta: {
+                file: "快照.sun",
+                span: { start: { line: 8, column: 6 }, end: { line: 8, column: 8 } },
+                lang: SunLot,
+              },
+            },
+          ),
+          value: Some(
+            {
+              kind: Call(
+                {
+                  callee: {
+                    kind: Var("平方值"),
+                    meta: {
+                      file: "快照.sun",
+                      span: { start: { line: 8, column: 14 }, end: { line: 8, column: 17 } },
+                      lang: SunLot,
+                    },
+                  },
+                  args: [
+                    {
+                      kind: Literal(Int(5)),
+                      meta: {
+                        file: "快照.sun",
+                        span: { start: { line: 8, column: 11 }, end: { line: 8, column: 12 } },
+                        lang: SunLot,
+                      },
+                    },
+                  ],
+                  style: Instrument,
+                  type_args: [],
+                  meta: {
+                    file: "快照.sun",
+                    span: { start: { line: 8, column: 10 }, end: { line: 8, column: 17 } },
+                    lang: SunLot,
+                  },
+                },
+              ),
+              meta: {
+                file: "快照.sun",
+                span: { start: { line: 8, column: 10 }, end: { line: 8, column: 17 } },
+                lang: SunLot,
+              },
+            },
+          ),
+          is_mut: true,
+          visibility: Private,
+          meta: {
+            file: "快照.sun",
+            span: { start: { line: 8, column: 1 }, end: { line: 8, column: 18 } },
+            lang: SunLot,
+          },
+        },
+      ),
+      meta: {
+        file: "快照.sun",
+        span: { start: { line: 8, column: 1 }, end: { line: 8, column: 18 } },
+        lang: SunLot,
+      },
+    },
+    {
+      kind: VarDecl(
+        {
+          name: "匿名",
+          pattern: None,
+          type_expr: Some(
+            {
+              kind: Function(
+                [
+                  {
+                    kind: Named("Double", None, []),
+                    meta: {
+                      file: "快照.sun",
+                      span: { start: { line: 9, column: 10 }, end: { line: 9, column: 12 } },
+                      lang: SunLot,
+                    },
+                  },
+                ],
+                Some(
+                  {
+                    kind: Named("Double", None, []),
+                    meta: {
+                      file: "快照.sun",
+                      span: { start: { line: 9, column: 15 }, end: { line: 9, column: 17 } },
+                      lang: SunLot,
+                    },
+                  },
+                ),
+              ),
+              meta: {
+                file: "快照.sun",
+                span: { start: { line: 9, column: 4 }, end: { line: 9, column: 17 } },
+                lang: SunLot,
+              },
+            },
+          ),
+          value: Some(
+            {
+              kind: Closure(
+                {
+                  params: [
+                    {
+                      name: "甲",
+                      pattern: None,
+                      type_expr: Some(
+                        {
+                          kind: Named("Double", None, []),
+                          meta: {
+                            file: "快照.sun",
+                            span: { start: { line: 9, column: 27 }, end: { line: 9, column: 29 } },
+                            lang: SunLot,
+                          },
+                        },
+                      ),
+                      is_mut: true,
+                      meta: {
+                        file: "快照.sun",
+                        span: { start: { line: 9, column: 25 }, end: { line: 9, column: 30 } },
+                        lang: SunLot,
+                      },
+                    },
+                  ],
+                  return_type: None,
+                  body: {
+                    stmts: [
+                      {
+                        kind: Return(
+                          Some(
+                            {
+                              kind: Binary(...),
+                              meta: { file: "快照.sun", span: ..., lang: SunLot },
+                            },
+                          ),
+                        ),
+                        meta: {
+                          file: "快照.sun",
+                          span: { start: { line: 9, column: 19 }, end: { line: 9, column: 36 } },
+                          lang: SunLot,
+                        },
+                      },
+                    ],
+                    tail: None,
+                    meta: {
+                      file: "快照.sun",
+                      span: { start: { line: 9, column: 19 }, end: { line: 9, column: 36 } },
+                      lang: SunLot,
+                    },
+                  },
+                  is_async: false,
+                  effect: None,
+                  meta: {
+                    file: "快照.sun",
+                    span: { start: { line: 9, column: 19 }, end: { line: 9, column: 36 } },
+                    lang: SunLot,
+                  },
+                },
+              ),
+              meta: {
+                file: "快照.sun",
+                span: { start: { line: 9, column: 19 }, end: { line: 9, column: 36 } },
+                lang: SunLot,
+              },
+            },
+          ),
+          is_mut: true,
+          visibility: Private,
+          meta: {
+            file: "快照.sun",
+            span: { start: { line: 9, column: 1 }, end: { line: 9, column: 37 } },
+            lang: SunLot,
+          },
+        },
+      ),
+      meta: {
+        file: "快照.sun",
+        span: { start: { line: 9, column: 1 }, end: { line: 9, column: 37 } },
+        lang: SunLot,
+      },
+    },
+    {
+      kind: Test(
+        {
+          name: "加法交换律",
+          filter: { ignored: false, expects_failure: false },
+          body: {
+            stmts: [
+              {
+                kind: Assert(
+                  {
+                    kind: Binary(
+                      {
+                        op: Eq,
+                        left: {
+                          kind: Binary(
+                            {
+                              op: Add,
+                              left: { kind: ..., meta: ... },
+                              right: { kind: ..., meta: ... },
+                              meta: { file: "快照.sun", span: ..., lang: SunLot },
+                            },
+                          ),
+                          meta: {
+                            file: "快照.sun",
+                            span: { start: { line: 11, column: 7 }, end: { line: 11, column: 10 } },
+                            lang: SunLot,
+                          },
+                        },
+                        right: {
+                          kind: Binary(
+                            {
+                              op: Add,
+                              left: { kind: ..., meta: ... },
+                              right: { kind: ..., meta: ... },
+                              meta: { file: "快照.sun", span: ..., lang: SunLot },
+                            },
+                          ),
+                          meta: {
+                            file: "快照.sun",
+                            span: { start: { line: 11, column: 12 }, end: { line: 11, column: 15 } },
+                            lang: SunLot,
+                          },
+                        },
+                        meta: {
+                          file: "快照.sun",
+                          span: { start: { line: 11, column: 7 }, end: { line: 11, column: 15 } },
+                          lang: SunLot,
+                        },
+                      },
+                    ),
+                    meta: {
+                      file: "快照.sun",
+                      span: { start: { line: 11, column: 7 }, end: { line: 11, column: 15 } },
+                      lang: SunLot,
+                    },
+                  },
+                ),
+                meta: {
+                  file: "快照.sun",
+                  span: { start: { line: 11, column: 5 }, end: { line: 11, column: 15 } },
+                  lang: SunLot,
+                },
+              },
+            ],
+            tail: None,
+            meta: {
+              file: "快照.sun",
+              span: { start: { line: 11, column: 5 }, end: { line: 12, column: 1 } },
+              lang: SunLot,
+            },
+          },
+          meta: {
+            file: "快照.sun",
+            span: { start: { line: 10, column: 1 }, end: { line: 12, column: 1 } },
+            lang: SunLot,
+          },
+        },
+      ),
+      meta: {
+        file: "快照.sun",
+        span: { start: { line: 10, column: 1 }, end: { line: 12, column: 1 } },
+        lang: SunLot,
+      },
+    },
+    {
+      kind: Test(
+        {
+          name: "忽略示例",
+          filter: { ignored: true, expects_failure: false },
+          body: {
+            stmts: [
+              {
+                kind: Display(
+                  [
+                    {
+                      kind: Literal(String("不执行")),
+                      meta: {
+                        file: "快照.sun",
+                        span: { start: { line: 13, column: 7 }, end: { line: 13, column: 12 } },
+                        lang: SunLot,
+                      },
+                    },
+                  ],
+                ),
+                meta: {
+                  file: "快照.sun",
+                  span: { start: { line: 13, column: 5 }, end: { line: 13, column: 12 } },
+                  lang: SunLot,
+                },
+              },
+            ],
+            tail: None,
+            meta: {
+              file: "快照.sun",
+              span: { start: { line: 13, column: 5 }, end: { line: 14, column: 1 } },
+              lang: SunLot,
+            },
+          },
+          meta: {
+            file: "快照.sun",
+            span: { start: { line: 12, column: 1 }, end: { line: 14, column: 1 } },
+            lang: SunLot,
+          },
+        },
+      ),
+      meta: {
+        file: "快照.sun",
+        span: { start: { line: 12, column: 1 }, end: { line: 14, column: 1 } },
+        lang: SunLot,
+      },
+    },
+    {
+      kind: Statement(
+        {
+          kind: Match(
+            {
+              scrutinee: {
+                kind: Var("形状"),
+                meta: {
+                  file: "快照.sun",
+                  span: { start: { line: 14, column: 2 }, end: { line: 14, column: 4 } },
+                  lang: SunLot,
+                },
+              },
+              arms: [
+                {
+                  pattern: {
+                    kind: ConstructorFields(
+                      "圆形",
+                      None,
+                      [
+                        {
+                          name: "半径",
+                          pattern: Some({ kind: Var("半径"), meta: { file: "快照.sun", span: ..., lang: SunLot } }),
+                          is_pun: false,
+                          meta: {
+                            file: "快照.sun",
+                            span: { start: { line: 15, column: 8 }, end: { line: 15, column: 13 } },
+                            lang: SunLot,
+                          },
+                        },
+                      ],
+                    ),
+                    meta: {
+                      file: "快照.sun",
+                      span: { start: { line: 15, column: 5 }, end: { line: 15, column: 13 } },
+                      lang: SunLot,
+                    },
+                  },
+                  guard_expr: None,
+                  body: {
+                    stmts: [
+                      {
+                        kind: Return(Some({ kind: Var("半径"), meta: { file: "快照.sun", span: ..., lang: SunLot } })),
+                        meta: {
+                          file: "快照.sun",
+                          span: { start: { line: 15, column: 14 }, end: { line: 15, column: 18 } },
+                          lang: SunLot,
+                        },
+                      },
+                    ],
+                    tail: None,
+                    meta: {
+                      file: "快照.sun",
+                      span: { start: { line: 15, column: 5 }, end: { line: 15, column: 18 } },
+                      lang: SunLot,
+                    },
+                  },
+                  meta: {
+                    file: "快照.sun",
+                    span: { start: { line: 15, column: 5 }, end: { line: 15, column: 18 } },
+                    lang: SunLot,
+                  },
+                },
+                {
+                  pattern: {
+                    kind: ConstructorFields(
+                      "矩形",
+                      None,
+                      [
+                        {
+                          name: "宽",
+                          pattern: Some({ kind: Var("宽"), meta: { file: "快照.sun", span: ..., lang: SunLot } }),
+                          is_pun: false,
+                          meta: {
+                            file: "快照.sun",
+                            span: { start: { line: 16, column: 8 }, end: { line: 16, column: 11 } },
+                            lang: SunLot,
+                          },
+                        },
+                        {
+                          name: "高",
+                          pattern: Some({ kind: Var("高"), meta: { file: "快照.sun", span: ..., lang: SunLot } }),
+                          is_pun: false,
+                          meta: {
+                            file: "快照.sun",
+                            span: { start: { line: 16, column: 12 }, end: { line: 16, column: 15 } },
+                            lang: SunLot,
+                          },
+                        },
+                      ],
+                    ),
+                    meta: {
+                      file: "快照.sun",
+                      span: { start: { line: 16, column: 5 }, end: { line: 16, column: 15 } },
+                      lang: SunLot,
+                    },
+                  },
+                  guard_expr: None,
+                  body: {
+                    stmts: [
+                      {
+                        kind: Return(Some({ kind: Var("宽"), meta: { file: "快照.sun", span: ..., lang: SunLot } })),
+                        meta: {
+                          file: "快照.sun",
+                          span: { start: { line: 16, column: 16 }, end: { line: 16, column: 19 } },
+                          lang: SunLot,
+                        },
+                      },
+                    ],
+                    tail: None,
+                    meta: {
+                      file: "快照.sun",
+                      span: { start: { line: 16, column: 5 }, end: { line: 16, column: 19 } },
+                      lang: SunLot,
+                    },
+                  },
+                  meta: {
+                    file: "快照.sun",
+                    span: { start: { line: 16, column: 5 }, end: { line: 16, column: 19 } },
+                    lang: SunLot,
+                  },
+                },
+                {
+                  pattern: {
+                    kind: Wildcard,
+                    meta: {
+                      file: "快照.sun",
+                      span: { start: { line: 17, column: 5 }, end: { line: 17, column: 7 } },
+                      lang: SunLot,
+                    },
+                  },
+                  guard_expr: None,
+                  body: {
+                    stmts: [
+                      {
+                        kind: Return(
+                          Some(
+                            {
+                              kind: Literal(...),
+                              meta: { file: "快照.sun", span: ..., lang: SunLot },
+                            },
+                          ),
+                        ),
+                        meta: {
+                          file: "快照.sun",
+                          span: { start: { line: 17, column: 8 }, end: { line: 17, column: 11 } },
+                          lang: SunLot,
+                        },
+                      },
+                    ],
+                    tail: None,
+                    meta: {
+                      file: "快照.sun",
+                      span: { start: { line: 17, column: 5 }, end: { line: 17, column: 11 } },
+                      lang: SunLot,
+                    },
+                  },
+                  meta: {
+                    file: "快照.sun",
+                    span: { start: { line: 17, column: 5 }, end: { line: 17, column: 11 } },
+                    lang: SunLot,
+                  },
+                },
+              ],
+              meta: {
+                file: "快照.sun",
+                span: { start: { line: 14, column: 1 }, end: { line: 17, column: 12 } },
+                lang: SunLot,
+              },
+            },
+          ),
+          meta: {
+            file: "快照.sun",
+            span: { start: { line: 14, column: 1 }, end: { line: 17, column: 12 } },
+            lang: SunLot,
+          },
+        },
+      ),
+      meta: {
+        file: "快照.sun",
+        span: { start: { line: 14, column: 1 }, end: { line: 17, column: 12 } },
+        lang: SunLot,
+      },
+    },
+    {
+      kind: Function(
+        {
+          name: "元组分类",
+          kind: Normal,
+          type_params: [],
+          params: [
+            {
+              name: "值",
+              pattern: None,
+              type_expr: Some(
+                {
+                  kind: Named("Any", None, []),
+                  meta: {
+                    file: "快照.sun",
+                    span: { start: { line: 18, column: 11 }, end: { line: 18, column: 13 } },
+                    lang: SunLot,
+                  },
+                },
+              ),
+              is_mut: true,
+              meta: {
+                file: "快照.sun",
+                span: { start: { line: 18, column: 9 }, end: { line: 18, column: 14 } },
+                lang: SunLot,
+              },
+            },
+          ],
+          return_type: Some(
+            {
+              kind: Named("String", None, []),
+              meta: {
+                file: "快照.sun",
+                span: { start: { line: 18, column: 20 }, end: { line: 18, column: 22 } },
+                lang: SunLot,
+              },
+            },
+          ),
+          body: Some(
+            {
+              stmts: [
+                {
+                  kind: Match(
+                    {
+                      scrutinee: {
+                        kind: Var("值"),
+                        meta: {
+                          file: "快照.sun",
+                          span: { start: { line: 19, column: 6 }, end: { line: 19, column: 7 } },
+                          lang: SunLot,
+                        },
+                      },
+                      arms: [
+                        {
+                          pattern: {
+                            kind: ([..., ...]),
+                            meta: { file: "快照.sun", span: { start: ..., end: ... }, lang: SunLot },
+                          },
+                          guard_expr: None,
+                          body: {
+                            stmts: [{ kind: ..., meta: ... }],
+                            tail: None,
+                            meta: { file: "快照.sun", span: { start: ..., end: ... }, lang: SunLot },
+                          },
+                          meta: {
+                            file: "快照.sun",
+                            span: { start: { line: 20, column: 9 }, end: { line: 20, column: 22 } },
+                            lang: SunLot,
+                          },
+                        },
+                        {
+                          pattern: {
+                            kind: Wildcard,
+                            meta: { file: "快照.sun", span: { start: ..., end: ... }, lang: SunLot },
+                          },
+                          guard_expr: None,
+                          body: {
+                            stmts: [{ kind: ..., meta: ... }],
+                            tail: None,
+                            meta: { file: "快照.sun", span: { start: ..., end: ... }, lang: SunLot },
+                          },
+                          meta: {
+                            file: "快照.sun",
+                            span: { start: { line: 21, column: 9 }, end: { line: 21, column: 18 } },
+                            lang: SunLot,
+                          },
+                        },
+                      ],
+                      meta: {
+                        file: "快照.sun",
+                        span: { start: { line: 19, column: 5 }, end: { line: 21, column: 19 } },
+                        lang: SunLot,
+                      },
+                    },
+                  ),
+                  meta: {
+                    file: "快照.sun",
+                    span: { start: { line: 19, column: 5 }, end: { line: 21, column: 19 } },
+                    lang: SunLot,
+                  },
+                },
+              ],
+              tail: None,
+              meta: {
+                file: "快照.sun",
+                span: { start: { line: 19, column: 5 }, end: { line: 22, column: 1 } },
+                lang: SunLot,
+              },
+            },
+          ),
+          visibility: Private,
+          is_async: false,
+          effect: None,
+          extern_platform: None,
+          extern_symbols: [],
+          meta: {
+            file: "快照.sun",
+            span: { start: { line: 18, column: 1 }, end: { line: 22, column: 1 } },
+            lang: SunLot,
+          },
+        },
+      ),
+      meta: {
+        file: "快照.sun",
+        span: { start: { line: 18, column: 1 }, end: { line: 22, column: 1 } },
+        lang: SunLot,
+      },
+    },
+    {
+      kind: Function(
+        {
+          name: "表分类",
+          kind: Normal,
+          type_params: [],
+          params: [
+            {
+              name: "值",
+              pattern: None,
+              type_expr: Some(
+                {
+                  kind: Named("表", None, []),
+                  meta: {
+                    file: "快照.sun",
+                    span: { start: { line: 22, column: 10 }, end: { line: 22, column: 11 } },
+                    lang: SunLot,
+                  },
+                },
+              ),
+              is_mut: true,
+              meta: {
+                file: "快照.sun",
+                span: { start: { line: 22, column: 8 }, end: { line: 22, column: 12 } },
+                lang: SunLot,
+              },
+            },
+          ],
+          return_type: Some(
+            {
+              kind: Named("String", None, []),
+              meta: {
+                file: "快照.sun",
+                span: { start: { line: 22, column: 18 }, end: { line: 22, column: 20 } },
+                lang: SunLot,
+              },
+            },
+          ),
+          body: Some(
+            {
+              stmts: [
+                {
+                  kind: Match(
+                    {
+                      scrutinee: {
+                        kind: Var("值"),
+                        meta: {
+                          file: "快照.sun",
+                          span: { start: { line: 23, column: 6 }, end: { line: 23, column: 7 } },
+                          lang: SunLot,
+                        },
+                      },
+                      arms: [
+                        {
+                          pattern: {
+                            kind: Array([...], true),
+                            meta: { file: "快照.sun", span: { start: ..., end: ... }, lang: SunLot },
+                          },
+                          guard_expr: None,
+                          body: {
+                            stmts: [{ kind: ..., meta: ... }],
+                            tail: None,
+                            meta: { file: "快照.sun", span: { start: ..., end: ... }, lang: SunLot },
+                          },
+                          meta: {
+                            file: "快照.sun",
+                            span: { start: { line: 24, column: 9 }, end: { line: 24, column: 21 } },
+                            lang: SunLot,
+                          },
+                        },
+                        {
+                          pattern: {
+                            kind: Wildcard,
+                            meta: { file: "快照.sun", span: { start: ..., end: ... }, lang: SunLot },
+                          },
+                          guard_expr: None,
+                          body: {
+                            stmts: [{ kind: ..., meta: ... }],
+                            tail: None,
+                            meta: { file: "快照.sun", span: { start: ..., end: ... }, lang: SunLot },
+                          },
+                          meta: {
+                            file: "快照.sun",
+                            span: { start: { line: 25, column: 9 }, end: { line: 25, column: 17 } },
+                            lang: SunLot,
+                          },
+                        },
+                      ],
+                      meta: {
+                        file: "快照.sun",
+                        span: { start: { line: 23, column: 5 }, end: { line: 25, column: 18 } },
+                        lang: SunLot,
+                      },
+                    },
+                  ),
+                  meta: {
+                    file: "快照.sun",
+                    span: { start: { line: 23, column: 5 }, end: { line: 25, column: 18 } },
+                    lang: SunLot,
+                  },
+                },
+              ],
+              tail: None,
+              meta: {
+                file: "快照.sun",
+                span: { start: { line: 23, column: 5 }, end: { line: 26, column: 1 } },
+                lang: SunLot,
+              },
+            },
+          ),
+          visibility: Private,
+          is_async: false,
+          effect: None,
+          extern_platform: None,
+          extern_symbols: [],
+          meta: {
+            file: "快照.sun",
+            span: { start: { line: 22, column: 1 }, end: { line: 26, column: 1 } },
+            lang: SunLot,
+          },
+        },
+      ),
+      meta: {
+        file: "快照.sun",
+        span: { start: { line: 22, column: 1 }, end: { line: 26, column: 1 } },
+        lang: SunLot,
+      },
+    },
+    {
+      kind: Function(
+        {
+          name: "范围分类",
+          kind: Normal,
+          type_params: [],
+          params: [
+            {
+              name: "值",
+              pattern: None,
+              type_expr: Some(
+                {
+                  kind: Named("Int32", None, []),
+                  meta: {
+                    file: "快照.sun",
+                    span: { start: { line: 26, column: 11 }, end: { line: 26, column: 13 } },
+                    lang: SunLot,
+                  },
+                },
+              ),
+              is_mut: true,
+              meta: {
+                file: "快照.sun",
+                span: { start: { line: 26, column: 9 }, end: { line: 26, column: 14 } },
+                lang: SunLot,
+              },
+            },
+          ],
+          return_type: Some(
+            {
+              kind: Named("String", None, []),
+              meta: {
+                file: "快照.sun",
+                span: { start: { line: 26, column: 20 }, end: { line: 26, column: 22 } },
+                lang: SunLot,
+              },
+            },
+          ),
+          body: Some(
+            {
+              stmts: [
+                {
+                  kind: Match(
+                    {
+                      scrutinee: {
+                        kind: Var("值"),
+                        meta: {
+                          file: "快照.sun",
+                          span: { start: { line: 27, column: 6 }, end: { line: 27, column: 7 } },
+                          lang: SunLot,
+                        },
+                      },
+                      arms: [
+                        {
+                          pattern: {
+                            kind: Range({ kind: ..., meta: ... }, { kind: ..., meta: ... }, Inclusive),
+                            meta: { file: "快照.sun", span: { start: ..., end: ... }, lang: SunLot },
+                          },
+                          guard_expr: None,
+                          body: {
+                            stmts: [{ kind: ..., meta: ... }],
+                            tail: None,
+                            meta: { file: "快照.sun", span: { start: ..., end: ... }, lang: SunLot },
+                          },
+                          meta: {
+                            file: "快照.sun",
+                            span: { start: { line: 28, column: 9 }, end: { line: 28, column: 19 } },
+                            lang: SunLot,
+                          },
+                        },
+                        {
+                          pattern: {
+                            kind: Wildcard,
+                            meta: { file: "快照.sun", span: { start: ..., end: ... }, lang: SunLot },
+                          },
+                          guard_expr: None,
+                          body: {
+                            stmts: [{ kind: ..., meta: ... }],
+                            tail: None,
+                            meta: { file: "快照.sun", span: { start: ..., end: ... }, lang: SunLot },
+                          },
+                          meta: {
+                            file: "快照.sun",
+                            span: { start: { line: 29, column: 9 }, end: { line: 29, column: 17 } },
+                            lang: SunLot,
+                          },
+                        },
+                      ],
+                      meta: {
+                        file: "快照.sun",
+                        span: { start: { line: 27, column: 5 }, end: { line: 29, column: 18 } },
+                        lang: SunLot,
+                      },
+                    },
+                  ),
+                  meta: {
+                    file: "快照.sun",
+                    span: { start: { line: 27, column: 5 }, end: { line: 29, column: 18 } },
+                    lang: SunLot,
+                  },
+                },
+              ],
+              tail: None,
+              meta: {
+                file: "快照.sun",
+                span: { start: { line: 27, column: 5 }, end: { line: 30, column: 1 } },
+                lang: SunLot,
+              },
+            },
+          ),
+          visibility: Private,
+          is_async: false,
+          effect: None,
+          extern_platform: None,
+          extern_symbols: [],
+          meta: {
+            file: "快照.sun",
+            span: { start: { line: 26, column: 1 }, end: { line: 30, column: 1 } },
+            lang: SunLot,
+          },
+        },
+      ),
+      meta: {
+        file: "快照.sun",
+        span: { start: { line: 26, column: 1 }, end: { line: 30, column: 1 } },
+        lang: SunLot,
+      },
+    },
+    {
+      kind: Function(
+        {
+          name: "字符分类",
+          kind: Normal,
+          type_params: [],
+          params: [
+            {
+              name: "值",
+              pattern: None,
+              type_expr: Some(
+                {
+                  kind: Named("Char", None, []),
+                  meta: {
+                    file: "快照.sun",
+                    span: { start: { line: 30, column: 11 }, end: { line: 30, column: 13 } },
+                    lang: SunLot,
+                  },
+                },
+              ),
+              is_mut: true,
+              meta: {
+                file: "快照.sun",
+                span: { start: { line: 30, column: 9 }, end: { line: 30, column: 14 } },
+                lang: SunLot,
+              },
+            },
+          ],
+          return_type: Some(
+            {
+              kind: Named("String", None, []),
+              meta: {
+                file: "快照.sun",
+                span: { start: { line: 30, column: 20 }, end: { line: 30, column: 22 } },
+                lang: SunLot,
+              },
+            },
+          ),
+          body: Some(
+            {
+              stmts: [
+                {
+                  kind: Match(
+                    {
+                      scrutinee: {
+                        kind: Var("值"),
+                        meta: {
+                          file: "快照.sun",
+                          span: { start: { line: 31, column: 6 }, end: { line: 31, column: 7 } },
+                          lang: SunLot,
+                        },
+                      },
+                      arms: [
+                        {
+                          pattern: {
+                            kind: Literal(Char('甲')),
+                            meta: { file: "快照.sun", span: { start: ..., end: ... }, lang: SunLot },
+                          },
+                          guard_expr: None,
+                          body: {
+                            stmts: [{ kind: ..., meta: ... }],
+                            tail: None,
+                            meta: { file: "快照.sun", span: { start: ..., end: ... }, lang: SunLot },
+                          },
+                          meta: {
+                            file: "快照.sun",
+                            span: { start: { line: 32, column: 9 }, end: { line: 32, column: 20 } },
+                            lang: SunLot,
+                          },
+                        },
+                        {
+                          pattern: {
+                            kind: Wildcard,
+                            meta: { file: "快照.sun", span: { start: ..., end: ... }, lang: SunLot },
+                          },
+                          guard_expr: None,
+                          body: {
+                            stmts: [{ kind: ..., meta: ... }],
+                            tail: None,
+                            meta: { file: "快照.sun", span: { start: ..., end: ... }, lang: SunLot },
+                          },
+                          meta: {
+                            file: "快照.sun",
+                            span: { start: { line: 33, column: 9 }, end: { line: 33, column: 18 } },
+                            lang: SunLot,
+                          },
+                        },
+                      ],
+                      meta: {
+                        file: "快照.sun",
+                        span: { start: { line: 31, column: 5 }, end: { line: 33, column: 19 } },
+                        lang: SunLot,
+                      },
+                    },
+                  ),
+                  meta: {
+                    file: "快照.sun",
+                    span: { start: { line: 31, column: 5 }, end: { line: 33, column: 19 } },
+                    lang: SunLot,
+                  },
+                },
+              ],
+              tail: None,
+              meta: {
+                file: "快照.sun",
+                span: { start: { line: 31, column: 5 }, end: { line: 34, column: 1 } },
+                lang: SunLot,
+              },
+            },
+          ),
+          visibility: Private,
+          is_async: false,
+          effect: None,
+          extern_platform: None,
+          extern_symbols: [],
+          meta: {
+            file: "快照.sun",
+            span: { start: { line: 30, column: 1 }, end: { line: 34, column: 1 } },
+            lang: SunLot,
+          },
+        },
+      ),
+      meta: {
+        file: "快照.sun",
+        span: { start: { line: 30, column: 1 }, end: { line: 34, column: 1 } },
+        lang: SunLot,
+      },
+    },
+  ],
+  meta: {
+    file: "快照.sun",
+    span: { start: { line: 1, column: 1 }, end: { line: 34, column: 1 } },
+    lang: SunLot,
+  },
+}

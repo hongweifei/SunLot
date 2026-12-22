@@ -1,0 +1,667 @@
+///|
+/// 将 MoonBit 静态方法后的 `[类型]` 片段转换为统一类型实参。
+fn mb_method_type_argument(
+  file : String,
+  source : String,
+  expr : @mb_ast.Expr,
+) -> @ast.TypeExpr raise @pub.CompileError {
+  match expr {
+    @mb_ast.Expr::Ident(id~, loc~) => {
+      let (package_alias, name) = mb_long_ident_name(id.name)
+      let meta = mb_meta(file, source, loc)
+      let result : @ast.TypeExpr = {
+        kind: @ast.TypeKind::Named(name, package_alias, []),
+        meta: meta,
+      }
+      result
+    }
+    @mb_ast.Expr::Constr(constr~, loc~) => {
+      let package_alias = match constr.extra_info {
+        @mb_ast.ConstructorExtraInfo::Package(pkg) => Some(pkg)
+        @mb_ast.ConstructorExtraInfo::TypeNameWithConstrPackage(pkg~, ..) =>
+          Some(pkg)
+        _ => None
+      }
+      let meta = mb_meta(file, source, loc)
+      let result : @ast.TypeExpr = {
+        kind: @ast.TypeKind::Named(constr.name.name, package_alias, []),
+        meta: meta,
+      }
+      result
+    }
+    @mb_ast.Expr::ArrayGet(array~, index~, loc~) => {
+      let base = mb_method_type_argument(file, source, array)
+      let argument = mb_method_type_argument(file, source, index)
+      match base.kind {
+        @ast.TypeKind::Named(name, package_alias, args) => {
+          args.push(argument)
+          let result : @ast.TypeExpr = {
+            kind: @ast.TypeKind::Named(name, package_alias, args),
+            meta: base.meta,
+          }
+          result
+        }
+        _ => unsupported_node(file, source, loc, "静态方法类型实参")
+      }
+    }
+    @mb_ast.Expr::Tuple(exprs~, loc~) => {
+      let items : Array[@ast.TypeExpr] = []
+      for item in exprs.to_array() {
+        items.push(mb_method_type_argument(file, source, item))
+      }
+      let result : @ast.TypeExpr = {
+        kind: @ast.TypeKind::Tuple(items),
+        meta: mb_meta(file, source, loc),
+      }
+      result
+    }
+    @mb_ast.Expr::Unit(loc~, ..) => {
+      let result : @ast.TypeExpr = {
+        kind: @ast.TypeKind::Unit,
+        meta: mb_meta(file, source, loc),
+      }
+      result
+    }
+    _ => unsupported_node(
+      file,
+      source,
+      @mb_ast.loc_of_expression(expr),
+      "静态方法类型实参",
+    )
+  }
+}
+
+///|
+fn mb_expr(
+  file : String,
+  source : String,
+  expr : @mb_ast.Expr,
+) -> @ast.Expr raise @pub.CompileError {
+  match expr {
+    @mb_ast.Expr::Constant(c~, loc~) => {
+      let literal = mb_constant_literal(file, source, c, loc)
+      let result : @ast.Expr = {
+        kind: @ast.ExprKind::Literal(literal),
+        meta: mb_meta(file, source, loc),
+      }
+      result
+    }
+    @mb_ast.Expr::Ident(id~, ..) => mb_var_to_expr(file, source, id)
+    @mb_ast.Expr::Constr(constr~, loc~) =>
+      mb_constr_callee(file, source, constr, loc)
+    @mb_ast.Expr::Apply(func~, args~, loc~) => {
+      let converted_args = mb_arguments(file, source, loc, args)
+      let (callee, style, type_args) = match func {
+        @mb_ast.Expr::ArrayGet(array~, index~, ..) => {
+          match array {
+            @mb_ast.Expr::Method(..) => {
+              let type_arguments : Array[@ast.TypeExpr] = [
+                mb_method_type_argument(file, source, index),
+              ]
+              (
+                mb_expr(file, source, array),
+                @ast.CallStyle::Direct,
+                type_arguments,
+              )
+            }
+            _ => (
+              mb_expr(file, source, func),
+              @ast.CallStyle::Direct,
+              [],
+            )
+          }
+        }
+        @mb_ast.Expr::Constr(constr~, ..) => {
+          (
+            mb_constr_callee(file, source, constr, loc),
+            @ast.CallStyle::Constructor,
+            [],
+          )
+        }
+        _ => (mb_expr(file, source, func), @ast.CallStyle::Direct, [])
+      }
+      let meta = mb_meta(file, source, loc)
+      let call : @ast.CallExpr = {
+        callee: callee,
+        args: converted_args,
+        style: style,
+        type_args: type_args,
+        meta: meta,
+      }
+      let result : @ast.Expr = {
+        kind: @ast.ExprKind::Call(call),
+        meta: meta,
+      }
+      result
+    }
+    @mb_ast.Expr::Infix(op~, lhs~, rhs~, loc~) => {
+      let op_name = mb_operator_name(op)
+      let meta = mb_meta(file, source, loc)
+      if op_name == "..<" || op_name == "..<=" || op_name == "..=" {
+        let kind = if op_name == "..<" {
+          @ast.RangeKind::Exclusive
+        } else {
+          @ast.RangeKind::Inclusive
+        }
+        let range : @ast.RangeExpr = {
+          start: Some(mb_expr(file, source, lhs)),
+          end: Some(mb_expr(file, source, rhs)),
+          kind: kind,
+          meta: meta,
+        }
+        let result : @ast.Expr = {
+          kind: @ast.ExprKind::Range(range),
+          meta: meta,
+        }
+        result
+      } else {
+        let binary_op = mb_binary_op(file, source, loc, op_name)
+        let binary : @ast.BinaryExpr = {
+          op: binary_op,
+          left: mb_expr(file, source, lhs),
+          right: mb_expr(file, source, rhs),
+          meta: meta,
+        }
+        let result : @ast.Expr = {
+          kind: @ast.ExprKind::Binary(binary),
+          meta: meta,
+        }
+        result
+      }
+    }
+    @mb_ast.Expr::Unary(op~, expr~, loc~) => {
+      let unary : @ast.UnaryExpr = {
+        op: mb_unary_op(file, source, loc, mb_operator_name(op)),
+        operand: mb_expr(file, source, expr),
+        meta: mb_meta(file, source, loc),
+      }
+      let meta = unary.meta
+      let result : @ast.Expr = {
+        kind: @ast.ExprKind::Unary(unary),
+        meta: meta,
+      }
+      result
+    }
+    @mb_ast.Expr::Array(exprs~, is_iter~, loc~) => {
+      if is_iter {
+        unsupported_node(file, source, loc, "迭代式数组字面量")
+      }
+      let elements : Array[@ast.Expr] = []
+      for item in exprs.to_array() {
+        elements.push(mb_expr(file, source, item))
+      }
+      let meta = mb_meta(file, source, loc)
+      let result : @ast.Expr = {
+        kind: @ast.ExprKind::ArrayLiteral({
+          elements: elements,
+          is_fixed: false,
+          meta: meta,
+        }),
+        meta: meta,
+      }
+      result
+    }
+    @mb_ast.Expr::ArrayGet(array~, index~, loc~) => {
+      let meta = mb_meta(file, source, loc)
+      let result : @ast.Expr = {
+        kind: @ast.ExprKind::Index({
+          object: mb_expr(file, source, array),
+          index: mb_expr(file, source, index),
+          meta: meta,
+        }),
+        meta: meta,
+      }
+      result
+    }
+    @mb_ast.Expr::Interp(elems~, loc~) => {
+      let parts = mb_interp_parts(file, source, elems)
+      let meta = mb_meta(file, source, loc)
+      let result : @ast.Expr = {
+        kind: @ast.ExprKind::StringInterp({
+          parts: parts,
+          meta: meta,
+        }),
+        meta: meta,
+      }
+      result
+    }
+    @mb_ast.Expr::MultilineString(elems~, loc~) => {
+      let parts : Array[@ast.StringPart] = []
+      for elem in elems.to_array() {
+        match elem {
+          @mb_ast.MultilineStringElem::String(text) =>
+            parts.push(@ast.StringPart::Text(text))
+          @mb_ast.MultilineStringElem::Interp(items) => {
+            let sub = mb_interp_parts(file, source, items)
+            for part in sub {
+              parts.push(part)
+            }
+          }
+        }
+      }
+      let meta = mb_meta(file, source, loc)
+      let result : @ast.Expr = {
+        kind: @ast.ExprKind::StringInterp({
+          parts: parts,
+          meta: meta,
+        }),
+        meta: meta,
+      }
+      result
+    }
+    @mb_ast.Expr::Constraint(expr~, ty~, loc~) => {
+      let meta = mb_meta(file, source, loc)
+      let result : @ast.Expr = {
+        kind: @ast.ExprKind::Constraint({
+          expr: mb_expr(file, source, expr),
+          type_expr: mb_type(file, source, ty),
+          meta: meta,
+        }),
+        meta: meta,
+      }
+      result
+    }
+    @mb_ast.Expr::Function(func~, loc~) => {
+      let meta = mb_meta(file, source, loc)
+      let params = mb_parameters(file, source, Some(func.parameters))
+      let return_type = match func.return_type {
+        None => None
+        Some(value) => Some(mb_type(file, source, value))
+      }
+      let closure : @ast.ClosureExpr = {
+        params: params,
+        return_type: return_type,
+        body: mb_block_of_expr(file, source, func.body),
+        is_async: func.is_async is Some(_),
+        effect: mb_effect(file, source, func.error_type),
+        meta: meta,
+      }
+      let result : @ast.Expr = {
+        kind: @ast.ExprKind::Closure(closure),
+        meta: meta,
+      }
+      result
+    }
+    @mb_ast.Expr::If(cond~, ifso~, ifnot~, loc~) => {
+      let meta = mb_meta(file, source, loc)
+      let else_block = match ifnot {
+        None => None
+        Some(item) => Some(mb_block_of_expr(file, source, item))
+      }
+      let if_expr : @ast.IfExpr = {
+        condition: mb_expr(file, source, cond),
+        then_block: mb_block_of_expr(file, source, ifso),
+        else_block: else_block,
+        meta: meta,
+      }
+      let result : @ast.Expr = {
+        kind: @ast.ExprKind::IfExpr(if_expr),
+        meta: meta,
+      }
+      result
+    }
+    @mb_ast.Expr::Is(expr~, pat~, loc~) => {
+      let meta = mb_meta(file, source, loc)
+      let result : @ast.Expr = {
+        kind: @ast.ExprKind::IsExpr({
+          expr: mb_expr(file, source, expr),
+          pattern: mb_pattern(file, source, pat),
+          meta: meta,
+        }),
+        meta: meta,
+      }
+      result
+    }
+    @mb_ast.Expr::Match(expr~, cases~, loc~, ..) => {
+      let meta = mb_meta(file, source, loc)
+      let arms : Array[@ast.MatchArm] = []
+      for case in cases.to_array() {
+        arms.push(mb_case_arm_expr(file, source, case))
+      }
+      let result : @ast.Expr = {
+        kind: @ast.ExprKind::MatchExpr({
+          scrutinee: mb_expr(file, source, expr),
+          arms: arms,
+          meta: meta,
+        }),
+        meta: meta,
+      }
+      result
+    }
+    @mb_ast.Expr::Tuple(exprs~, loc~) => {
+      let items : Array[@ast.Expr] = []
+      for item in exprs.to_array() {
+        items.push(mb_expr(file, source, item))
+      }
+      let meta = mb_meta(file, source, loc)
+      let result : @ast.Expr = {
+        kind: @ast.ExprKind::Tuple(items),
+        meta: meta,
+      }
+      result
+    }
+    @mb_ast.Expr::Record(type_name~, fields~, loc~, ..) => {
+      let fields_init : Array[@ast.FieldInit] = []
+      for field in fields.to_array() {
+        fields_init.push(mb_field_init(file, source, field))
+      }
+      let mut package_alias : String? = None
+      let mut type_name_value : String? = None
+      match type_name {
+        None => ()
+        Some(name) => {
+          let (pkg, short_name) = mb_type_name_parts(name)
+          package_alias = pkg
+          type_name_value = Some(short_name)
+        }
+      }
+      let meta = mb_meta(file, source, loc)
+      let result : @ast.Expr = {
+        kind: @ast.ExprKind::StructLiteral({
+          type_name: type_name_value,
+          package_alias: package_alias,
+          fields: fields_init,
+          spread: None,
+          meta: meta,
+        }),
+        meta: meta,
+      }
+      result
+    }
+    @mb_ast.Expr::RecordUpdate(type_name~, record~, fields~, loc~) => {
+      let fields_init : Array[@ast.FieldInit] = []
+      for field in fields.to_array() {
+        fields_init.push(mb_field_init(file, source, field))
+      }
+      let mut package_alias : String? = None
+      let mut type_name_value : String? = None
+      match type_name {
+        None => ()
+        Some(name) => {
+          let (pkg, short_name) = mb_type_name_parts(name)
+          package_alias = pkg
+          type_name_value = Some(short_name)
+        }
+      }
+      let meta = mb_meta(file, source, loc)
+      let result : @ast.Expr = {
+        kind: @ast.ExprKind::StructLiteral({
+          type_name: type_name_value,
+          package_alias: package_alias,
+          fields: fields_init,
+          spread: Some(mb_expr(file, source, record)),
+          meta: meta,
+        }),
+        meta: meta,
+      }
+      result
+    }
+    @mb_ast.Expr::Field(record~, accessor~, loc~) => {
+      let meta = mb_meta(file, source, loc)
+      let object = mb_expr(file, source, record)
+      match accessor {
+        @mb_ast.Accessor::Label(label) => {
+          let result : @ast.Expr = {
+            kind: @ast.ExprKind::Member({
+              object: object,
+              member_name: label.name,
+              meta: meta,
+            }),
+            meta: meta,
+          }
+          result
+        }
+        @mb_ast.Accessor::Index(tuple_index~, ..) => {
+          let index_expr : @ast.Expr = {
+            kind: @ast.ExprKind::Literal(
+              @ast.Literal::Int(tuple_index.to_int()),
+            ),
+            meta: meta,
+          }
+          let result : @ast.Expr = {
+            kind: @ast.ExprKind::Index({
+              object: object,
+              index: index_expr,
+              meta: meta,
+            }),
+            meta: meta,
+          }
+          result
+        }
+        @mb_ast.Accessor::Newtype(..) => object
+      }
+    }
+    @mb_ast.Expr::Method(type_name~, method_name~, loc~) => {
+      let meta = mb_meta(file, source, loc)
+      let (package_alias, type_name_value) = mb_type_name_parts(type_name)
+      let object = match package_alias {
+        Some(pkg) => {
+          let package_ref : @ast.Expr = {
+            kind: @ast.ExprKind::PackageRef(pkg),
+            meta: meta,
+          }
+          let member : @ast.Expr = {
+            kind: @ast.ExprKind::Member({
+              object: package_ref,
+              member_name: type_name_value,
+              meta: meta,
+            }),
+            meta: meta,
+          }
+          member
+        }
+        None => {
+          let var_expr : @ast.Expr = {
+            kind: @ast.ExprKind::Var(type_name_value),
+            meta: meta,
+          }
+          var_expr
+        }
+      }
+      let result : @ast.Expr = {
+        kind: @ast.ExprKind::Member({
+          object: object,
+          member_name: method_name.name,
+          meta: meta,
+        }),
+        meta: meta,
+      }
+      result
+    }
+    @mb_ast.Expr::DotApply(self~, method_name~, args~, loc~, ..) => {
+      let meta = mb_meta(file, source, loc)
+      let object = mb_expr(file, source, self)
+      let callee : @ast.Expr = {
+        kind: @ast.ExprKind::Member({
+          object: object,
+          member_name: method_name.name,
+          meta: meta,
+        }),
+        meta: meta,
+      }
+      let converted_args = mb_arguments(file, source, loc, args)
+      let call : @ast.CallExpr = {
+        callee: callee,
+        args: converted_args,
+        style: @ast.CallStyle::Method,
+        type_args: [],
+        meta: meta,
+      }
+      let result : @ast.Expr = {
+        kind: @ast.ExprKind::Call(call),
+        meta: meta,
+      }
+      result
+    }
+    @mb_ast.Expr::Map(elems~, loc~) => {
+      let entries : Array[@ast.MapEntry] = []
+      for elem in elems.to_array() {
+        entries.push(mb_elem(file, source, elem))
+      }
+      let meta = mb_meta(file, source, loc)
+      let result : @ast.Expr = {
+        kind: @ast.ExprKind::MapLiteral({
+          entries: entries,
+          meta: meta,
+        }),
+        meta: meta,
+      }
+      result
+    }
+    @mb_ast.Expr::Unit(loc~, ..) => {
+      let result : @ast.Expr = {
+        kind: @ast.ExprKind::Literal(@ast.Literal::Unit),
+        meta: mb_meta(file, source, loc),
+      }
+      result
+    }
+    @mb_ast.Expr::TryOperator(body~, loc~, ..) => {
+      let meta = mb_meta(file, source, loc)
+      let result : @ast.Expr = {
+        kind: @ast.ExprKind::Propagate({
+          expr: mb_expr(file, source, body),
+          mode: @ast.PropagateMode::Panic,
+          meta: meta,
+        }),
+        meta: meta,
+      }
+      result
+    }
+    @mb_ast.Expr::Try(body~, catch_~, try_else~, loc~, ..) => {
+      let meta = mb_meta(file, source, loc)
+      let catches : Array[@ast.CatchExprArm] = []
+      for case in catch_.to_array() {
+        let pattern = mb_pattern(file, source, case.pattern)
+        let body = mb_block_context_value_expr(file, source, case.body)
+        let arm_loc = @mb_ast.loc_of_expression(case.body)
+        catches.push({
+          pattern: pattern,
+          body: body,
+          meta: mb_meta(file, source, arm_loc),
+        })
+      }
+      let no_error_expr : @ast.Expr? = match try_else {
+        None => None
+        Some(cases) => {
+          let list = cases.to_array()
+          if list.length() != 1 {
+            unsupported_node(file, source, loc, "多分支无错误回调")
+          }
+          Some(mb_block_context_value_expr(file, source, list[0].body))
+        }
+      }
+      let result : @ast.Expr = {
+        kind: @ast.ExprKind::TryExpr({
+          body: mb_block_context_value_expr(file, source, body),
+          catches: catches,
+          no_error_expr: no_error_expr,
+          meta: meta,
+        }),
+        meta: meta,
+      }
+      result
+    }
+    @mb_ast.Expr::Group(expr=inner, group~, loc~) => {
+      let is_brace = match group {
+        @mb_ast.Group::Brace => true
+        _ => false
+      }
+      if is_brace {
+        let block = mb_block_of_expr(file, source, inner)
+        let meta = mb_meta(file, source, loc)
+        let result : @ast.Expr = {
+          kind: @ast.ExprKind::BlockExpr(block),
+          meta: meta,
+        }
+        result
+      } else {
+        mb_expr(file, source, inner)
+      }
+    }
+    @mb_ast.Expr::Let(..) |
+    @mb_ast.Expr::LetMut(..) |
+    @mb_ast.Expr::LetFn(..) |
+    @mb_ast.Expr::LetAnd(..) |
+    @mb_ast.Expr::Sequence(..) |
+    @mb_ast.Expr::Defer(..) |
+    @mb_ast.Expr::ErrDefer(..) |
+    @mb_ast.Expr::Return(..) |
+    @mb_ast.Expr::Raise(..) |
+    @mb_ast.Expr::Break(..) |
+    @mb_ast.Expr::Continue(..) |
+    @mb_ast.Expr::Assign(..) |
+    @mb_ast.Expr::ArraySet(..) |
+    @mb_ast.Expr::ArrayAugmentedSet(..) |
+    @mb_ast.Expr::Mutate(..) |
+    @mb_ast.Expr::While(..) |
+    @mb_ast.Expr::For(..) |
+    @mb_ast.Expr::ForEach(..) => {
+      let block = mb_block_of_expr(file, source, expr)
+      let meta = block.meta
+      let result : @ast.Expr = {
+        kind: @ast.ExprKind::BlockExpr(block),
+        meta: meta,
+      }
+      result
+    }
+    @mb_ast.Expr::ArraySpread(loc~, ..) =>
+      unsupported_node(file, source, loc, "数组展开字面量")
+    @mb_ast.Expr::ArrayGetSlice(
+      array~,
+      start_index~,
+      end_index~,
+      index_loc~,
+      loc~,
+    ) => {
+      let _ = index_loc
+      let meta = mb_meta(file, source, loc)
+      let start_expr : @ast.Expr? = match start_index {
+        None => None
+        Some(value) => Some(mb_expr(file, source, value))
+      }
+      let end_expr : @ast.Expr? = match end_index {
+        None => None
+        Some(value) => Some(mb_expr(file, source, value))
+      }
+      let result : @ast.Expr = {
+        kind: @ast.ExprKind::Slice({
+          object: mb_expr(file, source, array),
+          start_index: start_expr,
+          end_index: end_expr,
+          meta: meta,
+        }),
+        meta: meta,
+      }
+      result
+    }
+    @mb_ast.Expr::BytesInterp(loc~, ..) =>
+      unsupported_node(file, source, loc, "字节串插值表达式")
+    @mb_ast.Expr::LabelledBlock(loc~, ..) =>
+      unsupported_node(file, source, loc, "标签块表达式")
+    @mb_ast.Expr::ListComprehension(loc~, ..) =>
+      unsupported_node(file, source, loc, "列表推导表达式")
+    @mb_ast.Expr::Guard(loc~, ..) =>
+      unsupported_node(file, source, loc, "守卫表达式")
+    @mb_ast.Expr::RegexMatch(loc~, ..) =>
+      unsupported_node(file, source, loc, "正则匹配表达式")
+    @mb_ast.Expr::As(loc~, ..) =>
+      unsupported_node(file, source, loc, "trait 转换表达式")
+    @mb_ast.Expr::LexScan(loc~, ..) =>
+      unsupported_node(file, source, loc, "词法扫描匹配表达式")
+    @mb_ast.Expr::Pipe(loc~, ..) => unsupported_node(file, source, loc, "管道表达式")
+    @mb_ast.Expr::RevPipe(loc~, ..) => unsupported_node(file, source, loc, "反向管道表达式")
+    @mb_ast.Expr::Hole(loc~, ..) => unsupported_node(file, source, loc, "空缺表达式")
+    @mb_ast.Expr::Quantifier(loc~, ..) =>
+      unsupported_node(file, source, loc, "量词表达式")
+    @mb_ast.Expr::Implies(loc~, ..) =>
+      unsupported_node(file, source, loc, "蕴含表达式")
+    @mb_ast.Expr::ProofAssert(loc~, ..) =>
+      unsupported_node(file, source, loc, "证明断言表达式")
+    @mb_ast.Expr::ProofLet(loc~, ..) =>
+      unsupported_node(file, source, loc, "证明绑定表达式")
+    @mb_ast.Expr::TemplateWriting(loc~, ..) =>
+      unsupported_node(file, source, loc, "模板写入表达式")
+    @mb_ast.Expr::StaticAssert(..) =>
+      unsupported_node(file, source, @mb_ast.no_location, "静态断言表达式")
+  }
+}

@@ -1,0 +1,527 @@
+// SunLot 语义层 · 职责：二元运算、一元运算、类型判断与类型转换检查。
+
+///|
+/// 运算符中文显示。
+fn binary_op_text(op : @ast.BinaryOp) -> String {
+  match op {
+    @ast.BinaryOp::Add => "＋"
+    @ast.BinaryOp::Sub => "－"
+    @ast.BinaryOp::Mul => "×"
+    @ast.BinaryOp::Div => "÷"
+    @ast.BinaryOp::Mod => "％"
+    @ast.BinaryOp::Eq => "＝"
+    @ast.BinaryOp::Ne => "≠"
+    @ast.BinaryOp::Lt => "＜"
+    @ast.BinaryOp::Le => "≤"
+    @ast.BinaryOp::Gt => "＞"
+    @ast.BinaryOp::Ge => "≥"
+    @ast.BinaryOp::And => "∧"
+    @ast.BinaryOp::Or => "∨"
+    @ast.BinaryOp::BitAnd => "＆"
+    @ast.BinaryOp::BitOr => "｜"
+    @ast.BinaryOp::BitXor => "＾"
+    @ast.BinaryOp::Shl => "≪"
+    @ast.BinaryOp::Shr => "≫"
+  }
+}
+
+///|
+/// 整数位宽数值。
+fn int_width_number(width : IntWidth) -> Int {
+  match width {
+    Bits8 => 8
+    Bits16 => 16
+    Bits32 => 32
+    Bits64 => 64
+  }
+}
+
+///|
+/// 整数提升：宽度不同时取较宽者；同宽不同符号性要求显式转换。
+fn promote_integers(left : IntType, right : IntType) -> IntType? {
+  if left == right {
+    Some(left)
+  } else {
+    let left_width = int_width_number(left.width)
+    let right_width = int_width_number(right.width)
+    if left_width > right_width {
+      Some(left)
+    } else if right_width > left_width {
+      Some(right)
+    } else {
+      None
+    }
+  }
+}
+
+///|
+/// 检查相等比较两侧类型，覆盖二元比较与断言相等。
+fn Checker::require_equality_type(
+  self : Checker,
+  ty : Type,
+  meta : @ast.NodeMeta,
+) -> Unit raise SemanticError {
+  let resolved = self.subst.apply(ty)
+  match resolved {
+    Bool | Char | Text | Byte | Bytes | Unit | ErrorType | Int(_) | Float(_) |
+    Enum(_) | EnumInst(_, _) | NamedError(_) | NamedErrorInst(_, _) |
+    BigInt | TypeVar(_) => ()
+    Refined(_, base) => self.require_equality_type(base, meta)
+    Option(inner) => self.require_equality_type(inner, meta)
+    Result(ok, err) => {
+      self.require_equality_type(ok, meta)
+      self.require_equality_type(err, meta)
+    }
+    Ref(inner) => self.require_equality_type(inner, meta)
+    _ => raise SemanticError(
+      meta_diagnostic(
+        meta, SE_OPERATOR_TYPE,
+        "类型“" + type_text(resolved) + "”不支持相等比较",
+      ),
+    )
+  }
+}
+
+///|
+/// 二元运算类型规则。
+fn Checker::binary_result_type(
+  self : Checker,
+  op : @ast.BinaryOp,
+  left_ty : Type,
+  right_ty : Type,
+  meta : @ast.NodeMeta,
+) -> Type raise SemanticError {
+  let mut left = self.strip_refined(left_ty)
+  let mut right = self.strip_refined(right_ty)
+  match (left, right) {
+    (TypeVar(_), TypeVar(_)) => {
+      let _ = self.subst.unify(left, right)
+      left = self.subst.apply(left)
+      right = self.subst.apply(right)
+    }
+    (TypeVar(_), _) => {
+      let _ = self.subst.unify(left, right)
+      left = self.subst.apply(left)
+      right = self.subst.apply(right)
+    }
+    (_, TypeVar(_)) => {
+      let _ = self.subst.unify(left, right)
+      left = self.subst.apply(left)
+      right = self.subst.apply(right)
+    }
+    _ => ()
+  }
+  let op_text = binary_op_text(op)
+  match op {
+    @ast.BinaryOp::Add => match (left, right) {
+      (Text, Text) => Text
+      (Address, Int(_)) | (Int(_), Address) => Address
+      (Int(a), Int(b)) => match promote_integers(a, b) {
+        Some(promoted) => Int(promoted)
+        None => raise SemanticError(
+          meta_diagnostic(
+            meta, SE_OPERATOR_TYPE,
+            "有符号与无符号整数宽度相同时不能直接相加，请显式转换",
+          ),
+        )
+      }
+      (Float(a), Float(b)) => if a == b {
+        Float(a)
+      } else {
+        raise SemanticError(
+          meta_diagnostic(
+            meta, SE_OPERATOR_TYPE,
+            "数值宽度不一致，需要显式转换后才能相加",
+          ),
+        )
+      }
+      (Int(_), Float(_)) | (Float(_), Int(_)) => raise SemanticError(
+        meta_diagnostic(
+          meta, SE_OPERATOR_TYPE,
+          "整数与数值不能直接相加，请显式转换",
+        ),
+      )
+      _ => raise SemanticError(
+        meta_diagnostic(
+          meta, SE_OPERATOR_TYPE,
+          "运算符“" + op_text + "”不适用于类型“" + type_text(left) + "”与“" +
+          type_text(right) + "”",
+        ),
+      )
+    }
+    @ast.BinaryOp::Sub | @ast.BinaryOp::Mul | @ast.BinaryOp::Div |
+    @ast.BinaryOp::Mod => match (left, right) {
+      (Address, Int(_)) if op == @ast.BinaryOp::Sub => Address
+      (Address, Address) if op == @ast.BinaryOp::Sub => signed_int(Bits64)
+      (Int(a), Int(b)) => match promote_integers(a, b) {
+        Some(promoted) => Int(promoted)
+        None => raise SemanticError(
+          meta_diagnostic(
+            meta, SE_OPERATOR_TYPE,
+            "有符号与无符号整数宽度相同时不能直接运算，请显式转换",
+          ),
+        )
+      }
+      (Float(a), Float(b)) => if a == b {
+        Float(a)
+      } else {
+        raise SemanticError(
+          meta_diagnostic(
+            meta, SE_OPERATOR_TYPE,
+            "数值宽度不一致，需要显式转换后才能运算",
+          ),
+        )
+      }
+      (Int(_), Float(_)) | (Float(_), Int(_)) => raise SemanticError(
+        meta_diagnostic(
+          meta, SE_OPERATOR_TYPE,
+          "整数与数值不能直接运算，请显式转换",
+        ),
+      )
+      _ => raise SemanticError(
+        meta_diagnostic(
+          meta, SE_OPERATOR_TYPE,
+          "运算符“" + op_text + "”不适用于类型“" + type_text(left) + "”与“" +
+          type_text(right) + "”",
+        ),
+      )
+    }
+    @ast.BinaryOp::BitAnd | @ast.BinaryOp::BitOr |
+    @ast.BinaryOp::BitXor => match (left, right) {
+      (Int(a), Int(b)) => match promote_integers(a, b) {
+        Some(promoted) => Int(promoted)
+        None => raise SemanticError(
+          meta_diagnostic(
+            meta, SE_OPERATOR_TYPE,
+            "有符号与无符号整数宽度相同时不能直接进行位运算，请显式转换",
+          ),
+        )
+      }
+      _ => raise SemanticError(
+        meta_diagnostic(
+          meta, SE_OPERATOR_TYPE,
+          "位运算符“" + op_text + "”的操作数必须为整数类型，实际为“" +
+          type_text(left) + "”与“" + type_text(right) + "”",
+        ),
+      )
+    }
+    @ast.BinaryOp::Shl | @ast.BinaryOp::Shr => match (left, right) {
+      (Int(a), Int(_)) => Int(a)
+      _ => raise SemanticError(
+        meta_diagnostic(
+          meta, SE_OPERATOR_TYPE,
+          "移位运算符“" + op_text + "”的操作数必须为整数类型，实际为“" +
+          type_text(left) + "”与“" + type_text(right) + "”",
+        ),
+      )
+    }
+    @ast.BinaryOp::And | @ast.BinaryOp::Or => {
+      let left_ok = self.subst.unify(left, Bool)
+      let right_ok = self.subst.unify(right, Bool)
+      if !left_ok || !right_ok {
+        raise SemanticError(
+          meta_diagnostic(
+            meta, SE_OPERATOR_TYPE,
+            "逻辑运算符“" + op_text + "”的操作数必须为真伪类型，实际为“" +
+            type_text(left) + "”与“" + type_text(right) + "”",
+          ),
+        )
+      }
+      Bool
+    }
+    @ast.BinaryOp::Eq | @ast.BinaryOp::Ne => match (left, right) {
+      (Address, Address) => Bool
+      (Int(a), Int(b)) => match promote_integers(a, b) {
+        Some(_) => Bool
+        None => raise SemanticError(
+          meta_diagnostic(
+            meta, SE_OPERATOR_TYPE,
+            "有符号与无符号整数宽度相同时不能直接比较，请显式转换",
+          ),
+        )
+      }
+      (Float(a), Float(b)) => if a == b {
+        Bool
+      } else {
+        raise SemanticError(
+          meta_diagnostic(
+            meta, SE_OPERATOR_TYPE,
+            "数值宽度不一致，需要显式转换后才能比较",
+          ),
+        )
+      }
+      _ => if !self.subst.unify(left, right) {
+        raise SemanticError(
+          meta_diagnostic(
+            meta, SE_OPERATOR_TYPE,
+            "运算符“" + op_text + "”两侧类型不一致：“" + type_text(left) +
+            "”与“" + type_text(right) + "”",
+          ),
+        )
+      } else {
+        let unified = self.subst.apply(left)
+        self.require_equality_type(unified, meta)
+        Bool
+      }
+    }
+    @ast.BinaryOp::Lt | @ast.BinaryOp::Le | @ast.BinaryOp::Gt |
+    @ast.BinaryOp::Ge => match (left, right) {
+      (Address, Address) => Bool
+      (Int(a), Int(b)) => match promote_integers(a, b) {
+        Some(_) => Bool
+        None => raise SemanticError(
+          meta_diagnostic(
+            meta, SE_OPERATOR_TYPE,
+            "有符号与无符号整数宽度相同时不能直接比较大小，请显式转换",
+          ),
+        )
+      }
+      (Float(a), Float(b)) => if a == b {
+        Bool
+      } else {
+        raise SemanticError(
+          meta_diagnostic(
+            meta, SE_OPERATOR_TYPE,
+            "数值宽度不一致，需要显式转换后才能比较大小",
+          ),
+        )
+      }
+      (Char, Char) => Bool
+      (TypeVar(_), TypeVar(_)) => raise SemanticError(
+        meta_diagnostic(
+          meta, SE_OPERATOR_TYPE,
+          "无法推断比较运算的操作数类型",
+        ),
+      )
+      _ => raise SemanticError(
+        meta_diagnostic(
+          meta, SE_OPERATOR_TYPE,
+          "运算符“" + op_text + "”不适用于类型“" + type_text(left) + "”与“" +
+          type_text(right) + "”",
+        ),
+      )
+    }
+  }
+}
+
+///|
+/// 检查二元表达式。
+fn Checker::check_binary(
+  self : Checker,
+  binary : @ast.BinaryExpr,
+  meta : @ast.NodeMeta,
+) -> ExprInfo raise SemanticError {
+  let left_info = self.check_expr(binary.left, None)
+  let right_info = self.check_expr(binary.right, None)
+  let result_ty = self.binary_result_type(
+    binary.op, left_info.ty, right_info.ty, meta,
+  )
+  {
+    ty: result_ty,
+    effects: merge_effects(left_info.effects, right_info.effects),
+  }
+}
+
+///|
+/// 检查一元表达式。
+fn Checker::check_unary(
+  self : Checker,
+  unary : @ast.UnaryExpr,
+  meta : @ast.NodeMeta,
+  expected : Type?,
+) -> ExprInfo raise SemanticError {
+  let operand_expected : Type? = match unary.op {
+    @ast.UnaryOp::Neg | @ast.UnaryOp::Pos => expected
+    @ast.UnaryOp::Not => Some(Bool)
+    @ast.UnaryOp::BitNot => None
+  }
+  let operand_info = self.check_expr(unary.operand, operand_expected)
+  let operand_ty = self.strip_refined(operand_info.ty)
+  let result_ty = match unary.op {
+    @ast.UnaryOp::Neg => match operand_ty {
+      Int(_) | Float(_) => operand_ty
+      _ => raise SemanticError(
+        meta_diagnostic(
+          meta, SE_OPERATOR_TYPE,
+          "一元运算符“－”不适用于类型“" + type_text(operand_ty) + "”",
+        ),
+      )
+    }
+    @ast.UnaryOp::Pos => match operand_ty {
+      Int(_) | Float(_) => operand_ty
+      _ => raise SemanticError(
+        meta_diagnostic(
+          meta, SE_OPERATOR_TYPE,
+          "一元运算符“＋”不适用于类型“" + type_text(operand_ty) + "”",
+        ),
+      )
+    }
+    @ast.UnaryOp::Not => if !self.subst.unify(operand_ty, Bool) {
+      raise SemanticError(
+        meta_diagnostic(
+          meta, SE_OPERATOR_TYPE,
+          "逻辑非运算符“¬”的操作数必须为真伪类型，实际为“" +
+          type_text(operand_ty) + "”",
+        ),
+      )
+    } else {
+      Bool
+    }
+    @ast.UnaryOp::BitNot => match operand_ty {
+      Int(_) => operand_ty
+      _ => raise SemanticError(
+        meta_diagnostic(
+          meta, SE_OPERATOR_TYPE,
+          "按位取反运算的操作数必须为整数类型，实际为“" +
+          type_text(operand_ty) + "”",
+        ),
+      )
+    }
+  }
+  { ty: result_ty, effects: operand_info.effects }
+}
+
+///|
+/// 检查判断句：右侧为类型名时做类型判断，为字面量或模式时做模式判断。
+fn Checker::check_is_expr(
+  self : Checker,
+  is_expr : @ast.IsExpr,
+  meta : @ast.NodeMeta,
+) -> ExprInfo raise SemanticError {
+  let info = self.check_expr(is_expr.expr, None)
+  let ty = self.subst.apply(info.ty)
+  match is_expr.pattern.kind {
+    @ast.PatternKind::Var(name) => {
+      let resolution = self.table.resolve_type(
+        self.current_pkg, name, None,
+      )
+      match resolution {
+        Found(symbol) => {
+          let _ = self.type_from_resolution(
+            Found(symbol), name, is_expr.pattern.meta,
+          )
+        }
+        Invisible(symbol) => raise SemanticError(
+          meta_diagnostic(
+            is_expr.pattern.meta, SE_MEMBER_ERROR,
+            "判断目标类型“" + symbol.display_name + "”在当前包不可见",
+          ),
+        )
+        NotAType(symbol) => raise SemanticError(
+          meta_diagnostic(
+            is_expr.pattern.meta, SE_UNDEFINED_NAME,
+            "判断句右侧“" + symbol.display_name + "”不属于已定义类型",
+          ),
+        )
+        NotFound => match resolve_builtin_scalar_type(name) {
+          Some(_) => ()
+          None => match resolve_builtin_generic(name) {
+            Some(_) => ()
+            None => raise SemanticError(
+              meta_diagnostic(
+                is_expr.pattern.meta, SE_UNDEFINED_NAME,
+                "判断句右侧“" + name + "”不属于已定义类型",
+              ),
+            )
+          }
+        }
+      }
+    }
+    @ast.PatternKind::Literal(lit) => self.check_literal_pattern(
+      lit, ty, is_expr.pattern.meta,
+    )
+    @ast.PatternKind::Wildcard => ()
+    _ => {
+      let _ = self.check_pattern(is_expr.pattern, ty)
+    }
+  }
+  { ty: Bool, effects: info.effects }
+}
+
+///|
+/// 检查显式类型转换表达式：值转换或位模式转换。
+fn Checker::check_conversion(
+  self : Checker,
+  conversion : @ast.ConversionExpr,
+  meta : @ast.NodeMeta,
+) -> ExprInfo raise SemanticError {
+  let target : Type = match resolve_builtin_scalar_type(conversion.type_name) {
+    Some(builtin_ty) => builtin_ty
+    None => match self.table.resolve_type(
+      self.current_pkg, conversion.type_name, None,
+    ) {
+      Found(symbol) => match symbol.kind {
+        StructType | EnumType | ErrorType =>
+          raise SemanticError(
+            meta_diagnostic(
+              meta, SE_TYPE_MISMATCH,
+              "显式转换目标必须为定宽整数、数值、地址或字符，实际为命名类型“" +
+              symbol.display_name + "”",
+            ),
+          )
+        _ => raise SemanticError(
+          meta_diagnostic(
+            meta, SE_UNDEFINED_NAME,
+            "未定义的转换目标类型：“" + conversion.type_name + "”",
+          ),
+        )
+      }
+      Invisible(symbol) => raise SemanticError(
+        meta_diagnostic(
+          meta, SE_MEMBER_ERROR,
+          "转换目标类型“" + symbol.display_name + "”在当前包不可见",
+        ),
+      )
+      _ => raise SemanticError(
+        meta_diagnostic(
+          meta, SE_UNDEFINED_NAME,
+          "未定义的转换目标类型：“" + conversion.type_name + "”",
+        ),
+      )
+    }
+  }
+  let source_info = self.check_expr(conversion.expr, None)
+  let source_ty = self.subst.apply(source_info.ty)
+  let source_ok = match source_ty {
+    Int(_) | Byte | Float(_) | Address | Char => true
+    _ => false
+  }
+  if !source_ok {
+    raise SemanticError(
+      meta_diagnostic(
+        meta, SE_TYPE_MISMATCH,
+        "类型“" + type_text(source_ty) + "”不支持显式转换",
+      ),
+    )
+  }
+  let target_ok = match target {
+    Int(_) | Byte | Float(_) | Address | Char => true
+    _ => false
+  }
+  if !target_ok {
+    raise SemanticError(
+      meta_diagnostic(
+        meta, SE_TYPE_MISMATCH,
+        "显式转换目标必须为定宽整数、数值、地址或字符，实际为“" +
+        type_text(target) + "”",
+      ),
+    )
+  }
+  if conversion.bit_pattern {
+    let allowed = match (source_ty, target) {
+      (Int(_), Int(_)) | (Int(_), Byte) | (Byte, Int(_)) | (Byte, Byte) |
+      (Address, Address) | (Address, Int(_)) | (Int(_), Address) => true
+      _ => false
+    }
+    if !allowed {
+      raise SemanticError(
+        meta_diagnostic(
+          meta, SE_TYPE_MISMATCH,
+          "位模式转换只能用于定宽整数与地址之间，实际为“" + type_text(source_ty) +
+          "”到“" + type_text(target) + "”",
+        ),
+      )
+    }
+  }
+  { ty: target, effects: source_info.effects }
+}

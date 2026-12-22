@@ -1,0 +1,142 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "sunlot/编译器/后端/x86_64"
+
+import {
+  "sunlot/编译器/中间表示",
+  "sunlot/编译器/后端",
+}
+
+// Values
+pub fn compile_module(@中间表示.Module, target? : String) -> @后端.CompiledCode
+
+pub fn cond_code(Cond) -> Int32
+
+pub fn new_assembler() -> Assembler
+
+pub fn reg_code(Reg) -> Int32
+
+// Errors
+
+// Types and methods
+pub(all) struct Assembler {
+  code : Array[Byte]
+  labels : Array[(String, Int32)]
+  label_fixups : Array[LabelFixup]
+  fixups : Array[@后端.Fixup]
+}
+pub fn Assembler::add_fixup(Self, Int32, @后端.FixupKind, @后端.FixupTarget, Int32) -> Unit
+pub fn Assembler::add_label_fixup(Self, Int32, String) -> Unit
+pub fn Assembler::add_reg_reg(Self, Reg, Reg) -> Unit
+pub fn Assembler::add_rsp_imm(Self, Int32) -> Unit
+pub fn Assembler::addsd(Self, Int32, Int32) -> Unit
+pub fn Assembler::and_reg_reg(Self, Reg, Reg) -> Unit
+pub fn Assembler::and_rsp_imm8(Self, Int32) -> Unit
+pub fn Assembler::call_reg(Self, Reg) -> Unit
+pub fn Assembler::call_rel32_placeholder(Self) -> Int32
+pub fn Assembler::cmp_rax_imm32(Self, Int32) -> Unit
+pub fn Assembler::cmp_reg_reg(Self, Reg, Reg) -> Unit
+pub fn Assembler::cqo(Self) -> Unit
+pub fn Assembler::cvtsd2ss(Self, Int32, Int32) -> Unit
+pub fn Assembler::cvtsi2sd(Self, Int32, Reg) -> Unit
+pub fn Assembler::cvtss2sd(Self, Int32, Int32) -> Unit
+pub fn Assembler::cvttsd2si(Self, Reg, Int32) -> Unit
+pub fn Assembler::define_label(Self, String) -> Unit
+pub fn Assembler::div_reg(Self, Reg) -> Unit
+pub fn Assembler::divsd(Self, Int32, Int32) -> Unit
+pub fn Assembler::emit_byte(Self, Int32) -> Unit
+pub fn Assembler::emit_bytes(Self, Array[Int32]) -> Unit
+pub fn Assembler::emit_u32(Self, Int32) -> Unit
+pub fn Assembler::emit_u64(Self, UInt64) -> Unit
+pub fn Assembler::idiv_reg(Self, Reg) -> Unit
+pub fn Assembler::imul_reg_reg(Self, Reg, Reg) -> Unit
+pub fn Assembler::jcc_rel32_placeholder(Self, Cond) -> Int32
+pub fn Assembler::jmp_reg(Self, Reg) -> Unit
+pub fn Assembler::jmp_rel32_placeholder(Self) -> Int32
+pub fn Assembler::lea_reg_rbp(Self, Reg, Int32) -> Unit
+pub fn Assembler::load_mem(Self, Reg, Reg, Int32, @中间表示.MemWidth, Bool) -> Unit
+pub fn Assembler::load_text_code_unit(Self) -> Unit
+pub fn Assembler::mov_eax_imm32(Self, Int32) -> Unit
+pub fn Assembler::mov_edi_eax(Self) -> Unit
+pub fn Assembler::mov_mem_rbp_reg(Self, Int32, Reg) -> Unit
+pub fn Assembler::mov_reg_imm32(Self, Reg, Int32) -> Unit
+pub fn Assembler::mov_reg_imm64(Self, Reg, UInt64) -> Unit
+pub fn Assembler::mov_reg_mem_rbp(Self, Reg, Int32) -> Unit
+pub fn Assembler::mov_reg_reg(Self, Reg, Reg) -> Unit
+pub fn Assembler::movq_reg_xmm(Self, Reg, Int32) -> Unit
+pub fn Assembler::movq_xmm_reg(Self, Int32, Reg) -> Unit
+pub fn Assembler::movsd_mem_rbp_xmm(Self, Int32, Int32) -> Unit
+pub fn Assembler::movsd_xmm_mem_rbp(Self, Int32, Int32) -> Unit
+pub fn Assembler::movsx_rax_al(Self) -> Unit
+pub fn Assembler::movsx_rax_ax(Self) -> Unit
+pub fn Assembler::movsxd_rax_eax(Self) -> Unit
+pub fn Assembler::movzx_rax_al(Self) -> Unit
+pub fn Assembler::movzx_rax_ax(Self) -> Unit
+pub fn Assembler::movzx_rax_eax(Self) -> Unit
+pub fn Assembler::movzx_rcx_al(Self) -> Unit
+pub fn Assembler::mulsd(Self, Int32, Int32) -> Unit
+pub fn Assembler::neg_reg(Self, Reg) -> Unit
+pub fn Assembler::nop(Self) -> Unit
+pub fn Assembler::not_reg(Self, Reg) -> Unit
+pub fn Assembler::or_reg_reg(Self, Reg, Reg) -> Unit
+pub fn Assembler::pop_reg(Self, Reg) -> Unit
+pub fn Assembler::pos(Self) -> Int32
+pub fn Assembler::push_reg(Self, Reg) -> Unit
+pub fn Assembler::rep_movsb(Self) -> Unit
+pub fn Assembler::rep_stosb(Self) -> Unit
+pub fn Assembler::resolve_labels(Self) -> Unit
+pub fn Assembler::ret(Self) -> Unit
+pub fn Assembler::setcc_al(Self, Cond) -> Unit
+pub fn Assembler::shift_reg_cl(Self, Int32, Reg) -> Unit
+pub fn Assembler::store_mem(Self, Reg, Int32, Reg, @中间表示.MemWidth) -> Unit
+pub fn Assembler::sub_reg_reg(Self, Reg, Reg) -> Unit
+pub fn Assembler::sub_rsp_imm(Self, Int32) -> Unit
+pub fn Assembler::subsd(Self, Int32, Int32) -> Unit
+pub fn Assembler::syscall(Self) -> Unit
+pub fn Assembler::test_reg_reg(Self, Reg, Reg) -> Unit
+pub fn Assembler::ucomisd(Self, Int32, Int32) -> Unit
+pub fn Assembler::ud2(Self) -> Unit
+pub fn Assembler::xor_reg_reg(Self, Reg, Reg) -> Unit
+
+pub(all) enum Cond {
+  COverflow
+  CNoOverflow
+  CLessUnsigned
+  CGreaterEqualUnsigned
+  CEqual
+  CNotEqual
+  CLessEqualUnsigned
+  CGreaterUnsigned
+  CNegative
+  CNonNegative
+  CParity
+  CNoParity
+  CLessSigned
+  CGreaterEqualSigned
+  CLessEqualSigned
+  CGreaterSigned
+}
+
+type LabelFixup
+
+pub(all) enum Reg {
+  RAX
+  RCX
+  RDX
+  RBX
+  RSP
+  RBP
+  RSI
+  RDI
+  R8
+  R9
+  R10
+  R11
+  R12
+  R13
+  R14
+  R15
+}
+
+// Type aliases
+
+// Traits

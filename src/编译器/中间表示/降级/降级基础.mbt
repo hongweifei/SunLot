@@ -1,0 +1,830 @@
+/// 语义层到自研中间表示的降级入口。
+///
+/// 输入为语义分析输出；优先使用类型化语法树与已检查声明集合中的完整函数体、
+/// 顶层语句、模块初始化语句和测试声明。输出为通过结构校验的中间表示模块，
+/// 失败时返回 SI1xxx 内部诊断列表。
+
+pub(all) struct TargetParams {
+  arch : String
+  pointer_width : Int
+  endian : String
+  stack_align : Int
+  debug_info : Bool
+}
+
+pub fn default_target_params() -> TargetParams {
+  { arch: "x86_64", pointer_width: 64, endian: "little", stack_align: 16, debug_info: false }
+}
+
+pub(all) struct LowerOptions {
+  collect_all_diagnostics : Bool
+}
+
+pub fn default_lower_options() -> LowerOptions {
+  { collect_all_diagnostics: true }
+}
+
+pub(all) struct TestSourcePosition {
+  file : String
+  line : Int
+  column : Int
+  end_line : Int
+  end_column : Int
+}
+
+pub(all) struct TestRunEntry {
+  order : Int
+  symbol : String
+  target : String
+  executable : String
+  arguments : Array[String]
+}
+
+pub(all) struct TestManifestEntry {
+  name : String
+  package_name : String
+  source : TestSourcePosition
+  matched : Bool
+  ignored : Bool
+  expect_fail : Bool
+  run_entry : TestRunEntry
+  exit_code : Int?
+}
+
+pub(all) struct TestManifestSummary {
+  total : Int
+  matched : Int
+  passed : Int
+  failed : Int
+  ignored : Int
+  filtered : Int
+  exit_code : Int
+}
+
+pub(all) struct TestManifest {
+  schema_version : String
+  target : String
+  package_name : String
+  filters : Array[String]
+  tests : Array[TestManifestEntry]
+  summary : TestManifestSummary
+}
+
+struct LowerVar {
+  name : String
+  slot : Int
+  ty : Ty
+  mutable : Bool
+}
+
+struct LowerSig {
+  name : String
+  index : Int
+  params : Array[Ty]
+  ret : Ty
+  fallible : Bool
+  errors : Array[Int]
+  is_external : Bool
+  external_index : Int
+  is_syscall : Bool
+}
+
+struct LowerLoop {
+  break_block : Int
+  continue_block : Int
+  cleanup_depth : Int
+}
+
+struct ErrorCapture {
+  error_slot : Int
+  error_block : Int
+}
+
+struct LowerCtx {
+  module : Module
+  struct_ids : Map[String, Int]
+  enum_ids : Map[String, Int]
+  aliases : Map[String, @ast.TypeExpr]
+  error_ids : Map[String, Int]
+  struct_fields : Map[String, Array[String]]
+  struct_field_types : Map[String, Array[Ty]]
+  enum_variants : Map[String, Array[String]]
+  enum_variant_tags : Map[String, Int]
+  enum_variant_owner : Map[String, Int]
+  enum_variant_fields : Map[String, Array[String]]
+  ctor_owner : Map[String, Int]
+  ctor_tag : Map[String, Int]
+  ctor_fields : Map[String, Array[String]]
+  funcs : Map[String, LowerSig]
+  globals : Map[String, Ty]
+  diagnostics : Array[@pub.Diagnostic]
+  source_file : String
+  package_aliases : Map[String, String]
+  package_member_aliases : Map[String, String]
+  checked_types : Map[String, Ty]
+  enum_payload_types : Map[String, Array[Ty]]
+  mut current_fallible : Bool
+  mut current_ret : Ty
+  mut current_errors : Array[Int]
+  error_captures : Array[ErrorCapture]
+  mut temp_id : Int
+}
+
+fn refine_decl_type(declared : Ty, actual : Ty) -> Ty {
+  match (declared, actual) {
+    (@ir.TArray(@ir.TRawPtr), @ir.TArray(elem)) => @ir.TArray(elem)
+    (@ir.TFixedArray(@ir.TRawPtr, _), @ir.TFixedArray(elem, len)) => @ir.TFixedArray(elem, len)
+    (@ir.TTable(@ir.TRawPtr, @ir.TRawPtr), @ir.TTable(key, value)) => @ir.TTable(key, value)
+    (@ir.TMap(@ir.TRawPtr, @ir.TRawPtr), @ir.TMap(key, value)) => @ir.TMap(key, value)
+    _ => declared
+  }
+}
+
+fn lower_diag(file : String, line : Int, column : Int, message : String) -> @pub.Diagnostic {
+  {
+    file,
+    pos: { line, column },
+    end_pos: { line, column },
+    code: "SI1002",
+    message: "中间表示降级：" + message,
+    source_line: "",
+    severity: @pub.Severity::Error,
+    stage: @pub.Stage::Internal,
+    notes: [],
+  }
+}
+
+fn LowerCtx::report(self : LowerCtx, meta : @ast.NodeMeta, message : String) -> Unit {
+  let file = if meta.file.length() > 0 { meta.file } else { self.source_file }
+  self.diagnostics.push(lower_diag(file, meta.span.start.line, meta.span.start.column, message))
+}
+
+fn LowerCtx::fresh(self : LowerCtx, prefix : String) -> String {
+  self.temp_id = self.temp_id + 1
+  prefix + self.temp_id.to_string()
+}
+
+fn lower_ty_equal(a : Ty, b : Ty) -> Bool {
+  ty_equal(a, b)
+}
+
+fn LowerCtx::resolve_type(self : LowerCtx, te : @ast.TypeExpr) -> Ty {
+  match te.kind {
+    @ast.TypeKind::Named(name, _, args) => {
+      if name == "空" || name == "单元" || name == "Unit" {
+        return @ir.TUnit
+      }
+      if name == "布尔" || name == "真伪" || name == "Bool" {
+        return @ir.TBool
+      }
+      if name == "字节" || name == "Byte" {
+        return @ir.TInt(@ir.I8, @ir.Unsigned)
+      }
+      if name == "字符" || name == "Char" {
+        return @ir.TChar
+      }
+      if name == "整数" || name == "整数32" || name == "Int" || name == "Int32" {
+        return ty_i32()
+      }
+      if name == "长整数" || name == "整数64" || name == "Int64" {
+        return ty_i64()
+      }
+      if name == "整数8" || name == "Int8" {
+        return @ir.TInt(@ir.I8, @ir.Signed)
+      }
+      if name == "整数16" || name == "Int16" {
+        return @ir.TInt(@ir.I16, @ir.Signed)
+      }
+      if name == "无符号整数8" || name == "UInt8" {
+        return @ir.TInt(@ir.I8, @ir.Unsigned)
+      }
+      if name == "无符号整数16" || name == "UInt16" {
+        return @ir.TInt(@ir.I16, @ir.Unsigned)
+      }
+      if name == "无符号整数32" || name == "UInt" || name == "UInt32" {
+        return ty_u32()
+      }
+      if name == "无符号整数64" || name == "UInt64" {
+        return ty_u64()
+      }
+      if name == "单精度浮点数" || name == "Float" {
+        return @ir.TFloat(@ir.F32)
+      }
+      if name == "双精度浮点数" || name == "数值" || name == "浮点数" || name == "Double" {
+        return ty_f64()
+      }
+      if name == "文本" || name == "字符串" || name == "String" {
+        return @ir.TText
+      }
+      if name == "字节串" || name == "Bytes" {
+        return @ir.TBytes
+      }
+      if name == "地址" || name == "原始指针" || name == "RawPtr" || name == "Address" {
+        return @ir.TRawPtr
+      }
+      if name == "表" || name == "Array" {
+        return @ir.TArray(@ir.TRawPtr)
+      }
+      if name == "定长表" || name == "FixedArray" {
+        return @ir.TFixedArray(@ir.TRawPtr, 0)
+      }
+      if name == "映射" || name == "Map" {
+        return @ir.TMap(@ir.TRawPtr, @ir.TRawPtr)
+      }
+      if name == "选项" || name == "Option" {
+        return @ir.TErrorResult(@ir.TRawPtr, [])
+      }
+      if name == "结果" || name == "Result" {
+        return @ir.TErrorResult(@ir.TRawPtr, [])
+      }
+      if name == "错误" || name == "Error" {
+        return @ir.TError(None)
+      }
+      if name == "引用" || name == "Ref" {
+        return @ir.TRef(0)
+      }
+      if name == "任意" || name == "Any" {
+        return @ir.TRawPtr
+      }
+      match @sem.resolve_builtin_scalar_type(name) {
+        Some(ty) => return self.semantic_ty_to_ir(ty)
+        None => ()
+      }
+      match @sem.resolve_builtin_generic(name) {
+        Some(@sem.BuiltinGeneric::ArrayKind) => return @ir.TArray(@ir.TRawPtr)
+        Some(@sem.BuiltinGeneric::FixedArrayKind) => return @ir.TFixedArray(@ir.TRawPtr, 0)
+        Some(@sem.BuiltinGeneric::ArrayViewKind) => return @ir.TArray(@ir.TRawPtr)
+        Some(@sem.BuiltinGeneric::ArrayViewMutKind) => return @ir.TArray(@ir.TRawPtr)
+        Some(@sem.BuiltinGeneric::MapKind) => return @ir.TMap(@ir.TRawPtr, @ir.TRawPtr)
+        Some(@sem.BuiltinGeneric::OptionKind) => return @ir.TErrorResult(@ir.TRawPtr, [])
+        Some(@sem.BuiltinGeneric::ResultKind) => return @ir.TErrorResult(@ir.TRawPtr, [])
+        Some(@sem.BuiltinGeneric::RefKind) => return @ir.TRef(0)
+        None => ()
+      }
+      if name == "ArrayViewMut" || name == "可变数组视图" || name == "可变表视图" {
+        return @ir.TArray(@ir.TRawPtr)
+      }
+      match self.aliases.get(name) {
+        Some(target) => return self.resolve_type(target)
+        None => ()
+      }
+      match self.struct_ids.get(name) {
+        Some(id) => return @ir.TStruct(id)
+        None => ()
+      }
+      match self.error_ids.get(name) {
+        Some(id) => return @ir.TError(Some(id))
+        None => ()
+      }
+      match self.enum_ids.get(name) {
+        Some(id) => return @ir.TEnum(id)
+        None => ()
+      }
+      self.report(te.meta, "无法解析类型“" + name + "”。")
+      @ir.TRawPtr
+    }
+    @ast.TypeKind::Tuple(items) => {
+      let tys : Array[Ty] = []
+      for item in items {
+        tys.push(self.resolve_type(item))
+      }
+      @ir.TTuple(tys)
+    }
+    @ast.TypeKind::Function(params, ret) => {
+      let ps : Array[Ty] = []
+      for p in params {
+        ps.push(self.resolve_type(p))
+      }
+      let r = match ret {
+        Some(t) => self.resolve_type(t)
+        None => @ir.TUnit
+      }
+      @ir.TFunc(ps, r, [])
+    }
+    @ast.TypeKind::Array(elem) => @ir.TArray(self.resolve_type(elem))
+    @ast.TypeKind::FixedArray(elem) => @ir.TFixedArray(self.resolve_type(elem), 0)
+    @ast.TypeKind::Map(key, value) => @ir.TMap(self.resolve_type(key), self.resolve_type(value))
+    @ast.TypeKind::Option(elem) => @ir.TErrorResult(self.resolve_type(elem), [])
+    @ast.TypeKind::Result(ok, err) => @ir.TErrorResult(self.resolve_type(ok), [])
+    @ast.TypeKind::Ref(elem) => @ir.TRef(0)
+    @ast.TypeKind::Unit => @ir.TUnit
+    @ast.TypeKind::Infer | @ast.TypeKind::SelfType => @ir.TRawPtr
+  }
+}
+
+fn LowerCtx::is_error_type_name(self : LowerCtx, name : String) -> Bool {
+  match self.error_ids.get(name) {
+    Some(_) => true
+    None => false
+  }
+}
+
+fn checked_meta_key(meta : @ast.NodeMeta) -> String {
+  meta.file + ":" + meta.span.start.line.to_string() + ":" +
+  meta.span.start.column.to_string() + ":" + meta.span.end.line.to_string() + ":" +
+  meta.span.end.column.to_string()
+}
+
+fn LowerCtx::checked_type_of(self : LowerCtx, meta : @ast.NodeMeta) -> Ty? {
+  self.checked_types.get(checked_meta_key(meta))
+}
+
+fn LowerCtx::semantic_named_id(
+  self : LowerCtx,
+  id : @sem.NamedTypeId,
+) -> Int {
+  match self.struct_ids.get(id.name) {
+    Some(found) => return found
+    None => ()
+  }
+  match self.struct_ids.get(id.display_name) {
+    Some(found) => return found
+    None => ()
+  }
+  match self.enum_ids.get(id.name) {
+    Some(found) => return found
+    None => ()
+  }
+  match self.enum_ids.get(id.display_name) {
+    Some(found) => return found
+    None => ()
+  }
+  match self.error_ids.get(id.name) {
+    Some(found) => return found
+    None => ()
+  }
+  match self.error_ids.get(id.display_name) {
+    Some(found) => return found
+    None => ()
+  }
+  0
+}
+
+fn LowerCtx::semantic_ty_to_ir(self : LowerCtx, ty : @sem.Type) -> Ty {
+  match ty {
+    @sem.Type::Unit => @ir.TUnit
+    @sem.Type::Bool => @ir.TBool
+    @sem.Type::Int(int_ty) => {
+      let width = match int_ty.width {
+        @sem.IntWidth::Bits8 => @ir.I8
+        @sem.IntWidth::Bits16 => @ir.I16
+        @sem.IntWidth::Bits32 => @ir.I32
+        @sem.IntWidth::Bits64 => @ir.I64
+      }
+      let signedness = match int_ty.signedness {
+        @sem.IntSignedness::Signed => @ir.Signed
+        @sem.IntSignedness::Unsigned => @ir.Unsigned
+      }
+      @ir.TInt(width, signedness)
+    }
+    @sem.Type::Float(width) => match width {
+      @sem.FloatWidth::Single => @ir.TFloat(@ir.F32)
+      @sem.FloatWidth::Double => @ir.TFloat(@ir.F64)
+    }
+    @sem.Type::Char => @ir.TChar
+    @sem.Type::Text => @ir.TText
+    @sem.Type::Byte => @ir.TInt(@ir.I8, @ir.Unsigned)
+    @sem.Type::Bytes => @ir.TBytes
+    @sem.Type::Address => @ir.TRawPtr
+    @sem.Type::ErrorType => @ir.TError(None)
+    @sem.Type::NamedError(id) | @sem.Type::NamedErrorInst(id, _) =>
+      @ir.TError(Some(self.semantic_named_id(id)))
+    @sem.Type::Ref(_) => @ir.TRef(0)
+    @sem.Type::Array(elem) => @ir.TArray(self.semantic_ty_to_ir(elem))
+    @sem.Type::ArrayView(elem) => @ir.TArray(self.semantic_ty_to_ir(elem))
+    @sem.Type::ArrayViewMut(elem) => @ir.TArray(self.semantic_ty_to_ir(elem))
+    @sem.Type::BytesView => @ir.TBytes
+    @sem.Type::StringView => @ir.TText
+    @sem.Type::V128 => @ir.TRawPtr
+    @sem.Type::BigInt => @ir.TRawPtr
+    @sem.Type::FixedArray(elem) => @ir.TFixedArray(self.semantic_ty_to_ir(elem), 0)
+    @sem.Type::Map(key, value) =>
+      @ir.TMap(self.semantic_ty_to_ir(key), self.semantic_ty_to_ir(value))
+    @sem.Type::Option(elem) => @ir.TErrorResult(self.semantic_ty_to_ir(elem), [])
+    @sem.Type::Result(ok, _err) => @ir.TErrorResult(self.semantic_ty_to_ir(ok), [])
+    @sem.Type::Tuple(items) => {
+      let out : Array[Ty] = []
+      for item in items {
+        out.push(self.semantic_ty_to_ir(item))
+      }
+      @ir.TTuple(out)
+    }
+    @sem.Type::Func(func_ty) => {
+      let ps : Array[Ty] = []
+      for p in func_ty.params {
+        ps.push(self.semantic_ty_to_ir(p))
+      }
+      let errs : Array[Int] = []
+      for e in func_ty.errors {
+        match e {
+          @sem.Type::NamedError(id) | @sem.Type::NamedErrorInst(id, _) =>
+            errs.push(self.semantic_named_id(id))
+          @sem.Type::ErrorType => errs.push(0)
+          _ => ()
+        }
+      }
+      @ir.TFunc(ps, self.semantic_ty_to_ir(func_ty.ret), errs)
+    }
+    @sem.Type::Struct(id) | @sem.Type::StructInst(id, _) =>
+      @ir.TStruct(self.semantic_named_id(id))
+    @sem.Type::Enum(id) | @sem.Type::EnumInst(id, _) =>
+      @ir.TEnum(self.semantic_named_id(id))
+    @sem.Type::Refined(_, base) => self.semantic_ty_to_ir(base)
+    _ => @ir.TRawPtr
+  }
+}
+
+fn LowerCtx::populate_checked_types(
+  self : LowerCtx,
+  semantic_output : @sem.SemanticOutput,
+) -> Unit {
+  for node in semantic_output.checked_declarations.nodes {
+    let ty = self.semantic_ty_to_ir(node.ty)
+    self.checked_types[checked_meta_key(node.meta)] = ty
+  }
+}
+
+fn LowerCtx::decl_effect_info(
+  self : LowerCtx,
+  decl : @ast.FunctionDecl,
+) -> (Bool, Array[Int]) {
+  match decl.effect {
+    Some(@ast.EffectSpec::RaiseAny) | Some(@ast.EffectSpec::RaisePolymorphic) =>
+      (true, [])
+    Some(@ast.EffectSpec::RaiseTypes(types)) => {
+      let ids : Array[Int] = []
+      for te in types {
+        match te.kind {
+          @ast.TypeKind::Named(name, _, _) =>
+            match self.error_ids.get(name) {
+              Some(id) => ids.push(id)
+              None => ids.push(0)
+            }
+          _ => ids.push(0)
+        }
+      }
+      (true, ids)
+    }
+    _ => (false, [])
+  }
+}
+
+fn LowerCtx::resolve_decl_type(self : LowerCtx, decl : @ast.FunctionDecl) -> (Ty, Array[Ty]) {
+  let params : Array[Ty] = []
+  for p in decl.params {
+    let ty = match p.type_expr {
+      Some(te) => self.resolve_type(te)
+      None => @ir.TRawPtr
+    }
+    params.push(ty)
+  }
+  let ret = match decl.return_type {
+    Some(te) => self.resolve_type(te)
+    None => @ir.TUnit
+  }
+  (ret, params)
+}
+
+fn lower_default_value(ctx : LowerCtx, b : FuncBuilder, ty : Ty, meta : @ast.NodeMeta) -> Int {
+  match ty {
+    @ir.TUnit => -1
+    @ir.TBool => {
+      let v = b.new_value(@ir.TBool)
+      b.emit(instr_const_bool(v, false))
+      v
+    }
+    @ir.TInt(_, _) => {
+      let v = b.new_value(ty)
+      b.emit(instr_const_int(v, 0L))
+      v
+    }
+    @ir.TFloat(_) => {
+      let v = b.new_value(ty)
+      b.emit(instr_const_float(v, 0.0))
+      v
+    }
+    @ir.TChar => {
+      let v = b.new_value(@ir.TChar)
+      b.emit(instr_const_char(v, 0))
+      v
+    }
+    @ir.TRawPtr => {
+      let i = b.new_value(ty_i64())
+      b.emit(instr_const_int(i, 0L))
+      let p = b.new_value(@ir.TRawPtr)
+      b.emit(instr_convert(@ir.IntToPtr, p, i, true))
+      p
+    }
+    _ => {
+      if is_managed(ty) {
+        let i = b.new_value(ty_i64())
+        b.emit(instr_const_int(i, 0L))
+        let p = b.new_value(@ir.TRawPtr)
+        b.emit(instr_convert(@ir.IntToPtr, p, i, true))
+        let r = b.new_value(ty)
+        b.emit(instr_convert(@ir.PtrToRef, r, p, true))
+        r
+      } else {
+        ctx.report(meta, "无法为零值类型“" + ty_name(ty) + "”生成默认值。")
+        let v = b.new_value(ty)
+        b.emit(instr_const_int(v, 0L))
+        v
+      }
+    }
+  }
+}
+
+fn lower_coerce(
+  ctx : LowerCtx,
+  b : FuncBuilder,
+  value : Int,
+  from_ty : Ty,
+  to_ty : Ty,
+  meta : @ast.NodeMeta,
+) -> Int {
+  if lower_ty_equal(from_ty, to_ty) {
+    return value
+  }
+  match (from_ty, to_ty) {
+    (@ir.TInt(fw, fs), @ir.TInt(tw, ts)) => {
+      let op = if int_width_bits(tw) < int_width_bits(fw) {
+        @ir.IntTrunc
+      } else if int_width_bits(tw) > int_width_bits(fw) {
+        if is_signed(fs) {
+          @ir.IntExtend
+        } else {
+          @ir.IntZext
+        }
+      } else {
+        @ir.IntCast
+      }
+      let v = b.new_value(to_ty)
+      b.emit(instr_convert(op, v, value, is_signed(ts)))
+      v
+    }
+    (@ir.TChar, @ir.TInt(_, _)) => {
+      let v = b.new_value(to_ty)
+      b.emit(instr_convert(@ir.IntCast, v, value, true))
+      v
+    }
+    (@ir.TInt(_, _), @ir.TFloat(_)) => {
+      let v = b.new_value(to_ty)
+      b.emit(instr_convert(@ir.IntToFloat, v, value, true))
+      v
+    }
+    (@ir.TFloat(_), @ir.TInt(_, _)) => {
+      let v = b.new_value(to_ty)
+      b.emit(instr_convert(@ir.FloatToInt, v, value, true))
+      v
+    }
+    (@ir.TFloat(_), @ir.TFloat(_)) => {
+      let v = b.new_value(to_ty)
+      b.emit(instr_convert(@ir.FloatCast, v, value, true))
+      v
+    }
+    (@ir.TRawPtr, @ir.TInt(_, _)) => {
+      let v = b.new_value(to_ty)
+      b.emit(instr_convert(@ir.PtrToInt, v, value, true))
+      v
+    }
+    (@ir.TInt(_, _), @ir.TRawPtr) => {
+      let v = b.new_value(@ir.TRawPtr)
+      b.emit(instr_convert(@ir.IntToPtr, v, value, true))
+      v
+    }
+    (_, @ir.TRawPtr) => {
+      if is_managed(from_ty) {
+        let v = b.new_value(@ir.TRawPtr)
+        b.emit(instr_convert(@ir.RefToPtr, v, value, true))
+        v
+      } else {
+        ctx.report(meta, "无法把“" + ty_name(from_ty) + "”转换为原始指针。")
+        value
+      }
+    }
+    (@ir.TRawPtr, _) => {
+      if is_managed(to_ty) {
+        let v = b.new_value(to_ty)
+        b.emit(instr_convert(@ir.PtrToRef, v, value, true))
+        v
+      } else {
+        ctx.report(meta, "无法把原始指针转换为“" + ty_name(to_ty) + "”。")
+        value
+      }
+    }
+    _ => {
+      ctx.report(meta, "无法把“" + ty_name(from_ty) + "”转换为“" + ty_name(to_ty) + "”。")
+      value
+    }
+  }
+}
+
+fn LowerCtx::find_sig(self : LowerCtx, name : String) -> LowerSig? {
+  self.funcs.get(name)
+}
+
+fn LowerCtx::call_named(
+  self : LowerCtx,
+  b : FuncBuilder,
+  name : String,
+  args : Array[Int],
+  arg_tys : Array[Ty],
+  meta : @ast.NodeMeta,
+  expected : Ty?,
+) -> (Int, Ty) {
+  let sig = match self.find_sig(name) {
+    Some(s) => s
+    None => {
+      self.report(meta, "未定义的函数“" + name + "”。")
+      let ty = match expected {
+        Some(t) => t
+        None => @ir.TRawPtr
+      }
+      return (lower_default_value(self, b, ty, meta), ty)
+    }
+  }
+  if args.length() != sig.params.length() {
+    self.report(
+      meta,
+      "函数“" + name + "”需要 " + sig.params.length().to_string() + " 个实参，实际为 " +
+      args.length().to_string() + "。",
+    )
+  }
+  let values : Array[Int] = []
+  for i in 0..<args.length() {
+    if i < sig.params.length() {
+      values.push(lower_coerce(self, b, args[i], arg_tys[i], sig.params[i], meta))
+    } else {
+      values.push(args[i])
+    }
+  }
+  if sig.is_external {
+    if sig.is_syscall && values.length() > 0 {
+      let rest : Array[Int] = []
+      for i in 1..<values.length() {
+        rest.push(values[i])
+      }
+      let result = if ty_equal(sig.ret, @ir.TUnit) {
+        -1
+      } else {
+        b.new_value(sig.ret)
+      }
+      b.emit(instr_syscall(values[0], rest, result))
+      (result, sig.ret)
+    } else {
+      let result = if ty_equal(sig.ret, @ir.TUnit) {
+        -1
+      } else {
+        b.new_value(sig.ret)
+      }
+      b.emit(instr_call_external(sig.external_index, values, result))
+      (result, sig.ret)
+    }
+  } else if sig.fallible {
+    let result_ty = @ir.TErrorResult(sig.ret, sig.errors)
+    let result = b.new_value(result_ty)
+    b.emit(instr_call_fallible(sig.index, values, result))
+    (result, result_ty)
+  } else {
+    let result = if ty_equal(sig.ret, @ir.TUnit) {
+      -1
+    } else {
+      b.new_value(sig.ret)
+    }
+    b.emit(instr_call(sig.index, values, result))
+    (result, sig.ret)
+  }
+}
+
+fn LowerCtx::runtime_call(
+  self : LowerCtx,
+  b : FuncBuilder,
+  name : String,
+  args : Array[Int],
+  ret_ty : Ty,
+  meta : @ast.NodeMeta,
+) -> Int {
+  let sig = match self.find_sig(name) {
+    Some(s) => s
+    None => {
+      self.report(meta, "缺少运行库函数“" + name + "”。")
+      return lower_default_value(self, b, ret_ty, meta)
+    }
+  }
+  let values : Array[Int] = []
+  for i in 0..<args.length() {
+    if i < sig.params.length() {
+      values.push(lower_coerce(self, b, args[i], b.value_ty(args[i]), sig.params[i], meta))
+    } else {
+      values.push(args[i])
+    }
+  }
+  let result = if ty_equal(ret_ty, @ir.TUnit) { -1 } else { b.new_value(ret_ty) }
+  b.emit(instr_call(sig.index, values, result))
+  result
+}
+
+fn LowerCtx::to_text(
+  self : LowerCtx,
+  b : FuncBuilder,
+  value : Int,
+  ty : Ty,
+  meta : @ast.NodeMeta,
+) -> Int {
+  match ty {
+    @ir.TText => value
+    @ir.TInt(@ir.I32, @ir.Signed) => self.runtime_call(b, "运行库_整数转文本", [value], @ir.TText, meta)
+    @ir.TInt(@ir.I64, @ir.Signed) => self.runtime_call(b, "运行库_长整数转文本", [value], @ir.TText, meta)
+    @ir.TInt(_, _) => {
+      let i64 = lower_coerce(self, b, value, ty, ty_i64(), meta)
+      self.runtime_call(b, "运行库_长整数转文本", [i64], @ir.TText, meta)
+    }
+    @ir.TBool => self.runtime_call(b, "运行库_布尔转文本", [value], @ir.TText, meta)
+    @ir.TChar => {
+      let i32 = lower_coerce(self, b, value, @ir.TChar, ty_i32(), meta)
+      self.runtime_call(b, "运行库_整数转文本", [i32], @ir.TText, meta)
+    }
+    @ir.TFloat(@ir.F64) => self.runtime_call(b, "运行库_浮点转文本", [value], @ir.TText, meta)
+    @ir.TFloat(@ir.F32) => {
+      let f64 = lower_coerce(self, b, value, @ir.TFloat(@ir.F32), ty_f64(), meta)
+      self.runtime_call(b, "运行库_浮点转文本", [f64], @ir.TText, meta)
+    }
+    @ir.TError(_) => self.runtime_call(b, "运行库_错误转文本", [value], @ir.TText, meta)
+    @ir.TRawPtr => {
+      let i64 = lower_coerce(self, b, value, @ir.TRawPtr, ty_i64(), meta)
+      self.runtime_call(b, "运行库_长整数转文本", [i64], @ir.TText, meta)
+    }
+    _ => {
+      self.report(meta, "输出暂不支持类型“" + ty_name(ty) + "”。")
+      let idx = self.module.add_constant(@ir.CText(""))
+      let empty = b.new_value(@ir.TText)
+      b.emit(instr_const_text(empty, idx))
+      empty
+    }
+  }
+}
+
+fn LowerCtx::field_index(self : LowerCtx, type_name : String, field : String) -> Int {
+  match self.struct_fields.get(type_name) {
+    Some(fields) => {
+      for i in 0..<fields.length() {
+        if fields[i] == field {
+          return i
+        }
+      }
+      -1
+    }
+    None => -1
+  }
+}
+
+fn LowerCtx::struct_field_ty(self : LowerCtx, id : Int, index : Int) -> Ty {
+  for name in self.struct_ids.keys() {
+    if self.struct_ids.get(name) is Some(found) && found == id {
+      match self.struct_field_types.get(name) {
+        Some(tys) => if index >= 0 && index < tys.length() { return tys[index] }
+        None => ()
+      }
+    }
+  }
+  @ir.TRawPtr
+}
+
+fn LowerCtx::struct_name_of(self : LowerCtx, id : Int) -> String {
+  for name in self.struct_ids.keys() {
+    if self.struct_ids.get(name) is Some(found) && found == id {
+      return name
+    }
+  }
+  ""
+}
+
+fn LowerCtx::enum_name_of(self : LowerCtx, id : Int) -> String {
+  for name in self.enum_ids.keys() {
+    if self.enum_ids.get(name) is Some(found) && found == id {
+      return name
+    }
+  }
+  ""
+}
+
+fn LowerCtx::enum_case_fields(self : LowerCtx, ctor : String) -> Array[String] {
+  match self.ctor_fields.get(ctor) {
+    Some(fields) => fields
+    None => []
+  }
+}
+
+fn LowerCtx::enum_case_owner(self : LowerCtx, ctor : String) -> Int {
+  match self.ctor_owner.get(ctor) {
+    Some(id) => id
+    None => -1
+  }
+}
+
+fn LowerCtx::enum_case_tag(self : LowerCtx, ctor : String) -> Int {
+  match self.ctor_tag.get(ctor) {
+    Some(tag) => tag
+    None => -1
+  }
+}

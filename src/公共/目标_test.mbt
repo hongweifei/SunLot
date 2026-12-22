@@ -1,0 +1,41 @@
+///|
+test "目标列表覆盖全部规定目标且可往返解析" {
+  let targets = all_targets()
+  assert_eq(targets.length(), 9)
+  let names = target_names()
+  assert_eq(names.length(), 9)
+  for index, target in targets {
+    let text = target_text(target)
+    assert_eq(text, names[index])
+    assert_eq(parse_target(text), Some(target))
+  }
+  assert_eq(parse_target("bare-metal"), None)
+  assert_eq(parse_target("linux"), None)
+  assert_eq(parse_target("wasm"), None)
+  assert_eq(parse_target("windows-x86_64-extra"), None)
+  assert_eq(parse_target(""), None)
+}
+
+///|
+test "目标属性与文档映射一致" {
+  assert_eq(target_architecture(Target::LinuxX86_64), "x86_64")
+  assert_eq(target_architecture(Target::LinuxAarch64), "aarch64")
+  assert_eq(target_architecture(Target::BareMetalX86_64), "x86_64")
+  assert_eq(target_architecture(Target::BareMetalAarch64), "aarch64")
+  assert_eq(target_architecture(Target::MacosArm64), "aarch64")
+  assert_eq(target_operating_system(Target::WindowsAarch64), "windows")
+  assert_eq(target_operating_system(Target::MacosX86_64), "macos")
+  assert_eq(target_operating_system(Target::BareMetalAarch64), "bare-metal")
+  assert_eq(target_format(Target::LinuxX86_64), "ELF64")
+  assert_eq(target_format(Target::WindowsAarch64), "PE32+")
+  assert_eq(target_format(Target::MacosArm64), "Mach-O 64")
+  assert_eq(target_format(Target::BareMetalX86_64), "裸机映像")
+  assert_eq(target_format(Target::BareMetalAarch64), "裸机映像")
+  assert_eq(target_format(Target::Wasm32), "Wasm 模块")
+  assert_eq(target_pointer_bits(Target::Wasm32), 32)
+  assert_eq(target_pointer_bits(Target::LinuxX86_64), 64)
+  assert_eq(target_pointer_bits(Target::BareMetalAarch64), 64)
+  assert_eq(target_is_native(Target::Wasm32), false)
+  assert_eq(target_is_native(Target::BareMetalX86_64), true)
+  assert_eq(target_is_native(Target::BareMetalAarch64), true)
+}

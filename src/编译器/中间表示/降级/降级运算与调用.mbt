@@ -1,0 +1,479 @@
+fn LowerCtx::bool_const(self : LowerCtx, b : FuncBuilder, value : Bool) -> Int {
+  let r = b.new_value(@ir.TBool)
+  b.emit(instr_const_bool(r, value))
+  r
+}
+
+fn LowerCtx::int_const(self : LowerCtx, b : FuncBuilder, ty : Ty, value : Int64) -> Int {
+  let r = b.new_value(ty)
+  b.emit(instr_const_int(r, value))
+  r
+}
+
+
+fn LowerCtx::lower_binary(
+  self : LowerCtx,
+  b : FuncBuilder,
+  env : Array[LowerVar],
+  bin : @ast.BinaryExpr,
+  meta : @ast.NodeMeta,
+  expected : Ty?,
+) -> (Int, Ty) {
+  if bin.op == @ast.BinaryOp::And || bin.op == @ast.BinaryOp::Or {
+    let (l, lt) = self.lower_expr(b, env, bin.left, Some(@ir.TBool))
+    let (r, rt) = self.lower_expr(b, env, bin.right, Some(@ir.TBool))
+    let lv = lower_coerce(self, b, l, lt, @ir.TBool, meta)
+    let rv = lower_coerce(self, b, r, rt, @ir.TBool, meta)
+    let out = b.new_value(@ir.TBool)
+    b.emit(instr_bin(if bin.op == @ast.BinaryOp::And { @ir.BoolAnd } else { @ir.BoolOr }, out, lv, rv))
+    return (out, @ir.TBool)
+  }
+  let is_compare = match bin.op {
+    @ast.BinaryOp::Eq | @ast.BinaryOp::Ne | @ast.BinaryOp::Lt | @ast.BinaryOp::Le
+    | @ast.BinaryOp::Gt | @ast.BinaryOp::Ge => true
+    _ => false
+  }
+  let inferred_left = self.infer_expr_type(env, bin.left)
+  let inferred_right = self.infer_expr_type(env, bin.right)
+  let left_is_ptr = match inferred_left {
+    Some(ty) => ty_equal(ty, @ir.TRawPtr)
+    None => false
+  }
+  let right_is_ptr = match inferred_right {
+    Some(ty) => ty_equal(ty, @ir.TRawPtr)
+    None => false
+  }
+  if !is_compare && (left_is_ptr || right_is_ptr) {
+    match bin.op {
+      @ast.BinaryOp::Add => if left_is_ptr && !right_is_ptr {
+        let (l, lt) = self.lower_expr(b, env, bin.left, Some(@ir.TRawPtr))
+        let (r, rt) = self.lower_expr(b, env, bin.right, Some(ty_i64()))
+        let lv = lower_coerce(self, b, l, lt, @ir.TRawPtr, meta)
+        let rv = lower_coerce(self, b, r, rt, ty_i64(), meta)
+        let li = lower_coerce(self, b, lv, @ir.TRawPtr, ty_i64(), meta)
+        let sum = b.new_value(ty_i64())
+        b.emit(instr_bin(@ir.IntAdd, sum, li, rv))
+        let out = lower_coerce(self, b, sum, ty_i64(), @ir.TRawPtr, meta)
+        return (out, @ir.TRawPtr)
+      } else if right_is_ptr && !left_is_ptr {
+        let (l, lt) = self.lower_expr(b, env, bin.left, Some(ty_i64()))
+        let (r, rt) = self.lower_expr(b, env, bin.right, Some(@ir.TRawPtr))
+        let lv = lower_coerce(self, b, l, lt, ty_i64(), meta)
+        let rv = lower_coerce(self, b, r, rt, @ir.TRawPtr, meta)
+        let ri = lower_coerce(self, b, rv, @ir.TRawPtr, ty_i64(), meta)
+        let sum = b.new_value(ty_i64())
+        b.emit(instr_bin(@ir.IntAdd, sum, lv, ri))
+        let out = lower_coerce(self, b, sum, ty_i64(), @ir.TRawPtr, meta)
+        return (out, @ir.TRawPtr)
+      }
+      @ast.BinaryOp::Sub => if left_is_ptr && right_is_ptr {
+        let (l, lt) = self.lower_expr(b, env, bin.left, Some(@ir.TRawPtr))
+        let (r, rt) = self.lower_expr(b, env, bin.right, Some(@ir.TRawPtr))
+        let lv = lower_coerce(self, b, l, lt, @ir.TRawPtr, meta)
+        let rv = lower_coerce(self, b, r, rt, @ir.TRawPtr, meta)
+        let li = lower_coerce(self, b, lv, @ir.TRawPtr, ty_i64(), meta)
+        let ri = lower_coerce(self, b, rv, @ir.TRawPtr, ty_i64(), meta)
+        let out = b.new_value(ty_i64())
+        b.emit(instr_bin(@ir.IntSub, out, li, ri))
+        return (out, ty_i64())
+      } else if left_is_ptr && !right_is_ptr {
+        let (l, lt) = self.lower_expr(b, env, bin.left, Some(@ir.TRawPtr))
+        let (r, rt) = self.lower_expr(b, env, bin.right, Some(ty_i64()))
+        let lv = lower_coerce(self, b, l, lt, @ir.TRawPtr, meta)
+        let rv = lower_coerce(self, b, r, rt, ty_i64(), meta)
+        let li = lower_coerce(self, b, lv, @ir.TRawPtr, ty_i64(), meta)
+        let diff = b.new_value(ty_i64())
+        b.emit(instr_bin(@ir.IntSub, diff, li, rv))
+        let out = lower_coerce(self, b, diff, ty_i64(), @ir.TRawPtr, meta)
+        return (out, @ir.TRawPtr)
+      }
+      _ => ()
+    }
+  }
+  let mut operand_ty = match inferred_left {
+    Some(ty) => ty
+    None => match inferred_right {
+      Some(ty) => ty
+      None => match expected {
+        Some(@ir.TFloat(_) as ty) => ty
+        Some(@ir.TInt(_, _) as ty) => ty
+        _ => ty_i32()
+      }
+    }
+  }
+  if bin.op == @ast.BinaryOp::Add {
+    match (inferred_left, inferred_right) {
+      (Some(@ir.TText), _) | (_, Some(@ir.TText)) => operand_ty = @ir.TText
+      _ => ()
+    }
+  }
+  let (l, lt) = self.lower_expr(b, env, bin.left, Some(operand_ty))
+  let (r, rt) = self.lower_expr(b, env, bin.right, Some(operand_ty))
+  let lv = lower_coerce(self, b, l, lt, operand_ty, meta)
+  let rv = lower_coerce(self, b, r, rt, operand_ty, meta)
+  if ty_equal(operand_ty, @ir.TText) {
+    match bin.op {
+      @ast.BinaryOp::Add => {
+        let out = self.runtime_call(b, "运行库_文本连接", [lv, rv], @ir.TText, meta)
+        return (out, @ir.TText)
+      }
+      @ast.BinaryOp::Eq | @ast.BinaryOp::Ne => {
+        let eq = self.runtime_call(b, "运行库_文本相等", [lv, rv], @ir.TBool, meta)
+        if bin.op == @ast.BinaryOp::Ne {
+          let out = b.new_value(@ir.TBool)
+          b.emit(instr_unary(@ir.BoolNot, out, eq))
+          return (out, @ir.TBool)
+        }
+        return (eq, @ir.TBool)
+      }
+      @ast.BinaryOp::Lt | @ast.BinaryOp::Le | @ast.BinaryOp::Gt | @ast.BinaryOp::Ge => {
+        let cmp = self.runtime_call(b, "运行库_文本比较", [lv, rv], ty_i32(), meta)
+        let zero = self.int_const(b, ty_i32(), 0L)
+        let out = b.new_value(@ir.TBool)
+        b.emit(instr_int_cmp(lower_pred_of(bin.op), out, cmp, zero))
+        return (out, @ir.TBool)
+      }
+      _ => {
+        self.report(meta, "文本不支持该二元运算。")
+        return (self.bool_const(b, false), @ir.TBool)
+      }
+    }
+  }
+  if is_compare {
+    let out = b.new_value(@ir.TBool)
+    if ty_equal(operand_ty, @ir.TBool) {
+      match bin.op {
+        @ast.BinaryOp::Eq | @ast.BinaryOp::Ne => {
+          let both_true = b.new_value(@ir.TBool)
+          b.emit(instr_bin(@ir.BoolAnd, both_true, lv, rv))
+          let nl = b.new_value(@ir.TBool)
+          b.emit(instr_unary(@ir.BoolNot, nl, lv))
+          let nr = b.new_value(@ir.TBool)
+          b.emit(instr_unary(@ir.BoolNot, nr, rv))
+          let both_false = b.new_value(@ir.TBool)
+          b.emit(instr_bin(@ir.BoolAnd, both_false, nl, nr))
+          b.emit(instr_bin(@ir.BoolOr, out, both_true, both_false))
+          if bin.op == @ast.BinaryOp::Ne {
+            let inv = b.new_value(@ir.TBool)
+            b.emit(instr_unary(@ir.BoolNot, inv, out))
+            return (inv, @ir.TBool)
+          }
+          return (out, @ir.TBool)
+        }
+        _ => {
+          self.report(meta, "布尔值仅支持等于与不等于比较。")
+          return (self.bool_const(b, false), @ir.TBool)
+        }
+      }
+    }
+    if ty_equal(operand_ty, @ir.TRawPtr) {
+      let li = lower_coerce(self, b, lv, @ir.TRawPtr, ty_i64(), meta)
+      let ri = lower_coerce(self, b, rv, @ir.TRawPtr, ty_i64(), meta)
+      b.emit(instr_int_cmp(lower_pred_of(bin.op), out, li, ri))
+      return (out, @ir.TBool)
+    }
+    match operand_ty {
+      @ir.TFloat(_) => b.emit(instr_float_cmp(lower_pred_of(bin.op), out, lv, rv))
+      @ir.TInt(_, _) => b.emit(instr_int_cmp(lower_pred_of(bin.op), out, lv, rv))
+      @ir.TChar => b.emit(instr_int_cmp(lower_pred_of(bin.op), out, lv, rv))
+      @ir.TBytes => {
+        match bin.op {
+          @ast.BinaryOp::Eq | @ast.BinaryOp::Ne => {
+            let eq = self.runtime_call(b, "运行库_字节串相等", [lv, rv], @ir.TBool, meta)
+            if bin.op == @ast.BinaryOp::Ne {
+              let inv = b.new_value(@ir.TBool)
+              b.emit(instr_unary(@ir.BoolNot, inv, eq))
+              return (inv, @ir.TBool)
+            }
+            return (eq, @ir.TBool)
+          }
+          @ast.BinaryOp::Lt | @ast.BinaryOp::Le | @ast.BinaryOp::Gt | @ast.BinaryOp::Ge => {
+            let cmp = self.runtime_call(b, "运行库_字节串比较", [lv, rv], ty_i32(), meta)
+            let zero = self.int_const(b, ty_i32(), 0L)
+            b.emit(instr_int_cmp(lower_pred_of(bin.op), out, cmp, zero))
+            return (out, @ir.TBool)
+          }
+          _ => {
+            self.report(meta, "字节串不支持该比较运算。")
+            b.emit(instr_const_bool(out, false))
+          }
+        }
+      }
+      @ir.TError(_) | @ir.TStruct(_) | @ir.TEnum(_) | @ir.TArray(_) | @ir.TFixedArray(_, _) | @ir.TTable(_, _)
+      | @ir.TMap(_, _) | @ir.TTuple(_) | @ir.TFunc(_, _, _) | @ir.TErrorResult(_, _) | @ir.TRef(_) => {
+        match bin.op {
+          @ast.BinaryOp::Eq | @ast.BinaryOp::Ne => {
+            let lp = lower_coerce(self, b, lv, operand_ty, @ir.TRawPtr, meta)
+            let rp = lower_coerce(self, b, rv, operand_ty, @ir.TRawPtr, meta)
+            let li = lower_coerce(self, b, lp, @ir.TRawPtr, ty_i64(), meta)
+            let ri = lower_coerce(self, b, rp, @ir.TRawPtr, ty_i64(), meta)
+            b.emit(instr_int_cmp(lower_pred_of(bin.op), out, li, ri))
+          }
+          _ => {
+            self.report(meta, "引用类型仅支持等于与不等于比较。")
+            b.emit(instr_const_bool(out, false))
+          }
+        }
+      }
+      _ => {
+        self.report(meta, "不支持该类型比较。")
+        b.emit(instr_const_bool(out, false))
+      }
+    }
+    return (out, @ir.TBool)
+  }
+  match operand_ty {
+    @ir.TFloat(_) => {
+      let op = match bin.op {
+        @ast.BinaryOp::Add => @ir.FloatAdd
+        @ast.BinaryOp::Sub => @ir.FloatSub
+        @ast.BinaryOp::Mul => @ir.FloatMul
+        @ast.BinaryOp::Div => @ir.FloatDiv
+        _ => {
+          self.report(meta, "浮点不支持该运算。")
+          @ir.FloatAdd
+        }
+      }
+      let out = b.new_value(operand_ty)
+      b.emit(instr_bin(op, out, lv, rv))
+      (out, operand_ty)
+    }
+    @ir.TInt(_, _) => {
+      let op = match lower_binary_op_to_ir(bin.op) {
+        Some(o) => o
+        None => {
+          self.report(meta, "不支持该整数运算。")
+          @ir.IntAdd
+        }
+      }
+      let out = b.new_value(operand_ty)
+      b.emit(instr_bin(op, out, lv, rv))
+      (out, operand_ty)
+    }
+    _ => {
+      self.report(meta, "二元运算需要整数、浮点或文本类型。")
+      (lower_default_value(self, b, @ir.TRawPtr, meta), @ir.TRawPtr)
+    }
+  }
+}
+
+fn LowerCtx::lower_unary(
+  self : LowerCtx,
+  b : FuncBuilder,
+  env : Array[LowerVar],
+  un : @ast.UnaryExpr,
+  meta : @ast.NodeMeta,
+  expected : Ty?,
+) -> (Int, Ty) {
+  let (v, ty) = self.lower_expr(b, env, un.operand, expected)
+  match un.op {
+    @ast.UnaryOp::Pos => (v, ty)
+    @ast.UnaryOp::Not => {
+      let bv = lower_coerce(self, b, v, ty, @ir.TBool, meta)
+      let out = b.new_value(@ir.TBool)
+      b.emit(instr_unary(@ir.BoolNot, out, bv))
+      (out, @ir.TBool)
+    }
+    @ast.UnaryOp::Neg => match ty {
+      @ir.TInt(_, _) => {
+        let out = b.new_value(ty)
+        b.emit(instr_unary(@ir.IntNeg, out, v))
+        (out, ty)
+      }
+      @ir.TFloat(_) => {
+        let out = b.new_value(ty)
+        b.emit(instr_unary(@ir.FloatNeg, out, v))
+        (out, ty)
+      }
+      _ => {
+        self.report(meta, "取负需要整数或浮点类型。")
+        (v, ty)
+      }
+    }
+    @ast.UnaryOp::BitNot => match ty {
+      @ir.TInt(_, _) => {
+        let minus_one = self.int_const(b, ty, -1L)
+        let out = b.new_value(ty)
+        b.emit(instr_bin(@ir.IntXor, out, v, minus_one))
+        (out, ty)
+      }
+      _ => {
+        self.report(meta, "按位取反需要整数类型。")
+        (v, ty)
+      }
+    }
+  }
+}
+
+fn LowerCtx::resolve_package_target(self : LowerCtx, alias : String) -> String? {
+  match self.package_aliases.get(alias) {
+    Some(target) => Some(target)
+    None => if alias == "env" { Some("moonbitlang/core/env") } else { None }
+  }
+}
+
+fn LowerCtx::resolve_package_member(
+  self : LowerCtx,
+  alias : String,
+  member : String,
+) -> String {
+  match self.package_member_aliases.get(alias + "::" + member) {
+    Some(actual) => actual
+    None => member
+  }
+}
+
+/// 把 moonbitlang/core 包限定成员映射到内建原语对应的运行库函数。
+fn core_package_runtime_function(pkg_path : String, member : String) -> String? {
+  match pkg_path {
+    "moonbitlang/core/env" =>
+      if member == "exit" || member == "退出" {
+        Some("退出")
+      } else {
+        None
+      }
+    "moonbitlang/core/string" => match member {
+      "length" => Some("运行库_文本长度")
+      "get" | "at" | "unsafe_get" => Some("运行库_文本取码元")
+      "add" | "concat" => Some("运行库_文本连接")
+      "equal" | "eq" => Some("运行库_文本相等")
+      "compare" => Some("运行库_文本比较")
+      "substring" => Some("运行库_文本切片")
+      "view" | "clamped_view" => Some("运行库_文本视图构造")
+      _ => None
+    }
+    "moonbitlang/core/bytes" => match member {
+      "length" => Some("运行库_字节串长度")
+      "get" | "at" | "unsafe_get" => Some("运行库_字节串取字节")
+      "make" | "new" => Some("运行库_字节串新建")
+      "equal" | "eq" => Some("运行库_字节串相等")
+      "compare" => Some("运行库_字节串比较")
+      "view" | "clamped_view" => Some("运行库_字节视图构造")
+      _ => None
+    }
+    "moonbitlang/core/array" => match member {
+      "length" => Some("运行库_数组长度")
+      "get" | "unsafe_get" => Some("运行库_数组取")
+      "set" | "unsafe_set" => Some("运行库_数组置")
+      "make" | "new" => Some("运行库_数组分配")
+      "view" | "clamped_view" => Some("运行库_数组视图构造")
+      "rev_iter" => Some("运行库_创建数组迭代器")
+      _ => None
+    }
+    "moonbitlang/core/fixedarray" => match member {
+      "length" => Some("运行库_定长数组长度")
+      "get" | "unsafe_get" => Some("运行库_定长数组取")
+      "set" | "unsafe_set" => Some("运行库_定长数组置")
+      "make" | "make_uninit" => Some("运行库_定长数组新建")
+      "copy" => Some("运行库_定长数组复制")
+      "fill" => Some("运行库_定长数组填充")
+      _ => None
+    }
+    "moonbitlang/core/arrayview" | "moonbitlang/core/mutarrayview"
+    | "moonbitlang/core/readonlyarray" => match member {
+      "length" => Some("运行库_数组视图长度")
+      "get" | "unsafe_get" => Some("运行库_数组视图取")
+      "set" | "unsafe_set" => Some("运行库_数组视图置")
+      "view" | "clamped_view" => Some("运行库_数组视图构造")
+      "buf" => Some("运行库_视图持有缓冲")
+      _ => None
+    }
+    "moonbitlang/core/builtin" => match member {
+      "abort" => Some("运行库_中止")
+      "panic" => Some("运行库_恐慌")
+      "eprintln" => Some("写出错误文本")
+      _ => None
+    }
+    _ => None
+  }
+}
+
+fn LowerCtx::lower_runtime_call_checked(
+  self : LowerCtx,
+  b : FuncBuilder,
+  env : Array[LowerVar],
+  runtime_name : String,
+  args : Array[@ast.Expr],
+  meta : @ast.NodeMeta,
+) -> (Int, Ty) {
+  let sig = match self.find_sig(runtime_name) {
+    Some(s) => s
+    None => {
+      self.report(meta, "包限定调用映射到运行库函数“" + runtime_name + "”，但当前模块缺少该运行库函数。")
+      return (lower_default_value(self, b, @ir.TRawPtr, meta), @ir.TRawPtr)
+    }
+  }
+  if args.length() != sig.params.length() {
+    self.report(
+      meta,
+      "包限定调用映射到运行库函数“" + runtime_name + "”需要 " +
+      sig.params.length().to_string() + " 个实参，实际为 " + args.length().to_string() + "。",
+    )
+    return (lower_default_value(self, b, sig.ret, meta), sig.ret)
+  }
+  let values : Array[Int] = []
+  for i in 0..<args.length() {
+    let (v, vt) = self.lower_expr(b, env, args[i], Some(sig.params[i]))
+    values.push(lower_coerce(self, b, v, vt, sig.params[i], meta))
+  }
+  let result = if ty_equal(sig.ret, @ir.TUnit) { -1 } else { b.new_value(sig.ret) }
+  b.emit(instr_call(sig.index, values, result))
+  (result, sig.ret)
+}
+
+fn LowerCtx::lower_package_call(
+  self : LowerCtx,
+  b : FuncBuilder,
+  env : Array[LowerVar],
+  alias : String,
+  member : String,
+  call : @ast.CallExpr,
+  meta : @ast.NodeMeta,
+  expected : Ty?,
+) -> (Int, Ty) {
+  let fallback_ty = match expected {
+    Some(t) => t
+    None => @ir.TRawPtr
+  }
+  let target = match self.resolve_package_target(alias) {
+    Some(pkg) => pkg
+    None => {
+      self.report(meta, "包限定调用“@" + alias + "." + member + "”：未解析包别名“" + alias + "”。")
+      return (lower_default_value(self, b, fallback_ty, meta), fallback_ty)
+    }
+  }
+  let actual_member = self.resolve_package_member(alias, member)
+  if target == "moonbitlang/core/env" &&
+    (actual_member == "exit" || actual_member == "退出" || member == "退出") {
+    if call.args.length() != 1 {
+      self.report(meta, "包限定调用“@" + alias + "." + member + "”：退出需要且仅需要一个整数实参。")
+      return (-1, @ir.TUnit)
+    }
+    let (value, vt) = self.lower_expr(b, env, call.args[0], Some(ty_i32()))
+    let coerced = lower_coerce(self, b, value, vt, ty_i32(), meta)
+    let _ = self.runtime_call(b, "退出", [coerced], @ir.TUnit, meta)
+    return (-1, @ir.TUnit)
+  }
+  if target == "moonbitlang/core/builtin" && actual_member == "println" {
+    if call.args.length() != 1 {
+      self.report(meta, "包限定调用“@" + alias + "." + member + "”：println 需要且仅需要一个实参。")
+      return (-1, @ir.TUnit)
+    }
+    let (value, vt) = self.lower_expr(b, env, call.args[0], None)
+    let text = self.to_text(b, value, vt, meta)
+    let _ = self.runtime_call(b, "写出文本", [text], @ir.TUnit, meta)
+    let _ = self.runtime_call(b, "写出换行", [], @ir.TUnit, meta)
+    return (-1, @ir.TUnit)
+  }
+  match core_package_runtime_function(target, actual_member) {
+    Some(runtime_name) => self.lower_runtime_call_checked(b, env, runtime_name, call.args, meta)
+    None => {
+      self.report(
+        meta,
+        "包限定调用“@" + alias + "." + member + "”（包“" + target +
+        "”）没有可用的内建原语或运行库映射。",
+      )
+      (lower_default_value(self, b, fallback_ty, meta), fallback_ty)
+    }
+  }
+}

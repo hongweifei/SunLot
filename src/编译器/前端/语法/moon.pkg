@@ -1,0 +1,9 @@
+import {
+  "sunlot/公共" @pub,
+  "sunlot/编译器/前端" @ast,
+  "sunlot/编译器/前端/词法" @lex,
+}
+
+import {
+  "moonbitlang/x/fs" @fs,
+} for "test"

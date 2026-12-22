@@ -1,0 +1,9 @@
+import {
+  "sunlot/编译器/中间表示" @ir,
+  "sunlot/编译器/中间表示/校验" @verify,
+  "sunlot/编译器/后端" @backend,
+  "sunlot/编译器/后端/x86_64" @x64,
+  "sunlot/编译器/后端/aarch64" @a64,
+  "sunlot/编译器/后端/格式" @fmt,
+  "sunlot/公共" @pub,
+}

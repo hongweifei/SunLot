@@ -1,0 +1,1280 @@
+# MoonBit 统一语法树快照
+
+## 基础与打印
+统一语法树快照 版本=1
+{
+  name: None,
+  items: [
+    {
+      kind: Function(
+        {
+          name: "add",
+          kind: Normal,
+          type_params: [],
+          params: [
+            {
+              name: "a",
+              pattern: None,
+              type_expr: Some(
+                {
+                  kind: Named("Int", None, []),
+                  meta: {
+                    file: "快照.mbt",
+                    span: { start: { line: 2, column: 12 }, end: { line: 2, column: 15 } },
+                    lang: MoonBit,
+                  },
+                },
+              ),
+              is_mut: false,
+              meta: {
+                file: "快照.mbt",
+                span: { start: { line: 2, column: 8 }, end: { line: 2, column: 9 } },
+                lang: MoonBit,
+              },
+            },
+            {
+              name: "b",
+              pattern: None,
+              type_expr: Some(
+                {
+                  kind: Named("Int", None, []),
+                  meta: {
+                    file: "快照.mbt",
+                    span: { start: { line: 2, column: 21 }, end: { line: 2, column: 24 } },
+                    lang: MoonBit,
+                  },
+                },
+              ),
+              is_mut: false,
+              meta: {
+                file: "快照.mbt",
+                span: { start: { line: 2, column: 17 }, end: { line: 2, column: 18 } },
+                lang: MoonBit,
+              },
+            },
+          ],
+          return_type: Some(
+            {
+              kind: Named("Int", None, []),
+              meta: {
+                file: "快照.mbt",
+                span: { start: { line: 2, column: 29 }, end: { line: 2, column: 32 } },
+                lang: MoonBit,
+              },
+            },
+          ),
+          body: Some(
+            {
+              stmts: [
+                {
+                  kind: VarDecl(
+                    {
+                      name: "total",
+                      pattern: None,
+                      type_expr: None,
+                      value: Some(
+                        {
+                          kind: Binary(
+                            {
+                              op: Sub,
+                              left: { kind: ..., meta: ... },
+                              right: { kind: ..., meta: ... },
+                              meta: { file: "快照.mbt", span: ..., lang: MoonBit },
+                            },
+                          ),
+                          meta: {
+                            file: "快照.mbt",
+                            span: { start: { line: 3, column: 15 }, end: { line: 3, column: 28 } },
+                            lang: MoonBit,
+                          },
+                        },
+                      ),
+                      is_mut: false,
+                      visibility: Private,
+                      meta: {
+                        file: "快照.mbt",
+                        span: { start: { line: 3, column: 3 }, end: { line: 9, column: 13 } },
+                        lang: MoonBit,
+                      },
+                    },
+                  ),
+                  meta: {
+                    file: "快照.mbt",
+                    span: { start: { line: 3, column: 3 }, end: { line: 9, column: 13 } },
+                    lang: MoonBit,
+                  },
+                },
+                {
+                  kind: VarDecl(
+                    {
+                      name: "flag",
+                      pattern: None,
+                      type_expr: None,
+                      value: Some(
+                        {
+                          kind: Binary(
+                            {
+                              op: Or,
+                              left: { kind: ..., meta: ... },
+                              right: { kind: ..., meta: ... },
+                              meta: { file: "快照.mbt", span: ..., lang: MoonBit },
+                            },
+                          ),
+                          meta: {
+                            file: "快照.mbt",
+                            span: { start: { line: 4, column: 14 }, end: { line: 4, column: 46 } },
+                            lang: MoonBit,
+                          },
+                        },
+                      ),
+                      is_mut: false,
+                      visibility: Private,
+                      meta: {
+                        file: "快照.mbt",
+                        span: { start: { line: 4, column: 3 }, end: { line: 9, column: 13 } },
+                        lang: MoonBit,
+                      },
+                    },
+                  ),
+                  meta: {
+                    file: "快照.mbt",
+                    span: { start: { line: 4, column: 3 }, end: { line: 9, column: 13 } },
+                    lang: MoonBit,
+                  },
+                },
+                {
+                  kind: VarDecl(
+                    {
+                      name: "tuple_value",
+                      pattern: None,
+                      type_expr: None,
+                      value: Some(
+                        {
+                          kind: ([{ kind: ..., meta: ... }, { kind: ..., meta: ... }]),
+                          meta: {
+                            file: "快照.mbt",
+                            span: { start: { line: 5, column: 21 }, end: { line: 5, column: 27 } },
+                            lang: MoonBit,
+                          },
+                        },
+                      ),
+                      is_mut: false,
+                      visibility: Private,
+                      meta: {
+                        file: "快照.mbt",
+                        span: { start: { line: 5, column: 3 }, end: { line: 9, column: 13 } },
+                        lang: MoonBit,
+                      },
+                    },
+                  ),
+                  meta: {
+                    file: "快照.mbt",
+                    span: { start: { line: 5, column: 3 }, end: { line: 9, column: 13 } },
+                    lang: MoonBit,
+                  },
+                },
+                {
+                  kind: VarDecl(
+                    {
+                      name: "array_value",
+                      pattern: None,
+                      type_expr: None,
+                      value: Some(
+                        {
+                          kind: ArrayLiteral(
+                            {
+                              elements: [..., ..., ...],
+                              is_fixed: false,
+                              meta: { file: "快照.mbt", span: ..., lang: MoonBit },
+                            },
+                          ),
+                          meta: {
+                            file: "快照.mbt",
+                            span: { start: { line: 6, column: 21 }, end: { line: 6, column: 30 } },
+                            lang: MoonBit,
+                          },
+                        },
+                      ),
+                      is_mut: false,
+                      visibility: Private,
+                      meta: {
+                        file: "快照.mbt",
+                        span: { start: { line: 6, column: 3 }, end: { line: 9, column: 13 } },
+                        lang: MoonBit,
+                      },
+                    },
+                  ),
+                  meta: {
+                    file: "快照.mbt",
+                    span: { start: { line: 6, column: 3 }, end: { line: 9, column: 13 } },
+                    lang: MoonBit,
+                  },
+                },
+                {
+                  kind: VarDecl(
+                    {
+                      name: "first",
+                      pattern: None,
+                      type_expr: None,
+                      value: Some(
+                        {
+                          kind: Index(
+                            {
+                              object: { kind: ..., meta: ... },
+                              index: { kind: ..., meta: ... },
+                              meta: { file: "快照.mbt", span: ..., lang: MoonBit },
+                            },
+                          ),
+                          meta: {
+                            file: "快照.mbt",
+                            span: { start: { line: 7, column: 15 }, end: { line: 7, column: 29 } },
+                            lang: MoonBit,
+                          },
+                        },
+                      ),
+                      is_mut: false,
+                      visibility: Private,
+                      meta: {
+                        file: "快照.mbt",
+                        span: { start: { line: 7, column: 3 }, end: { line: 9, column: 13 } },
+                        lang: MoonBit,
+                      },
+                    },
+                  ),
+                  meta: {
+                    file: "快照.mbt",
+                    span: { start: { line: 7, column: 3 }, end: { line: 9, column: 13 } },
+                    lang: MoonBit,
+                  },
+                },
+                {
+                  kind: VarDecl(
+                    {
+                      name: "closure",
+                      pattern: None,
+                      type_expr: None,
+                      value: Some(
+                        {
+                          kind: Closure(
+                            {
+                              params: [...],
+                              return_type: None,
+                              body: { stmts: [], tail: ..., meta: ... },
+                              is_async: false,
+                              effect: None,
+                              meta: { file: "快照.mbt", span: ..., lang: MoonBit },
+                            },
+                          ),
+                          meta: {
+                            file: "快照.mbt",
+                            span: { start: { line: 8, column: 17 }, end: { line: 8, column: 42 } },
+                            lang: MoonBit,
+                          },
+                        },
+                      ),
+                      is_mut: false,
+                      visibility: Private,
+                      meta: {
+                        file: "快照.mbt",
+                        span: { start: { line: 8, column: 3 }, end: { line: 9, column: 13 } },
+                        lang: MoonBit,
+                      },
+                    },
+                  ),
+                  meta: {
+                    file: "快照.mbt",
+                    span: { start: { line: 8, column: 3 }, end: { line: 9, column: 13 } },
+                    lang: MoonBit,
+                  },
+                },
+              ],
+              tail: Some(
+                {
+                  kind: Call(
+                    {
+                      callee: {
+                        kind: Var("closure"),
+                        meta: {
+                          file: "快照.mbt",
+                          span: { start: { line: 9, column: 3 }, end: { line: 9, column: 10 } },
+                          lang: MoonBit,
+                        },
+                      },
+                      args: [
+                        {
+                          kind: Literal(Int(1)),
+                          meta: {
+                            file: "快照.mbt",
+                            span: { start: { line: 9, column: 11 }, end: { line: 9, column: 12 } },
+                            lang: MoonBit,
+                          },
+                        },
+                      ],
+                      style: Direct,
+                      type_args: [],
+                      meta: {
+                        file: "快照.mbt",
+                        span: { start: { line: 9, column: 3 }, end: { line: 9, column: 13 } },
+                        lang: MoonBit,
+                      },
+                    },
+                  ),
+                  meta: {
+                    file: "快照.mbt",
+                    span: { start: { line: 9, column: 3 }, end: { line: 9, column: 13 } },
+                    lang: MoonBit,
+                  },
+                },
+              ),
+              meta: {
+                file: "快照.mbt",
+                span: { start: { line: 3, column: 3 }, end: { line: 9, column: 13 } },
+                lang: MoonBit,
+              },
+            },
+          ),
+          visibility: Private,
+          is_async: false,
+          effect: None,
+          extern_platform: None,
+          extern_symbols: [],
+          meta: {
+            file: "快照.mbt",
+            span: { start: { line: 2, column: 1 }, end: { line: 10, column: 2 } },
+            lang: MoonBit,
+          },
+        },
+      ),
+      meta: {
+        file: "快照.mbt",
+        span: { start: { line: 2, column: 1 }, end: { line: 10, column: 2 } },
+        lang: MoonBit,
+      },
+    },
+    {
+      kind: Function(
+        {
+          name: "main",
+          kind: Main,
+          type_params: [],
+          params: [],
+          return_type: None,
+          body: Some(
+            {
+              stmts: [
+                {
+                  kind: Display(
+                    [
+                      {
+                        kind: Literal(String("你好，世界！")),
+                        meta: {
+                          file: "快照.mbt",
+                          span: { start: { line: 12, column: 11 }, end: { line: 12, column: 15 } },
+                          lang: MoonBit,
+                        },
+                      },
+                    ],
+                  ),
+                  meta: {
+                    file: "快照.mbt",
+                    span: { start: { line: 12, column: 3 }, end: { line: 12, column: 15 } },
+                    lang: MoonBit,
+                  },
+                },
+                {
+                  kind: Display(
+                    [
+                      {
+                        kind: Call(
+                          {
+                            callee: {
+                              kind: Var("add"),
+                              meta: { file: "快照.mbt", span: ..., lang: MoonBit },
+                            },
+                            args: [{ kind: ..., meta: ... }, { kind: ..., meta: ... }],
+                            style: Direct,
+                            type_args: [],
+                            meta: { file: "快照.mbt", span: { start: ..., end: ... }, lang: MoonBit },
+                          },
+                        ),
+                        meta: {
+                          file: "快照.mbt",
+                          span: { start: { line: 13, column: 11 }, end: { line: 13, column: 20 } },
+                          lang: MoonBit,
+                        },
+                      },
+                    ],
+                  ),
+                  meta: {
+                    file: "快照.mbt",
+                    span: { start: { line: 13, column: 3 }, end: { line: 13, column: 21 } },
+                    lang: MoonBit,
+                  },
+                },
+              ],
+              tail: None,
+              meta: {
+                file: "快照.mbt",
+                span: { start: { line: 12, column: 3 }, end: { line: 13, column: 21 } },
+                lang: MoonBit,
+              },
+            },
+          ),
+          visibility: Private,
+          is_async: false,
+          effect: None,
+          extern_platform: None,
+          extern_symbols: [],
+          meta: {
+            file: "快照.mbt",
+            span: { start: { line: 11, column: 1 }, end: { line: 14, column: 2 } },
+            lang: MoonBit,
+          },
+        },
+      ),
+      meta: {
+        file: "快照.mbt",
+        span: { start: { line: 11, column: 1 }, end: { line: 14, column: 2 } },
+        lang: MoonBit,
+      },
+    },
+  ],
+  meta: {
+    file: "快照.mbt",
+    span: { start: { line: 1, column: 1 }, end: { line: 15, column: 1 } },
+    lang: MoonBit,
+  },
+}
+
+## 控制流与模式
+统一语法树快照 版本=1
+{
+  name: None,
+  items: [
+    {
+      kind: Function(
+        {
+          name: "flow",
+          kind: Normal,
+          type_params: [],
+          params: [
+            {
+              name: "x",
+              pattern: None,
+              type_expr: Some(
+                {
+                  kind: Named("Int", None, []),
+                  meta: {
+                    file: "快照.mbt",
+                    span: { start: { line: 1, column: 13 }, end: { line: 1, column: 16 } },
+                    lang: MoonBit,
+                  },
+                },
+              ),
+              is_mut: false,
+              meta: {
+                file: "快照.mbt",
+                span: { start: { line: 1, column: 9 }, end: { line: 1, column: 10 } },
+                lang: MoonBit,
+              },
+            },
+          ],
+          return_type: Some(
+            {
+              kind: Named("Int", None, []),
+              meta: {
+                file: "快照.mbt",
+                span: { start: { line: 1, column: 21 }, end: { line: 1, column: 24 } },
+                lang: MoonBit,
+              },
+            },
+          ),
+          body: Some(
+            {
+              stmts: [
+                {
+                  kind: VarDecl(
+                    {
+                      name: "total",
+                      pattern: None,
+                      type_expr: None,
+                      value: Some(
+                        {
+                          kind: Literal(Int(0)),
+                          meta: {
+                            file: "快照.mbt",
+                            span: { start: { line: 2, column: 19 }, end: { line: 2, column: 20 } },
+                            lang: MoonBit,
+                          },
+                        },
+                      ),
+                      is_mut: true,
+                      visibility: Private,
+                      meta: {
+                        file: "快照.mbt",
+                        span: { start: { line: 2, column: 3 }, end: { line: 13, column: 4 } },
+                        lang: MoonBit,
+                      },
+                    },
+                  ),
+                  meta: {
+                    file: "快照.mbt",
+                    span: { start: { line: 2, column: 3 }, end: { line: 13, column: 4 } },
+                    lang: MoonBit,
+                  },
+                },
+                {
+                  kind: Loop(
+                    {
+                      kind: ForRange(
+                        {
+                          kind: Var("i"),
+                          meta: {
+                            file: "快照.mbt",
+                            span: { start: { line: 3, column: 7 }, end: { line: 3, column: 8 } },
+                            lang: MoonBit,
+                          },
+                        },
+                        {
+                          kind: Literal(Int(0)),
+                          meta: {
+                            file: "快照.mbt",
+                            span: { start: { line: 3, column: 12 }, end: { line: 3, column: 13 } },
+                            lang: MoonBit,
+                          },
+                        },
+                        {
+                          kind: Var("x"),
+                          meta: {
+                            file: "快照.mbt",
+                            span: { start: { line: 3, column: 16 }, end: { line: 3, column: 17 } },
+                            lang: MoonBit,
+                          },
+                        },
+                        Exclusive,
+                        {
+                          stmts: [
+                            {
+                              kind: Assign(...),
+                              meta: { file: "快照.mbt", span: ..., lang: MoonBit },
+                            },
+                          ],
+                          tail: None,
+                          meta: {
+                            file: "快照.mbt",
+                            span: { start: { line: 4, column: 5 }, end: { line: 4, column: 22 } },
+                            lang: MoonBit,
+                          },
+                        },
+                      ),
+                      meta: {
+                        file: "快照.mbt",
+                        span: { start: { line: 3, column: 3 }, end: { line: 5, column: 4 } },
+                        lang: MoonBit,
+                      },
+                    },
+                  ),
+                  meta: {
+                    file: "快照.mbt",
+                    span: { start: { line: 3, column: 3 }, end: { line: 5, column: 4 } },
+                    lang: MoonBit,
+                  },
+                },
+                {
+                  kind: Loop(
+                    {
+                      kind: While(
+                        {
+                          kind: Binary(
+                            {
+                              op: Gt,
+                              left: { kind: ..., meta: ... },
+                              right: { kind: ..., meta: ... },
+                              meta: { file: "快照.mbt", span: ..., lang: MoonBit },
+                            },
+                          ),
+                          meta: {
+                            file: "快照.mbt",
+                            span: { start: { line: 6, column: 9 }, end: { line: 6, column: 19 } },
+                            lang: MoonBit,
+                          },
+                        },
+                        {
+                          stmts: [
+                            {
+                              kind: Assign(...),
+                              meta: { file: "快照.mbt", span: ..., lang: MoonBit },
+                            },
+                          ],
+                          tail: None,
+                          meta: {
+                            file: "快照.mbt",
+                            span: { start: { line: 7, column: 5 }, end: { line: 7, column: 22 } },
+                            lang: MoonBit,
+                          },
+                        },
+                      ),
+                      meta: {
+                        file: "快照.mbt",
+                        span: { start: { line: 6, column: 3 }, end: { line: 8, column: 4 } },
+                        lang: MoonBit,
+                      },
+                    },
+                  ),
+                  meta: {
+                    file: "快照.mbt",
+                    span: { start: { line: 6, column: 3 }, end: { line: 8, column: 4 } },
+                    lang: MoonBit,
+                  },
+                },
+                {
+                  kind: If(
+                    {
+                      condition: {
+                        kind: Binary(
+                          {
+                            op: Eq,
+                            left: {
+                              kind: Var("total"),
+                              meta: { file: "快照.mbt", span: ..., lang: MoonBit },
+                            },
+                            right: {
+                              kind: Literal(...),
+                              meta: { file: "快照.mbt", span: ..., lang: MoonBit },
+                            },
+                            meta: { file: "快照.mbt", span: { start: ..., end: ... }, lang: MoonBit },
+                          },
+                        ),
+                        meta: {
+                          file: "快照.mbt",
+                          span: { start: { line: 9, column: 6 }, end: { line: 9, column: 16 } },
+                          lang: MoonBit,
+                        },
+                      },
+                      then_block: {
+                        stmts: [],
+                        tail: Some(
+                          {
+                            kind: Literal(Int(1)),
+                            meta: { file: "快照.mbt", span: { start: ..., end: ... }, lang: MoonBit },
+                          },
+                        ),
+                        meta: {
+                          file: "快照.mbt",
+                          span: { start: { line: 10, column: 5 }, end: { line: 10, column: 6 } },
+                          lang: MoonBit,
+                        },
+                      },
+                      else_block: Some(
+                        {
+                          stmts: [],
+                          tail: Some(
+                            {
+                              kind: Var("total"),
+                              meta: { file: "快照.mbt", span: ..., lang: MoonBit },
+                            },
+                          ),
+                          meta: {
+                            file: "快照.mbt",
+                            span: { start: { line: 12, column: 5 }, end: { line: 12, column: 10 } },
+                            lang: MoonBit,
+                          },
+                        },
+                      ),
+                      meta: {
+                        file: "快照.mbt",
+                        span: { start: { line: 9, column: 3 }, end: { line: 13, column: 4 } },
+                        lang: MoonBit,
+                      },
+                    },
+                  ),
+                  meta: {
+                    file: "快照.mbt",
+                    span: { start: { line: 9, column: 3 }, end: { line: 13, column: 4 } },
+                    lang: MoonBit,
+                  },
+                },
+              ],
+              tail: None,
+              meta: {
+                file: "快照.mbt",
+                span: { start: { line: 2, column: 3 }, end: { line: 13, column: 4 } },
+                lang: MoonBit,
+              },
+            },
+          ),
+          visibility: Private,
+          is_async: false,
+          effect: None,
+          extern_platform: None,
+          extern_symbols: [],
+          meta: {
+            file: "快照.mbt",
+            span: { start: { line: 1, column: 1 }, end: { line: 14, column: 2 } },
+            lang: MoonBit,
+          },
+        },
+      ),
+      meta: {
+        file: "快照.mbt",
+        span: { start: { line: 1, column: 1 }, end: { line: 14, column: 2 } },
+        lang: MoonBit,
+      },
+    },
+    {
+      kind: Function(
+        {
+          name: "maybe_fail",
+          kind: Normal,
+          type_params: [],
+          params: [
+            {
+              name: "value",
+              pattern: None,
+              type_expr: Some(
+                {
+                  kind: Named("Int", None, []),
+                  meta: {
+                    file: "快照.mbt",
+                    span: { start: { line: 15, column: 23 }, end: { line: 15, column: 26 } },
+                    lang: MoonBit,
+                  },
+                },
+              ),
+              is_mut: false,
+              meta: {
+                file: "快照.mbt",
+                span: { start: { line: 15, column: 15 }, end: { line: 15, column: 20 } },
+                lang: MoonBit,
+              },
+            },
+          ],
+          return_type: Some(
+            {
+              kind: Named("Int", None, []),
+              meta: {
+                file: "快照.mbt",
+                span: { start: { line: 15, column: 31 }, end: { line: 15, column: 34 } },
+                lang: MoonBit,
+              },
+            },
+          ),
+          body: Some(
+            {
+              stmts: [
+                {
+                  kind: If(
+                    {
+                      condition: {
+                        kind: Binary(
+                          {
+                            op: Eq,
+                            left: {
+                              kind: Var("value"),
+                              meta: { file: "快照.mbt", span: ..., lang: MoonBit },
+                            },
+                            right: {
+                              kind: Literal(...),
+                              meta: { file: "快照.mbt", span: ..., lang: MoonBit },
+                            },
+                            meta: { file: "快照.mbt", span: { start: ..., end: ... }, lang: MoonBit },
+                          },
+                        ),
+                        meta: {
+                          file: "快照.mbt",
+                          span: { start: { line: 16, column: 6 }, end: { line: 16, column: 16 } },
+                          lang: MoonBit,
+                        },
+                      },
+                      then_block: {
+                        stmts: [
+                          {
+                            kind: Raise({ kind: ..., meta: ... }),
+                            meta: { file: "快照.mbt", span: { start: ..., end: ... }, lang: MoonBit },
+                          },
+                        ],
+                        tail: None,
+                        meta: {
+                          file: "快照.mbt",
+                          span: { start: { line: 17, column: 5 }, end: { line: 17, column: 26 } },
+                          lang: MoonBit,
+                        },
+                      },
+                      else_block: None,
+                      meta: {
+                        file: "快照.mbt",
+                        span: { start: { line: 16, column: 3 }, end: { line: 18, column: 4 } },
+                        lang: MoonBit,
+                      },
+                    },
+                  ),
+                  meta: {
+                    file: "快照.mbt",
+                    span: { start: { line: 16, column: 3 }, end: { line: 18, column: 4 } },
+                    lang: MoonBit,
+                  },
+                },
+              ],
+              tail: Some(
+                {
+                  kind: Var("value"),
+                  meta: {
+                    file: "快照.mbt",
+                    span: { start: { line: 19, column: 3 }, end: { line: 19, column: 8 } },
+                    lang: MoonBit,
+                  },
+                },
+              ),
+              meta: {
+                file: "快照.mbt",
+                span: { start: { line: 16, column: 3 }, end: { line: 19, column: 8 } },
+                lang: MoonBit,
+              },
+            },
+          ),
+          visibility: Private,
+          is_async: false,
+          effect: Some(RaiseAny),
+          extern_platform: None,
+          extern_symbols: [],
+          meta: {
+            file: "快照.mbt",
+            span: { start: { line: 15, column: 1 }, end: { line: 20, column: 2 } },
+            lang: MoonBit,
+          },
+        },
+      ),
+      meta: {
+        file: "快照.mbt",
+        span: { start: { line: 15, column: 1 }, end: { line: 20, column: 2 } },
+        lang: MoonBit,
+      },
+    },
+    {
+      kind: Function(
+        {
+          name: "rescued",
+          kind: Normal,
+          type_params: [],
+          params: [
+            {
+              name: "value",
+              pattern: None,
+              type_expr: Some(
+                {
+                  kind: Named("Int", None, []),
+                  meta: {
+                    file: "快照.mbt",
+                    span: { start: { line: 21, column: 20 }, end: { line: 21, column: 23 } },
+                    lang: MoonBit,
+                  },
+                },
+              ),
+              is_mut: false,
+              meta: {
+                file: "快照.mbt",
+                span: { start: { line: 21, column: 12 }, end: { line: 21, column: 17 } },
+                lang: MoonBit,
+              },
+            },
+          ],
+          return_type: Some(
+            {
+              kind: Named("Int", None, []),
+              meta: {
+                file: "快照.mbt",
+                span: { start: { line: 21, column: 28 }, end: { line: 21, column: 31 } },
+                lang: MoonBit,
+              },
+            },
+          ),
+          body: Some(
+            {
+              stmts: [
+                {
+                  kind: TryCatch(
+                    {
+                      body: {
+                        kind: Call(
+                          {
+                            callee: {
+                              kind: Var("maybe_fail"),
+                              meta: { file: "快照.mbt", span: ..., lang: MoonBit },
+                            },
+                            args: [{ kind: ..., meta: ... }],
+                            style: Direct,
+                            type_args: [],
+                            meta: { file: "快照.mbt", span: { start: ..., end: ... }, lang: MoonBit },
+                          },
+                        ),
+                        meta: {
+                          file: "快照.mbt",
+                          span: { start: { line: 22, column: 7 }, end: { line: 22, column: 24 } },
+                          lang: MoonBit,
+                        },
+                      },
+                      catches: [
+                        {
+                          pattern: {
+                            kind: Constructor("Failure", None, [...]),
+                            meta: { file: "快照.mbt", span: { start: ..., end: ... }, lang: MoonBit },
+                          },
+                          body: {
+                            stmts: [],
+                            tail: Some({ kind: ..., meta: ... }),
+                            meta: { file: "快照.mbt", span: { start: ..., end: ... }, lang: MoonBit },
+                          },
+                          meta: {
+                            file: "快照.mbt",
+                            span: { start: { line: 23, column: 25 }, end: { line: 23, column: 26 } },
+                            lang: MoonBit,
+                          },
+                        },
+                      ],
+                      no_error_name: Some("result"),
+                      no_error_block: Some(
+                        {
+                          stmts: [],
+                          tail: Some(
+                            {
+                              kind: Var("result"),
+                              meta: { file: "快照.mbt", span: ..., lang: MoonBit },
+                            },
+                          ),
+                          meta: {
+                            file: "快照.mbt",
+                            span: { start: { line: 25, column: 15 }, end: { line: 25, column: 21 } },
+                            lang: MoonBit,
+                          },
+                        },
+                      ),
+                      meta: {
+                        file: "快照.mbt",
+                        span: { start: { line: 22, column: 3 }, end: { line: 26, column: 4 } },
+                        lang: MoonBit,
+                      },
+                    },
+                  ),
+                  meta: {
+                    file: "快照.mbt",
+                    span: { start: { line: 22, column: 3 }, end: { line: 26, column: 4 } },
+                    lang: MoonBit,
+                  },
+                },
+              ],
+              tail: None,
+              meta: {
+                file: "快照.mbt",
+                span: { start: { line: 22, column: 3 }, end: { line: 26, column: 4 } },
+                lang: MoonBit,
+              },
+            },
+          ),
+          visibility: Private,
+          is_async: false,
+          effect: None,
+          extern_platform: None,
+          extern_symbols: [],
+          meta: {
+            file: "快照.mbt",
+            span: { start: { line: 21, column: 1 }, end: { line: 27, column: 2 } },
+            lang: MoonBit,
+          },
+        },
+      ),
+      meta: {
+        file: "快照.mbt",
+        span: { start: { line: 21, column: 1 }, end: { line: 27, column: 2 } },
+        lang: MoonBit,
+      },
+    },
+    {
+      kind: Function(
+        {
+          name: "pick",
+          kind: Normal,
+          type_params: [],
+          params: [
+            {
+              name: "opt",
+              pattern: None,
+              type_expr: Some(
+                {
+                  kind: Option(
+                    {
+                      kind: Named("Int", None, []),
+                      meta: {
+                        file: "快照.mbt",
+                        span: { start: { line: 28, column: 15 }, end: { line: 28, column: 18 } },
+                        lang: MoonBit,
+                      },
+                    },
+                  ),
+                  meta: {
+                    file: "快照.mbt",
+                    span: { start: { line: 28, column: 15 }, end: { line: 28, column: 19 } },
+                    lang: MoonBit,
+                  },
+                },
+              ),
+              is_mut: false,
+              meta: {
+                file: "快照.mbt",
+                span: { start: { line: 28, column: 9 }, end: { line: 28, column: 12 } },
+                lang: MoonBit,
+              },
+            },
+          ],
+          return_type: Some(
+            {
+              kind: Named("Int", None, []),
+              meta: {
+                file: "快照.mbt",
+                span: { start: { line: 28, column: 24 }, end: { line: 28, column: 27 } },
+                lang: MoonBit,
+              },
+            },
+          ),
+          body: Some(
+            {
+              stmts: [
+                {
+                  kind: Match(
+                    {
+                      scrutinee: {
+                        kind: Var("opt"),
+                        meta: {
+                          file: "快照.mbt",
+                          span: { start: { line: 29, column: 9 }, end: { line: 29, column: 12 } },
+                          lang: MoonBit,
+                        },
+                      },
+                      arms: [
+                        {
+                          pattern: {
+                            kind: Constructor("Some", None, [...]),
+                            meta: { file: "快照.mbt", span: { start: ..., end: ... }, lang: MoonBit },
+                          },
+                          guard_expr: None,
+                          body: {
+                            stmts: [],
+                            tail: Some({ kind: ..., meta: ... }),
+                            meta: { file: "快照.mbt", span: { start: ..., end: ... }, lang: MoonBit },
+                          },
+                          meta: {
+                            file: "快照.mbt",
+                            span: { start: { line: 30, column: 16 }, end: { line: 30, column: 17 } },
+                            lang: MoonBit,
+                          },
+                        },
+                        {
+                          pattern: {
+                            kind: Constructor("None", None, []),
+                            meta: { file: "快照.mbt", span: { start: ..., end: ... }, lang: MoonBit },
+                          },
+                          guard_expr: None,
+                          body: {
+                            stmts: [],
+                            tail: Some({ kind: ..., meta: ... }),
+                            meta: { file: "快照.mbt", span: { start: ..., end: ... }, lang: MoonBit },
+                          },
+                          meta: {
+                            file: "快照.mbt",
+                            span: { start: { line: 31, column: 13 }, end: { line: 31, column: 14 } },
+                            lang: MoonBit,
+                          },
+                        },
+                      ],
+                      meta: {
+                        file: "快照.mbt",
+                        span: { start: { line: 29, column: 3 }, end: { line: 32, column: 4 } },
+                        lang: MoonBit,
+                      },
+                    },
+                  ),
+                  meta: {
+                    file: "快照.mbt",
+                    span: { start: { line: 29, column: 3 }, end: { line: 32, column: 4 } },
+                    lang: MoonBit,
+                  },
+                },
+              ],
+              tail: None,
+              meta: {
+                file: "快照.mbt",
+                span: { start: { line: 29, column: 3 }, end: { line: 32, column: 4 } },
+                lang: MoonBit,
+              },
+            },
+          ),
+          visibility: Private,
+          is_async: false,
+          effect: None,
+          extern_platform: None,
+          extern_symbols: [],
+          meta: {
+            file: "快照.mbt",
+            span: { start: { line: 28, column: 1 }, end: { line: 33, column: 2 } },
+            lang: MoonBit,
+          },
+        },
+      ),
+      meta: {
+        file: "快照.mbt",
+        span: { start: { line: 28, column: 1 }, end: { line: 33, column: 2 } },
+        lang: MoonBit,
+      },
+    },
+    {
+      kind: Function(
+        {
+          name: "with_defer",
+          kind: Normal,
+          type_params: [],
+          params: [],
+          return_type: Some(
+            {
+              kind: Named("Unit", None, []),
+              meta: {
+                file: "快照.mbt",
+                span: { start: { line: 34, column: 20 }, end: { line: 34, column: 24 } },
+                lang: MoonBit,
+              },
+            },
+          ),
+          body: Some(
+            {
+              stmts: [
+                {
+                  kind: Cleanup(
+                    {
+                      kind: Defer,
+                      body: {
+                        stmts: [],
+                        tail: Some(
+                          {
+                            kind: Call({ callee: ..., args: ..., style: Direct, type_args: [], meta: ... }),
+                            meta: { file: "快照.mbt", span: { start: ..., end: ... }, lang: MoonBit },
+                          },
+                        ),
+                        meta: {
+                          file: "快照.mbt",
+                          span: { start: { line: 35, column: 9 }, end: { line: 35, column: 18 } },
+                          lang: MoonBit,
+                        },
+                      },
+                      meta: {
+                        file: "快照.mbt",
+                        span: { start: { line: 35, column: 3 }, end: { line: 37, column: 12 } },
+                        lang: MoonBit,
+                      },
+                    },
+                  ),
+                  meta: {
+                    file: "快照.mbt",
+                    span: { start: { line: 35, column: 3 }, end: { line: 37, column: 12 } },
+                    lang: MoonBit,
+                  },
+                },
+                {
+                  kind: Cleanup(
+                    {
+                      kind: ErrDefer,
+                      body: {
+                        stmts: [],
+                        tail: Some(
+                          {
+                            kind: Call({ callee: ..., args: ..., style: Direct, type_args: [], meta: ... }),
+                            meta: { file: "快照.mbt", span: { start: ..., end: ... }, lang: MoonBit },
+                          },
+                        ),
+                        meta: {
+                          file: "快照.mbt",
+                          span: { start: { line: 36, column: 12 }, end: { line: 36, column: 21 } },
+                          lang: MoonBit,
+                        },
+                      },
+                      meta: {
+                        file: "快照.mbt",
+                        span: { start: { line: 36, column: 3 }, end: { line: 37, column: 12 } },
+                        lang: MoonBit,
+                      },
+                    },
+                  ),
+                  meta: {
+                    file: "快照.mbt",
+                    span: { start: { line: 36, column: 3 }, end: { line: 37, column: 12 } },
+                    lang: MoonBit,
+                  },
+                },
+              ],
+              tail: Some(
+                {
+                  kind: Call(
+                    {
+                      callee: {
+                        kind: Var("ignore"),
+                        meta: {
+                          file: "快照.mbt",
+                          span: { start: { line: 37, column: 3 }, end: { line: 37, column: 9 } },
+                          lang: MoonBit,
+                        },
+                      },
+                      args: [
+                        {
+                          kind: Literal(Int(3)),
+                          meta: {
+                            file: "快照.mbt",
+                            span: { start: { line: 37, column: 10 }, end: { line: 37, column: 11 } },
+                            lang: MoonBit,
+                          },
+                        },
+                      ],
+                      style: Direct,
+                      type_args: [],
+                      meta: {
+                        file: "快照.mbt",
+                        span: { start: { line: 37, column: 3 }, end: { line: 37, column: 12 } },
+                        lang: MoonBit,
+                      },
+                    },
+                  ),
+                  meta: {
+                    file: "快照.mbt",
+                    span: { start: { line: 37, column: 3 }, end: { line: 37, column: 12 } },
+                    lang: MoonBit,
+                  },
+                },
+              ),
+              meta: {
+                file: "快照.mbt",
+                span: { start: { line: 35, column: 3 }, end: { line: 37, column: 12 } },
+                lang: MoonBit,
+              },
+            },
+          ),
+          visibility: Private,
+          is_async: false,
+          effect: None,
+          extern_platform: None,
+          extern_symbols: [],
+          meta: {
+            file: "快照.mbt",
+            span: { start: { line: 34, column: 1 }, end: { line: 38, column: 2 } },
+            lang: MoonBit,
+          },
+        },
+      ),
+      meta: {
+        file: "快照.mbt",
+        span: { start: { line: 34, column: 1 }, end: { line: 38, column: 2 } },
+        lang: MoonBit,
+      },
+    },
+  ],
+  meta: {
+    file: "快照.mbt",
+    span: { start: { line: 1, column: 1 }, end: { line: 39, column: 1 } },
+    lang: MoonBit,
+  },
+}

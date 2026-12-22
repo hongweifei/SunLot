@@ -1,0 +1,4 @@
+import {
+  "sunlot/公共" @pub,
+  "moonbitlang/core/debug" @debug,
+}

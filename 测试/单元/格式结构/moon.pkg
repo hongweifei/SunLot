@@ -1,0 +1,6 @@
+import {
+  "sunlot/编译器/后端/格式" @fmt,
+  "sunlot/编译器/后端" @backend,
+}
+
+warnings = "-test_unqualified_package"

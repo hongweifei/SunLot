@@ -1,0 +1,770 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "sunlot/编译器/前端"
+
+import {
+  "moonbitlang/core/debug",
+  "sunlot/公共",
+}
+
+// Values
+pub fn equal_package_ignoring_meta(PackageNode, PackageNode) -> Bool
+
+pub fn expr(ExprKind, NodeMeta) -> Expr
+
+pub fn merge_meta(NodeMeta, NodeMeta) -> NodeMeta
+
+pub fn meta(String, SourceLang, Int32, Int32, Int32, Int32) -> NodeMeta
+
+pub fn meta_of(String, SourceLang, @公共.SourcePos, @公共.SourcePos) -> NodeMeta
+
+pub fn snapshot_diagnostic(@公共.Diagnostic) -> String
+
+pub fn snapshot_module(ModuleNode) -> String
+
+pub fn snapshot_package(PackageNode) -> String
+
+pub fn stmt(StmtKind, NodeMeta) -> Stmt
+
+// Errors
+
+// Types and methods
+#derive(Eq, @debug.Debug)
+pub(all) struct AppendStmt {
+  target : Expr
+  value : Expr
+  meta : NodeMeta
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct ArrayLiteral {
+  elements : Array[Expr]
+  is_fixed : Bool
+  meta : NodeMeta
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum AssignOp {
+  Assign
+  AddAssign
+  SubAssign
+  MulAssign
+  DivAssign
+  ModAssign
+  BitAndAssign
+  BitOrAssign
+  BitXorAssign
+  ShlAssign
+  ShrAssign
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct AssignStmt {
+  target : Expr
+  op : AssignOp
+  value : Expr
+  meta : NodeMeta
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct BinaryExpr {
+  op : BinaryOp
+  left : Expr
+  right : Expr
+  meta : NodeMeta
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum BinaryOp {
+  Add
+  Sub
+  Mul
+  Div
+  Mod
+  Eq
+  Ne
+  Lt
+  Le
+  Gt
+  Ge
+  And
+  Or
+  BitAnd
+  BitOr
+  BitXor
+  Shl
+  Shr
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct Block {
+  stmts : Array[Stmt]
+  tail : Expr?
+  meta : NodeMeta
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct CallExpr {
+  callee : Expr
+  args : Array[Expr]
+  style : CallStyle
+  type_args : Array[TypeExpr]
+  meta : NodeMeta
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum CallStyle {
+  Direct
+  Patient
+  Evaluation
+  Instrument
+  VerbObject
+  Method
+  Constructor
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct CatchArm {
+  pattern : Pattern
+  body : Block
+  meta : NodeMeta
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct CatchExprArm {
+  pattern : Pattern
+  body : Expr
+  meta : NodeMeta
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum CleanupKind {
+  Defer
+  ErrDefer
+  Cleanup
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct CleanupStmt {
+  kind : CleanupKind
+  body : Block
+  meta : NodeMeta
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct ClosureExpr {
+  params : Array[Param]
+  return_type : TypeExpr?
+  body : Block
+  is_async : Bool
+  effect : EffectSpec?
+  meta : NodeMeta
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct ConstDecl {
+  name : String
+  type_expr : TypeExpr?
+  value : Expr
+  visibility : Visibility
+  meta : NodeMeta
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct ConstraintExpr {
+  expr : Expr
+  type_expr : TypeExpr
+  meta : NodeMeta
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct ConversionExpr {
+  expr : Expr
+  type_name : String
+  bit_pattern : Bool
+  meta : NodeMeta
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum EffectSpec {
+  NoRaise
+  RaiseAny
+  RaisePolymorphic
+  RaiseTypes(Array[TypeExpr])
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct EnumDecl {
+  name : String
+  type_params : Array[TypeParam]
+  variants : Array[EnumVariantDecl]
+  visibility : Visibility
+  derives : Array[String]
+  is_error : Bool
+  meta : NodeMeta
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct EnumLiteralExpr {
+  type_name : String?
+  package_alias : String?
+  constructor : String
+  fields : Array[FieldInit]
+  meta : NodeMeta
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum EnumPayload {
+  Unit
+  Tuple(Array[TypeExpr])
+  Record(Array[FieldDecl])
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct EnumVariantDecl {
+  name : String
+  payload : EnumPayload
+  meta : NodeMeta
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct Expr {
+  kind : ExprKind
+  meta : NodeMeta
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum ExprKind {
+  Literal(Literal)
+  StringInterp(StringInterpExpr)
+  Var(String)
+  PackageRef(String)
+  Binary(BinaryExpr)
+  Unary(UnaryExpr)
+  Call(CallExpr)
+  Member(MemberExpr)
+  Index(IndexExpr)
+  Slice(SliceExpr)
+  ArrayLiteral(ArrayLiteral)
+  MapLiteral(MapLiteral)
+  StructLiteral(StructLiteral)
+  MatchExpr(MatchExpr)
+  IfExpr(IfExpr)
+  BlockExpr(Block)
+  Closure(ClosureExpr)
+  Tuple(Array[Expr])
+  Range(RangeExpr)
+  Propagate(PropagateExpr)
+  TryExpr(TryExpr)
+  IsExpr(IsExpr)
+  Constraint(ConstraintExpr)
+  EnumLiteral(EnumLiteralExpr)
+  FunctionRef(Expr)
+  Conversion(ConversionExpr)
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct FieldDecl {
+  name : String
+  type_expr : TypeExpr
+  is_mut : Bool
+  visibility : Visibility
+  meta : NodeMeta
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct FieldInit {
+  name : String
+  value : Expr
+  meta : NodeMeta
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct FieldPattern {
+  name : String
+  pattern : Pattern?
+  is_pun : Bool
+  meta : NodeMeta
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct FunctionDecl {
+  name : String
+  kind : FunctionKind
+  type_params : Array[TypeParam]
+  params : Array[Param]
+  return_type : TypeExpr?
+  body : Block?
+  visibility : Visibility
+  is_async : Bool
+  effect : EffectSpec?
+  extern_platform : String?
+  extern_symbols : Array[String]
+  meta : NodeMeta
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum FunctionKind {
+  Normal
+  Main
+  Init
+  Extern
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct IfExpr {
+  condition : Expr
+  then_block : Block
+  else_block : Block?
+  meta : NodeMeta
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct IfStmt {
+  condition : Expr
+  then_block : Block
+  else_block : Block?
+  meta : NodeMeta
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct ImplDecl {
+  type_params : Array[TypeParam]
+  trait_type : TypeExpr?
+  for_type : TypeExpr
+  methods : Array[FunctionDecl]
+  meta : NodeMeta
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct ImportDecl {
+  path : String
+  package_alias : String?
+  member_aliases : Array[MemberAlias]
+  kind : ImportKind
+  meta : NodeMeta
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum ImportKind {
+  Normal
+  Test
+  WbTest
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct IndexExpr {
+  object : Expr
+  index : Expr
+  meta : NodeMeta
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct IsExpr {
+  expr : Expr
+  pattern : Pattern
+  meta : NodeMeta
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum Literal {
+  Unit
+  Bool(Bool)
+  Int(Int32)
+  Int64(Int64)
+  UInt64(UInt64)
+  Float(Double)
+  Char(Char)
+  String(String)
+  Bytes(String)
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct LoopStmt {
+  kind : LoopStmtKind
+  meta : NodeMeta
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum LoopStmtKind {
+  While(Expr, Block)
+  ForIn(Pattern, Expr, Block)
+  ForRange(Pattern, Expr, Expr, RangeKind, Block)
+  Forever(Block)
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct MapEntry {
+  key : Expr
+  value : Expr
+  meta : NodeMeta
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct MapLiteral {
+  entries : Array[MapEntry]
+  meta : NodeMeta
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct MatchArm {
+  pattern : Pattern
+  guard_expr : Expr?
+  body : Expr
+  meta : NodeMeta
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct MatchExpr {
+  scrutinee : Expr
+  arms : Array[MatchArm]
+  meta : NodeMeta
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct MatchStmt {
+  scrutinee : Expr
+  arms : Array[MatchStmtArm]
+  meta : NodeMeta
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct MatchStmtArm {
+  pattern : Pattern
+  guard_expr : Expr?
+  body : Block
+  meta : NodeMeta
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct MemberAlias {
+  source_name : String
+  target_name : String
+  meta : NodeMeta
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct MemberExpr {
+  object : Expr
+  member_name : String
+  meta : NodeMeta
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct MethodSig {
+  name : String
+  type_params : Array[TypeParam]
+  params : Array[Param]
+  return_type : TypeExpr?
+  effect : EffectSpec?
+  meta : NodeMeta
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct ModuleNode {
+  name : String?
+  packages : Array[PackageNode]
+  meta : NodeMeta
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct NodeMeta {
+  file : String
+  span : @公共.Span
+  lang : SourceLang
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct PackageNode {
+  name : String?
+  items : Array[TopItem]
+  meta : NodeMeta
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct Param {
+  name : String
+  pattern : Pattern?
+  type_expr : TypeExpr?
+  is_mut : Bool
+  meta : NodeMeta
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct Pattern {
+  kind : PatternKind
+  meta : NodeMeta
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum PatternKind {
+  Wildcard
+  Var(String)
+  Literal(Literal)
+  Constructor(String, String?, Array[Pattern])
+  ConstructorFields(String, String?, Array[FieldPattern])
+  RecordTyped(String, Array[FieldPattern])
+  Tuple(Array[Pattern])
+  Array(Array[Pattern], Bool)
+  Record(Array[FieldPattern], Bool)
+  Range(Expr, Expr, RangeKind)
+  Or(Pattern, Pattern)
+  As(Pattern, String)
+  Typed(Pattern, TypeExpr)
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct PropagateExpr {
+  expr : Expr
+  mode : PropagateMode
+  meta : NodeMeta
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum PropagateMode {
+  Propagate
+  Panic
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct RangeExpr {
+  start : Expr?
+  end : Expr?
+  kind : RangeKind
+  meta : NodeMeta
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum RangeKind {
+  Exclusive
+  Inclusive
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct RefinedTypeDecl {
+  name : String
+  type_params : Array[TypeParam]
+  base_type : TypeExpr
+  value_name : String
+  compile_time : Bool
+  body : Block
+  meta : NodeMeta
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct SliceExpr {
+  object : Expr
+  start_index : Expr?
+  end_index : Expr?
+  meta : NodeMeta
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum SourceLang {
+  SunLot
+  MoonBit
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct Stmt {
+  kind : StmtKind
+  meta : NodeMeta
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum StmtKind {
+  VarDecl(VarDecl)
+  ConstDecl(ConstDecl)
+  Assign(AssignStmt)
+  Append(AppendStmt)
+  ExprStmt(Expr)
+  Comment(String)
+  If(IfStmt)
+  Loop(LoopStmt)
+  Match(MatchStmt)
+  Display(Array[Expr])
+  Assert(Expr)
+  Evaluate(Expr)
+  Sequence(Array[Stmt])
+  Return(Expr?)
+  Break
+  Continue
+  ErrorPropagate(Expr)
+  Raise(Expr)
+  TryCatch(TryCatchStmt)
+  Cleanup(CleanupStmt)
+  Block(Block)
+  LocalFunction(FunctionDecl)
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct StringInterpExpr {
+  parts : Array[StringPart]
+  meta : NodeMeta
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum StringPart {
+  Text(String)
+  Expr(Expr)
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct StructDecl {
+  name : String
+  type_params : Array[TypeParam]
+  fields : Array[FieldDecl]
+  visibility : Visibility
+  derives : Array[String]
+  meta : NodeMeta
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct StructLiteral {
+  type_name : String?
+  package_alias : String?
+  fields : Array[FieldInit]
+  spread : Expr?
+  meta : NodeMeta
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct TestDecl {
+  name : String
+  filter : TestFilter
+  body : Block
+  meta : NodeMeta
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct TestFilter {
+  ignored : Bool
+  expects_failure : Bool
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct TopItem {
+  kind : TopItemKind
+  meta : NodeMeta
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum TopItemKind {
+  Import(ImportDecl)
+  Function(FunctionDecl)
+  Struct(StructDecl)
+  Enum(EnumDecl)
+  ErrorType(EnumDecl)
+  Trait(TraitDecl)
+  Impl(ImplDecl)
+  TypeAlias(TypeAliasDecl)
+  VarDecl(VarDecl)
+  ConstDecl(ConstDecl)
+  Statement(Stmt)
+  PublicList(Array[String])
+  ModuleInit(Block)
+  RefinedType(RefinedTypeDecl)
+  Test(TestDecl)
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct TraitDecl {
+  name : String
+  type_params : Array[TypeParam]
+  super_traits : Array[TypeExpr]
+  methods : Array[MethodSig]
+  visibility : Visibility
+  meta : NodeMeta
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct TryCatchStmt {
+  body : Expr
+  catches : Array[CatchArm]
+  no_error_name : String?
+  no_error_block : Block?
+  meta : NodeMeta
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct TryExpr {
+  body : Expr
+  catches : Array[CatchExprArm]
+  no_error_expr : Expr?
+  meta : NodeMeta
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct TypeAliasDecl {
+  name : String
+  type_params : Array[TypeParam]
+  target : TypeExpr
+  visibility : Visibility
+  meta : NodeMeta
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct TypeExpr {
+  kind : TypeKind
+  meta : NodeMeta
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum TypeKind {
+  Named(String, String?, Array[TypeExpr])
+  Tuple(Array[TypeExpr])
+  Function(Array[TypeExpr], TypeExpr?)
+  Array(TypeExpr)
+  FixedArray(TypeExpr)
+  Map(TypeExpr, TypeExpr)
+  Option(TypeExpr)
+  Result(TypeExpr, TypeExpr)
+  Ref(TypeExpr)
+  Unit
+  Infer
+  SelfType
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct TypeParam {
+  name : String
+  constraints : Array[TypeExpr]
+  meta : NodeMeta
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct UnaryExpr {
+  op : UnaryOp
+  operand : Expr
+  meta : NodeMeta
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum UnaryOp {
+  Neg
+  Pos
+  Not
+  BitNot
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct VarDecl {
+  name : String
+  pattern : Pattern?
+  type_expr : TypeExpr?
+  value : Expr?
+  is_mut : Bool
+  visibility : Visibility
+  meta : NodeMeta
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum Visibility {
+  Private
+  Public
+  PublicAll
+  PublicOpen
+}
+
+// Type aliases
+
+// Traits

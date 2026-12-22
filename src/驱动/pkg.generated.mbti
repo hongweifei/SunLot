@@ -1,0 +1,166 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "sunlot/驱动"
+
+import {
+  "moonbitlang/core/debug",
+  "sunlot/公共",
+}
+
+// Values
+pub const SB_CAPABILITY_MISMATCH : String = "SB1004"
+
+pub const SB_TARGET_UNSUPPORTED : String = "SB1003"
+
+pub const SB_UNKNOWN_TARGET : String = "SB1001"
+
+pub const SF_BACKEND_REGISTER_CONFLICT : String = "SF1002"
+
+pub const SF_BACKEND_SELECTION : String = "SF1001"
+
+pub const SF_CONFIG_ERROR : String = "SF1000"
+
+pub const SF_CREATE_DIR : String = "SF1104"
+
+pub const SF_READ_CONFIG : String = "SF1103"
+
+pub const SF_READ_INTERFACE : String = "SF1105"
+
+pub const SF_READ_SOURCE : String = "SF1101"
+
+pub const SF_WRITE_OUTPUT : String = "SF1102"
+
+pub const SJ_DEPENDENCY : String = "SJ2000"
+
+pub const SJ_LOCK : String = "SJ4000"
+
+pub const SJ_MANIFEST_FIELD : String = "SJ1001"
+
+pub const SJ_MANIFEST_SYNTAX : String = "SJ1000"
+
+pub const SJ_PROFILE : String = "SJ3000"
+
+pub const SJ_WORKSPACE : String = "SJ2001"
+
+pub fn backend_diagnostic(String, String) -> @公共.Diagnostic
+
+pub fn backend_selection_error(String) -> @公共.Diagnostic
+
+pub fn backfill_source_lines(Array[@公共.Diagnostic], Map[String, String]) -> Array[@公共.Diagnostic]
+
+pub fn collect_source_paths(Array[String]) -> Result[Array[String], @公共.Diagnostic]
+
+pub fn config_error(String) -> @公共.Diagnostic
+
+pub fn diagnostic_of_error(Error) -> @公共.Diagnostic
+
+pub fn diagnostics_json_array(Array[@公共.Diagnostic]) -> String
+
+pub fn diagnostics_json_lines(Array[@公共.Diagnostic]) -> String
+
+pub fn diagnostics_text(Array[@公共.Diagnostic]) -> String
+
+pub fn ensure_directory(String) -> Result[Unit, @公共.Diagnostic]
+
+pub fn exit_code_of_diagnostics(Array[@公共.Diagnostic]) -> Int32
+
+pub fn input_error(String, String, String) -> @公共.Diagnostic
+
+pub fn internal_error(String, String, String?) -> @公共.Diagnostic
+
+pub fn is_moonbit_source(String) -> Bool
+
+pub fn is_source_file(String) -> Bool
+
+pub fn is_sunlot_source(String) -> Bool
+
+pub fn make_diagnostic(String, @公共.Span, @公共.Severity, @公共.Stage, String, String, Array[@公共.DiagnosticNote]) -> @公共.Diagnostic
+
+pub fn manifest_diagnostic(String, Int32, Int32, String, String) -> @公共.Diagnostic
+
+pub fn normalize_message(String) -> String
+
+pub fn parse_command_line(Array[String]) -> CommandLineOutcome
+
+pub fn read_text_file(String, String, String) -> Result[String, @公共.Diagnostic]
+
+pub fn remove_directory_tree(String) -> Result[Unit, @公共.Diagnostic]
+
+pub fn safe_file_stem(String) -> String
+
+pub fn sha256_bytes(Bytes) -> String
+
+pub fn sha256_text(String) -> String
+
+pub fn skip_directory_name(String) -> Bool
+
+pub fn sort_and_dedup_diagnostics(Array[@公共.Diagnostic]) -> Array[@公共.Diagnostic]
+
+pub fn split_package_name(String) -> (String, String)
+
+pub fn write_binary_file(String, Bytes) -> Result[Unit, @公共.Diagnostic]
+
+pub fn write_text_file(String, String) -> Result[Unit, @公共.Diagnostic]
+
+// Errors
+
+// Types and methods
+pub(all) struct CommandLineOutcome {
+  options : Options?
+  error_format : ErrorFormat
+  message : String
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum ErrorFormat {
+  Json
+  Text
+}
+
+pub(all) struct Options {
+  subcommand : Subcommand
+  error_format : ErrorFormat
+  profile : String
+  target : @公共.Target
+  backend : String
+  opt_level : Int32
+  debug_info : Bool
+  release : Bool
+  target_explicit : Bool
+  backend_explicit : Bool
+  opt_explicit : Bool
+  debug_explicit : Bool
+  output : String?
+  path : String?
+  check_only : Bool
+  format_paths : Array[String]
+  test_filter : String?
+  program_args : Array[String]
+  packages : Array[String]
+  all_packages : Bool
+  locked : Bool
+  json_output : Bool
+  library : Bool
+  add_name : String?
+  add_path : String?
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum Subcommand {
+  Version
+  New
+  Check
+  Build
+  Run
+  Test
+  Format
+  Clean
+  Add
+  Remove
+  Lock
+  Tree
+  Metadata
+}
+
+// Type aliases
+
+// Traits

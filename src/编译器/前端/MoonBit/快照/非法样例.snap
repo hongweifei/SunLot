@@ -1,0 +1,29 @@
+# MoonBit 非法样例诊断快照
+
+## 未闭合字符串
+前端诊断快照 版本=1
+{
+  file: "非法快照.mbt",
+  pos: { line: 1, column: 19 },
+  end_pos: { line: 1, column: 20 },
+  code: "SL2001",
+  message: "MoonBit 源码无法通过词法或语法解析，请检查该位置附近的写法（原始信息：(unterminated string)）。",
+  source_line: "fn main { println(\"缺少结束引号) }",
+  severity: Error,
+  stage: Syntax,
+  notes: [],
+}
+
+## 缺少表达式
+前端诊断快照 版本=1
+{
+  file: "非法快照.mbt",
+  pos: { line: 1, column: 19 },
+  end_pos: { line: 1, column: 20 },
+  code: "SL2001",
+  message: "MoonBit 源码无法通过词法或语法解析，请检查该位置附近的写法（原始信息：Unexpected token `}`, you may expect simple expression.）。",
+  source_line: "fn main { let x = }",
+  severity: Error,
+  stage: Syntax,
+  notes: [],
+}

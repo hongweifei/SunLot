@@ -1,0 +1,214 @@
+test "MoonBit 测试声明与过滤选项转换" {
+  let source =
+    "test \"加法交换律\" {\n" +
+    "  let a = 1 + 2\n" +
+    "  assert_true(a == 3)\n" +
+    "}\n" +
+    "test \"忽略示例\" (skip) {\n" +
+    "  ignore(1)\n" +
+    "}\n" +
+    "test \"除零处理\" (fail) {\n" +
+    "  raise Failure(\"zero\")\n" +
+    "}\n"
+  let pkg = mbt_parse_ok("测试.mbt", source)
+  assert_eq(pkg.items.length(), 3)
+  match pkg.items[0].kind {
+    @ast.TopItemKind::Test(decl) => {
+      assert_eq(decl.name, "加法交换律")
+      assert_eq(decl.filter.ignored, false)
+      assert_eq(decl.filter.expects_failure, false)
+      assert_eq(decl.meta.lang, @ast.SourceLang::MoonBit)
+      assert_eq(decl.body.stmts.length() + 1 <= 3, true)
+    }
+    _ => assert_true(false)
+  }
+  match pkg.items[1].kind {
+    @ast.TopItemKind::Test(decl) => {
+      assert_eq(decl.name, "忽略示例")
+      assert_eq(decl.filter.ignored, true)
+      assert_eq(decl.filter.expects_failure, false)
+    }
+    _ => assert_true(false)
+  }
+  match pkg.items[2].kind {
+    @ast.TopItemKind::Test(decl) => {
+      assert_eq(decl.name, "除零处理")
+      assert_eq(decl.filter.ignored, false)
+      assert_eq(decl.filter.expects_failure, true)
+    }
+    _ => assert_true(false)
+  }
+}
+test "MoonBit 顶层表达式、标量字面量与函数类型转换" {
+  let source =
+    "fn apply(f : (Int) -> Int, x : Int) -> Int {\n" +
+    "  f(x)\n" +
+    "}\n" +
+    "let text = \"文本\"\n" +
+    "let flag = true\n" +
+    "let number = 1.5\n" +
+    "let letter = '甲'\n" +
+    "let unit_value = ()\n"
+  let pkg = mbt_parse_ok("标量.mbt", source)
+  assert_eq(pkg.items.length(), 6)
+  match pkg.items[0].kind {
+    @ast.TopItemKind::Function(decl) => {
+      assert_eq(decl.params.length(), 2)
+      match decl.params[0].type_expr {
+        Some(ty) =>
+          match ty.kind {
+            @ast.TypeKind::Function(params, ret) => {
+              assert_eq(params.length(), 1)
+              assert_eq(ret is Some(_), true)
+            }
+            _ => assert_true(false)
+          }
+        None => assert_true(false)
+      }
+      match decl.params[1].type_expr {
+        Some(ty) =>
+          match ty.kind {
+            @ast.TypeKind::Named(name, _, _) => assert_eq(name, "Int")
+            _ => assert_true(false)
+          }
+        None => assert_true(false)
+      }
+    }
+    _ => assert_true(false)
+  }
+  match pkg.items[1].kind {
+    @ast.TopItemKind::VarDecl(decl) =>
+      match decl.value {
+        Some(value) =>
+          match value.kind {
+            @ast.ExprKind::Literal(@ast.Literal::String(text)) =>
+              assert_eq(text, "文本")
+            _ => assert_true(false)
+          }
+        None => assert_true(false)
+      }
+    _ => assert_true(false)
+  }
+  match pkg.items[2].kind {
+    @ast.TopItemKind::VarDecl(decl) =>
+      match decl.value {
+        Some(value) =>
+          match value.kind {
+            @ast.ExprKind::Literal(@ast.Literal::Bool(flag)) =>
+              assert_eq(flag, true)
+            _ => assert_true(false)
+          }
+        None => assert_true(false)
+      }
+    _ => assert_true(false)
+  }
+  match pkg.items[3].kind {
+    @ast.TopItemKind::VarDecl(decl) =>
+      match decl.value {
+        Some(value) =>
+          match value.kind {
+            @ast.ExprKind::Literal(@ast.Literal::Float(number)) =>
+              assert_eq(number > 1.0, true)
+            _ => assert_true(false)
+          }
+        None => assert_true(false)
+      }
+    _ => assert_true(false)
+  }
+  match pkg.items[4].kind {
+    @ast.TopItemKind::VarDecl(decl) =>
+      match decl.value {
+        Some(value) =>
+          match value.kind {
+            @ast.ExprKind::Literal(@ast.Literal::Char(letter)) =>
+              assert_eq(letter, '甲')
+            _ => assert_true(false)
+          }
+        None => assert_true(false)
+      }
+    _ => assert_true(false)
+  }
+  match pkg.items[5].kind {
+    @ast.TopItemKind::VarDecl(decl) =>
+      match decl.value {
+        Some(value) =>
+          match value.kind {
+            @ast.ExprKind::Literal(@ast.Literal::Unit) => ()
+            _ => assert_true(false)
+          }
+        None => assert_true(false)
+      }
+    _ => assert_true(false)
+  }
+}
+test "MoonBit 语法诊断转换" {
+  match mbt_parse_error("fn broken( {\n") {
+    Some(diag) => {
+      assert_eq(diag.file, "错误用例.mbt")
+      assert_eq(diag.code, @pub.SL_SYNTAX)
+      assert_eq(diag.stage, @pub.Stage::Syntax)
+      assert_eq(diag.pos.line >= 1, true)
+      assert_eq(diag.message.length() > 0, true)
+      assert_eq(diag.message.to_array()[diag.message.to_array().length() - 1], '。')
+    }
+    None => assert_true(false)
+  }
+}
+test "空花括号在块上下文为空块，在表达式上下文保留空映射字面量" {
+  let source =
+    "fn main {\n" +
+    "  let 值 : Int? = Some(1)\n" +
+    "  match 值 {\n" +
+    "    Some(项) => { println(项) }\n" +
+    "    None => { }\n" +
+    "  }\n" +
+    "}\n" +
+    "fn 空映射() -> Map[Int, Int] {\n" +
+    "  let 结果 : Map[Int, Int] = {}\n" +
+    "  结果\n" +
+    "}\n"
+  let pkg = mbt_parse_ok("空花括号.mbt", source)
+  assert_eq(pkg.items.length(), 2)
+  match pkg.items[0].kind {
+    @ast.TopItemKind::Function(decl) =>
+      match decl.body {
+        Some(body) => {
+          let mut saw_empty_arm = false
+          for stmt in body.stmts {
+            match stmt.kind {
+              @ast.StmtKind::Match(match_stmt) =>
+                for arm in match_stmt.arms {
+                  if arm.body.stmts.length() == 0 && arm.body.tail is None {
+                    saw_empty_arm = true
+                  }
+                }
+              _ => ()
+            }
+          }
+          assert_eq(saw_empty_arm, true)
+        }
+        None => assert_true(false)
+      }
+    _ => assert_true(false)
+  }
+  match pkg.items[1].kind {
+    @ast.TopItemKind::Function(decl) =>
+      match decl.body {
+        Some(body) => match body.stmts[0].kind {
+          @ast.StmtKind::VarDecl(variable) =>
+            match variable.value {
+              Some(value) =>
+                match value.kind {
+                  @ast.ExprKind::MapLiteral(map_lit) =>
+                    assert_eq(map_lit.entries.length(), 0)
+                  _ => assert_true(false)
+                }
+              None => assert_true(false)
+            }
+          _ => assert_true(false)
+        }
+        None => assert_true(false)
+      }
+    _ => assert_true(false)
+  }
+}

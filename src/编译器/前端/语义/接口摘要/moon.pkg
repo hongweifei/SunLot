@@ -1,0 +1,13 @@
+import {
+  "sunlot/公共" @pub,
+  "sunlot/编译器/前端" @ast,
+  "sunlot/编译器/前端/语义" @sem,
+}
+
+import {
+  "sunlot/公共" @pub,
+  "sunlot/编译器/前端" @ast,
+  "sunlot/编译器/前端/语义" @sem,
+} for "test"
+
+warnings = "-test_unqualified_package"

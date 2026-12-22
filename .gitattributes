@@ -1,0 +1,46 @@
+# 默认以 UTF-8、LF 存入仓库
+* text=auto eol=lf
+
+*.sun text eol=lf
+*.mbt text eol=lf
+*.mbti text eol=lf
+*.py text eol=lf
+*.sh text eol=lf
+*.md text eol=lf
+*.mod text eol=lf
+*.pkg text eol=lf
+*.work text eol=lf
+*.lock text eol=lf
+*.snap text eol=lf
+*.yml text eol=lf
+*.yaml text eol=lf
+*.json text eol=lf
+LICENSE text eol=lf
+VERSION text eol=lf
+.gitignore text eol=lf
+.gitattributes text eol=lf
+.editorconfig text eol=lf
+
+# Windows 脚本保留 CRLF
+*.bat text eol=crlf
+*.cmd text eol=crlf
+*.ps1 text eol=crlf
+
+# 二进制文件不做行尾转换
+*.exe binary
+*.dll binary
+*.o binary
+*.obj binary
+*.lib binary
+*.a binary
+*.so binary
+*.dylib binary
+*.wasm binary
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.gif binary
+*.ico binary
+*.pdf binary
+*.zip binary
+*.gz binary

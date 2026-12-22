@@ -1,0 +1,201 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "sunlot/公共"
+
+import {
+  "moonbitlang/core/debug",
+}
+
+// Values
+pub const COMPILER_VERSION : String = "0.1.0"
+
+pub const NATIVE_BACKEND_NAME : String = "原生"
+
+pub const SL_INVALID_CHARACTER : String = "SL1003"
+
+pub const SL_INVALID_ESCAPE : String = "SL1002"
+
+pub const SL_INVALID_NUMBER : String = "SL1004"
+
+pub const SL_SYNTAX : String = "SL2001"
+
+pub const SL_UNCLOSED_LITERAL : String = "SL1001"
+
+pub const SL_UNSUPPORTED_SYNTAX : String = "SL2002"
+
+pub fn all_targets() -> Array[Target]
+
+pub fn canonical_backend_name() -> String
+
+pub fn compiler_build_id() -> String
+
+pub fn default_host_target() -> Target
+
+pub fn diagnostic(String, String, SourcePos, String, String) -> Diagnostic
+
+pub fn diagnostic_code_table() -> Array[DiagnosticCodeInfo]
+
+pub fn diagnostic_full(String, Span, Severity, Stage, String, String, String, Array[DiagnosticNote]) -> Diagnostic
+
+pub fn diagnostic_json(Diagnostic) -> String
+
+pub fn diagnostic_with_line(String, SourcePos, String, String, String) -> Diagnostic
+
+pub fn diagnostics_json(Array[Diagnostic]) -> String
+
+pub fn digest_to_hex(UInt64) -> String
+
+pub fn format_diagnostic(Diagnostic) -> String
+
+pub fn format_error(Error) -> String
+
+pub fn json_escape_text(String) -> String
+
+pub fn json_quote(String) -> String
+
+pub fn lexical_compare_text(String, String) -> Int32
+
+pub fn normalize_newlines(String) -> String
+
+pub fn normalize_slashes(String) -> String
+
+pub fn parse_target(String) -> Target?
+
+pub fn path_join(String, String) -> String
+
+pub fn path_last_segment(String) -> String
+
+pub fn path_parent(String) -> String
+
+pub fn position(Int32, Int32) -> SourcePos
+
+pub fn[T] raise_error(String, SourcePos, String, String, String) -> T raise CompileError
+
+pub fn[T] raise_error_in_source(String, String, SourcePos, String, String) -> T raise CompileError
+
+pub fn relative_path(String, String) -> String
+
+pub fn replace_extension(String, String) -> String
+
+pub fn source_line_text(String, Int32) -> String
+
+pub fn span(Int32, Int32, Int32, Int32) -> Span
+
+pub fn stable_digest_hex(String) -> String
+
+pub fn stable_digest_text(String) -> String
+
+pub fn stable_hash64(String) -> UInt64
+
+pub fn stage_for_code(String) -> Stage
+
+pub fn target_architecture(Target) -> String
+
+pub fn target_format(Target) -> String
+
+pub fn target_is_native(Target) -> Bool
+
+pub fn target_list_text() -> String
+
+pub fn target_names() -> Array[String]
+
+pub fn target_operating_system(Target) -> String
+
+pub fn target_pointer_bits(Target) -> Int32
+
+pub fn target_text(Target) -> String
+
+pub fn text_drop_first(String) -> String
+
+pub fn text_ends_with(String, String) -> Bool
+
+pub fn text_index_of_char(String, Char) -> Int32
+
+pub fn text_repeat(String, Int32) -> String
+
+pub fn text_split_char(String, Char) -> Array[String]
+
+pub fn text_starts_with(String, String) -> Bool
+
+pub fn version_text() -> String
+
+// Errors
+#derive(@debug.Debug)
+pub(all) suberror CompileError {
+  CompileError(Diagnostic)
+}
+
+// Types and methods
+#derive(Eq, @debug.Debug)
+pub(all) struct Diagnostic {
+  file : String
+  pos : SourcePos
+  end_pos : SourcePos
+  code : String
+  message : String
+  source_line : String
+  severity : Severity
+  stage : Stage
+  notes : Array[DiagnosticNote]
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct DiagnosticCodeInfo {
+  code : String
+  stage : Stage
+  summary : String
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct DiagnosticNote {
+  file : String
+  span : Span
+  message : String
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum Severity {
+  Error
+  Warning
+  Hint
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct SourcePos {
+  line : Int32
+  column : Int32
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct Span {
+  start : SourcePos
+  end : SourcePos
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum Stage {
+  Lexical
+  Syntax
+  Name
+  Type
+  Module
+  Io
+  Internal
+  Runtime
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum Target {
+  WindowsX86_64
+  WindowsAarch64
+  LinuxX86_64
+  LinuxAarch64
+  MacosX86_64
+  MacosArm64
+  BareMetalX86_64
+  BareMetalAarch64
+  Wasm32
+}
+
+// Type aliases
+
+// Traits

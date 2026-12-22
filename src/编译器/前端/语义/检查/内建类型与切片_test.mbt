@@ -1,0 +1,372 @@
+// SunLot 语义层 · 职责：FixedArray、V128、数组视图切片与静态内建调用测试。
+
+///|
+/// 构造静态类型限定调用，例如 FixedArray::make(3, 1) 或 V128::splat(0)。
+fn it_static_call(
+  type_name : String,
+  method_name : String,
+  args : Array[@ast.Expr],
+  meta : @ast.NodeMeta,
+) -> @ast.Expr {
+  let callee = @ast.expr(
+    @ast.ExprKind::Member(@ast.MemberExpr::{
+      object: expr_var(type_name, meta),
+      member_name: method_name,
+      meta: meta,
+    }),
+    meta,
+  )
+  @ast.expr(
+    @ast.ExprKind::Call(@ast.CallExpr::{
+      callee: callee,
+      args: args,
+      style: @ast.CallStyle::Direct,
+      type_args: [],
+      meta: meta,
+    }),
+    meta,
+  )
+}
+
+///|
+/// 构造数组视图切片表达式。
+fn it_slice(
+  object : @ast.Expr,
+  start_index : @ast.Expr?,
+  end_index : @ast.Expr?,
+  meta : @ast.NodeMeta,
+) -> @ast.Expr {
+  @ast.expr(
+    @ast.ExprKind::Slice(@ast.SliceExpr::{
+      object: object,
+      start_index: start_index,
+      end_index: end_index,
+      meta: meta,
+    }),
+    meta,
+  )
+}
+
+///|
+/// 构造返回空值的测试主函数。
+fn it_main_function(stmts : Array[@ast.Stmt], meta : @ast.NodeMeta) -> @ast.TopItem {
+  fn_top(
+    "主程序",
+    @ast.FunctionKind::Normal,
+    [],
+    Some(type_unit(meta)),
+    Some(block(stmts, meta)),
+    @ast.Visibility::Public,
+    None,
+    meta,
+  )
+}
+
+test "数组视图切片与定长数组和向量内建类型通过检查" {
+  let meta = sun_meta(1)
+  let values = expr_var("values", meta)
+  let array_lit = @ast.expr(
+    @ast.ExprKind::ArrayLiteral(@ast.ArrayLiteral::{
+      elements: [expr_int(1, meta), expr_int(2, meta), expr_int(3, meta)],
+      is_fixed: false,
+      meta: meta,
+    }),
+    meta,
+  )
+  let view_type = type_named_args(
+    "ArrayView",
+    [type_named("Int32", meta)],
+    meta,
+  )
+  let fixed_type = type_named_args(
+    "FixedArray",
+    [type_named("Int32", meta)],
+    meta,
+  )
+  let body = block(
+    [
+      stmt_var("values", false, None, array_lit, meta),
+      stmt_var("视图", false, Some(view_type), it_slice(
+        values, None, Some(expr_int(2, meta)), meta,
+      ), meta),
+      stmt_var("视图长度", false, None, dc_method_call(
+        expr_var("视图", meta), "length", [], meta,
+      ), meta),
+      stmt_var("固定表", false, Some(fixed_type), it_static_call(
+        "FixedArray", "make", [expr_int(3, meta), expr_int(1, meta)], meta,
+      ), meta),
+      stmt_var("固定表长度", false, None, dc_method_call(
+        expr_var("固定表", meta), "length", [], meta,
+      ), meta),
+      stmt_var("向量", false, Some(type_named("V128", meta)), it_static_call(
+        "V128", "splat", [expr_int(0, meta)], meta,
+      ), meta),
+    ],
+    meta,
+  )
+  expect_ok(module_with([
+    fn_top(
+      "主程序",
+      @ast.FunctionKind::Normal,
+      [],
+      Some(type_unit(meta)),
+      Some(body),
+      @ast.Visibility::Public,
+      None,
+      meta,
+    ),
+  ]))
+}
+
+test "字节串与文本切片产生只读视图" {
+  let meta = sun_meta(1)
+  let bytes = expr_var("字节数据", meta)
+  let bytes_lit = @ast.expr(
+    @ast.ExprKind::Literal(@ast.Literal::Bytes("AB")),
+    meta,
+  )
+  let text_value = expr_text("甲乙", meta)
+  let body = block(
+    [
+      stmt_var("字节数据", false, Some(type_named("Bytes", meta)), bytes_lit, meta),
+      stmt_var(
+        "字节视图",
+        false,
+        Some(type_named("BytesView", meta)),
+        it_slice(bytes, Some(expr_int(0, meta)), None, meta),
+        meta,
+      ),
+      stmt_var(
+        "文本视图",
+        false,
+        Some(type_named("StringView", meta)),
+        it_slice(text_value, None, Some(expr_int(1, meta)), meta),
+        meta,
+      ),
+      stmt_var("字节视图长度", false, None, dc_method_call(
+        expr_var("字节视图", meta), "length", [], meta,
+      ), meta),
+      stmt_var("文本视图长度", false, None, dc_method_call(
+        expr_var("文本视图", meta), "length", [], meta,
+      ), meta),
+    ],
+    meta,
+  )
+  expect_ok(module_with([
+    fn_top(
+      "主程序",
+      @ast.FunctionKind::Normal,
+      [],
+      Some(type_unit(meta)),
+      Some(body),
+      @ast.Visibility::Public,
+      None,
+      meta,
+    ),
+  ]))
+}
+
+test "向量与视图内建调用拒绝错误实参" {
+  let meta = sun_meta(1)
+  let invalid_vector = fn_top(
+    "主程序",
+    @ast.FunctionKind::Normal,
+    [],
+    Some(type_unit(meta)),
+    Some(block([
+      stmt_var(
+        "向量",
+        false,
+        Some(type_named("V128", meta)),
+        expr_text("文本", meta),
+        meta,
+      ),
+    ], meta)),
+    @ast.Visibility::Public,
+    None,
+    meta,
+  )
+  expect_error(module_with([invalid_vector]), SE_TYPE_MISMATCH)
+  let invalid_splat = fn_top(
+    "主程序",
+    @ast.FunctionKind::Normal,
+    [],
+    Some(type_unit(meta)),
+    Some(block([
+      stmt_var(
+        "向量",
+        false,
+        Some(type_named("V128", meta)),
+        it_static_call("V128", "splat", [expr_text("文本", meta)], meta),
+        meta,
+      ),
+    ], meta)),
+    @ast.Visibility::Public,
+    None,
+    meta,
+  )
+  expect_error(module_with([invalid_splat]), SE_TYPE_MISMATCH)
+  let invalid_slice = fn_top(
+    "主程序",
+    @ast.FunctionKind::Normal,
+    [],
+    Some(type_unit(meta)),
+    Some(block([
+      stmt_var(
+        "结果",
+        false,
+        None,
+        it_slice(expr_int(1, meta), None, None, meta),
+        meta,
+      ),
+    ], meta)),
+    @ast.Visibility::Public,
+    None,
+    meta,
+  )
+  expect_error(module_with([invalid_slice]), SE_TYPE_MISMATCH)
+}
+
+///|
+/// 覆盖内建类型解析、静态方法与视图方法登记。
+test "类型限定构造子成员调用不按值名称解析" {
+  let meta = mb_meta(1)
+  let shape_enum = enum_top(
+    "T形状",
+    [
+      variant_tuple("V圆形", [type_named("Int32", meta)], meta),
+      variant_tuple(
+        "V矩形",
+        [type_named("Int32", meta), type_named("Int32", meta)],
+        meta,
+      ),
+    ],
+    @ast.Visibility::PublicAll,
+    meta,
+  )
+  let callee = expr_member(expr_var("T形状", meta), "V圆形", meta)
+  let value = @ast.expr(
+    @ast.ExprKind::Call(@ast.CallExpr::{
+      callee: callee,
+      args: [expr_int(3, meta)],
+      style: @ast.CallStyle::Constructor,
+      type_args: [],
+      meta: meta,
+    }),
+    meta,
+  )
+  let main = fn_top(
+    "主程序",
+    @ast.FunctionKind::Normal,
+    [],
+    Some(type_unit(meta)),
+    Some(block([
+      stmt_var(
+        "形状值", true, Some(type_named("T形状", meta)), value, meta,
+      ),
+    ], meta)),
+    @ast.Visibility::Public,
+    None,
+    meta,
+  )
+  expect_ok(module_with([shape_enum, main]))
+}
+
+test "静态定长数组调用输出内建标识与元素类型" {
+  let meta = mb_meta(1)
+  let fixed_type = type_named_args(
+    "FixedArray",
+    [type_named("Int32", meta)],
+    meta,
+  )
+  let main = fn_top(
+    "主程序",
+    @ast.FunctionKind::Normal,
+    [],
+    Some(type_unit(meta)),
+    Some(block([
+      stmt_var(
+        "固定表",
+        false,
+        Some(fixed_type),
+        it_static_call(
+          "FixedArray", "make", [expr_int(3, meta), expr_int(1, meta)], meta,
+        ),
+        meta,
+      ),
+    ], meta)),
+    @ast.Visibility::Public,
+    None,
+    meta,
+  )
+  let output = dc_analyze([main])
+  let mut found = false
+  for node in output.checked_declarations.nodes {
+    match node.call_resolution() {
+      Some(resolution) => if resolution.callee_symbol_key == "%fixedarray.make" {
+        assert_eq(type_text(node.ty), "定长表[整数]")
+        found = true
+      }
+      None => ()
+    }
+  }
+  assert_eq(found, true)
+}
+
+test "语义输出类型表登记视图与向量内建类型" {
+  let output = dc_analyze([])
+  match output.type_table.get("V128") {
+    Some(ty) => assert_eq(type_text(ty), "128 位向量")
+    None => abort("类型表缺少 V128")
+  }
+  match output.type_table.get("ArrayView") {
+    Some(ty) => assert_eq(type_text(ty), "表视图[T]")
+    None => abort("类型表缺少 ArrayView")
+  }
+  match output.type_table.get("ArrayViewMut") {
+    Some(ty) => assert_eq(type_text(ty), "可变表视图[T]")
+    None => abort("类型表缺少 ArrayViewMut")
+  }
+  match output.type_table.get("BytesView") {
+    Some(ty) => assert_eq(type_text(ty), "字节视图")
+    None => abort("类型表缺少 BytesView")
+  }
+}
+
+test "内建类型与内建方法登记覆盖新类型" {
+  assert_eq(resolve_builtin_scalar_type("V128"), Some(V128))
+  assert_eq(resolve_builtin_scalar_type("BytesView"), Some(BytesView))
+  assert_eq(resolve_builtin_scalar_type("StringView"), Some(StringView))
+  assert_eq(resolve_builtin_generic("ArrayView"), Some(BuiltinGeneric::ArrayViewKind))
+  assert_eq(resolve_builtin_generic("ArrayViewMut"), Some(BuiltinGeneric::ArrayViewMutKind))
+  assert_eq(resolve_builtin_generic("MutArrayView"), Some(BuiltinGeneric::ArrayViewMutKind))
+  assert_eq(resolve_builtin_function("FixedArray::make"), Some(BuiltinFunction::FixedArrayMake))
+  assert_eq(resolve_builtin_function("V128::splat"), Some(BuiltinFunction::V128Splat))
+  assert_eq(resolve_builtin_function("%arrayview.get"), Some(BuiltinFunction::ArrayViewGet))
+  assert_eq(resolve_builtin_function("%mutarrayview.set"), Some(BuiltinFunction::MutArrayViewSet))
+  assert_eq(resolve_builtin_method("表视图", "length"), Some(BuiltinFunction::ArrayViewLength))
+  assert_eq(resolve_builtin_method("可变表视图", "set"), Some(BuiltinFunction::MutArrayViewSet))
+  match lookup_builtin_type_rule("%fixedarray.make") {
+    Some(rule) => {
+      assert_eq(rule.params, "整数, T")
+      assert_eq(rule.result, "定长表[T]")
+      assert_eq(rule.error_effect, false)
+    }
+    None => abort("定长数组新建规则缺失")
+  }
+  match lookup_builtin_type_rule("%arrayview.unsafe_get") {
+    Some(rule) => assert_eq(rule.error_effect, true)
+    None => abort("表视图越界读取规则缺失")
+  }
+  match lookup_builtin_type_rule("%mutarrayview.set") {
+    Some(rule) => assert_eq(rule.error_effect, true)
+    None => abort("可变表视图写入规则缺失")
+  }
+  match lookup_builtin_type_rule("V128::splat") {
+    Some(rule) => {
+      assert_eq(rule.params, "数值")
+      assert_eq(rule.result, "128 位向量")
+    }
+    None => abort("向量广播规则缺失")
+  }
+}

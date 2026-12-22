@@ -1,0 +1,583 @@
+// SunLot 语义层 · 职责：函数调用、限定名调用与调用目标分派。
+
+///|
+/// 检查函数类型调用：参数数量、参数类型与错误效应传播。
+fn Checker::check_function_call(
+  self : Checker,
+  func_type : FuncType,
+  args : Array[@ast.Expr],
+  callee_effects : Array[ErrorEffect],
+  meta : @ast.NodeMeta,
+) -> ExprInfo raise SemanticError {
+  if args.length() != func_type.params.length() {
+    raise SemanticError(
+      meta_diagnostic(
+        meta, SE_ARGUMENT_COUNT,
+        "参数数量不匹配：期望 " + func_type.params.length().to_string() +
+        " 个，实际为 " + args.length().to_string() + " 个",
+      ),
+    )
+  }
+  let mut effects = callee_effects
+  for i in 0..<args.length() {
+    let param_ty = self.subst.apply(func_type.params[i])
+    let arg_info = self.check_expr(args[i], Some(param_ty))
+    effects = merge_effects(effects, arg_info.effects)
+  }
+  let ret_ty = self.subst.apply(func_type.ret)
+  for error_ty in func_type.errors {
+    effects = with_error_effect(effects, self.subst.apply(error_ty), meta)
+  }
+  { ty: ret_ty, effects: effects }
+}
+
+///|
+/// 检查调用表达式。
+fn Checker::check_call(
+  self : Checker,
+  call : @ast.CallExpr,
+  expected : Type?,
+) -> ExprInfo raise SemanticError {
+  let saved_pending = self.pending_type_args
+  if call.type_args.length() > 0 {
+    let resolved_args : Array[Type] = []
+    for type_expr in call.type_args {
+      resolved_args.push(self.resolve_type_expr(type_expr, false))
+    }
+    self.pending_type_args = Some(resolved_args)
+  } else {
+    self.pending_type_args = None
+  }
+  let result : ExprInfo = match call.callee.kind {
+    @ast.ExprKind::Var(name) => self.check_call_var(name, call, expected)
+    @ast.ExprKind::Member(member_expr) => self.check_call_member(
+      member_expr, call, expected,
+    )
+    _ => {
+      if self.pending_type_args is Some(_) {
+        self.pending_type_args = saved_pending
+        raise SemanticError(
+          meta_diagnostic(
+            call.meta, SE_ARGUMENT_COUNT,
+            "调用目标不是泛型函数，不能提供类型实参",
+          ),
+        )
+      }
+      let callee_info = self.check_expr(call.callee, None)
+      let callee_ty = self.subst.apply(callee_info.ty)
+      match callee_ty {
+        Func(func_type) => {
+          let result = self.check_function_call(
+            func_type, call.args, callee_info.effects, call.meta,
+          )
+          let callee_symbol = self.symbol_reference_for_expr(call.callee, callee_ty)
+          let (key, display) = match callee_symbol {
+            Some(reference) => (
+              full_key(reference.package_name, reference.symbol_name),
+              reference.display_name,
+            )
+            None => ("", "")
+          }
+          self.record_call_resolution({
+            callee_symbol_key: key,
+            callee_display_name: display,
+            is_builtin: false,
+            type_arguments: [],
+            trait_dispatch: false,
+            trait_id: None,
+            trait_method_name: None,
+            impl_target: None,
+          })
+          result
+        }
+        _ => raise SemanticError(
+          meta_diagnostic(
+            call.meta, SE_TYPE_MISMATCH,
+            "调用目标类型必须为函数类型，实际为“" + type_text(callee_ty) + "”",
+          ),
+        )
+      }
+    }
+  }
+  self.pending_type_args = saved_pending
+  result
+}
+
+///|
+/// 检查以限定名称为被调对象的调用。
+fn Checker::check_call_var(
+  self : Checker,
+  name : String,
+  call : @ast.CallExpr,
+  expected : Type?,
+) -> ExprInfo raise SemanticError {
+  let segments = split_text(name, "::")
+  if segments.length() > 1 {
+    let raw_last = segments[segments.length() - 1]
+    let mut qualifier = ""
+    for i in 0..<(segments.length() - 1) {
+      if i > 0 {
+        qualifier = qualifier + "::"
+      }
+      qualifier = qualifier + segments[i]
+    }
+    if segments.length() == 2 {
+      match self.table.resolve_value(self.current_pkg, raw_last, Some(segments[0])) {
+        Found(symbol) => return self.dispatch_symbol_call(symbol, call.args, call.meta)
+        Invisible(symbol) => raise SemanticError(
+          meta_diagnostic(
+            call.meta, SE_MEMBER_ERROR,
+            "名称“" + symbol.display_name + "”在当前包不可见",
+          ),
+        )
+        NotAType(symbol) => return self.dispatch_symbol_call(symbol, call.args, call.meta)
+        NotFound => ()
+      }
+    }
+    match self.table.resolve_constructor(self.current_pkg, raw_last, Some(qualifier)) {
+      Found(ctor) => self.check_user_constructor_call(ctor, call.args, call.meta)
+      Invisible(ctor) => raise SemanticError(
+        meta_diagnostic(
+          call.meta, SE_MEMBER_ERROR,
+          "构造子“" + ctor.display_name + "”在当前包不可见",
+        ),
+      )
+      NotFound | QualifierNotFound => raise SemanticError(
+        meta_diagnostic(
+          call.meta, SE_UNDEFINED_NAME,
+          "未定义的函数或构造子：“" + name + "”",
+        ),
+      )
+    }
+  } else {
+    match self.lookup_local_symbol(name) {
+      Some(symbol) => match symbol.ty {
+        Some(ty) => match self.subst.apply(ty) {
+          Func(func_type) => {
+            let result = self.check_function_call(
+              func_type, call.args, [], call.meta,
+            )
+            self.record_call_resolution({
+              callee_symbol_key: full_key(symbol.pkg, symbol.name),
+              callee_display_name: symbol.display_name,
+              is_builtin: false,
+              type_arguments: [],
+              trait_dispatch: false,
+              trait_id: None,
+              trait_method_name: None,
+              impl_target: None,
+            })
+            return result
+          }
+          other => raise SemanticError(
+            meta_diagnostic(
+              call.meta, SE_TYPE_MISMATCH,
+              "名称“" + symbol.display_name + "”的类型为“" + type_text(other) +
+              "”，不是函数",
+            ),
+          )
+        }
+        None => abort("内部错误：局部名称缺少类型")
+      }
+      None => ()
+    }
+    match self.table.resolve_value(self.current_pkg, name, None) {
+      Found(symbol) => self.dispatch_symbol_call(symbol, call.args, call.meta)
+      Invisible(symbol) => raise SemanticError(
+        meta_diagnostic(
+          call.meta, SE_MEMBER_ERROR,
+          "名称“" + symbol.display_name + "”在当前包不可见",
+        ),
+      )
+      NotAType(symbol) => self.dispatch_symbol_call(symbol, call.args, call.meta)
+      NotFound => match resolve_builtin_constructor(name) {
+        Some(ctor) => self.check_prelude_constructor_call(
+          ctor, call.args, call.meta, expected,
+        )
+        None => match resolve_builtin_function(name) {
+          Some(func) => {
+            let callee_key = match lookup_builtin_type_rule(name) {
+              Some(_) => name
+              None => builtin_function_rule_name(func)
+            }
+            self.check_builtin_call(
+              func, callee_key, call.args, call.meta, expected,
+            )
+          }
+          None => raise SemanticError(
+            meta_diagnostic(
+              call.meta, SE_UNDEFINED_NAME,
+              "未定义的函数或构造子：“" + name + "”",
+            ),
+          )
+        }
+      }
+    }
+  }
+}
+
+///|
+/// 按包别名或类型限定名分派调用。
+fn Checker::check_call_member(
+  self : Checker,
+  member_expr : @ast.MemberExpr,
+  call : @ast.CallExpr,
+  expected : Type?,
+) -> ExprInfo raise SemanticError {
+  match member_expr.object.kind {
+    @ast.ExprKind::PackageRef(surface_alias) => {
+      let target = match self.table.resolve_package_alias(self.current_pkg, surface_alias) {
+        Some(found) => found
+        None => raise SemanticError(
+          meta_diagnostic(
+            call.meta, SE_UNDEFINED_NAME,
+            "未定义的包别名：“" + surface_alias + "”",
+          ),
+        )
+      }
+      let actual = self.table.resolve_member_target(
+        self.current_pkg, surface_alias, member_expr.member_name,
+      )
+      match self.table.resolve_in_package(target, actual, self.current_pkg) {
+        Found(symbol) => self.dispatch_symbol_call(symbol, call.args, call.meta)
+        Invisible(symbol) => raise SemanticError(
+          meta_diagnostic(
+            call.meta, SE_MEMBER_ERROR,
+            "包“" + surface_alias + "”中的成员“" + member_expr.member_name + "”对当前包不可见",
+          ),
+        )
+        NotAType(symbol) => self.dispatch_symbol_call(symbol, call.args, call.meta)
+        NotFound => raise SemanticError(
+          meta_diagnostic(
+            call.meta, SE_UNDEFINED_NAME,
+            "包“" + surface_alias + "”中未定义函数或构造子“" + member_expr.member_name + "”",
+          ),
+        )
+      }
+    }
+    @ast.ExprKind::Var(qualifier) => if !self.name_is_value(qualifier) {
+      match self.table.resolve_package_alias(self.current_pkg, qualifier) {
+        Some(target) => {
+          let actual = self.table.resolve_member_target(
+            self.current_pkg, qualifier, member_expr.member_name,
+          )
+          match self.table.resolve_in_package(target, actual, self.current_pkg) {
+            Found(symbol) => self.dispatch_symbol_call(
+              symbol, call.args, call.meta,
+            )
+            Invisible(symbol) => raise SemanticError(
+              meta_diagnostic(
+                call.meta, SE_MEMBER_ERROR,
+                "包“" + qualifier + "”中的成员“" + member_expr.member_name +
+                "”对当前包不可见",
+              ),
+            )
+            NotAType(symbol) => self.dispatch_symbol_call(
+              symbol, call.args, call.meta,
+            )
+            NotFound => raise SemanticError(
+              meta_diagnostic(
+                call.meta, SE_UNDEFINED_NAME,
+                "包“" + qualifier + "”中未定义函数或构造子“" +
+                member_expr.member_name + "”",
+              ),
+            )
+          }
+        }
+        None => match self.table.resolve_type(self.current_pkg, qualifier, None) {
+          Found(type_symbol) => match type_symbol.kind {
+            EnumType | ErrorType => match self.table.resolve_constructor(
+              self.current_pkg, member_expr.member_name, Some(qualifier),
+            ) {
+              Found(ctor) => self.check_user_constructor_call(
+                ctor, call.args, call.meta,
+              )
+              Invisible(ctor) => raise SemanticError(
+                meta_diagnostic(
+                  call.meta, SE_MEMBER_ERROR,
+                  "构造子“" + ctor.display_name + "”在当前包不可见",
+                ),
+              )
+              NotFound | QualifierNotFound => raise SemanticError(
+                meta_diagnostic(
+                  call.meta, SE_UNDEFINED_NAME,
+                  "类型“" + type_symbol.display_name + "”没有构造子“" +
+                  member_expr.member_name + "”",
+                ),
+              )
+            }
+            _ => self.check_method_call(
+              member_expr.object, member_expr.member_name, call.args, call.meta, expected,
+            )
+          }
+          Invisible(symbol) => raise SemanticError(
+            meta_diagnostic(
+              call.meta, SE_MEMBER_ERROR,
+              "类型“" + symbol.display_name + "”在当前包不可见",
+            ),
+          )
+          NotFound => match resolve_builtin_function(
+            qualifier + "::" + member_expr.member_name,
+          ) {
+            Some(func) => {
+              let callee_key = match lookup_builtin_type_rule(
+                qualifier + "::" + member_expr.member_name,
+              ) {
+                Some(_) => qualifier + "::" + member_expr.member_name
+                None => builtin_function_rule_name(func)
+              }
+              self.check_builtin_call(
+                func, callee_key, call.args, call.meta, expected,
+              )
+            }
+            None => self.check_method_call(
+              member_expr.object, member_expr.member_name, call.args, call.meta,
+              expected,
+            )
+          }
+          _ => self.check_method_call(
+            member_expr.object, member_expr.member_name, call.args, call.meta, expected,
+          )
+        }
+      }
+    } else {
+      self.check_method_call(
+        member_expr.object, member_expr.member_name, call.args, call.meta, expected,
+      )
+    }
+    _ => self.check_method_call(
+      member_expr.object, member_expr.member_name, call.args, call.meta, expected,
+    )
+  }
+}
+
+///|
+/// 按符号种类分发调用：函数、函数值名称或构造子。
+fn Checker::dispatch_symbol_call(
+  self : Checker,
+  symbol : Symbol,
+  args : Array[@ast.Expr],
+  meta : @ast.NodeMeta,
+) -> ExprInfo raise SemanticError {
+  match symbol.kind {
+    Function => {
+      let info = self.function_info_of_symbol(symbol)
+      let mut func_type = info.func_type
+      let mut inferred_mapping : Map[String, Type]? = None
+      let mut call_type_arguments : Array[Type] = []
+      if info.type_param_names.length() > 0 {
+        match self.pending_type_args {
+          Some(explicit_args) => {
+            self.pending_type_args = None
+            if explicit_args.length() != info.type_param_names.length() {
+              raise SemanticError(
+                meta_diagnostic(
+                  meta, SE_ARGUMENT_COUNT,
+                  "泛型函数“" + symbol.display_name + "”需要 " +
+                  info.type_param_names.length().to_string() +
+                  " 个类型实参，实际为 " + explicit_args.length().to_string() +
+                  " 个",
+                ),
+              )
+            }
+            for i in 0..<info.type_param_names.length() {
+              match info.type_param_constraints.get(info.type_param_names[i]) {
+                Some(trait_ids) => {
+                  let concrete = self.subst.apply(explicit_args[i])
+                  for trait_id in trait_ids {
+                    let impl_key = trait_id.key() + "::" + type_identity_key(concrete)
+                    if self.trait_impls.get(impl_key) is None {
+                      raise SemanticError(
+                        meta_diagnostic(
+                          meta, SE_TYPE_MISMATCH,
+                          "类型实参“" + type_text(concrete) + "”不满足类型参数“" +
+                          info.type_param_names[i] + "”的特质约束“" +
+                          trait_id.display_name + "”",
+                        ),
+                      )
+                    }
+                  }
+                }
+                None => ()
+              }
+            }
+            let mapping = build_type_mapping(info.type_param_names, explicit_args)
+            call_type_arguments = explicit_args
+            let mapped_params : Array[Type] = []
+            for param_ty in func_type.params {
+              mapped_params.push(self.instantiate_generic_type(param_ty, mapping))
+            }
+            func_type = FuncType::{
+              params: mapped_params,
+              ret: self.instantiate_generic_type(func_type.ret, mapping),
+              errors: instantiate_type_array(self, func_type.errors, mapping),
+            }
+          }
+          None => {
+            let fresh_args = self.fresh_type_args(info.type_param_names.length())
+            let mapping = build_type_mapping(info.type_param_names, fresh_args)
+            inferred_mapping = Some(mapping)
+            let mapped_params : Array[Type] = []
+            for param_ty in func_type.params {
+              mapped_params.push(self.instantiate_generic_type(param_ty, mapping))
+            }
+            func_type = FuncType::{
+              params: mapped_params,
+              ret: self.instantiate_generic_type(func_type.ret, mapping),
+              errors: instantiate_type_array(self, func_type.errors, mapping),
+            }
+          }
+        }
+      } else {
+        match self.pending_type_args {
+          Some(_) => {
+            self.pending_type_args = None
+            raise SemanticError(
+              meta_diagnostic(
+                meta, SE_ARGUMENT_COUNT,
+                "函数“" + symbol.display_name + "”不是泛型函数，不能提供类型实参",
+              ),
+            )
+          }
+          None => ()
+        }
+      }
+      let result = self.check_function_call(func_type, args, [], meta)
+      match inferred_mapping {
+        Some(mapping) => {
+          for param_name in info.type_param_names {
+            match mapping.get(param_name) {
+              Some(mapped_ty) => call_type_arguments.push(self.subst.apply(mapped_ty))
+              None => ()
+            }
+          }
+          for param_name in info.type_param_names {
+            match info.type_param_constraints.get(param_name) {
+              Some(trait_ids) => match mapping.get(param_name) {
+                Some(mapped_ty) => {
+                  let concrete = self.subst.apply(mapped_ty)
+                  match concrete {
+                    TypeVar(_) => ()
+                    _ => for trait_id in trait_ids {
+                      let impl_key = trait_id.key() + "::" + type_identity_key(concrete)
+                      if self.trait_impls.get(impl_key) is None {
+                        raise SemanticError(
+                          meta_diagnostic(
+                            meta, SE_TYPE_MISMATCH,
+                            "推断的类型实参“" + type_text(concrete) +
+                            "”不满足类型参数“" + param_name + "”的特质约束“" +
+                            trait_id.display_name + "”",
+                          ),
+                        )
+                      }
+                    }
+                  }
+                }
+                None => ()
+              }
+              None => ()
+            }
+          }
+        }
+        None => ()
+      }
+      let final_arguments : Array[Type] = []
+      for argument in call_type_arguments {
+        final_arguments.push(self.subst.apply(argument))
+      }
+      self.record_call_resolution({
+        callee_symbol_key: full_key(symbol.pkg, symbol.name),
+        callee_display_name: symbol.display_name,
+        is_builtin: false,
+        type_arguments: final_arguments,
+        trait_dispatch: false,
+        trait_id: None,
+        trait_method_name: None,
+        impl_target: None,
+      })
+      if info.raise_polymorphic {
+        let mut effects = result.effects
+        for error_ty in info.inferred_errors {
+          effects = with_error_effect(effects, self.subst.apply(error_ty), meta)
+        }
+        { ty: result.ty, effects: effects }
+      } else {
+        result
+      }
+    }
+    Constant | GlobalVariable(_) => {
+      let ty = match symbol.ty {
+        Some(found) => found
+        None => match self.globals.get(full_key(symbol.pkg, symbol.name)) {
+          Some(info) => info.ty
+          None => raise SemanticError(
+            meta_diagnostic(
+              meta, SE_UNDEFINED_NAME,
+              "全局名称“" + symbol.display_name + "”的类型尚未确定",
+            ),
+          )
+        }
+      }
+      match self.subst.apply(ty) {
+        Func(func_type) => {
+          let result = self.check_function_call(func_type, args, [], meta)
+          self.record_call_resolution({
+            callee_symbol_key: full_key(symbol.pkg, symbol.name),
+            callee_display_name: symbol.display_name,
+            is_builtin: false,
+            type_arguments: [],
+            trait_dispatch: false,
+            trait_id: None,
+            trait_method_name: None,
+            impl_target: None,
+          })
+          result
+        }
+        other => raise SemanticError(
+          meta_diagnostic(
+            meta, SE_TYPE_MISMATCH,
+            "名称“" + symbol.display_name + "”的类型为“" + type_text(other) +
+            "”，不是函数",
+          ),
+        )
+      }
+    }
+    Constructor(enum_id) => {
+      let ctor : ConstructorRef = {
+        pkg: symbol.pkg,
+        enum_id: enum_id,
+        name: symbol.name,
+        display_name: symbol.display_name,
+        visibility: symbol.visibility,
+        meta: symbol.meta,
+      }
+      self.check_user_constructor_call(ctor, args, meta)
+    }
+    _ => raise SemanticError(
+      meta_diagnostic(
+        meta, SE_TYPE_MISMATCH,
+        "名称“" + symbol.display_name + "”不是函数或构造子",
+      ),
+    )
+  }
+}
+
+///|
+/// 检查取函数值表达式。
+fn Checker::check_function_ref(
+  self : Checker,
+  inner : @ast.Expr,
+  meta : @ast.NodeMeta,
+) -> ExprInfo raise SemanticError {
+  let info = self.check_expr(inner, None)
+  let ty = self.subst.apply(info.ty)
+  match ty {
+    Func(_) => { ty: ty, effects: info.effects }
+    _ => raise SemanticError(
+      meta_diagnostic(
+        meta, SE_TYPE_MISMATCH,
+        "取函数值表达式必须引用函数，实际类型为“" + type_text(ty) + "”",
+      ),
+    )
+  }
+}

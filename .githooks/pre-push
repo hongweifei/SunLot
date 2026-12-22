@@ -1,0 +1,45 @@
+#!/usr/bin/env bash
+# SunLot 推送前检查：校验版本一致性，并运行统一测试入口。
+set -u
+
+root=$(git rev-parse --show-toplevel) || exit 1
+cd "$root" || exit 1
+
+if [ "${SUNLOT_SKIP_TESTS:-0}" = "1" ]; then
+  echo "提示：SUNLOT_SKIP_TESTS=1，跳过推送前测试。"
+  exit 0
+fi
+
+python_cmd=""
+for candidate in python3 python py; do
+  if command -v "$candidate" >/dev/null 2>&1 &&
+    "$candidate" -c 'import sys; raise SystemExit(0 if sys.version_info >= (3, 9) else 1)' >/dev/null 2>&1; then
+    python_cmd=$candidate
+    break
+  fi
+done
+
+if [ -z "$python_cmd" ]; then
+  echo "错误：未找到 Python 3，无法执行推送前测试。" >&2
+  exit 1
+fi
+
+if ! "$python_cmd" 工具/版本.py 校验; then
+  exit 1
+fi
+
+suite=${SUNLOT_PRE_PUSH_SUITE:-全部}
+case "$suite" in
+  全部)
+    echo "推送前运行完整测试：python 测试/run.py --全部"
+    "$python_cmd" 测试/run.py --全部
+    ;;
+  基本)
+    echo "推送前运行基本测试：根检查、根测试与单元套件"
+    "$python_cmd" 测试/run.py --套件 根检查 根测试 双语法 内建原语 优化 格式结构
+    ;;
+  *)
+    echo "错误：SUNLOT_PRE_PUSH_SUITE 只支持「全部」或「基本」。" >&2
+    exit 1
+    ;;
+esac

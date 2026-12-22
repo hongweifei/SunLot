@@ -1,0 +1,20 @@
+import {
+  "sunlot/驱动" @driver,
+  "sunlot/驱动/工程" @proj,
+  "sunlot/编译器/前端/入口" @entry,
+  "sunlot/公共" @pub,
+  "sunlot/编译器/前端" @ast,
+  "sunlot/编译器/前端/语义" @sem,
+  "sunlot/编译器/前端/语义/内建" @builtin,
+  "sunlot/编译器/前端/语义/检查" @check,
+  "sunlot/编译器/前端/语义/接口摘要" @iface,
+  "sunlot/编译器/中间表示" @ir,
+  "sunlot/编译器/中间表示/降级" @lower,
+  "sunlot/编译器/中间表示/校验" @verify,
+  "sunlot/编译器/中间表示/优化" @opt,
+  "sunlot/编译器/后端/接口" @biface,
+  "moonbitlang/core/env" @env,
+  "moonbitlang/core/encoding/utf8" @utf8,
+}
+
+warnings = "-test_unqualified_package"

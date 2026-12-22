@@ -1,0 +1,624 @@
+// SunLot 语义层 · 职责：下标、切片、表、映射、记录、枚举与元组表达式检查。
+
+///|
+/// 检查下标表达式。
+fn Checker::check_index(
+  self : Checker,
+  index : @ast.IndexExpr,
+  meta : @ast.NodeMeta,
+) -> ExprInfo raise SemanticError {
+  let object_info = self.check_expr(index.object, None)
+  let object_ty = self.strip_refined(object_info.ty)
+  let expected_index : Type = match object_ty {
+    Array(_) | FixedArray(_) | ArrayView(_) | ArrayViewMut(_) | Text | Bytes |
+    BytesView | StringView => signed_int(Bits32)
+    Map(key, _) => self.subst.apply(key)
+    _ => raise SemanticError(
+      meta_diagnostic(
+        meta, SE_TYPE_MISMATCH,
+        "类型“" + type_text(object_ty) + "”不支持下标访问",
+      ),
+    )
+  }
+  let index_info = self.check_expr(index.index, Some(expected_index))
+  let effects = merge_effects(object_info.effects, index_info.effects)
+  match object_ty {
+    Array(elem) | FixedArray(elem) | ArrayView(elem) | ArrayViewMut(elem) => {
+      ty: self.subst.apply(elem),
+      effects: effects,
+    }
+    Map(_, value) => { ty: self.subst.apply(value), effects: effects }
+    Text | StringView => { ty: unsigned_int(Bits16), effects: effects }
+    Bytes | BytesView => { ty: Byte, effects: effects }
+    _ => raise SemanticError(
+      meta_diagnostic(
+        meta, SE_TYPE_MISMATCH,
+        "类型“" + type_text(object_ty) + "”不支持下标访问",
+      ),
+    )
+  }
+}
+
+///|
+/// 检查数组或字节数组切片表达式：对象须为表、定长表、文本或字节串。
+fn Checker::check_slice(
+  self : Checker,
+  slice : @ast.SliceExpr,
+  meta : @ast.NodeMeta,
+) -> ExprInfo raise SemanticError {
+  let object_info = self.check_expr(slice.object, None)
+  let object_ty = self.strip_refined(object_info.ty)
+  let result_ty : Type = match object_ty {
+    Array(elem) | FixedArray(elem) | ArrayView(elem) =>
+      ArrayView(self.subst.apply(elem))
+    ArrayViewMut(elem) => ArrayViewMut(self.subst.apply(elem))
+    Text | StringView => StringView
+    Bytes | BytesView => BytesView
+    _ =>
+      raise SemanticError(
+        meta_diagnostic(
+          meta, SE_TYPE_MISMATCH,
+          "类型“" + type_text(object_ty) + "”不支持切片",
+        ),
+      )
+  }
+  let mut effects = object_info.effects
+  let index_ty = signed_int(Bits32)
+  match slice.start_index {
+    Some(start) => {
+      let start_info = self.check_expr(start, Some(index_ty))
+      effects = merge_effects(effects, start_info.effects)
+    }
+    None => ()
+  }
+  match slice.end_index {
+    Some(end) => {
+      let end_info = self.check_expr(end, Some(index_ty))
+      effects = merge_effects(effects, end_info.effects)
+    }
+    None => ()
+  }
+  { ty: result_ty, effects: effects }
+}
+
+///|
+/// 检查数组字面量；元素类型由期望类型或首个元素推断。
+fn Checker::check_array_literal(
+  self : Checker,
+  array_lit : @ast.ArrayLiteral,
+  expected : Type?,
+  meta : @ast.NodeMeta,
+) -> ExprInfo raise SemanticError {
+  let expected_elem : Type? = match expected {
+    None => None
+    Some(exp) => match self.subst.apply(exp) {
+      Array(elem) => Some(elem)
+      FixedArray(elem) => Some(elem)
+      TypeVar(_) => {
+        let elem = self.fresh_var()
+        let container = if array_lit.is_fixed {
+          Type::FixedArray(elem)
+        } else {
+          Type::Array(elem)
+        }
+        let _ = self.subst.unify(exp, container)
+        Some(elem)
+      }
+      _ => None
+    }
+  }
+  let mut effects : Array[ErrorEffect] = []
+  let elem_ty = match expected_elem {
+    Some(expected_type) => {
+      for element in array_lit.elements {
+        let info = self.check_expr(element, Some(expected_type))
+        effects = merge_effects(effects, info.effects)
+      }
+      self.subst.apply(expected_type)
+    }
+    None => if array_lit.elements.length() == 0 {
+      self.fresh_var()
+    } else {
+      let first = self.check_expr(array_lit.elements[0], None)
+      effects = merge_effects(effects, first.effects)
+      let inferred = self.subst.apply(first.ty)
+      for i in 1..<array_lit.elements.length() {
+        let info = self.check_expr(array_lit.elements[i], Some(inferred))
+        effects = merge_effects(effects, info.effects)
+      }
+      self.subst.apply(inferred)
+    }
+  }
+  let result_ty = if array_lit.is_fixed {
+    Type::FixedArray(elem_ty)
+  } else {
+    Type::Array(elem_ty)
+  }
+  { ty: result_ty, effects: effects }
+}
+
+///|
+/// 判断表达式是否可作为映射键常量。
+fn expr_is_constant_key(expr : @ast.Expr) -> Bool {
+  match expr.kind {
+    @ast.ExprKind::Literal(_) => true
+    @ast.ExprKind::Unary(unary) => match unary.op {
+      @ast.UnaryOp::Neg | @ast.UnaryOp::Pos => expr_is_constant_key(unary.operand)
+      _ => false
+    }
+    _ => false
+  }
+}
+
+///|
+/// 检查映射字面量；键必须为常量表达式。
+fn Checker::check_map_literal(
+  self : Checker,
+  map_lit : @ast.MapLiteral,
+  expected : Type?,
+  meta : @ast.NodeMeta,
+) -> ExprInfo raise SemanticError {
+  let expected_kv : (Type, Type)? = match expected {
+    None => None
+    Some(exp) => match self.subst.apply(exp) {
+      Map(key, value) => Some((key, value))
+      TypeVar(_) => {
+        let key = self.fresh_var()
+        let value = self.fresh_var()
+        let _ = self.subst.unify(exp, Map(key, value))
+        Some((key, value))
+      }
+      _ => None
+    }
+  }
+  if map_lit.entries.length() == 0 {
+    match expected_kv {
+      Some(pair) => {
+        let (key, value) = pair
+        { ty: Map(self.subst.apply(key), self.subst.apply(value)), effects: [] }
+      }
+      None => raise SemanticError(
+        meta_diagnostic(
+          meta, SE_TYPE_MISMATCH,
+          "无法推断空映射的类型，请显式标注类型",
+        ),
+      )
+    }
+  } else {
+    let mut effects : Array[ErrorEffect] = []
+    let (key_ty, value_ty) = match expected_kv {
+      Some(pair) => {
+        let (key, value) = pair
+        for entry in map_lit.entries {
+          if !expr_is_constant_key(entry.key) {
+            raise SemanticError(
+              meta_diagnostic(
+                entry.key.meta, SE_TYPE_MISMATCH,
+                "映射字面量的键必须为常量表达式",
+              ),
+            )
+          }
+          let key_info = self.check_expr(entry.key, Some(key))
+          let value_info = self.check_expr(entry.value, Some(value))
+          effects = merge_effects(
+            merge_effects(effects, key_info.effects), value_info.effects,
+          )
+        }
+        (self.subst.apply(key), self.subst.apply(value))
+      }
+      None => {
+        let first_entry = map_lit.entries[0]
+        if !expr_is_constant_key(first_entry.key) {
+          raise SemanticError(
+            meta_diagnostic(
+              first_entry.key.meta, SE_TYPE_MISMATCH,
+              "映射字面量的键必须为常量表达式",
+            ),
+          )
+        }
+        let first_key = self.check_expr(first_entry.key, None)
+        let first_value = self.check_expr(first_entry.value, None)
+        effects = merge_effects(
+          merge_effects(effects, first_key.effects), first_value.effects,
+        )
+        let inferred_key = self.subst.apply(first_key.ty)
+        let inferred_value = self.subst.apply(first_value.ty)
+        for i in 1..<map_lit.entries.length() {
+          let entry = map_lit.entries[i]
+          if !expr_is_constant_key(entry.key) {
+            raise SemanticError(
+              meta_diagnostic(
+                entry.key.meta, SE_TYPE_MISMATCH,
+                "映射字面量的键必须为常量表达式",
+              ),
+            )
+          }
+          let key_info = self.check_expr(entry.key, Some(inferred_key))
+          let value_info = self.check_expr(entry.value, Some(inferred_value))
+          effects = merge_effects(
+            merge_effects(effects, key_info.effects), value_info.effects,
+          )
+        }
+        (self.subst.apply(inferred_key), self.subst.apply(inferred_value))
+      }
+    }
+    { ty: Map(key_ty, value_ty), effects: effects }
+  }
+}
+
+///|
+/// 检查元组字面量。
+fn Checker::check_tuple_expr(
+  self : Checker,
+  items : Array[@ast.Expr],
+  expected : Type?,
+  meta : @ast.NodeMeta,
+) -> ExprInfo raise SemanticError {
+  if items.length() == 0 {
+    return { ty: Unit, effects: [] }
+  }
+  let expected_types : Array[Type]? = match expected {
+    None => None
+    Some(exp) => match self.subst.apply(exp) {
+      Tuple(types) => if types.length() == items.length() {
+        Some(types)
+      } else {
+        None
+      }
+      TypeVar(_) => {
+        let fresh_types : Array[Type] = []
+        for _ in items {
+          fresh_types.push(self.fresh_var())
+        }
+        let _ = self.subst.unify(exp, Tuple(fresh_types))
+        Some(fresh_types)
+      }
+      _ => None
+    }
+  }
+  let mut accumulated : Array[ErrorEffect] = []
+  let result_types : Array[Type] = []
+  match expected_types {
+    Some(types) => for i in 0..<items.length() {
+      let info = self.check_expr(items[i], Some(types[i]))
+      accumulated = merge_effects(accumulated, info.effects)
+      result_types.push(self.subst.apply(types[i]))
+    }
+    None => for item in items {
+      let info = self.check_expr(item, None)
+      accumulated = merge_effects(accumulated, info.effects)
+      result_types.push(self.subst.apply(info.ty))
+    }
+  }
+  { ty: Tuple(result_types), effects: accumulated }
+}
+
+///|
+/// 检查记录字面量。
+fn Checker::check_struct_literal(
+  self : Checker,
+  struct_lit : @ast.StructLiteral,
+  expected : Type?,
+  meta : @ast.NodeMeta,
+) -> ExprInfo raise SemanticError {
+  let info : StructInfo = match struct_lit.type_name {
+    Some(name) => {
+      let resolution = self.table.resolve_type(
+        self.current_pkg, name, struct_lit.package_alias,
+      )
+      match resolution {
+        Found(symbol) => match symbol.kind {
+          StructType => {
+            let id : NamedTypeId = {
+              pkg: symbol.pkg,
+              name: symbol.name,
+              display_name: symbol.display_name,
+            }
+            match self.structs.get(id.key()) {
+              Some(found) => found
+              None => abort("内部错误：记录信息缺失")
+            }
+          }
+          _ => raise SemanticError(
+            meta_diagnostic(
+              struct_lit.meta, SE_CONSTRUCT_ERROR,
+              "名称“" + symbol.display_name + "”不属于记录类型",
+            ),
+          )
+        }
+        Invisible(symbol) => raise SemanticError(
+          meta_diagnostic(
+            struct_lit.meta, SE_MEMBER_ERROR,
+            "记录“" + symbol.display_name + "”在当前包不可见",
+          ),
+        )
+        NotAType(symbol) => raise SemanticError(
+          meta_diagnostic(
+            struct_lit.meta, SE_CONSTRUCT_ERROR,
+            "名称“" + symbol.display_name + "”不属于记录类型",
+          ),
+        )
+        NotFound => raise SemanticError(
+          meta_diagnostic(
+            struct_lit.meta, SE_UNDEFINED_NAME,
+            "未定义的记录类型：“" + name + "”",
+          ),
+        )
+      }
+    }
+    None => match expected {
+      Some(exp) => {
+        let subject = match self.subst.apply(exp) {
+          Refined(_, base) => self.subst.apply(base)
+          other => other
+        }
+        match subject {
+          Struct(id) => match self.structs.get(id.key()) {
+            Some(found) => found
+            None => abort("内部错误：记录信息缺失")
+          }
+          StructInst(id, _) => match self.structs.get(id.key()) {
+            Some(found) => found
+            None => abort("内部错误：记录信息缺失")
+          }
+          _ => raise SemanticError(
+            meta_diagnostic(
+              meta, SE_CONSTRUCT_ERROR,
+              "记录字面量缺少类型名时必须能从期望类型推断记录类型",
+            ),
+          )
+        }
+      }
+      None => raise SemanticError(
+        meta_diagnostic(
+          meta, SE_CONSTRUCT_ERROR,
+          "记录字面量缺少类型名时必须能从期望类型推断记录类型",
+        ),
+      )
+    }
+  }
+  let type_args : Array[Type] = match self.expected_named_args(expected, info.id) {
+    Some(found) => found
+    None => self.fresh_type_args(info.type_params.length())
+  }
+  let fields = self.instantiate_struct_fields(info, type_args)
+  let result_ty = make_struct_type(info.id, type_args)
+  if info.id.pkg != self.current_pkg {
+    match info.visibility {
+      @ast.Visibility::PublicAll => ()
+      _ => raise SemanticError(
+        meta_diagnostic(
+          meta, SE_CONSTRUCT_ERROR,
+          "记录“" + info.id.display_name +
+          "”在当前包不可直接构造（需要完全公开可见性）",
+        ),
+      )
+    }
+  }
+  let mut effects : Array[ErrorEffect] = []
+  match struct_lit.spread {
+    Some(base) => {
+      let base_info = self.check_expr(base, Some(result_ty))
+      effects = merge_effects(effects, base_info.effects)
+    }
+    None => ()
+  }
+  let provided : Map[String, Bool] = Map([])
+  for field_init in struct_lit.fields {
+    match provided.get(field_init.name) {
+      Some(_) => raise SemanticError(
+        meta_diagnostic(
+          field_init.meta, SE_DUPLICATE_DEFINITION,
+          "记录字面量中字段“" + field_init.name + "”重复初始化",
+        ),
+      )
+      None => ()
+    }
+    match find_field_info(fields, field_init.name) {
+      None => raise SemanticError(
+        meta_diagnostic(
+          field_init.meta, SE_CONSTRUCT_ERROR,
+          "记录“" + info.id.display_name + "”没有字段“" + field_init.name + "”",
+        ),
+      )
+      Some(field) => {
+        self.check_field_access_visibility(info, field, field_init.meta)
+        let value_info = self.check_expr(
+          field_init.value, Some(self.subst.apply(field.ty)),
+        )
+        effects = merge_effects(effects, value_info.effects)
+      }
+    }
+    provided[field_init.name] = true
+  }
+  match struct_lit.spread {
+    Some(_) => ()
+    None => for field in fields {
+      match provided.get(field.name) {
+        Some(_) => ()
+        None => raise SemanticError(
+          meta_diagnostic(
+            meta, SE_CONSTRUCT_ERROR,
+            "记录“" + info.id.display_name + "”的字段“" + field.name +
+            "”缺少初始化",
+          ),
+        )
+      }
+    }
+  }
+  let final_type_args : Array[Type] = []
+  for type_arg in type_args {
+    final_type_args.push(self.subst.apply(type_arg))
+  }
+  let field_mappings : Array[PayloadFieldMapping] = []
+  for i in 0..<fields.length() {
+    field_mappings.push({
+      field_name: fields[i].name,
+      payload_index: i,
+      ty: self.subst.apply(fields[i].ty),
+      binding_name: None,
+    })
+  }
+  self.record_struct_construct_resolution({
+    struct_type_id: info.id,
+    type_arguments: final_type_args,
+    fields: field_mappings,
+  })
+  { ty: self.subst.apply(result_ty), effects: effects }
+}
+
+///|
+/// 在字段列表中按名称查找字段。
+fn find_field_info(fields : Array[FieldInfo], name : String) -> FieldInfo? {
+  let mut found : FieldInfo? = None
+  for field in fields {
+    if field.name == name {
+      found = Some(field)
+    }
+  }
+  found
+}
+
+///|
+/// 检查枚举字面量：类型名可选，构造子与命名字段初始化。
+fn Checker::check_enum_literal(
+  self : Checker,
+  lit : @ast.EnumLiteralExpr,
+  expected : Type?,
+  meta : @ast.NodeMeta,
+) -> ExprInfo raise SemanticError {
+  let qualifier : String? = match (lit.type_name, lit.package_alias) {
+    (Some(name), Some(alias)) => Some(alias + "::" + name)
+    (Some(name), None) => Some(name)
+    (None, Some(alias)) => Some(alias)
+    (None, None) => None
+  }
+  let entity = self.resolve_ctor_entity(lit.constructor, qualifier, lit.meta)
+  match entity {
+    UserCtor(ctor) => {
+      self.ensure_ctor_usable(ctor, lit.meta)
+      let info = match self.enums.get(ctor.enum_id.key()) {
+        Some(found) => found
+        None => abort("内部错误：枚举信息缺失")
+      }
+      let variant = match find_variant(info, ctor.name) {
+        Some(found) => found
+        None => abort("内部错误：枚举案例信息缺失")
+      }
+      let type_args : Array[Type] = match self.expected_named_args(expected, info.id) {
+        Some(found) => found
+        None => self.fresh_type_args(info.type_params.length())
+      }
+      let value_ty = enum_value_type(info, type_args)
+      match expected {
+        Some(exp) => {
+          let target = self.subst.apply(exp)
+          if !self.subst.unify(target, value_ty) {
+            raise SemanticError(
+              type_mismatch_diag(lit.meta, target, value_ty, "枚举字面量"),
+            )
+          }
+        }
+        None => ()
+      }
+      let payload = self.instantiate_variant_payload(info, variant, type_args)
+      let result = match payload {
+        UnitPayload => if lit.fields.length() != 0 {
+          raise SemanticError(
+            meta_diagnostic(
+              lit.meta, SE_ARGUMENT_COUNT,
+              "枚举案例“" + ctor.display_name + "”不接受字段初始化",
+            ),
+          )
+        } else {
+          { ty: self.subst.apply(value_ty), effects: [] }
+        }
+        TuplePayload(types) => {
+          if lit.fields.length() != types.length() {
+            raise SemanticError(
+              meta_diagnostic(
+                lit.meta, SE_ARGUMENT_COUNT,
+                "枚举案例“" + ctor.display_name + "”需要 " +
+                types.length().to_string() + " 个字段，实际为 " +
+                lit.fields.length().to_string() + " 个",
+              ),
+            )
+          }
+          let mut effects : Array[ErrorEffect] = []
+          for i in 0..<lit.fields.length() {
+            let value_info = self.check_expr(
+              lit.fields[i].value, Some(self.subst.apply(types[i])),
+            )
+            effects = merge_effects(effects, value_info.effects)
+          }
+          { ty: self.subst.apply(value_ty), effects: effects }
+        }
+        RecordPayload(fields) => {
+          let provided : Map[String, Bool] = Map([])
+          let mut effects : Array[ErrorEffect] = []
+          for init in lit.fields {
+            match provided.get(init.name) {
+              Some(_) => raise SemanticError(
+                meta_diagnostic(
+                  init.meta, SE_DUPLICATE_DEFINITION,
+                  "枚举案例“" + ctor.display_name + "”的字段“" + init.name +
+                  "”重复初始化",
+                ),
+              )
+              None => ()
+            }
+            match find_field_info(fields, init.name) {
+              None => raise SemanticError(
+                meta_diagnostic(
+                  init.meta, SE_CONSTRUCT_ERROR,
+                  "枚举案例“" + ctor.display_name + "”没有字段“" + init.name + "”",
+                ),
+              )
+              Some(field) => {
+                let value_info = self.check_expr(
+                  init.value, Some(self.subst.apply(field.ty)),
+                )
+                effects = merge_effects(effects, value_info.effects)
+              }
+            }
+            provided[init.name] = true
+          }
+          for field in fields {
+            match provided.get(field.name) {
+              Some(_) => ()
+              None => raise SemanticError(
+                meta_diagnostic(
+                  lit.meta, SE_CONSTRUCT_ERROR,
+                  "枚举案例“" + ctor.display_name + "”的字段“" + field.name +
+                  "”缺少初始化",
+                ),
+              )
+            }
+          }
+          { ty: self.subst.apply(value_ty), effects: effects }
+        }
+      }
+      let final_type_args : Array[Type] = []
+      for type_arg in type_args {
+        final_type_args.push(self.subst.apply(type_arg))
+      }
+      self.record_enum_construct_resolution({
+        enum_type_id: info.id,
+        variant_name: variant.name,
+        variant_display_name: variant.display_name,
+        variant_symbol_key: full_key(ctor.pkg, ctor.name),
+        discriminant: enum_variant_discriminant(info, variant.name),
+        type_arguments: final_type_args,
+        payload_fields: self.payload_field_mappings(payload),
+      })
+      result
+    }
+    PreludeCtor(ctor) => {
+      let args : Array[@ast.Expr] = []
+      for init in lit.fields {
+        args.push(init.value)
+      }
+      self.check_prelude_constructor_call(ctor, args, lit.meta, expected)
+    }
+  }
+}

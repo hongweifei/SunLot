@@ -1,0 +1,34 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "sunlot/编译器/中间表示/校验"
+
+import {
+  "sunlot/公共",
+  "sunlot/编译器/中间表示",
+}
+
+// Values
+pub fn default_validation_options() -> ValidationOptions
+
+pub fn validate_module(@中间表示.Module) -> ValidationResult
+
+pub fn 内部诊断(String) -> @公共.Diagnostic
+
+pub fn 校验(@中间表示.Module, 校验点? : String, 选项? : ValidationOptions) -> ValidationResult
+
+// Errors
+type ValidationError
+
+// Types and methods
+pub(all) struct ValidationOptions {
+  收集全部 : Bool
+}
+
+pub(all) struct ValidationResult {
+  通过 : Bool
+  诊断列表 : Array[@公共.Diagnostic]
+  校验点 : String
+}
+
+// Type aliases
+
+// Traits

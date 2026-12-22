@@ -1,0 +1,108 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "sunlot/编译器/后端/接口"
+
+import {
+  "sunlot/公共",
+  "sunlot/编译器/中间表示",
+}
+
+// Values
+pub fn builtin_family_name(BuiltinFamily) -> String
+
+pub fn builtin_family_of(String) -> BuiltinFamily?
+
+pub fn builtin_lowering(String) -> String
+
+pub fn 列出后端() -> Array[BackendSummary]
+
+pub fn 原生后端() -> CompileBackend
+
+pub fn 可用后端枚举() -> Array[String]
+
+pub fn 查找后端(String) -> Result[CompileBackend, @公共.Diagnostic]
+
+pub fn 注册后端(CompileBackend) -> Result[Unit, @公共.Diagnostic]
+
+pub fn 生成产物(CompileBackend, BackendInput) -> Result[BackendArtifact, Array[@公共.Diagnostic]]
+
+pub fn 编译到目标(@中间表示.Module, @公共.Target) -> Result[Array[Byte], Array[@公共.Diagnostic]]
+
+// Errors
+
+// Types and methods
+pub(all) struct BackendArtifact {
+  产物字节流 : Array[Byte]
+  目标格式 : String
+  架构 : String
+  入口信息 : EntryInfo
+  产物摘要 : String
+  诊断 : Array[@公共.Diagnostic]
+}
+
+pub(all) struct BackendCapability {
+  架构 : Array[String]
+  目标三元组 : Array[String]
+  输出格式 : Array[String]
+  优化级别 : Array[String]
+  调试信息 : Bool
+  栈映射 : Bool
+  源位置元数据 : Bool
+  能力版本 : String
+}
+
+pub(all) struct BackendConfig {
+  优化级别 : Int32
+  调试信息 : Bool
+  栈映射 : Bool
+  源位置元数据 : Bool
+}
+
+pub(all) struct BackendInput {
+  模块 : @中间表示.Module
+  目标 : @公共.Target
+  配置 : BackendConfig
+}
+
+pub(all) struct BackendSummary {
+  后端标识 : String
+  后端名称 : String
+  后端说明 : String
+  后端版本 : String
+  能力版本 : String
+}
+
+pub(all) enum BuiltinFamily {
+  FGlobal
+  FBoolCharNarrow
+  FSignedInt
+  FUnsignedInt
+  FFloat64
+  FString
+  FBytes
+  FArrayFixed
+  FArrayView
+  FVector128
+}
+
+pub(all) struct CompileBackend {
+  后端标识 : String
+  后端名称 : String
+  后端说明 : String
+  后端版本 : String
+  后端能力 : BackendCapability
+  生成入口 : (BackendInput) -> Result[BackendArtifact, Array[@公共.Diagnostic]]
+}
+
+pub(all) struct EntryInfo {
+  入口符号 : String
+  入口地址 : UInt64
+  加载基址 : UInt64
+  启动接口 : String
+  静态栈顶 : UInt64
+  堆起点 : UInt64
+  堆终点 : UInt64
+}
+
+// Type aliases
+
+// Traits

@@ -1,0 +1,33 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "sunlot/编译器/后端/格式"
+
+import {
+  "sunlot/编译器/后端",
+}
+
+// Values
+pub fn mo_sha256(Array[Byte], Int32) -> Array[Byte]
+
+pub fn write_baremetal_elf64_aarch64(@后端.CompiledCode, @后端.DataLayout) -> Array[Byte]
+
+pub fn write_baremetal_elf64_x86_64(@后端.CompiledCode, @后端.DataLayout) -> Array[Byte]
+
+pub fn write_elf64(@后端.CompiledCode, @后端.DataLayout) -> Array[Byte]
+
+pub fn write_elf64_aarch64(@后端.CompiledCode, @后端.DataLayout) -> Array[Byte]
+
+pub fn write_macho64_aarch64(@后端.CompiledCode, @后端.DataLayout) -> Array[Byte]
+
+pub fn write_macho64_x86_64(@后端.CompiledCode, @后端.DataLayout) -> Array[Byte]
+
+pub fn write_pe32plus(@后端.CompiledCode, @后端.DataLayout) -> Array[Byte]
+
+pub fn write_pe32plus_aarch64(@后端.CompiledCode, @后端.DataLayout) -> Array[Byte]
+
+// Errors
+
+// Types and methods
+
+// Type aliases
+
+// Traits

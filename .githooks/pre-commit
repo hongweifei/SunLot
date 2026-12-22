@@ -1,0 +1,52 @@
+#!/usr/bin/env bash
+# SunLot 提交前检查：重写构建标识、校验版本一致性、检查冲突标记与空白错误。
+set -u
+
+root=$(git rev-parse --show-toplevel) || exit 1
+cd "$root" || exit 1
+
+status=0
+
+python_cmd=""
+for candidate in python3 python py; do
+  if command -v "$candidate" >/dev/null 2>&1 &&
+    "$candidate" -c 'import sys; raise SystemExit(0 if sys.version_info >= (3, 9) else 1)' >/dev/null 2>&1; then
+    python_cmd=$candidate
+    break
+  fi
+done
+
+if [ -n "$python_cmd" ]; then
+  if "$python_cmd" 工具/版本.py 生成构建标识 >/dev/null; then
+    git add -- src/公共/版本.mbt
+  else
+    echo "错误：生成构建标识失败。" >&2
+    status=1
+  fi
+  if ! "$python_cmd" 工具/版本.py 校验; then
+    status=1
+  fi
+else
+  echo "警告：未找到 Python 3，跳过版本一致性与构建标识检查。" >&2
+fi
+
+conflict=0
+while IFS= read -r -d '' path; do
+  case "$path" in
+    *.png | *.jpg | *.jpeg | *.gif | *.ico | *.pdf | *.zip | *.gz | *.exe | *.dll) continue ;;
+  esac
+  if git show ":$path" 2>/dev/null | grep -qE '^(<<<<<<< |>>>>>>> )'; then
+    echo "错误：$path 含未解决的冲突标记。" >&2
+    conflict=1
+  fi
+done < <(git diff --cached --name-only --diff-filter=ACMR -z)
+if [ "$conflict" -ne 0 ]; then
+  status=1
+fi
+
+if ! git diff --cached --check; then
+  echo "错误：暂存内容存在空白错误（行尾空格、制表符前空格或文件末尾换行不符）。" >&2
+  status=1
+fi
+
+exit "$status"

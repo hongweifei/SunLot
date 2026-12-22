@@ -1,0 +1,85 @@
+# SunLot 非法样例诊断快照
+
+## 未闭合字符串
+前端诊断快照 版本=1
+{
+  file: "非法快照.sun",
+  pos: { line: 1, column: 3 },
+  end_pos: { line: 1, column: 4 },
+  code: "SL1001",
+  message: "字符串字面量缺少右引号。",
+  source_line: "输出“缺少结束引号。",
+  severity: Error,
+  stage: Lexical,
+  notes: [],
+}
+
+## 缺少句号
+前端诊断快照 版本=1
+{
+  file: "非法快照.sun",
+  pos: { line: 1, column: 9 },
+  end_pos: { line: 1, column: 10 },
+  code: "SL2001",
+  message: "语句缺少收束标点，应以句号、问号或叹号结束。",
+  source_line: "输出“缺少句号”",
+  severity: Error,
+  stage: Syntax,
+  notes: [],
+}
+
+## 分支未收束
+前端诊断快照 版本=1
+{
+  file: "非法快照.sun",
+  pos: { line: 1, column: 13 },
+  end_pos: { line: 1, column: 14 },
+  code: "SL2001",
+  message: "成立分支未用句号或分号收束，不能在逗号后直接写「否则」。",
+  source_line: "如果甲大于零，输出“正”，否则输出“负”。",
+  severity: Error,
+  stage: Syntax,
+  notes: [],
+}
+
+## 非法数字
+前端诊断快照 版本=1
+{
+  file: "非法快照.sun",
+  pos: { line: 1, column: 7 },
+  end_pos: { line: 1, column: 8 },
+  code: "SL1004",
+  message: "十六进制字面量缺少十六进制位。",
+  source_line: "甲（整数）为0x。",
+  severity: Error,
+  stage: Lexical,
+  notes: [],
+}
+
+## 错误转义
+前端诊断快照 版本=1
+{
+  file: "非法快照.sun",
+  pos: { line: 1, column: 9 },
+  end_pos: { line: 1, column: 10 },
+  code: "SL1002",
+  message: "无法识别的转义序列「\\x」。",
+  source_line: "输出“错误转义\\x”。",
+  severity: Error,
+  stage: Lexical,
+  notes: [],
+}
+
+## 插值未闭合
+前端诊断快照 版本=1
+{
+  file: "非法快照.sun",
+  pos: { line: 1, column: 11 },
+  end_pos: { line: 1, column: 12 },
+  code: "SL2001",
+  message: "文本插值缺少右方括号「］」。",
+  source_line: "输出“插值［含有插值。”",
+  severity: Error,
+  stage: Syntax,
+  notes: [],
+}

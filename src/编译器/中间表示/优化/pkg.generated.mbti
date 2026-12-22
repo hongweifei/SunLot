@@ -1,0 +1,26 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "sunlot/编译器/中间表示/优化"
+
+import {
+  "sunlot/编译器/中间表示",
+}
+
+// Values
+pub fn eliminate_dead_function(@中间表示.Function) -> Bool
+
+pub fn eliminate_dead_module(@中间表示.Module) -> Bool
+
+pub fn fold_function(@中间表示.Function) -> Bool
+
+pub fn fold_module(@中间表示.Module) -> Bool
+
+pub fn optimize_module(@中间表示.Module) -> Unit
+
+// Errors
+
+// Types and methods
+type ConstVal
+
+// Type aliases
+
+// Traits

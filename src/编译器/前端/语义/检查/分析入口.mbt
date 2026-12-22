@@ -1,0 +1,566 @@
+// SunLot 语义层 · 职责：类型化语法树构建、模块准备、包分析与公开入口。
+
+///|
+/// 构建类型化语法树摘要。
+fn api_build_typed_tree(
+  checker : Checker,
+  table : SymbolTable,
+  package_node : @ast.PackageNode,
+  full_pkg : String,
+) -> TypedSyntaxTree {
+  let declarations : Array[TypedDeclarationSummary] = []
+  let finalized = checker.finalized_functions()
+  for item in package_node.items {
+    match item.kind {
+      @ast.TopItemKind::Function(decl) => {
+        let info = match checker.functions.get(full_key(full_pkg, decl.name)) {
+          Some(found) => found
+          None => abort("内部错误：函数签名缺失")
+        }
+        let visibility = api_symbol_visibility(
+          table, full_pkg, decl.name,
+        )
+        let func_type = match finalized.get(full_key(full_pkg, decl.name)) {
+          Some(found) => found
+          None => info.func_type
+        }
+        declarations.push({
+          node_id: full_key(full_pkg, decl.name),
+          name: decl.name,
+          symbol_name: decl.name,
+          kind: "函数",
+          type_text: api_func_signature_text(
+            decl.name,
+            info.type_param_names,
+            func_type.params,
+            func_type.ret,
+            func_type.errors,
+          ),
+          visibility: visibility,
+          public: api_is_public(visibility),
+          type_params: info.type_param_names,
+          error_effects: func_type.errors,
+          meta: decl.meta,
+        })
+      }
+      @ast.TopItemKind::Struct(decl) => {
+        let id = NamedTypeId::{
+          pkg: full_pkg,
+          name: map_type_name(decl.name),
+          display_name: decl.name,
+        }
+        let visibility = api_symbol_visibility(
+          table, full_pkg, id.name,
+        )
+        declarations.push({
+          node_id: id.key(),
+          name: decl.name,
+          symbol_name: id.name,
+          kind: "记录",
+          type_text: "记录 " + decl.name,
+          visibility: visibility,
+          public: api_is_public(visibility),
+          type_params: match checker.structs.get(id.key()) {
+            Some(info) => info.type_params
+            None => []
+          },
+          error_effects: [],
+          meta: decl.meta,
+        })
+      }
+      @ast.TopItemKind::Enum(decl) | @ast.TopItemKind::ErrorType(decl) => {
+        let id = NamedTypeId::{
+          pkg: full_pkg,
+          name: map_type_name(decl.name),
+          display_name: decl.name,
+        }
+        let visibility = api_symbol_visibility(
+          table, full_pkg, id.name,
+        )
+        let kind = if decl.is_error { "错误类型" } else { "枚举" }
+        declarations.push({
+          node_id: id.key(),
+          name: decl.name,
+          symbol_name: id.name,
+          kind: kind,
+          type_text: kind + " " + decl.name,
+          visibility: visibility,
+          public: api_is_public(visibility),
+          type_params: match checker.enums.get(id.key()) {
+            Some(info) => info.type_params
+            None => []
+          },
+          error_effects: [],
+          meta: decl.meta,
+        })
+      }
+      @ast.TopItemKind::Trait(decl) => {
+        let id = NamedTypeId::{
+          pkg: full_pkg,
+          name: map_type_name(decl.name),
+          display_name: decl.name,
+        }
+        let visibility = api_symbol_visibility(
+          table, full_pkg, id.name,
+        )
+        declarations.push({
+          node_id: id.key(),
+          name: decl.name,
+          symbol_name: id.name,
+          kind: "特质",
+          type_text: "特质 " + decl.name,
+          visibility: visibility,
+          public: api_is_public(visibility),
+          type_params: match checker.traits.get(id.key()) {
+            Some(info) => info.type_params
+            None => []
+          },
+          error_effects: [],
+          meta: decl.meta,
+        })
+      }
+      @ast.TopItemKind::Impl(decl) => {
+        declarations.push({
+          node_id: full_pkg + "::impl:" + decl.meta.span.start.line.to_string() +
+            ":" + decl.meta.span.start.column.to_string(),
+          name: "实现",
+          symbol_name: "impl",
+          kind: "实现",
+          type_text: "实现子句",
+          visibility: @ast.Visibility::Public,
+          public: true,
+          type_params: [],
+          error_effects: [],
+          meta: decl.meta,
+        })
+      }
+      @ast.TopItemKind::TypeAlias(decl) => {
+        let mapped = map_type_name(decl.name);
+        let visibility = api_symbol_visibility(
+          table, full_pkg, mapped,
+        )
+        let target = checker.aliases.get(full_key(full_pkg, mapped))
+        declarations.push({
+          node_id: full_key(full_pkg, mapped),
+          name: decl.name,
+          symbol_name: mapped,
+          kind: "类型别名",
+          type_text: match target {
+            Some(ty) => "类型别名 " + decl.name + " = " + type_text(ty)
+            None => "类型别名 " + decl.name
+          },
+          visibility: visibility,
+          public: api_is_public(visibility),
+          type_params: [],
+          error_effects: [],
+          meta: decl.meta,
+        })
+      }
+      @ast.TopItemKind::RefinedType(decl) => {
+        let mapped = map_type_name(decl.name);
+        let visibility = api_symbol_visibility(
+          table, full_pkg, mapped,
+        )
+        let refined = checker.refined_types.get(full_key(full_pkg, mapped))
+        let refined_text = match refined {
+          Some(ty) => {
+            let base_text = match ty {
+              Refined(_, base) => type_text(base)
+              other => type_text(other)
+            }
+            "细化类型 " + decl.name + " 基于 " + base_text
+          }
+          None => "细化类型 " + decl.name
+        }
+        declarations.push({
+          node_id: full_key(full_pkg, mapped),
+          name: decl.name,
+          symbol_name: mapped,
+          kind: "细化类型",
+          type_text: refined_text,
+          visibility: visibility,
+          public: api_is_public(visibility),
+          type_params: [],
+          error_effects: [],
+          meta: decl.meta,
+        })
+      }
+      @ast.TopItemKind::Test(decl) => {
+        let marker_text = if decl.filter.ignored {
+          "忽略"
+        } else if decl.filter.expects_failure {
+          "期望失败"
+        } else {
+          "普通"
+        }
+        declarations.push({
+          node_id: full_pkg + "::test:" + decl.name,
+          name: decl.name,
+          symbol_name: "",
+          kind: "测试",
+          type_text: "测试“" + decl.name + "” " + marker_text,
+          visibility: @ast.Visibility::Private,
+          public: false,
+          type_params: [],
+          error_effects: [],
+          meta: decl.meta,
+        })
+      }
+      @ast.TopItemKind::VarDecl(decl) => {
+        let mapped = if decl.is_mut {
+          decl.name
+        } else {
+          map_constant_name(decl.name)
+        }
+        let visibility = api_symbol_visibility(
+          table, full_pkg, mapped,
+        )
+        let ty = match checker.globals.get(full_key(full_pkg, mapped)) {
+          Some(info) => info.ty
+          None => abort("内部错误：全局名称类型缺失")
+        }
+        declarations.push({
+          node_id: full_key(full_pkg, mapped),
+          name: decl.name,
+          symbol_name: mapped,
+          kind: if decl.is_mut { "可变名称" } else { "固定名称" },
+          type_text: decl.name + " : " + type_text(ty),
+          visibility: visibility,
+          public: api_is_public(visibility),
+          type_params: [],
+          error_effects: [],
+          meta: decl.meta,
+        })
+      }
+      @ast.TopItemKind::ConstDecl(decl) => {
+        let mapped = map_constant_name(decl.name)
+        let visibility = api_symbol_visibility(
+          table, full_pkg, mapped,
+        )
+        let ty = match checker.globals.get(full_key(full_pkg, mapped)) {
+          Some(info) => info.ty
+          None => abort("内部错误：全局名称类型缺失")
+        }
+        declarations.push({
+          node_id: full_key(full_pkg, mapped),
+          name: decl.name,
+          symbol_name: mapped,
+          kind: "固定名称",
+          type_text: "固定名称 " + decl.name + " : " + type_text(ty),
+          visibility: visibility,
+          public: api_is_public(visibility),
+          type_params: [],
+          error_effects: [],
+          meta: decl.meta,
+        })
+      }
+      @ast.TopItemKind::Statement(stmt) => match stmt.kind {
+        @ast.StmtKind::VarDecl(decl) => {
+          let mapped = if decl.is_mut {
+            decl.name
+          } else {
+            map_constant_name(decl.name)
+          }
+          let visibility = api_symbol_visibility(
+            table, full_pkg, mapped,
+          )
+          let ty = match checker.globals.get(full_key(full_pkg, mapped)) {
+            Some(info) => info.ty
+            None => abort("内部错误：全局名称类型缺失")
+          }
+          declarations.push({
+            node_id: full_key(full_pkg, mapped),
+            name: decl.name,
+            symbol_name: mapped,
+            kind: if decl.is_mut { "可变名称" } else { "固定名称" },
+            type_text: decl.name + " : " + type_text(ty),
+            visibility: visibility,
+            public: api_is_public(visibility),
+            type_params: [],
+            error_effects: [],
+            meta: decl.meta,
+          })
+        }
+        @ast.StmtKind::ConstDecl(decl) => {
+          let mapped = map_constant_name(decl.name)
+          let visibility = api_symbol_visibility(
+            table, full_pkg, mapped,
+          )
+          let ty = match checker.globals.get(full_key(full_pkg, mapped)) {
+            Some(info) => info.ty
+            None => abort("内部错误：全局名称类型缺失")
+          }
+          declarations.push({
+            node_id: full_key(full_pkg, mapped),
+            name: decl.name,
+            symbol_name: mapped,
+            kind: "固定名称",
+            type_text: "固定名称 " + decl.name + " : " + type_text(ty),
+            visibility: visibility,
+            public: api_is_public(visibility),
+            type_params: [],
+            error_effects: [],
+            meta: decl.meta,
+          })
+        }
+        _ => ()
+      }
+      _ => ()
+    }
+  }
+  let functions : Map[String, FuncType] = Map([])
+  let prefix = full_pkg + "::"
+  for key in checker.functions.keys() {
+    if key.starts_with(prefix) {
+      match checker.functions.get(key) {
+        Some(info) => functions[key] = match finalized.get(key) {
+          Some(final_type) => final_type
+          None => info.func_type
+        }
+        None => ()
+      }
+    }
+  }
+  let globals : Map[String, Type] = Map([])
+  for key in checker.globals.keys() {
+    if key.starts_with(prefix) {
+      match checker.globals.get(key) {
+        Some(info) => globals[key] = info.ty
+        None => ()
+      }
+    }
+  }
+  let types : Map[String, NamedTypeId] = Map([])
+  for key in checker.result_types.keys() {
+    if key.starts_with(prefix) {
+      match checker.result_types.get(key) {
+        Some(id) => types[key] = id
+        None => ()
+      }
+    }
+  }
+  let structs : Map[String, StructInfo] = Map([])
+  for key in checker.structs.keys() {
+    if key.starts_with(prefix) {
+      match checker.structs.get(key) {
+        Some(info) => structs[key] = info
+        None => ()
+      }
+    }
+  }
+  let enums : Map[String, EnumInfo] = Map([])
+  for key in checker.enums.keys() {
+    if key.starts_with(prefix) {
+      match checker.enums.get(key) {
+        Some(info) => enums[key] = info
+        None => ()
+      }
+    }
+  }
+  {
+    package_name: full_pkg,
+    package_node: package_node,
+    declarations: declarations,
+    functions: functions,
+    globals: globals,
+    types: types,
+    structs: structs,
+    enums: enums,
+  }
+}
+
+///|
+/// 组装模块表，并使当前包存在且名称正确。
+fn api_prepare_modules(
+  input : PackageAnalysisInput,
+  module_name : String,
+  short_name : String,
+  package_node : @ast.PackageNode,
+) -> Array[@ast.ModuleNode] {
+  let mut found_package = false
+  let mut found_module = false
+  for module in input.loaded_modules {
+    match module.name {
+      Some(name) => if name == module_name {
+        found_module = true
+        for pkg in module.packages {
+          match pkg.name {
+            Some(pkg_name) => if pkg_name == short_name {
+              found_package = true
+            }
+            None => ()
+          }
+        }
+      }
+      None => ()
+    }
+  }
+  let result : Array[@ast.ModuleNode] = []
+  if found_package {
+    for module in input.loaded_modules {
+      result.push(module)
+    }
+    return result
+  }
+  for module in input.loaded_modules {
+    match module.name {
+      Some(name) => if name == module_name {
+        let packages : Array[@ast.PackageNode] = []
+        for pkg in module.packages {
+          packages.push(pkg)
+        }
+        packages.push(package_node)
+        result.push(@ast.ModuleNode::{
+          name: module.name,
+          packages: packages,
+          meta: module.meta,
+        })
+      } else {
+        result.push(module)
+      }
+      None => result.push(module)
+    }
+  }
+  if !found_module {
+    result.push(@ast.ModuleNode::{
+      name: Some(module_name),
+      packages: [package_node],
+      meta: package_node.meta,
+    })
+  }
+  result
+}
+
+///|
+/// 分析单个包并输出语义结果与 `.suni` 接口摘要数据（可附带测试声明）。
+fn analyze_package_internal(
+  input : PackageAnalysisInput,
+  tests : Array[TestDeclarationInput],
+) -> Result[SemanticOutput, Array[@pub.Diagnostic]] {
+  let package_node = input.package_node
+  if input.module_name.length() == 0 {
+    return Err([
+      meta_diagnostic(
+        package_node.meta, SE_DECLARATION, "语义分析的模块名称不能为空",
+      ),
+    ])
+  }
+  if input.package_name.length() == 0 {
+    return Err([
+      meta_diagnostic(
+        package_node.meta, SE_DECLARATION, "语义分析的包名称不能为空",
+      ),
+    ])
+  }
+  if input.builtin_rules.length() == 0 {
+    return Err([
+      meta_diagnostic(
+        package_node.meta, SE_DECLARATION, "语义分析的内建规则表不能为空",
+      ),
+    ])
+  }
+  let segments = split_text(input.package_name, "/")
+  let short_name = segments[segments.length() - 1]
+  let full_pkg = if segments.length() > 1 {
+    input.package_name
+  } else {
+    input.module_name + "/" + input.package_name
+  }
+  let normalized_node : @ast.PackageNode = match package_node.name {
+    Some(name) => if name == short_name {
+      package_node
+    } else {
+      return Err([
+        meta_diagnostic(
+          package_node.meta, SE_DECLARATION,
+          "包节点名称“" + name + "”与请求包名“" + short_name + "”不一致",
+        ),
+      ])
+    }
+    None => {
+      @ast.PackageNode::{
+        name: Some(short_name),
+        items: package_node.items,
+        meta: package_node.meta,
+      }
+    }
+  }
+  let modules = api_prepare_modules(
+    input, input.module_name, short_name, normalized_node,
+  )
+  try {
+    let table = load_symbol_table(modules)
+    let package_nodes : Map[String, @ast.PackageNode] = Map([])
+    for module in modules {
+      let module_name = match module.name {
+        Some(name) => name
+        None => abort("内部错误：模块名称在加载后缺失")
+      }
+      for pkg in module.packages {
+        let package_name = match pkg.name {
+          Some(name) => name
+          None => abort("内部错误：包名称在加载后缺失")
+        }
+        package_nodes[module_name + "/" + package_name] = pkg
+      }
+    }
+    match package_nodes.get(full_pkg) {
+      Some(_) => ()
+      None => return Err([
+        meta_diagnostic(
+          normalized_node.meta, SE_MODULE_ERROR,
+          "语义分析未找到目标包“" + full_pkg + "”",
+        ),
+      ])
+    }
+    let checker = Checker::make(table, package_nodes)
+    checker.check_all()
+    let combined_tests : Array[TestDeclarationInput] = []
+    for item in api_tests_from_package(normalized_node) {
+      combined_tests.push(item)
+    }
+    for item in tests {
+      combined_tests.push(item)
+    }
+    let test_summaries = api_check_test_declarations(
+      checker, full_pkg, combined_tests,
+    )
+    Ok(api_build_output(
+      checker,
+      input,
+      normalized_node,
+      input.module_name,
+      short_name,
+      full_pkg,
+      test_summaries,
+    ))
+  } catch {
+    SemanticError(diag) => Err([diag])
+  }
+}
+
+///|
+/// 分析单个包并输出语义结果与 `.suni` 接口摘要数据。
+pub fn analyze_package(
+  input : PackageAnalysisInput,
+) -> Result[SemanticOutput, Array[@pub.Diagnostic]] {
+  analyze_package_internal(input, [])
+}
+
+///|
+/// 以位置参数形式分析单个包。
+pub fn analyze_package_parts(
+  package_node : @ast.PackageNode,
+  module_name : String,
+  package_name : String,
+  loaded_modules : Array[@ast.ModuleNode],
+  builtin_rules : Array[BuiltinTypeRule],
+) -> Result[SemanticOutput, Array[@pub.Diagnostic]] {
+  analyze_package(package_analysis_input(
+    package_node,
+    module_name,
+    package_name,
+    loaded_modules,
+    builtin_rules,
+  ))
+}

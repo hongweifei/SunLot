@@ -1,0 +1,11 @@
+import {
+  "sunlot/编译器/前端/入口" @entry,
+  "sunlot/编译器/前端" @ast,
+  "sunlot/公共" @pub,
+  "sunlot/编译器/前端/语义" @sem,
+  "sunlot/编译器/前端/语义/内建" @builtin,
+  "sunlot/编译器/前端/语义/检查" @check,
+  "moonbitlang/core/debug" @debug,
+}
+
+warnings = "-test_unqualified_package"

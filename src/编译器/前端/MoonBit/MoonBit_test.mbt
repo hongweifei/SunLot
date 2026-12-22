@@ -1,0 +1,475 @@
+///|
+fn mbt_parse_ok(file : String, source : String) -> @ast.PackageNode {
+  try {
+    parse_mbt(file, source)
+  } catch {
+    @pub.CompileError(diag) => abort(@pub.format_diagnostic(diag))
+  }
+}
+
+///|
+fn mbt_parse_error(source : String) -> @pub.Diagnostic? {
+  try {
+    ignore(parse_mbt("错误用例.mbt", source))
+    None
+  } catch {
+    @pub.CompileError(diag) => Some(diag)
+  }
+}
+
+test "MoonBit 函数、字面量、运算符调用与闭包转换" {
+  let source =
+    "///| 注释\n" +
+    "fn add(a : Int, b : Int) -> Int {\n" +
+    "  let total = a + b * 2 - 1\n" +
+    "  let flag = total >= 3 && !(a == 0) || false\n" +
+    "  let negative = -a\n" +
+    "  let bits = (1 << 2) | 3 & 4 ^ 5\n" +
+    "  let tuple_value = (1, \"二\")\n" +
+    "  let array_value = [1, 2, 3]\n" +
+    "  let first = array_value[0]\n" +
+    "  let closure = fn(x : Int) { x + total }\n" +
+    "  let called = closure(1)\n" +
+    "  add(1, 2)\n" +
+    "}\n"
+  let pkg = mbt_parse_ok("函数.mbt", source)
+  assert_eq(pkg.meta.lang, @ast.SourceLang::MoonBit)
+  assert_eq(pkg.items.length(), 1)
+  match pkg.items[0].kind {
+    @ast.TopItemKind::Function(decl) => {
+      assert_eq(decl.name, "add")
+      assert_eq(decl.params.length(), 2)
+      assert_eq(decl.return_type is Some(_), true)
+      match decl.body {
+        Some(body) => {
+          assert_eq(body.stmts.length(), 9)
+          match body.tail {
+            Some(tail_expr) =>
+              match tail_expr.kind {
+                @ast.ExprKind::Call(call) =>
+                  assert_eq(call.callee.kind, @ast.ExprKind::Var("add"))
+                _ => assert_true(false)
+              }
+            None => assert_true(false)
+          }
+          match body.stmts[1].kind {
+            @ast.StmtKind::VarDecl(variable) => {
+              assert_eq(variable.name, "flag")
+              match variable.value {
+                Some(value) =>
+                  match value.kind {
+                    @ast.ExprKind::Binary(binary) =>
+                      assert_eq(binary.op, @ast.BinaryOp::Or)
+                    _ => assert_true(false)
+                  }
+                None => assert_true(false)
+              }
+            }
+            _ => assert_true(false)
+          }
+          match body.stmts[4].kind {
+            @ast.StmtKind::VarDecl(variable) => {
+              assert_eq(variable.name, "tuple_value")
+              match variable.value {
+                Some(value) =>
+                  match value.kind {
+                    @ast.ExprKind::Tuple(items) =>
+                      assert_eq(items.length(), 2)
+                    _ => assert_true(false)
+                  }
+                None => assert_true(false)
+              }
+            }
+            _ => assert_true(false)
+          }
+          match body.stmts[6].kind {
+            @ast.StmtKind::VarDecl(variable) =>
+              match variable.value {
+                Some(value) =>
+                  match value.kind {
+                    @ast.ExprKind::Index(index) =>
+                      assert_eq(index.index.kind, @ast.ExprKind::Literal(@ast.Literal::Int(0)))
+                    _ => assert_true(false)
+                  }
+                None => assert_true(false)
+              }
+            _ => assert_true(false)
+          }
+          match body.stmts[7].kind {
+            @ast.StmtKind::VarDecl(variable) =>
+              match variable.value {
+                Some(value) =>
+                  match value.kind {
+                    @ast.ExprKind::Closure(closure) =>
+                      assert_eq(closure.params.length(), 1)
+                    _ => assert_true(false)
+                  }
+                None => assert_true(false)
+              }
+            _ => assert_true(false)
+          }
+        }
+        None => assert_true(false)
+      }
+    }
+    _ => assert_true(false)
+  }
+}
+test "MoonBit 结构体、枚举、错误类型、别名、常量、特质与实现转换" {
+  let source =
+    "import {\n" +
+    "  \"moonbitlang/core/string\",\n" +
+    "}\n" +
+    "struct Point {\n" +
+    "  x : Int\n" +
+    "  mut y : Int\n" +
+    "}\n" +
+    "enum Shape {\n" +
+    "  Circle(Double)\n" +
+    "  Rect(Double, Double)\n" +
+    "  Empty\n" +
+    "}\n" +
+    "type Alias = Int\n" +
+    "const Limit : Int = 10\n" +
+    "suberror CalcError {\n" +
+    "  DivZero(String)\n" +
+    "  Overflow\n" +
+    "}\n" +
+    "trait Named {\n" +
+    "  fn name(Self) -> String\n" +
+    "}\n" +
+    "impl Named for Point with fn name(self) {\n" +
+    "  \"point\"\n" +
+    "}\n" +
+    "extern \"C\" fn putchar(ch : Int) -> Int = \"putchar\"\n" +
+    "let origin : Point = Point::{ x: 0, y: 0 }\n"
+  let pkg = mbt_parse_ok("声明.mbt", source)
+  assert_eq(pkg.items.length() >= 8, true)
+  let mut saw_struct = false
+  let mut saw_enum = false
+  let mut saw_error = false
+  let mut saw_alias = false
+  let mut saw_const = false
+  let mut saw_trait = false
+  let mut saw_impl = false
+  let mut saw_extern = false
+  let mut saw_import = false
+  let mut saw_var = false
+  for item in pkg.items {
+    match item.kind {
+      @ast.TopItemKind::Struct(decl) => {
+        saw_struct = true
+        assert_eq(decl.name, "Point")
+        assert_eq(decl.fields.length(), 2)
+      }
+      @ast.TopItemKind::Enum(decl) => {
+        saw_enum = true
+        assert_eq(decl.name, "Shape")
+        assert_eq(decl.variants.length(), 3)
+        match decl.variants[0].payload {
+          @ast.EnumPayload::Tuple(types) => assert_eq(types.length(), 1)
+          _ => assert_true(false)
+        }
+        match decl.variants[2].payload {
+          @ast.EnumPayload::Unit => ()
+          _ => assert_true(false)
+        }
+      }
+      @ast.TopItemKind::ErrorType(decl) => {
+        saw_error = true
+        assert_eq(decl.name, "CalcError")
+        assert_eq(decl.is_error, true)
+      }
+      @ast.TopItemKind::TypeAlias(decl) => {
+        saw_alias = true
+        assert_eq(decl.name, "Alias")
+      }
+      @ast.TopItemKind::ConstDecl(decl) => {
+        saw_const = true
+        assert_eq(decl.name, "Limit")
+      }
+      @ast.TopItemKind::Trait(decl) => {
+        saw_trait = true
+        assert_eq(decl.name, "Named")
+        assert_eq(decl.methods.length(), 1)
+      }
+      @ast.TopItemKind::Impl(decl) => {
+        saw_impl = true
+        assert_eq(decl.methods.length(), 1)
+        assert_eq(decl.methods[0].name, "name")
+      }
+      @ast.TopItemKind::Function(decl) => {
+        if decl.kind == @ast.FunctionKind::Extern {
+          saw_extern = true
+        }
+      }
+      @ast.TopItemKind::Import(_) => {
+        saw_import = true
+      }
+      @ast.TopItemKind::VarDecl(decl) => {
+        saw_var = true
+        assert_eq(decl.name, "origin")
+        match decl.value {
+          Some(value) =>
+            match value.kind {
+              @ast.ExprKind::StructLiteral(lit) => {
+                assert_eq(lit.type_name, Some("Point"))
+                assert_eq(lit.fields.length(), 2)
+              }
+              _ => assert_true(false)
+            }
+          None => assert_true(false)
+        }
+      }
+      _ => ()
+    }
+  }
+  assert_eq(saw_struct, true)
+  assert_eq(saw_enum, true)
+  assert_eq(saw_error, true)
+  assert_eq(saw_alias, true)
+  assert_eq(saw_const, true)
+  assert_eq(saw_trait, true)
+  assert_eq(saw_impl, true)
+  assert_eq(saw_extern, true)
+  assert_eq(saw_import, true)
+  assert_eq(saw_var, true)
+}
+test "MoonBit 控制流、模式与错误捕获转换" {
+  let source =
+    "fn flow(x : Int) -> Int {\n" +
+    "  let mut total = 0\n" +
+    "  for i in 0..<x {\n" +
+    "    total = total + i\n" +
+    "  }\n" +
+    "  while total > 10 {\n" +
+    "    total = total - 1\n" +
+    "  }\n" +
+    "  if total == 0 {\n" +
+    "    1\n" +
+    "  } else {\n" +
+    "    total\n" +
+    "  }\n" +
+    "}\n" +
+    "fn maybe_fail(value : Int) -> Int raise {\n" +
+    "  if value == 0 {\n" +
+    "    raise Failure(\"zero\")\n" +
+    "  }\n" +
+    "  value\n" +
+    "}\n" +
+    "fn rescued(value : Int) -> Int {\n" +
+    "  try maybe_fail(value) catch {\n" +
+    "    Failure(message) => 0\n" +
+    "  } noraise {\n" +
+    "    result => result\n" +
+    "  }\n" +
+    "}\n" +
+    "fn pick(opt : Int?) -> Int {\n" +
+    "  match opt {\n" +
+    "    Some(v) => v\n" +
+    "    None => 0\n" +
+    "  }\n" +
+    "}\n" +
+    "fn classify(pair : (Int, String)) -> String {\n" +
+    "  let (a, b) = pair\n" +
+    "  match a {\n" +
+    "    0 => b\n" +
+    "    1 | 2 => \"small\"\n" +
+    "    n => {\n" +
+    "      let _ = n\n" +
+    "      \"other\"\n" +
+    "    }\n" +
+    "  }\n" +
+    "}\n" +
+    "fn with_defer() -> Unit {\n" +
+    "  defer ignore(1)\n" +
+    "  errdefer ignore(2)\n" +
+    "  ignore(3)\n" +
+    "}\n"
+  let pkg = mbt_parse_ok("控制流.mbt", source)
+  assert_eq(pkg.items.length(), 6)
+  match pkg.items[0].kind {
+    @ast.TopItemKind::Function(decl) =>
+      match decl.body {
+        Some(body) => {
+          let mut saw_loop = false
+          let mut saw_while = false
+          let mut saw_if = false
+          for stmt in body.stmts {
+            match stmt.kind {
+              @ast.StmtKind::Loop(loop_stmt) =>
+                match loop_stmt.kind {
+                  @ast.LoopStmtKind::ForRange(_, _, _, _, _) => saw_loop = true
+                  @ast.LoopStmtKind::While(_, _) => saw_while = true
+                  _ => ()
+                }
+              @ast.StmtKind::If(_) => saw_if = true
+              _ => ()
+            }
+          }
+          assert_eq(saw_loop, true)
+          assert_eq(saw_while, true)
+          assert_eq(saw_if, true)
+        }
+        None => assert_true(false)
+      }
+    _ => assert_true(false)
+  }
+  match pkg.items[1].kind {
+    @ast.TopItemKind::Function(decl) => {
+      assert_eq(decl.effect is Some(_), true)
+      match decl.body {
+        Some(body) => {
+          let mut saw_raise = false
+          for stmt in body.stmts {
+            match stmt.kind {
+              @ast.StmtKind::Raise(_) => saw_raise = true
+              @ast.StmtKind::If(if_stmt) =>
+                for inner in if_stmt.then_block.stmts {
+                  match inner.kind {
+                    @ast.StmtKind::Raise(_) => saw_raise = true
+                    _ => ()
+                  }
+                }
+              _ => ()
+            }
+          }
+          assert_eq(saw_raise, true)
+        }
+        None => assert_true(false)
+      }
+    }
+    _ => assert_true(false)
+  }
+  match pkg.items[2].kind {
+    @ast.TopItemKind::Function(decl) =>
+      match decl.body {
+        Some(body) => {
+          let mut saw_try = false
+          for stmt in body.stmts {
+            match stmt.kind {
+              @ast.StmtKind::TryCatch(try_stmt) => {
+                saw_try = true
+                assert_eq(try_stmt.catches.length(), 1)
+                match try_stmt.catches[0].pattern.kind {
+                  @ast.PatternKind::Constructor(name, _, args) => {
+                    assert_eq(name, "Failure")
+                    assert_eq(args.length(), 1)
+                  }
+                  _ => assert_true(false)
+                }
+              }
+              _ => ()
+            }
+          }
+          assert_eq(saw_try, true)
+        }
+        None => assert_true(false)
+      }
+    _ => assert_true(false)
+  }
+  match pkg.items[3].kind {
+    @ast.TopItemKind::Function(decl) =>
+      match decl.body {
+        Some(body) => {
+          let mut saw_match = false
+          for stmt in body.stmts {
+            match stmt.kind {
+              @ast.StmtKind::Match(match_stmt) => {
+                saw_match = true
+                assert_eq(match_stmt.arms.length(), 2)
+                match match_stmt.arms[0].pattern.kind {
+                  @ast.PatternKind::Constructor(name, _, args) => {
+                    assert_eq(name, "Some")
+                    assert_eq(args.length(), 1)
+                  }
+                  _ => assert_true(false)
+                }
+                match match_stmt.arms[1].pattern.kind {
+                  @ast.PatternKind::Constructor(name, _, args) => {
+                    assert_eq(name, "None")
+                    assert_eq(args.length(), 0)
+                  }
+                  _ => assert_true(false)
+                }
+              }
+              _ => ()
+            }
+          }
+          assert_eq(saw_match, true)
+        }
+        None => assert_true(false)
+      }
+    _ => assert_true(false)
+  }
+  match pkg.items[4].kind {
+    @ast.TopItemKind::Function(decl) =>
+      match decl.body {
+        Some(body) => {
+          match body.stmts[0].kind {
+            @ast.StmtKind::VarDecl(decl_value) =>
+              match decl_value.pattern {
+                Some(pattern) =>
+                  match pattern.kind {
+                    @ast.PatternKind::Tuple(items) =>
+                      assert_eq(items.length(), 2)
+                    _ => assert_true(false)
+                  }
+                None => assert_true(false)
+              }
+            _ => assert_true(false)
+          }
+          let mut saw_match = false
+          for stmt in body.stmts {
+            match stmt.kind {
+              @ast.StmtKind::Match(match_stmt) => {
+                saw_match = true
+                assert_eq(match_stmt.arms.length(), 3)
+                match match_stmt.arms[0].pattern.kind {
+                  @ast.PatternKind::Literal(@ast.Literal::Int(value)) =>
+                    assert_eq(value, 0)
+                  _ => assert_true(false)
+                }
+                match match_stmt.arms[1].pattern.kind {
+                  @ast.PatternKind::Or(_, _) => ()
+                  _ => assert_true(false)
+                }
+                match match_stmt.arms[2].pattern.kind {
+                  @ast.PatternKind::Var(name) => assert_eq(name, "n")
+                  _ => assert_true(false)
+                }
+              }
+              _ => ()
+            }
+          }
+          assert_eq(saw_match, true)
+        }
+        None => assert_true(false)
+      }
+    _ => assert_true(false)
+  }
+  match pkg.items[5].kind {
+    @ast.TopItemKind::Function(decl) =>
+      match decl.body {
+        Some(body) => {
+          let mut saw_defer = false
+          let mut saw_errdefer = false
+          for stmt in body.stmts {
+            match stmt.kind {
+              @ast.StmtKind::Cleanup(cleanup) =>
+                match cleanup.kind {
+                  @ast.CleanupKind::Defer => saw_defer = true
+                  @ast.CleanupKind::ErrDefer => saw_errdefer = true
+                  _ => ()
+                }
+              _ => ()
+            }
+          }
+          assert_eq(saw_defer, true)
+          assert_eq(saw_errdefer, true)
+        }
+        None => assert_true(false)
+      }
+    _ => assert_true(false)
+  }
+}

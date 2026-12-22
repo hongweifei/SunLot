@@ -1,0 +1,286 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "sunlot/驱动/工程"
+
+import {
+  "moonbitlang/core/debug",
+  "sunlot/公共",
+  "sunlot/编译器/前端",
+  "sunlot/编译器/前端/语义/接口摘要",
+  "sunlot/驱动",
+}
+
+// Values
+pub fn absolute_path(String) -> String
+
+pub fn backend_target_supported(@公共.Target) -> Bool
+
+pub fn build_lock_text(SunProject) -> Result[String, @公共.Diagnostic]
+
+pub fn build_metadata_json(SunProject, ModuleProject, @驱动.Options, ResolvedProfile) -> Result[String, @公共.Diagnostic]
+
+pub fn build_tree_json(SunProject) -> String
+
+pub fn choose_main_package(Array[PackageSpec], String) -> String
+
+pub fn discover_module_packages(String, String, String, String, Bool, PackageType) -> Result[Array[PackageSpec], @公共.Diagnostic]
+
+pub fn empty_project_config() -> ProjectConfig
+
+pub fn expand_local_dependency_packages(Array[PackageSpec], Array[LocalDependency], String) -> Result[Unit, @公共.Diagnostic]
+
+pub fn find_entry(ManifestSection, String) -> ManifestEntry?
+
+pub fn find_section(ManifestDocument, String, String?) -> ManifestSection?
+
+pub fn find_sections_named(ManifestDocument, String) -> Array[ManifestSection]
+
+pub fn inject_manifest_imports(@前端.PackageNode, ProjectConfig) -> @前端.PackageNode
+
+pub fn is_absolute_path(String) -> Bool
+
+pub fn is_alias_char(Char) -> Bool
+
+pub fn load_current_project() -> Result[SunProject, @公共.Diagnostic]
+
+pub fn load_ecosystem_binding(String, String?) -> Result[@接口摘要.LoadedModuleBinding, Array[@公共.Diagnostic]]
+
+pub fn load_module_manifest(String) -> Result[ModuleManifest, @公共.Diagnostic]
+
+pub fn load_module_project(String, Array[LocalDependency]) -> Result[ModuleProject, @公共.Diagnostic]
+
+pub fn load_package_manifest(String) -> Result[PackageManifest, @公共.Diagnostic]
+
+pub fn load_sun_pkg_file(String) -> Result[SunPkgData, @公共.Diagnostic]
+
+pub fn load_sun_project(String) -> Result[SunProject, @公共.Diagnostic]
+
+pub fn load_workspace_manifest(String) -> Result[WorkspaceManifest, @公共.Diagnostic]
+
+pub fn load_workspace_project(String, String) -> Result[SunProject, @公共.Diagnostic]
+
+pub fn lock_project(SunProject, Bool) -> Result[String, @公共.Diagnostic]
+
+pub fn manifest_diagnostic_of(String, ManifestError) -> @公共.Diagnostic
+
+pub fn manifest_field_value(String, String) -> String?
+
+pub fn order_packages_by_dependencies(Array[PackageSpec]) -> Result[Array[PackageSpec], @公共.Diagnostic]
+
+pub fn package_type_text(PackageType) -> String
+
+pub fn parse_manifest_text(String, String) -> Result[ManifestDocument, ManifestError]
+
+pub fn parse_package_type(String) -> PackageType?
+
+pub fn parse_sun_pkg_text(String) -> Result[SunPkgData, String]
+
+pub fn platform_directory(@公共.Target) -> String
+
+pub fn platform_source_directory_name(@公共.Target) -> String?
+
+pub fn read_manifest_field(String, String) -> String?
+
+pub fn remove_dependency_block(String, String) -> String
+
+pub fn resolve_project_location(String) -> Result[ProjectLocation, @公共.Diagnostic]
+
+pub fn resolve_project_profile(SunProject, ModuleProject, @驱动.Options) -> Result[ResolvedProfile, @公共.Diagnostic]
+
+pub fn resolve_runtime_root() -> Result[String, @公共.Diagnostic]
+
+pub fn runtime_source_lists(String, @公共.Target) -> Result[(Array[String], Array[String]), @公共.Diagnostic]
+
+pub fn select_modules(SunProject, @驱动.Options) -> Result[Array[ModuleProject], @公共.Diagnostic]
+
+pub fn skip_spaces(Array[Char], Int32) -> Int32
+
+pub fn split_top_level(String, Char) -> Array[String]
+
+pub fn strip_manifest_comments(String) -> String
+
+pub fn summary_meta(String, Int32) -> @前端.NodeMeta
+
+pub fn upsert_dependency_block(String, String, String) -> String
+
+pub fn verify_lock_file(SunProject) -> Result[Unit, @公共.Diagnostic]
+
+pub fn write_lock_file(SunProject) -> Result[String, @公共.Diagnostic]
+
+// Errors
+
+// Types and methods
+pub(all) struct DependencyManifest {
+  name : String
+  path : String
+  features : Array[String]
+  line : Int32
+  column : Int32
+}
+
+pub(all) struct LocalDependency {
+  declared_name : String
+  module_name : String
+  directory : String
+  source_root : String
+  module_version : String
+  kind : String
+  features : Array[String]
+  manifest_path : String
+}
+
+pub(all) struct ManifestDocument {
+  file : String
+  sections : Array[ManifestSection]
+}
+
+pub(all) struct ManifestEntry {
+  key : String
+  value : ManifestValue
+  line : Int32
+  column : Int32
+}
+
+pub(all) struct ManifestError {
+  line : Int32
+  column : Int32
+  code : String
+  message : String
+}
+
+pub(all) struct ManifestSection {
+  name : String
+  suffix : String?
+  entries : Array[ManifestEntry]
+  line : Int32
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum ManifestValue {
+  StringValue(String)
+  IntValue(Int32)
+  BoolValue(Bool)
+  StringArrayValue(Array[String])
+}
+
+pub(all) struct ModuleManifest {
+  file : String
+  name : String
+  version : String
+  license : String
+  description : String
+  source_dir : String
+  dependencies : Array[DependencyManifest]
+  profiles : Array[ProfileDefinition]
+}
+
+pub(all) struct ModuleProject {
+  root : String
+  manifest : ModuleManifest
+  packages : Array[PackageSpec]
+  dependencies : Array[LocalDependency]
+  profiles : Array[ProfileDefinition]
+  main_package : String
+}
+
+pub(all) struct PackageImport {
+  path : String
+  alias : String
+  line : Int32
+}
+
+pub(all) struct PackageManifest {
+  file : String
+  package_type : PackageType
+  imports : Array[PackageImport]
+}
+
+pub(all) struct PackageSpec {
+  package_name : String
+  module_name : String
+  directory : String
+  files : Array[String]
+  config : ProjectConfig
+  external : Bool
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum PackageType {
+  Library
+  Executable
+  ForeignLibrary
+}
+
+pub(all) struct ProfileDefinition {
+  name : String
+  inherit : String?
+  opt_level : Int32?
+  debug_info : Bool?
+  backend : String?
+  target : String?
+  line : Int32
+}
+
+pub(all) struct ProjectConfig {
+  project_root : String?
+  package_file : String?
+  package_name : String?
+  package_type : PackageType?
+  backend : String?
+  imports : Array[SunPkgImport]
+}
+
+pub(all) struct ProjectLocation {
+  root : String
+  module_manifest : String?
+  workspace_manifest : String?
+  explicit_file : String?
+}
+
+pub(all) struct ResolvedProfile {
+  name : String
+  opt_level : Int32
+  debug_info : Bool
+  backend : String
+  target : @公共.Target
+  definitions : Array[ProfileDefinition]
+}
+
+pub(all) struct SunPkgData {
+  imports : Array[SunPkgImport]
+  package_type : PackageType?
+  backend : String?
+}
+
+pub(all) struct SunPkgImport {
+  path : String
+  package_alias : String
+  members : Array[(String, String)]
+  line : Int32
+}
+
+pub(all) struct SunProject {
+  root : String
+  module_name : String
+  version : String
+  license : String
+  description : String
+  source_dir : String
+  packages : Array[PackageSpec]
+  main_package : String
+  local_dependencies : Array[LocalDependency]
+  modules : Array[ModuleProject]
+  workspace : WorkspaceManifest?
+  profiles : Array[ProfileDefinition]
+  lock_path : String
+}
+
+pub(all) struct WorkspaceManifest {
+  file : String
+  members : Array[String]
+  dependencies : Array[DependencyManifest]
+  profiles : Array[ProfileDefinition]
+}
+
+// Type aliases
+
+// Traits

@@ -1,0 +1,62 @@
+# 构建产物
+_build/
+build/
+target/
+dist/
+发行/
+out/
+
+# 编译与链接产物
+*.o
+*.obj
+*.a
+*.lib
+*.so
+*.dylib
+*.dll
+*.exe
+*.pdb
+*.ilk
+*.wasm
+*.bc
+*.suni
+
+# MoonBit 依赖与本地安装
+.mooncakes/
+.moon/
+# pkg.generated.mbti 是入库的接口文件，不忽略任何 *.mbti
+
+# Python
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.venv/
+venv/
+*.egg-info/
+
+# 日志与临时文件
+*.log
+*.tmp
+.tmp/
+*.swp
+*.swo
+*~
+*.bak
+*.orig
+*.rej
+
+# 编辑器与系统文件
+.vscode/
+.idea/
+.vs/
+*.suo
+*.user
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# 本地环境与密钥
+.env
+.env.*

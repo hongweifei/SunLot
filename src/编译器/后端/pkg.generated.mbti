@@ -1,0 +1,72 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "sunlot/编译器/后端"
+
+import {
+  "sunlot/编译器/中间表示",
+}
+
+// Values
+pub fn build_data(@中间表示.Module) -> DataLayout
+
+// Errors
+
+// Types and methods
+pub(all) struct CompiledCode {
+  code : Array[Byte]
+  entry_func : Int32
+  func_offsets : Array[Int32]
+  fixups : Array[Fixup]
+  stack_maps : Array[StackMapEntry]
+  functions : Array[FunctionMeta]
+  imports : Array[String]
+  external_symbols : Array[String]
+}
+
+pub(all) struct DataLayout {
+  data : Array[Byte]
+  const_offsets : Array[Int32]
+  global_offsets : Array[Int32]
+  readonly_end : Int32
+}
+
+pub(all) struct Fixup {
+  offset : Int32
+  kind : FixupKind
+  target : FixupTarget
+  addend : Int32
+}
+
+pub(all) enum FixupKind {
+  FAbs64
+  FRel32
+}
+
+pub(all) enum FixupTarget {
+  FConst(Int32)
+  FGlobal(Int32)
+  FFunc(Int32)
+  FExternal(Int32)
+}
+
+pub(all) struct FunctionMeta {
+  name : String
+  symbol : String
+  code_offset : Int32
+  frame_size : Int32
+  root_frame_offset : Int32
+  source_file : String
+  source_line : Int32
+}
+
+pub(all) struct StackMapEntry {
+  function_index : Int32
+  block : Int32
+  instr_index : Int32
+  code_offset : Int32
+  kind : String
+  live_managed : Array[Int32]
+}
+
+// Type aliases
+
+// Traits

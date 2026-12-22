@@ -1,0 +1,85 @@
+name: 持续集成
+
+on:
+  push:
+    branches:
+      - main
+      - "release/**"
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  PYTHONUTF8: "1"
+  PYTHONIOENCODING: utf-8
+
+jobs:
+  检查:
+    name: 检查（${{ matrix.os }}）
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os:
+          - ubuntu-latest
+          - windows-latest
+          - macos-latest
+    steps:
+      - name: 检出源码
+        uses: actions/checkout@v4
+      - name: 安装 Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: 安装 MoonBit
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ "$RUNNER_OS" = "Windows" ]; then
+            powershell -NoProfile -ExecutionPolicy Bypass -Command "irm https://cli.moonbitlang.com/install/powershell.ps1 | iex"
+            echo "$USERPROFILE/.moon/bin" >> "$GITHUB_PATH"
+          else
+            curl -fsSL https://cli.moonbitlang.com/install/unix.sh | bash
+            echo "$HOME/.moon/bin" >> "$GITHUB_PATH"
+          fi
+      - name: 打印工具链版本
+        shell: bash
+        run: moon version --all
+      - name: 校验版本
+        shell: bash
+        run: python 工具/版本.py 校验
+      - name: 检查编译
+        shell: bash
+        run: moon check
+      - name: 运行 MoonBit 测试
+        shell: bash
+        run: moon test
+      - name: 构建 sun
+        shell: bash
+        run: moon build src/驱动/sun --target native
+
+  测试:
+    name: 测试（windows-latest）
+    runs-on: windows-latest
+    steps:
+      - name: 检出源码
+        uses: actions/checkout@v4
+      - name: 安装 Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: 安装 MoonBit
+        shell: bash
+        run: |
+          set -euo pipefail
+          powershell -NoProfile -ExecutionPolicy Bypass -Command "irm https://cli.moonbitlang.com/install/powershell.ps1 | iex"
+          echo "$USERPROFILE/.moon/bin" >> "$GITHUB_PATH"
+      - name: 运行测试套件
+        shell: bash
+        run: python 测试/run.py --套件 根检查 根测试 双语法 内建原语 优化 格式结构 驱动

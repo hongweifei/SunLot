@@ -1,0 +1,10 @@
+pkgtype(kind: "executable")
+
+import {
+  "sunlot/驱动" @driver,
+  "sunlot/驱动/命令" @cmd,
+  "sunlot/公共" @pub,
+  "moonbitlang/core/env" @env,
+}
+
+warnings = "-test_unqualified_package"

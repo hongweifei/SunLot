@@ -1,0 +1,15 @@
+import {
+  "sunlot/驱动" @driver,
+  "sunlot/驱动/工程" @proj,
+  "sunlot/驱动/管线" @pipe,
+  "sunlot/编译器/前端/入口" @entry,
+  "sunlot/公共" @pub,
+  "sunlot/编译器/前端" @ast,
+  "sunlot/编译器/前端/语义" @sem,
+  "sunlot/编译器/前端/语义/接口摘要" @iface,
+  "sunlot/编译器/中间表示" @ir,
+  "sunlot/编译器/中间表示/降级" @lower,
+  "moonbitlang/x/fs" @fs,
+}
+
+warnings = "-test_unqualified_package"

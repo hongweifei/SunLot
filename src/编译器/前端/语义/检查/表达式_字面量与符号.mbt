@@ -1,0 +1,212 @@
+// SunLot 语义层 · 职责：字面量类型、值符号与构造子取值检查。
+
+///|
+/// 检查字面量类型。数字字面量按期望类型重载，默认整数；数值字面量默认数值。
+fn Checker::check_literal(
+  self : Checker,
+  lit : @ast.Literal,
+  expected : Type?,
+  meta : @ast.NodeMeta,
+) -> Type raise SemanticError {
+  match lit {
+    @ast.Literal::Unit => Unit
+    @ast.Literal::Bool(_) => Bool
+    @ast.Literal::Char(_) => Char
+    @ast.Literal::String(_) => Text
+    @ast.Literal::Bytes(_) => Bytes
+    @ast.Literal::Float(_) => match expected {
+      None => Type::Float(FloatWidth::Double)
+      Some(expected_ty) => match self.subst.apply(expected_ty) {
+        Float(width) => Type::Float(width)
+        TypeVar(_) => {
+          let ty = Type::Float(FloatWidth::Double)
+          let _ = self.subst.unify(expected_ty, ty)
+          ty
+        }
+        _ => Type::Float(FloatWidth::Double)
+      }
+    }
+    @ast.Literal::Int(value) => match expected {
+      None => signed_int(Bits32)
+      Some(expected_ty) => match self.subst.apply(expected_ty) {
+        Int(int_type) => if int_type_contains(int_type, value.to_int64()) {
+          Int(int_type)
+        } else {
+          raise SemanticError(
+            meta_diagnostic(
+              meta, SE_LITERAL_RANGE,
+              "数字字面量“" + value.to_string() + "”超出类型“" +
+              int_type_text(int_type) + "”的取值范围",
+            ),
+          )
+        }
+        Byte => if int_type_contains(
+          { signedness: Unsigned, width: Bits8 }, value.to_int64(),
+        ) {
+          Byte
+        } else {
+          raise SemanticError(
+            meta_diagnostic(
+              meta, SE_LITERAL_RANGE,
+              "数字字面量“" + value.to_string() + "”超出类型“字节”的取值范围",
+            ),
+          )
+        }
+        Float(width) => Float(width)
+        TypeVar(_) => {
+          let ty = signed_int(Bits32)
+          let _ = self.subst.unify(expected_ty, ty)
+          ty
+        }
+        _ => signed_int(Bits32)
+      }
+    }
+    @ast.Literal::Int64(value) => match expected {
+      None => signed_int(Bits64)
+      Some(expected_ty) => match self.subst.apply(expected_ty) {
+        Int(int_type) => if int_type_contains(int_type, value) {
+          Int(int_type)
+        } else {
+          raise SemanticError(
+            meta_diagnostic(
+              meta, SE_LITERAL_RANGE,
+              "数字字面量“" + value.to_string() + "”超出类型“" +
+              int_type_text(int_type) + "”的取值范围",
+            ),
+          )
+        }
+        Byte => if int_type_contains(
+          { signedness: Unsigned, width: Bits8 }, value,
+        ) {
+          Byte
+        } else {
+          raise SemanticError(
+            meta_diagnostic(
+              meta, SE_LITERAL_RANGE,
+              "数字字面量“" + value.to_string() + "”超出类型“字节”的取值范围",
+            ),
+          )
+        }
+        Float(width) => Float(width)
+        TypeVar(_) => {
+          let ty = signed_int(Bits64)
+          let _ = self.subst.unify(expected_ty, ty)
+          ty
+        }
+        _ => signed_int(Bits64)
+      }
+    }
+    @ast.Literal::UInt64(value) => match expected {
+      None => unsigned_int(Bits64)
+      Some(expected_ty) => match self.subst.apply(expected_ty) {
+        Int(int_type) => if uint64_literal_contains(int_type, value) {
+          Int(int_type)
+        } else {
+          raise SemanticError(
+            meta_diagnostic(
+              meta, SE_LITERAL_RANGE,
+              "数字字面量“" + value.to_string() + "”超出类型“" +
+              int_type_text(int_type) + "”的取值范围",
+            ),
+          )
+        }
+        Byte => if value <= 255UL {
+          Byte
+        } else {
+          raise SemanticError(
+            meta_diagnostic(
+              meta, SE_LITERAL_RANGE,
+              "数字字面量“" + value.to_string() + "”超出类型“字节”的取值范围",
+            ),
+          )
+        }
+        Float(width) => Float(width)
+        TypeVar(_) => {
+          let ty = unsigned_int(Bits64)
+          let _ = self.subst.unify(expected_ty, ty)
+          ty
+        }
+        _ => unsigned_int(Bits64)
+      }
+    }
+  }
+}
+
+///|
+/// 解析值符号为表达式类型。
+fn Checker::check_value_symbol(
+  self : Checker,
+  symbol : Symbol,
+  meta : @ast.NodeMeta,
+) -> ExprInfo raise SemanticError {
+  match symbol.kind {
+    Function => {
+      ty: Func(self.function_type_of_symbol(symbol)),
+      effects: [],
+    }
+    Constant | GlobalVariable(_) => match symbol.ty {
+      Some(ty) => { ty: self.subst.apply(ty), effects: [] }
+      None => match self.globals.get(full_key(symbol.pkg, symbol.name)) {
+        Some(info) => { ty: self.subst.apply(info.ty), effects: [] }
+        None => raise SemanticError(
+          meta_diagnostic(
+            symbol.meta, SE_UNDEFINED_NAME,
+            "全局名称“" + symbol.display_name + "”的类型尚未确定",
+          ),
+        )
+      }
+    }
+    Constructor(enum_id) => {
+      let ctor : ConstructorRef = {
+        pkg: symbol.pkg,
+        enum_id: enum_id,
+        name: symbol.name,
+        display_name: symbol.display_name,
+        visibility: symbol.visibility,
+        meta: symbol.meta,
+      }
+      self.constructor_value_type(ctor, meta)
+    }
+    _ => raise SemanticError(
+      meta_diagnostic(
+        meta, SE_TYPE_MISMATCH,
+        "名称“" + symbol.display_name + "”不能作为值使用",
+      ),
+    )
+  }
+}
+
+///|
+/// 取枚举构造子作为值时的类型；有载荷的构造子必须通过调用使用。
+fn Checker::constructor_value_type(
+  self : Checker,
+  ctor : ConstructorRef,
+  meta : @ast.NodeMeta,
+) -> ExprInfo raise SemanticError {
+  self.ensure_ctor_usable(ctor, meta)
+  let info = match self.enums.get(ctor.enum_id.key()) {
+    Some(found) => found
+    None => abort("内部错误：枚举信息缺失")
+  }
+  let variant = match find_variant(info, ctor.name) {
+    Some(found) => found
+    None => abort("内部错误：枚举构造子信息缺失")
+  }
+  let payload_count = match variant.payload {
+    UnitPayload => 0
+    TuplePayload(types) => types.length()
+    RecordPayload(fields) => fields.length()
+  }
+  if payload_count > 0 {
+    raise SemanticError(
+      meta_diagnostic(
+        meta, SE_TYPE_MISMATCH,
+        "构造子“" + ctor.display_name + "”需要 " + payload_count.to_string() +
+        " 个参数，不能直接作为值使用",
+      ),
+    )
+  }
+  let type_args = self.fresh_type_args(info.type_params.length())
+  let value_ty = enum_value_type(info, type_args)
+  { ty: self.subst.apply(value_ty), effects: [] }
+}

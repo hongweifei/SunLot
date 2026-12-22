@@ -1,0 +1,5 @@
+import {
+  "sunlot/编译器/后端/接口" @biface,
+}
+
+warnings = "-test_unqualified_package"

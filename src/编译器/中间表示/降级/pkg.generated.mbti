@@ -1,0 +1,98 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "sunlot/编译器/中间表示/降级"
+
+import {
+  "sunlot/公共",
+  "sunlot/编译器/中间表示",
+  "sunlot/编译器/前端/语义",
+}
+
+// Values
+pub fn default_lower_options() -> LowerOptions
+
+pub fn default_target_params() -> TargetParams
+
+pub fn test_manifest_to_json(TestManifest) -> String
+
+pub fn 生成测试清单(@语义.SemanticOutput, String, String, Array[String], String) -> TestManifest
+
+pub fn 降级(@语义.SemanticOutput, TargetParams, LowerOptions) -> Result[@中间表示.Module, Array[@公共.Diagnostic]]
+
+pub fn 降级测试(@语义.SemanticOutput, TargetParams, LowerOptions, Array[String]) -> Result[@中间表示.Module, Array[@公共.Diagnostic]]
+
+// Errors
+
+// Types and methods
+type ErrorCapture
+
+type LowerCtx
+
+type LowerLoop
+
+pub(all) struct LowerOptions {
+  collect_all_diagnostics : Bool
+}
+
+type LowerSig
+
+type LowerVar
+
+type PatternBind
+
+pub(all) struct TargetParams {
+  arch : String
+  pointer_width : Int32
+  endian : String
+  stack_align : Int32
+  debug_info : Bool
+}
+
+pub(all) struct TestManifest {
+  schema_version : String
+  target : String
+  package_name : String
+  filters : Array[String]
+  tests : Array[TestManifestEntry]
+  summary : TestManifestSummary
+}
+
+pub(all) struct TestManifestEntry {
+  name : String
+  package_name : String
+  source : TestSourcePosition
+  matched : Bool
+  ignored : Bool
+  expect_fail : Bool
+  run_entry : TestRunEntry
+  exit_code : Int32?
+}
+
+pub(all) struct TestManifestSummary {
+  total : Int32
+  matched : Int32
+  passed : Int32
+  failed : Int32
+  ignored : Int32
+  filtered : Int32
+  exit_code : Int32
+}
+
+pub(all) struct TestRunEntry {
+  order : Int32
+  symbol : String
+  target : String
+  executable : String
+  arguments : Array[String]
+}
+
+pub(all) struct TestSourcePosition {
+  file : String
+  line : Int32
+  column : Int32
+  end_line : Int32
+  end_column : Int32
+}
+
+// Type aliases
+
+// Traits

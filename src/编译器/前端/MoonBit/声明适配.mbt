@@ -1,0 +1,337 @@
+///|
+/// 从 @syntax.FunDecl 构建统一函数声明；局部函数与闭包共用该入口。
+fn mb_func_from_ast(
+  file : String,
+  source : String,
+  name : String,
+  func : @mb_ast.Func,
+  loc : @mb_basic.Location,
+  visibility : @ast.Visibility,
+) -> @ast.FunctionDecl raise @pub.CompileError {
+  let params = mb_parameters(file, source, Some(func.parameters))
+  let return_type = match func.return_type {
+    None => None
+    Some(value) => Some(mb_type(file, source, value))
+  }
+  {
+    name: name,
+    kind: @ast.FunctionKind::Normal,
+    type_params: [],
+    params: params,
+    return_type: return_type,
+    body: Some(mb_block_of_expr(file, source, func.body)),
+    visibility: visibility,
+    is_async: func.is_async is Some(_),
+    effect: mb_effect(file, source, func.error_type),
+    extern_platform: None,
+    extern_symbols: [],
+    meta: mb_meta(file, source, loc),
+  }
+}
+
+///|
+fn mb_type_name_expr(
+  file : String,
+  source : String,
+  type_name : @mb_ast.TypeName,
+) -> @ast.TypeExpr {
+  let (package_alias, name) = mb_type_name_parts(type_name)
+  let result : @ast.TypeExpr = {
+    kind: @ast.TypeKind::Named(name, package_alias, []),
+    meta: mb_meta(file, source, type_name.loc),
+  }
+  result
+}
+
+///|
+fn mb_fun_stub_info(
+  stubs : @mb_ast.FuncStubs,
+) -> (String?, Array[String]) {
+  match stubs {
+    @mb_ast.FuncStubs::Import(module_name~, func_name~, language~) => {
+      let symbols : Array[String] = []
+      if module_name.length() > 0 {
+        symbols.push(module_name)
+      }
+      if func_name.length() > 0 && func_name != module_name {
+        symbols.push(func_name)
+      }
+      (language, symbols)
+    }
+    @mb_ast.FuncStubs::Embedded(language~, code~) => {
+      let symbols : Array[String] = []
+      match code {
+        @mb_ast.EmbeddedCode::CodeString(symbol) =>
+          if symbol.length() > 0 {
+            symbols.push(symbol)
+          }
+        @mb_ast.EmbeddedCode::CodeMultilineString(_) => ()
+      }
+      (language, symbols)
+    }
+  }
+}
+
+///|
+fn mb_function_from_top(
+  file : String,
+  source : String,
+  fun_decl : @mb_ast.FunDecl,
+  decl_body : @mb_ast.DeclBody,
+  loc : @mb_basic.Location,
+) -> @ast.FunctionDecl raise @pub.CompileError {
+  if fun_decl.type_name is Some(_) {
+    unsupported_node(file, source, fun_decl.loc, "带类型名的关联函数定义")
+  }
+  let name = fun_decl.name.name
+  let base_kind = if name == "main" {
+    @ast.FunctionKind::Main
+  } else if name == "init" {
+    @ast.FunctionKind::Init
+  } else {
+    @ast.FunctionKind::Normal
+  }
+  let type_params = mb_type_params(file, source, fun_decl.quantifiers)
+  let params = mb_parameters(file, source, fun_decl.decl_params)
+  let return_type = match fun_decl.return_type {
+    None => None
+    Some(value) => Some(mb_type(file, source, value))
+  }
+  let mut body : @ast.Block? = None
+  let mut kind = base_kind
+  let mut extern_platform : String? = None
+  let mut extern_symbols : Array[String] = []
+  match decl_body {
+    @mb_ast.DeclBody::DeclBody(expr~) =>
+      body = Some(mb_block_of_expr(file, source, expr))
+    @mb_ast.DeclBody::DeclNone => ()
+    @mb_ast.DeclBody::DeclStubs(stubs) => {
+      match stubs {
+        @mb_ast.FuncStubs::Import(..) => {
+          kind = @ast.FunctionKind::Extern
+          let (platform, symbols) = mb_fun_stub_info(stubs)
+          extern_platform = platform
+          extern_symbols = symbols
+        }
+        @mb_ast.FuncStubs::Embedded(code=@mb_ast.EmbeddedCode::CodeString(_), ..) => {
+          kind = @ast.FunctionKind::Extern
+          let (platform, symbols) = mb_fun_stub_info(stubs)
+          extern_platform = platform
+          extern_symbols = symbols
+        }
+        @mb_ast.FuncStubs::Embedded(..) =>
+          unsupported_node(file, source, fun_decl.loc, "多行内嵌代码外部函数")
+      }
+    }
+  }
+  {
+    name: name,
+    kind: kind,
+    type_params: type_params,
+    params: params,
+    return_type: return_type,
+    body: body,
+    visibility: mb_visibility(fun_decl.vis),
+    is_async: fun_decl.is_async is Some(_),
+    effect: mb_effect(file, source, fun_decl.error_type),
+    extern_platform: extern_platform,
+    extern_symbols: extern_symbols,
+    meta: mb_meta(file, source, loc),
+  }
+}
+
+///|
+fn mb_deriving_names(
+  directives : @list.List[@mb_ast.DerivingDirective],
+) -> Array[String] {
+  let names : Array[String] = []
+  for directive in directives.to_array() {
+    let (_, name) = mb_type_name_parts(directive.type_name)
+    names.push(name)
+  }
+  names
+}
+
+///|
+fn mb_field_decl(
+  file : String,
+  source : String,
+  field : @mb_ast.FieldDecl,
+) -> @ast.FieldDecl raise @pub.CompileError {
+  {
+    name: field.name.label,
+    type_expr: mb_type(file, source, field.ty),
+    is_mut: field.mut_,
+    visibility: mb_visibility(field.vis),
+    meta: mb_meta(file, source, field.loc),
+  }
+}
+
+///|
+fn mb_constr_variant(
+  file : String,
+  source : String,
+  constr : @mb_ast.ConstrDecl,
+) -> @ast.EnumVariantDecl raise @pub.CompileError {
+  if constr.tag is Some(_) {
+    unsupported_node(file, source, constr.loc, "带显式序号的枚举构造子")
+  }
+  let payload : @ast.EnumPayload = match constr.args {
+    None => @ast.EnumPayload::Unit
+    Some(params) => {
+      let list = params.to_array()
+      let mut has_label = false
+      let mut has_unlabelled = false
+      for param in list {
+        match param.label {
+          Some(_) => has_label = true
+          None => has_unlabelled = true
+        }
+      }
+      if has_label && has_unlabelled {
+        unsupported_node(file, source, constr.loc, "混合标签与位置载荷的枚举构造子")
+      }
+      if has_label {
+        let fields : Array[@ast.FieldDecl] = []
+        for param in list {
+          let label_name = match param.label {
+            Some(label) => label.name
+            None => "_"
+          }
+          let field_meta = match param.label {
+            Some(label) => mb_meta(file, source, label.loc)
+            None => mb_meta(file, source, constr.loc)
+          }
+          fields.push({
+            name: label_name,
+            type_expr: mb_type(file, source, param.ty),
+            is_mut: param.mut_,
+            visibility: @ast.Visibility::Private,
+            meta: field_meta,
+          })
+        }
+        @ast.EnumPayload::Record(fields)
+      } else {
+        let types : Array[@ast.TypeExpr] = []
+        for param in list {
+          types.push(mb_type(file, source, param.ty))
+        }
+        @ast.EnumPayload::Tuple(types)
+      }
+    }
+  }
+  {
+    name: constr.name.name,
+    payload: payload,
+    meta: mb_meta(file, source, constr.name.loc),
+  }
+}
+
+///|
+fn mb_type_decl(
+  file : String,
+  source : String,
+  decl : @mb_ast.TypeDecl,
+) -> @ast.TopItem raise @pub.CompileError {
+  let meta = mb_meta(file, source, decl.loc)
+  let visibility = mb_visibility(decl.type_vis)
+  let derives = mb_deriving_names(decl.deriving)
+  let type_params : Array[@ast.TypeParam] = []
+  for param in decl.params.to_array() {
+    let name = match param.name {
+      Some(value) => value
+      None => "_"
+    }
+    type_params.push({
+      name: name,
+      constraints: [],
+      meta: mb_meta(file, source, param.loc),
+    })
+  }
+  match decl.components {
+    @mb_ast.TypeDesc::Record(fields~, constr_decl~) => {
+      if constr_decl is Some(_) {
+        unsupported_node(file, source, decl.loc, "结构体自定义构造器")
+      }
+      let converted_fields : Array[@ast.FieldDecl] = []
+      for field in fields.to_array() {
+        converted_fields.push(mb_field_decl(file, source, field))
+      }
+      let struct_decl : @ast.StructDecl = {
+        name: decl.tycon,
+        type_params: type_params,
+        fields: converted_fields,
+        visibility: visibility,
+        derives: derives,
+        meta: meta,
+      }
+      {
+        kind: @ast.TopItemKind::Struct(struct_decl),
+        meta: meta,
+      }
+    }
+    @mb_ast.TypeDesc::Variant(constrs) => {
+      let variants : Array[@ast.EnumVariantDecl] = []
+      for constr in constrs.to_array() {
+        variants.push(mb_constr_variant(file, source, constr))
+      }
+      let enum_decl : @ast.EnumDecl = {
+        name: decl.tycon,
+        type_params: type_params,
+        variants: variants,
+        visibility: visibility,
+        derives: derives,
+        is_error: false,
+        meta: meta,
+      }
+      {
+        kind: @ast.TopItemKind::Enum(enum_decl),
+        meta: meta,
+      }
+    }
+    @mb_ast.TypeDesc::Error(exception_decl) => {
+      let variants : Array[@ast.EnumVariantDecl] = []
+      match exception_decl {
+        @mb_ast.ExceptionDecl::NoPayload => ()
+        @mb_ast.ExceptionDecl::EnumPayload(constrs) =>
+          for constr in constrs.to_array() {
+            variants.push(mb_constr_variant(file, source, constr))
+          }
+      }
+      let enum_decl : @ast.EnumDecl = {
+        name: decl.tycon,
+        type_params: type_params,
+        variants: variants,
+        visibility: visibility,
+        derives: derives,
+        is_error: true,
+        meta: meta,
+      }
+      {
+        kind: @ast.TopItemKind::ErrorType(enum_decl),
+        meta: meta,
+      }
+    }
+    @mb_ast.TypeDesc::Alias(target) => {
+      let alias_decl : @ast.TypeAliasDecl = {
+        name: decl.tycon,
+        type_params: type_params,
+        target: mb_type(file, source, target),
+        visibility: visibility,
+        meta: meta,
+      }
+      {
+        kind: @ast.TopItemKind::TypeAlias(alias_decl),
+        meta: meta,
+      }
+    }
+    @mb_ast.TypeDesc::Abstract =>
+      unsupported_node(file, source, decl.loc, "抽象类型声明")
+    @mb_ast.TypeDesc::TupleStruct(_) =>
+      unsupported_node(file, source, decl.loc, "元组结构体声明")
+    @mb_ast.TypeDesc::ExtensibleEnum(_) =>
+      unsupported_node(file, source, decl.loc, "可扩展枚举声明")
+    @mb_ast.TypeDesc::ExtendEnum(..) =>
+      unsupported_node(file, source, decl.loc, "枚举扩展声明")
+  }
+}

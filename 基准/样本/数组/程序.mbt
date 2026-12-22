@@ -1,0 +1,1 @@
+fn main { let 数列 : Array[Int] = [0, 0, 0, 0]; let mut 合计 = 0; let mut 轮次 = 0; while 轮次 < 250 { 合计 = 0; let mut 序号 = 0; while 序号 < 20000 { let 位置 = 序号 % 4; 数列[位置] = 序号; 合计 = 合计 + 数列[位置]; 序号 = 序号 + 1 }; 轮次 = 轮次 + 1 }; println(合计) }

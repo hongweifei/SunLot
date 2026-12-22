@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """MoonBit 生态样本的编译、运行与 moonc 黑盒对照。
 
-套件只依赖仓库测试辅助与已构建的 `sun`。核心包导入目前以明确诊断结束，
-因此这里同时验证失败路径的诊断码，避免把不支持状态静默放过。
+套件只依赖仓库测试辅助与已构建的 `sun`。源码编译用例验证导入包函数体
+由源码降级并链接执行，接口装载用例验证声明消费，黑盒用例与 moonc 对照输出。
 """
 
 from __future__ import annotations
@@ -34,6 +34,8 @@ CASES = [
     ("派生结构体", "派生结构体", "{ x: 1, y: 2 }\n真\n0\n33\n{ x: 0, y: 0 }\n"),
     ("派生枚举", "派生枚举", "Empty\nOther\n0\nCircle(3)\nNothing\n"),
     ("核心调用", "核心调用", "-1\n1\n0\n3\n3\n"),
+    ("源码调用", "源码调用", "7\n7\n"),
+    ("源码链接", "源码链接", "42\n"),
 ]
 
 CORE_IMPORTS = [
@@ -89,6 +91,9 @@ def _run_sun_case(reporter: Reporter, sun: Path, work: Path, label: str, fixture
     manifest = FIXTURES / fixture / "sun.pkg"
     if manifest.is_file():
         shutil.copyfile(manifest, project / "src" / "sun.pkg")
+    third_party = FIXTURES / fixture / "third_party"
+    if third_party.is_dir():
+        shutil.copytree(third_party, project / "third_party")
     compiled, artifacts = build_project(sun, project, "windows-x86_64")
     if compiled.returncode != 0 or not artifacts:
         reporter.fail(f"{label} 构建", f"期望生成产物；实际 {_detail(compiled)}")
@@ -144,6 +149,81 @@ def _moonc_compare(reporter: Reporter, sun: Path, work: Path, label: str, source
             f"moonc 输出={expected!r} 退出码={completed.returncode}；"
             f"sun 输出={actual!r} 退出码={ran.returncode}"
         ),
+    )
+
+
+def _source_blocker_checks(reporter: Reporter, sun: Path, work: Path, root: Path) -> None:
+    cases = [
+        ("cmp", "moonbitlang/core/cmp", "package_cmp", "fn main { println(@core.maximum(1, 2)) }\n", {"SE2017", "SL2002"}),
+        ("debug", "moonbitlang/core/debug", "package_debug", "fn main { println(@core.to_string(1)) }\n", {"SL2002"}),
+    ]
+    for name, package, project_name, source, expected_codes in cases:
+        project = _write_core_project(work, project_name, package)
+        (project / "src" / "main.mbt").write_text(source, encoding="utf-8")
+        completed = run_cmd(
+            [
+                sun,
+                "build",
+                "--backend",
+                "原生",
+                "--target",
+                "windows-x86_64",
+                str(project),
+            ],
+            cwd=root,
+            timeout=120,
+        )
+        codes = set(diagnostic_codes(completed))
+        ok = completed.returncode != 0 and expected_codes <= codes
+        reporter.check(
+            ok,
+            f"源码包 {name} 显式阻塞",
+            (
+                f"期望失败且诊断包含 {sorted(expected_codes)}；实际退出码={completed.returncode} "
+                f"诊断码={sorted(codes)}"
+            ),
+        )
+
+
+def _compare_source_call(reporter: Reporter, sun: Path, work: Path) -> None:
+    fixture = FIXTURES / "源码调用"
+    project = make_project(work / "source_call_sun", fixture / "main.mbt")
+    shutil.copyfile(fixture / "sun.pkg", project / "src" / "sun.pkg")
+    compiled, artifacts = build_project(sun, project, "windows-x86_64")
+    if compiled.returncode != 0 or not artifacts:
+        reporter.fail("源码调用 moonc 对照", f"sun 构建失败：{_detail(compiled)}")
+        return
+    ran = run_cmd([artifacts[0]], timeout=60)
+    actual = decode(ran.stdout).replace("\r\n", "\n")
+    moon_project = work / "source_call_moon"
+    if moon_project.exists():
+        shutil.rmtree(moon_project)
+    (moon_project / "src").mkdir(parents=True)
+    (moon_project / "moon.mod").write_text(
+        'name = "source-call"\nversion = "0.1.0"\n', encoding="utf-8"
+    )
+    (moon_project / "src" / "moon.pkg").write_text(
+        'options("is-main": true)\n\n'
+        'import {\n  "moonbitlang/core/int",\n}\n',
+        encoding="utf-8",
+    )
+    (moon_project / "src" / "main.mbt").write_text(
+        (fixture / "main.mbt").read_text(encoding="utf-8"), encoding="utf-8"
+    )
+    completed = run_cmd(
+        [moon_executable(), "run", "src", "--target", "native"],
+        cwd=moon_project,
+        timeout=300,
+        env={"MOON_HOME": str(moon_home())},
+    )
+    if completed.returncode != 0:
+        reporter.fail("源码调用 moonc 对照", f"moonc 运行失败：{_detail(completed)}")
+        return
+    expected = decode(completed.stdout).replace("\r\n", "\n")
+    reporter.check(
+        actual == expected and ran.returncode == completed.returncode,
+        "源码调用 moonc 对照",
+        f"moonc 输出={expected!r}；sun 输出={actual!r}",
     )
 
 
@@ -220,6 +300,8 @@ def run(reporter: Reporter, sun: Path, work: Path) -> None:
     for label, source in COMPARE_SOURCES.items():
         _moonc_compare(reporter, sun, work, label, source)
     _compare_core(reporter, sun, work)
+    _compare_source_call(reporter, sun, work)
+    _source_blocker_checks(reporter, sun, work, work.parent)
     _core_import_checks(reporter, sun, work, work.parent)
 
 

@@ -31,6 +31,9 @@ CASES = [
     ("标签参数", "标签参数", "3\n"),
     ("默认参数", "默认参数", "6\n"),
     ("方法分派", "方法分派", "点\n"),
+    ("派生结构体", "派生结构体", "{ x: 1, y: 2 }\n真\n0\n33\n{ x: 0, y: 0 }\n"),
+    ("派生枚举", "派生枚举", "Empty\nOther\n0\nCircle(3)\nNothing\n"),
+    ("核心调用", "核心调用", "-1\n1\n0\n3\n3\n"),
 ]
 
 CORE_IMPORTS = [
@@ -83,6 +86,9 @@ def _write_core_project(work: Path, name: str, package: str) -> Path:
 
 def _run_sun_case(reporter: Reporter, sun: Path, work: Path, label: str, fixture: str, expected: str) -> None:
     project = make_project(work / f"case_{label}", FIXTURES / fixture / "main.mbt")
+    manifest = FIXTURES / fixture / "sun.pkg"
+    if manifest.is_file():
+        shutil.copyfile(manifest, project / "src" / "sun.pkg")
     compiled, artifacts = build_project(sun, project, "windows-x86_64")
     if compiled.returncode != 0 or not artifacts:
         reporter.fail(f"{label} 构建", f"期望生成产物；实际 {_detail(compiled)}")
@@ -141,7 +147,7 @@ def _moonc_compare(reporter: Reporter, sun: Path, work: Path, label: str, source
     )
 
 
-def _core_import_diagnostics(reporter: Reporter, sun: Path, work: Path, root: Path) -> None:
+def _core_import_checks(reporter: Reporter, sun: Path, work: Path, root: Path) -> None:
     for name, package in CORE_IMPORTS:
         project = _write_core_project(work, name, package)
         completed = run_cmd(
@@ -157,13 +163,55 @@ def _core_import_diagnostics(reporter: Reporter, sun: Path, work: Path, root: Pa
             cwd=root,
             timeout=120,
         )
-        codes = diagnostic_codes(completed)
+        diagnostics = parse_diagnostics(completed)
+        has_error = any(item.get("severity") == "error" for item in diagnostics)
         reporter.check(
-            completed.returncode != 0
-            and any(code.startswith(("SE", "SF")) for code in codes),
-            f"核心包 {name} 明确诊断",
-            f"期望非零退出码与 SE/SF 诊断；实际 {_detail(completed)}",
+            completed.returncode == 0 and not has_error,
+            f"核心包 {name} 接口装载",
+            f"期望检查通过且无错误诊断；实际 {_detail(completed)}",
         )
+
+
+def _compare_core(reporter: Reporter, sun: Path, work: Path) -> None:
+    fixture = FIXTURES / "核心调用"
+    project = make_project(work / "core_compare_sun", fixture / "main.mbt")
+    shutil.copyfile(fixture / "sun.pkg", project / "src" / "sun.pkg")
+    compiled, artifacts = build_project(sun, project, "windows-x86_64")
+    if compiled.returncode != 0 or not artifacts:
+        reporter.fail("核心调用 moonc 对照", f"sun 构建失败：{_detail(compiled)}")
+        return
+    ran = run_cmd([artifacts[0]], timeout=60)
+    actual = decode(ran.stdout).replace("\r\n", "\n")
+    moon_project = work / "core_compare_moon"
+    if moon_project.exists():
+        shutil.rmtree(moon_project)
+    (moon_project / "src").mkdir(parents=True)
+    (moon_project / "moon.mod").write_text(
+        'name = "core-compare"\nversion = "0.1.0"\n', encoding="utf-8"
+    )
+    (moon_project / "src" / "moon.pkg").write_text(
+        'options(\n  "is-main": true,\n)\n\n'
+        'import {\n  "moonbitlang/core/builtin",\n}\n',
+        encoding="utf-8",
+    )
+    (moon_project / "src" / "main.mbt").write_text(
+        (fixture / "main.mbt").read_text(encoding="utf-8"), encoding="utf-8"
+    )
+    completed = run_cmd(
+        [moon_executable(), "run", "src", "--target", "native"],
+        cwd=moon_project,
+        timeout=300,
+        env={"MOON_HOME": str(moon_home())},
+    )
+    if completed.returncode != 0:
+        reporter.fail("核心调用 moonc 对照", f"moonc 运行失败：{_detail(completed)}")
+        return
+    expected = decode(completed.stdout).replace("\r\n", "\n")
+    reporter.check(
+        actual == expected and ran.returncode == completed.returncode,
+        "核心调用 moonc 对照",
+        f"moonc 输出={expected!r}；sun 输出={actual!r}",
+    )
 
 
 def run(reporter: Reporter, sun: Path, work: Path) -> None:
@@ -171,7 +219,8 @@ def run(reporter: Reporter, sun: Path, work: Path) -> None:
         _run_sun_case(reporter, sun, work, label, fixture, expected)
     for label, source in COMPARE_SOURCES.items():
         _moonc_compare(reporter, sun, work, label, source)
-    _core_import_diagnostics(reporter, sun, work, work.parent)
+    _compare_core(reporter, sun, work)
+    _core_import_checks(reporter, sun, work, work.parent)
 
 
 def main() -> int:

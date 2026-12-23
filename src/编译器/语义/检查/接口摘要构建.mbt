@@ -542,7 +542,7 @@ fn api_build_output(
 
 ///|
 /// 提取参数标签列表。
-pub fn api_param_labels(specs : Array[ParamSpec]) -> Array[String?] {
+fn api_param_labels(specs : Array[ParamSpec]) -> Array[String?] {
   let result : Array[String?] = []
   for spec in specs {
     result.push(spec.label)
@@ -552,7 +552,7 @@ pub fn api_param_labels(specs : Array[ParamSpec]) -> Array[String?] {
 
 ///|
 /// 提取参数传入方式文本列表。
-pub fn api_param_kinds(specs : Array[ParamSpec]) -> Array[String] {
+fn api_param_kinds(specs : Array[ParamSpec]) -> Array[String] {
   let result : Array[String] = []
   for spec in specs {
     result.push(api_param_kind_text(spec.kind))

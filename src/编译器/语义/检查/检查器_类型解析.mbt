@@ -1,0 +1,512 @@
+///|
+/// 类型表达式解析：符号类型转换、内建泛型与类型表达式求值。
+
+///|
+/// 将符号解析结果转换为类型。
+fn Checker::type_from_resolution(
+  self : Checker,
+  resolution : Resolution,
+  raw_name : String,
+  meta : @ast.NodeMeta,
+) -> Type raise SemanticError {
+  match resolution {
+    Found(symbol) => match symbol.kind {
+      StructType => {
+        let id = NamedTypeId::{
+          pkg: symbol.pkg,
+          name: symbol.name,
+          display_name: symbol.display_name,
+        }
+        match self.structs.get(id.key()) {
+          Some(info) => if info.type_params.length() > 0 {
+            raise SemanticError(
+              meta_diagnostic(
+                meta, SE_ARGUMENT_COUNT,
+                "泛型记录“" + symbol.display_name + "”需要 " +
+                info.type_params.length().to_string() + " 个类型实参，请显式标注类型实参",
+              ),
+            )
+          } else {
+            Struct(id)
+          }
+          None => abort("内部错误：记录类型信息缺失")
+        }
+      }
+      EnumType => {
+        let id = NamedTypeId::{
+          pkg: symbol.pkg,
+          name: symbol.name,
+          display_name: symbol.display_name,
+        }
+        match self.enums.get(id.key()) {
+          Some(info) => if info.type_params.length() > 0 {
+            raise SemanticError(
+              meta_diagnostic(
+                meta, SE_ARGUMENT_COUNT,
+                "泛型枚举“" + symbol.display_name + "”需要 " +
+                info.type_params.length().to_string() + " 个类型实参，请显式标注类型实参",
+              ),
+            )
+          } else {
+            Enum(id)
+          }
+          None => abort("内部错误：枚举类型信息缺失")
+        }
+      }
+      ErrorType => {
+        let id = NamedTypeId::{
+          pkg: symbol.pkg,
+          name: symbol.name,
+          display_name: symbol.display_name,
+        }
+        match self.enums.get(id.key()) {
+          Some(info) => if info.type_params.length() > 0 {
+            raise SemanticError(
+              meta_diagnostic(
+                meta, SE_ARGUMENT_COUNT,
+                "泛型错误类型“" + symbol.display_name + "”需要 " +
+                info.type_params.length().to_string() + " 个类型实参，请显式标注类型实参",
+              ),
+            )
+          } else {
+            NamedError(id)
+          }
+          None => abort("内部错误：错误类型信息缺失")
+        }
+      }
+      TraitType => {
+        let id = NamedTypeId::{
+          pkg: symbol.pkg,
+          name: symbol.name,
+          display_name: symbol.display_name,
+        }
+        match self.traits.get(id.key()) {
+          Some(info) => if info.type_params.length() > 0 {
+            raise SemanticError(
+              meta_diagnostic(
+                meta, SE_ARGUMENT_COUNT,
+                "泛型特质“" + symbol.display_name + "”需要 " +
+                info.type_params.length().to_string() + " 个类型实参，请显式标注类型实参",
+              ),
+            )
+          } else {
+            TraitObject(id)
+          }
+          None => abort("内部错误：特质信息缺失（" + id.key() + "）")
+        }
+      }
+      RefinedType => self.ensure_refined_type(
+        symbol.pkg, symbol.name, symbol.display_name, meta,
+      )
+      TypeAlias => match self.aliases.get(full_key(symbol.pkg, symbol.name)) {
+        Some(target) => target
+        None => raise SemanticError(
+          meta_diagnostic(
+            meta, SE_UNDEFINED_NAME,
+            "类型别名“" + symbol.display_name + "”尚未完成解析",
+          ),
+        )
+      }
+      _ => raise SemanticError(
+        meta_diagnostic(
+          meta, SE_UNDEFINED_NAME,
+          "名称“" + symbol.display_name + "”不是类型",
+        ),
+      )
+    }
+    Invisible(symbol) => raise SemanticError(
+      meta_diagnostic(
+        meta, SE_MEMBER_ERROR,
+        "类型“" + symbol.display_name + "”在当前包不可见",
+      ),
+    )
+    NotAType(symbol) => raise SemanticError(
+      meta_diagnostic(
+        meta, SE_UNDEFINED_NAME,
+        "名称“" + symbol.display_name + "”不是类型",
+      ),
+    )
+    NotFound => raise SemanticError(
+      meta_diagnostic(
+        meta, SE_UNDEFINED_NAME,
+        "未定义的类型名：“" + raw_name + "”",
+      ),
+    )
+  }
+}
+
+///|
+/// 检查泛型类型实参数量并返回对应内建容器类型。
+fn Checker::resolve_builtin_generic_type(
+  self : Checker,
+  kind : BuiltinGeneric,
+  name : String,
+  args : Array[@ast.TypeExpr],
+  meta : @ast.NodeMeta,
+  allow_infer : Bool,
+) -> Type raise SemanticError {
+  let arity = builtin_generic_arity(kind)
+  if args.length() != arity {
+    raise SemanticError(
+      meta_diagnostic(
+        meta, SE_ARGUMENT_COUNT,
+        "内建类型“" + name + "”需要 " + arity.to_string() + " 个类型参数，实际为 " +
+        args.length().to_string() + " 个",
+      ),
+    )
+  }
+  let resolved : Array[Type] = []
+  for arg in args {
+    resolved.push(self.resolve_type_expr(arg, allow_infer))
+  }
+  match kind {
+    ArrayKind => Array(resolved[0])
+    FixedArrayKind => FixedArray(resolved[0])
+    ArrayViewKind => ArrayView(resolved[0])
+    ArrayViewMutKind => ArrayViewMut(resolved[0])
+    MapKind => Map(resolved[0], resolved[1])
+    OptionKind => Option(resolved[0])
+    ResultKind => Result(resolved[0], resolved[1])
+    RefKind => Ref(resolved[0])
+  }
+}
+
+///|
+/// 按符号与类型实参构造命名类型实例，并核对类型参数数量。
+fn Checker::named_type_with_args(
+  self : Checker,
+  symbol : Symbol,
+  resolved_args : Array[Type],
+  meta : @ast.NodeMeta,
+) -> Type raise SemanticError {
+  let id = NamedTypeId::{
+    pkg: symbol.pkg,
+    name: symbol.name,
+    display_name: symbol.display_name,
+  }
+  match symbol.kind {
+    StructType => {
+      let info = match self.structs.get(id.key()) {
+        Some(found) => found
+        None => abort("内部错误：记录信息缺失")
+      }
+      if info.type_params.length() != resolved_args.length() {
+        raise SemanticError(
+          meta_diagnostic(
+            meta, SE_ARGUMENT_COUNT,
+            "泛型记录“" + symbol.display_name + "”需要 " +
+            info.type_params.length().to_string() + " 个类型实参，实际为 " +
+            resolved_args.length().to_string() + " 个",
+          ),
+        )
+      }
+      make_struct_type(id, resolved_args)
+    }
+    EnumType | ErrorType => {
+      let info = match self.enums.get(id.key()) {
+        Some(found) => found
+        None => abort("内部错误：枚举信息缺失")
+      }
+      if info.type_params.length() != resolved_args.length() {
+        raise SemanticError(
+          meta_diagnostic(
+            meta, SE_ARGUMENT_COUNT,
+            "泛型枚举“" + symbol.display_name + "”需要 " +
+            info.type_params.length().to_string() + " 个类型实参，实际为 " +
+            resolved_args.length().to_string() + " 个",
+          ),
+        )
+      }
+      enum_value_type(info, resolved_args)
+    }
+    TraitType => {
+      let info = match self.traits.get(id.key()) {
+        Some(found) => found
+        None => abort("内部错误：特质信息缺失（" + id.key() + "）")
+      }
+      if info.type_params.length() != resolved_args.length() {
+        raise SemanticError(
+          meta_diagnostic(
+            meta, SE_ARGUMENT_COUNT,
+            "泛型特质“" + symbol.display_name + "”需要 " +
+            info.type_params.length().to_string() + " 个类型实参，实际为 " +
+            resolved_args.length().to_string() + " 个",
+          ),
+        )
+      }
+      make_trait_object_type(id, resolved_args)
+    }
+    RefinedType => if resolved_args.length() > 0 {
+      raise SemanticError(
+        meta_diagnostic(
+          meta, SE_ARGUMENT_COUNT,
+          "细化类型“" + symbol.display_name + "”不接受类型实参",
+        ),
+      )
+    } else {
+      self.ensure_refined_type(symbol.pkg, symbol.name, symbol.display_name, meta)
+    }
+    TypeAlias => raise SemanticError(
+      meta_diagnostic(
+        meta, SE_UNSUPPORTED,
+        "当前版本尚未支持泛型类型别名实例“" + symbol.display_name + "”",
+      ),
+    )
+    _ => raise SemanticError(
+      meta_diagnostic(
+        meta, SE_UNDEFINED_NAME,
+        "名称“" + symbol.display_name + "”不是类型",
+      ),
+    )
+  }
+}
+
+///|
+/// 解析类型表达式。
+fn Checker::resolve_type_expr(
+  self : Checker,
+  type_expr : @ast.TypeExpr,
+  allow_infer : Bool,
+) -> Type raise SemanticError {
+  match type_expr.kind {
+    @ast.TypeKind::Unit => Unit
+    @ast.TypeKind::Infer => if allow_infer {
+      self.fresh_var()
+    } else {
+      raise SemanticError(
+        meta_diagnostic(
+          type_expr.meta, SE_SIGNATURE_ANNOTATION,
+          "函数签名与导出类型必须显式标注类型",
+        ),
+      )
+    }
+    @ast.TypeKind::SelfType => match self.current_self_type {
+      Some(found) => found
+      None => GenericParam("自身类型")
+    }
+    @ast.TypeKind::Tuple(items) => if items.length() == 0 {
+      Unit
+    } else {
+      let resolved : Array[Type] = []
+      for item in items {
+        resolved.push(self.resolve_type_expr(item, allow_infer))
+      }
+      Tuple(resolved)
+    }
+    @ast.TypeKind::Function(params, ret) => {
+      let param_types : Array[Type] = []
+      for param in params {
+        param_types.push(self.resolve_type_expr(param, allow_infer))
+      }
+      let ret_type = match ret {
+        Some(expr) => self.resolve_type_expr(expr, allow_infer)
+        None => Unit
+      }
+      Func({ params: param_types, ret: ret_type, errors: [] })
+    }
+    @ast.TypeKind::Array(elem) => Array(
+      self.resolve_type_expr(elem, allow_infer),
+    )
+    @ast.TypeKind::FixedArray(elem) => FixedArray(
+      self.resolve_type_expr(elem, allow_infer),
+    )
+    @ast.TypeKind::Map(key, value) => Map(
+      self.resolve_type_expr(key, allow_infer),
+      self.resolve_type_expr(value, allow_infer),
+    )
+    @ast.TypeKind::Option(inner) => Option(
+      self.resolve_type_expr(inner, allow_infer),
+    )
+    @ast.TypeKind::Result(ok, err) => Result(
+      self.resolve_type_expr(ok, allow_infer),
+      self.resolve_type_expr(err, allow_infer),
+    )
+    @ast.TypeKind::Ref(inner) => Ref(
+      self.resolve_type_expr(inner, allow_infer),
+    )
+    @ast.TypeKind::Named(name, surface_alias, args) => match surface_alias {
+      None => {
+        if name == "Self" {
+          match self.current_self_type {
+            Some(self_ty) => self_ty
+            None => raise SemanticError(
+              meta_diagnostic(
+                type_expr.meta, SE_TYPE_MISMATCH,
+                "名称“Self”只能出现在特质或类型方法签名中",
+              ),
+            )
+          }
+        } else {
+        match resolve_builtin_generic(name) {
+          Some(kind) => if args.length() == 0 {
+            let arity = builtin_generic_arity(kind)
+            let fresh : Array[Type] = []
+            for _ in 0..<arity {
+              fresh.push(self.fresh_var())
+            }
+            match kind {
+              ArrayKind => Array(fresh[0])
+              FixedArrayKind => FixedArray(fresh[0])
+              ArrayViewKind => ArrayView(fresh[0])
+              ArrayViewMutKind => ArrayViewMut(fresh[0])
+              MapKind => Map(fresh[0], fresh[1])
+              OptionKind => Option(fresh[0])
+              ResultKind => Result(fresh[0], fresh[1])
+              RefKind => Ref(fresh[0])
+            }
+          } else {
+            self.resolve_builtin_generic_type(
+              kind, name, args, type_expr.meta, allow_infer,
+            )
+          }
+          None => if args.length() == 0 {
+            let prefer_symbol = if name == "Json" {
+              match self.table.resolve_type(self.current_pkg, name, None) {
+                Found(_) | Invisible(_) => true
+                _ => false
+              }
+            } else {
+              false
+            }
+            if prefer_symbol {
+              let resolution = self.table.resolve_type(
+                self.current_pkg, name, None,
+              )
+              self.type_from_resolution(resolution, name, type_expr.meta)
+            } else {
+              match resolve_builtin_scalar_type(name) {
+                Some(builtin_ty) => builtin_ty
+                None => {
+                  let resolution = self.table.resolve_type(
+                    self.current_pkg, name, None,
+                  )
+                  match resolution {
+                    NotFound => {
+                      let mapped_param = map_type_param_name(name)
+                      match self.current_type_params.get(mapped_param) {
+                        Some(_) => GenericParam(mapped_param)
+                        None => self.type_from_resolution(
+                          resolution, name, type_expr.meta,
+                        )
+                      }
+                    }
+                    _ => self.type_from_resolution(
+                      resolution, name, type_expr.meta,
+                    )
+                  }
+                }
+              }
+            }
+          } else {
+            let resolution = self.table.resolve_type(
+              self.current_pkg, name, None,
+            )
+            match resolution {
+              Found(symbol) => {
+                let resolved_args : Array[Type] = []
+                for arg in args {
+                  resolved_args.push(self.resolve_type_expr(arg, allow_infer))
+                }
+                self.named_type_with_args(symbol, resolved_args, type_expr.meta)
+              }
+              Invisible(symbol) => raise SemanticError(
+                meta_diagnostic(
+                  type_expr.meta, SE_MEMBER_ERROR,
+                  "类型“" + symbol.display_name + "”在当前包不可见",
+                ),
+              )
+              NotAType(symbol) => raise SemanticError(
+                meta_diagnostic(
+                  type_expr.meta, SE_UNDEFINED_NAME,
+                  "名称“" + symbol.display_name + "”不是类型",
+                ),
+              )
+              NotFound => {
+                let mapped_param = map_type_param_name(name)
+                match self.current_type_params.get(mapped_param) {
+                  Some(_) => GenericParam(mapped_param)
+                  None => raise SemanticError(
+                    meta_diagnostic(
+                      type_expr.meta, SE_UNDEFINED_NAME,
+                      "未定义的类型名：“" + name + "”",
+                    ),
+                  )
+                }
+              }
+            }
+          }
+        }
+        }
+      }
+      Some(alias_name) => {
+        let resolution = self.table.resolve_type(
+          self.current_pkg, name, Some(alias_name),
+        )
+        if args.length() > 0 {
+          match resolution {
+            Found(symbol) => {
+              let resolved_args : Array[Type] = []
+              for arg in args {
+                resolved_args.push(self.resolve_type_expr(arg, allow_infer))
+              }
+              self.named_type_with_args(symbol, resolved_args, type_expr.meta)
+            }
+            Invisible(symbol) => raise SemanticError(
+              meta_diagnostic(
+                type_expr.meta, SE_MEMBER_ERROR,
+                "类型“" + symbol.display_name + "”在当前包不可见",
+              ),
+            )
+            NotAType(symbol) => raise SemanticError(
+              meta_diagnostic(
+                type_expr.meta, SE_UNDEFINED_NAME,
+                "名称“" + symbol.display_name + "”不是类型",
+              ),
+            )
+            NotFound => match self.table.resolve_package_alias(
+              self.current_pkg, alias_name,
+            ) {
+              Some(_) => raise SemanticError(
+                meta_diagnostic(
+                  type_expr.meta, SE_UNDEFINED_NAME,
+                  "未定义的类型名：“" + alias_name + "·" + name + "”",
+                ),
+              )
+              None => raise SemanticError(
+                meta_diagnostic(
+                  type_expr.meta, SE_UNDEFINED_NAME,
+                  "未定义的包别名：“" + alias_name + "”",
+                ),
+              )
+            }
+          }
+        } else {
+          match resolution {
+            NotFound => match resolve_builtin_scalar_type(name) {
+              Some(builtin_ty) => builtin_ty
+              None => match self.table.resolve_package_alias(
+                self.current_pkg, alias_name,
+              ) {
+                Some(_) => raise SemanticError(
+                  meta_diagnostic(
+                    type_expr.meta, SE_UNDEFINED_NAME,
+                    "未定义的类型名：“" + alias_name + "·" + name + "”",
+                  ),
+                )
+                None => raise SemanticError(
+                  meta_diagnostic(
+                    type_expr.meta, SE_UNDEFINED_NAME,
+                    "未定义的包别名：“" + alias_name + "”",
+                  ),
+                )
+              }
+            }
+            _ => self.type_from_resolution(
+              resolution, alias_name + "·" + name, type_expr.meta,
+            )
+          }
+        }
+      }
+    }
+  }
+}

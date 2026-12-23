@@ -1,0 +1,884 @@
+///|
+/// 降级调用分派：按调用形态分发到函数、成员、内建与构造调用。
+
+fn LowerCtx::lower_call(
+  self : LowerCtx,
+  b : FuncBuilder,
+  env : Array[LowerVar],
+  call : @sem.CallExpr,
+  meta : @sem.NodeMeta,
+  expected : Ty?,
+) -> (Int, Ty) {
+  match call.callee.kind {
+    @sem.ExprKind::Var(callee_name) => {
+      match find_lower_var(env, callee_name) {
+        Some((_, item)) => match item.ty {
+          @ir.TFunc(_, _, _) =>
+            return self.lower_function_value_call(b, env, call, meta, item.ty)
+          _ => ()
+        }
+        None => ()
+      }
+      match self.lower_builtin_container_constructor(
+        b, env, callee_name, call, meta, expected,
+      ) {
+        Some(found) => return found
+        None => ()
+      }
+      match self.lower_generic_associated_call(
+        b, env, callee_name, call, meta, expected,
+      ) {
+        Some(found) => return found
+        None => ()
+      }
+      match self.lower_qualified_scalar_call(
+        b, env, callee_name, call, meta,
+      ) {
+        Some(found) => return found
+        None => ()
+      }
+      match scalar_conversion_target(callee_name) {
+        Some(target_ty) if call.args.length() == 1 &&
+          find_lower_var(env, callee_name) is None &&
+          self.find_sig(callee_name) is None => {
+          let (value, value_ty) = self.lower_expr(b, env, call.args[0], None)
+          let out = lower_coerce(self, b, value, value_ty, target_ty, meta)
+          return (out, target_ty)
+        }
+        _ => ()
+      }
+      if callee_name == "Iter" &&
+        self.find_sig(callee_name) is None &&
+        find_lower_var(env, callee_name) is None && call.args.length() >= 1 {
+        let (closure, closure_ty) = self.lower_expr(b, env, call.args[0], None)
+        if call.args.length() > 1 {
+          let _ = self.lower_expr(b, env, call.args[1], None)
+        }
+        let result_ty = match self.checked_type_of(meta) {
+          Some(found) => found
+          None => closure_ty
+        }
+        let result = if ty_equal(closure_ty, result_ty) {
+          closure
+        } else {
+          lower_coerce(self, b, closure, closure_ty, result_ty, meta)
+        }
+        return (result, result_ty)
+      }
+      if callee_name == "StringBuilder" &&
+        self.find_sig(callee_name) is None &&
+        self.struct_ids.get(callee_name) is None &&
+        find_lower_var(env, callee_name) is None {
+        let layout_id = self.ensure_string_builder_layout()
+        let idx = self.module.add_constant(@ir.CText(""))
+        let initial = b.new_value(@ir.TText)
+        b.emit(instr_const_text(initial, idx))
+        let result = b.new_value(@ir.TStruct(layout_id))
+        b.emit(instr_struct_new(result, layout_id, [initial]))
+        return (result, @ir.TStruct(layout_id))
+      }
+      match self.trait_function_decls.get(callee_name) {
+        Some(trait_decl) => {
+          let is_param = find_lower_var(env, callee_name) is Some(_)
+          if !is_param {
+            return self.lower_trait_object_function_call(
+              b, env, call, trait_decl, meta, expected,
+            )
+          }
+        }
+        None => ()
+      }
+      if self.local_call_targets.length() > 0 {
+        let targets = self.local_call_targets[self.local_call_targets.length() - 1]
+        match targets.get(callee_name) {
+          Some(target_name) =>
+            return self.lower_local_direct_call(
+              b, env, call, target_name, meta, expected,
+            )
+          None => ()
+        }
+      }
+    }
+    _ => ()
+  }
+  let mut name = ""
+  let mut receiver : Int? = None
+  match call.callee.kind {
+    @sem.ExprKind::Var(n) => name = n
+    @sem.ExprKind::Member(member) => {
+      match member.object.kind {
+        @sem.ExprKind::Var(type_name) => {
+          let is_trait = self.trait_names.get(type_name) is Some(_) ||
+            type_name == "Debug" || type_name == "Show"
+          if is_trait && call.args.length() > 0 {
+            let (rv, rv_ty) = self.lower_expr(b, env, call.args[0], None)
+            match self.lower_trait_method_dispatch(
+              b, env, rv, rv_ty, member.member_name, call, meta, expected,
+            ) {
+              Some(found) => return found
+              None => ()
+            }
+          }
+        }
+        _ => ()
+      }
+      match member.object.kind {
+        @sem.ExprKind::PackageRef(alias) =>
+          return self.lower_package_call(
+            b, env, alias, member.member_name, call, meta, expected,
+          )
+        @sem.ExprKind::Var(type_name) =>
+          match @builtin.resolve_builtin_function(type_name + "::" + member.member_name) {
+            Some(func) =>
+              return self.lower_semantic_builtin(b, env, func, call.args, meta, expected)
+            None => ()
+          }
+        _ => ()
+      }
+      name = member.member_name
+      if self.ctor_owner.get(member.member_name) is Some(_) {
+        // 枚举构造子的类型名前缀用于限定，运行时直接使用构造子值。
+      } else {
+        match member.object.kind {
+          @sem.ExprKind::Var(type_name) => {
+            let mut is_type = self.struct_ids.get(type_name) is Some(_) ||
+              self.enum_ids.get(type_name) is Some(_) ||
+              self.aliases.get(type_name) is Some(_)
+            match self.impl_methods.get(type_name + "::" + member.member_name) {
+              Some(symbol) => {
+                name = symbol
+                is_type = true
+              }
+              None => ()
+            }
+            if is_type {
+              let combined = type_name + "." + member.member_name
+              if name.length() == 0 && self.find_sig(combined) is Some(_) {
+                name = combined
+              }
+            } else {
+              let (rv, rv_ty) = self.lower_expr(b, env, member.object, None)
+              receiver = Some(rv)
+              let type_key = self.lower_value_type_key(rv_ty)
+              match self.impl_methods.get(type_key + "::" + member.member_name) {
+                Some(symbol) => name = symbol
+                None => ()
+              }
+            }
+          }
+          _ => {
+            let (rv, rv_ty) = self.lower_expr(b, env, member.object, None)
+            receiver = Some(rv)
+            let type_key = self.lower_value_type_key(rv_ty)
+            match self.impl_methods.get(type_key + "::" + member.member_name) {
+              Some(symbol) => name = symbol
+              None => ()
+            }
+          }
+        }
+      }
+    }
+    @sem.ExprKind::FunctionRef(inner) => match inner.kind {
+      @sem.ExprKind::Var(n) => name = n
+      _ => ()
+    }
+    _ => ()
+  }
+  match call.callee.kind {
+    @sem.ExprKind::Var(callee_name) => if callee_name.contains("::") &&
+      @builtin.resolve_builtin_function(callee_name) is None &&
+      self.find_sig(callee_name) is None && call.args.length() > 0 {
+      let method_name = lower_last_name_segment(callee_name)
+      let qualifier = lower_name_prefix(callee_name)
+      match self.impl_methods.get(qualifier + "::" + method_name) {
+        Some(symbol) => match self.find_sig(symbol) {
+          Some(sig) => {
+            let (vals, tys) = self.lower_call_sig_arguments(
+              b, env, sig, call.args, call.arg_labels, None, meta,
+            )
+            return self.call_named(b, sig.name, vals, tys, meta, expected)
+          }
+          None => ()
+        }
+        None => ()
+      }
+      match self.infer_expr_type(env, call.args[0]) {
+        Some(arg_ty) => {
+          let type_key = self.lower_value_type_key(arg_ty)
+          match self.impl_methods.get(type_key + "::" + method_name) {
+            Some(symbol) => match self.find_sig(symbol) {
+              Some(sig) => {
+                let (vals, tys) = self.lower_call_sig_arguments(
+                  b, env, sig, call.args, call.arg_labels, None, meta,
+                )
+                return self.call_named(b, sig.name, vals, tys, meta, expected)
+              }
+              None => ()
+            }
+            None => ()
+          }
+        }
+        None => ()
+      }
+    }
+    _ => ()
+  }
+  if name.length() == 0 {
+    self.report(meta, "无法解析调用目标。")
+    let ty = match expected { Some(t) => t; None => @ir.TRawPtr }
+    return (lower_default_value(self, b, ty, meta), ty)
+  }
+  match receiver {
+    Some(rv) => {
+      let rv_ty = b.value_ty(rv)
+      match rv_ty {
+        @ir.TStruct(id) => {
+          let idx = self.field_index(self.struct_name_of(id), name)
+          if idx >= 0 {
+            let fty = self.struct_field_ty(id, idx)
+            match fty {
+              @ir.TFunc(_, _, _) => {
+                let callee_val = b.new_value(fty)
+                b.emit(instr_struct_get(callee_val, rv, idx))
+                return self.lower_indirect_value_call(
+                  b, env, call, meta, callee_val, fty,
+                )
+              }
+              _ => ()
+            }
+          }
+        }
+        _ => ()
+      }
+      match self.generic_type_origin(rv_ty) {
+        Some((base, type_args)) => {
+          let generic_key = self.current_package_path + "::" + base + "::" + name
+          let mut resolved_key = ""
+          if self.generic_sources.get(generic_key) is Some(_) {
+            resolved_key = generic_key
+          } else if self.generic_sources.get(base + "::" + name) is Some(_) {
+            resolved_key = base + "::" + name
+          } else {
+            let suffix = "::" + base + "::" + name
+            for candidate in self.generic_sources.keys() {
+              if @pub.text_ends_with(candidate, suffix) && resolved_key.length() == 0 {
+                resolved_key = candidate
+              }
+            }
+          }
+          if resolved_key.length() > 0 {
+            match self.specialize_generic_method(
+              resolved_key, name, type_args, rv_ty, meta,
+            ) {
+              Some(sig) => {
+                let (vals, tys) = self.lower_call_sig_arguments(
+                  b, env, sig, call.args, call.arg_labels, Some(rv), meta,
+                )
+                return self.call_named(b, sig.name, vals, tys, meta, expected)
+              }
+              None => ()
+            }
+          }
+        }
+        None => ()
+      }
+    }
+    None => ()
+  }
+  match receiver {
+    Some(rv) => {
+      match self.lower_builtin_receiver_method(
+        b, env, rv, name, call, meta, expected,
+      ) {
+        Some(found) => return found
+        None => ()
+      }
+      match self.lower_string_builder_method(b, env, rv, name, call, meta) {
+        Some(result) => return result
+        None => ()
+      }
+      match self.linked_method_call(b, env, rv, name, call, meta, expected) {
+        Some(result) => return result
+        None => ()
+      }
+      match @builtin.resolve_builtin_function(name) {
+        Some(func) =>
+          return self.lower_semantic_builtin(b, env, func, call.args, meta, expected)
+        None => ()
+      }
+    }
+    None => match @builtin.resolve_builtin_function(name) {
+      Some(func) =>
+        return self.lower_semantic_builtin(b, env, func, call.args, meta, expected)
+      None => ()
+    }
+  }
+  if name == "报错" || name == "Failure" {
+    if call.args.length() < 1 {
+      self.report(meta, "报错构造需要说明文本。")
+      let ty = @ir.TError(None)
+      return (lower_default_value(self, b, ty, meta), ty)
+    }
+    let (arg, arg_ty) = self.lower_expr(b, env, call.args[0], Some(@ir.TText))
+    if is_managed(arg_ty) && !ty_equal(arg_ty, @ir.TText) {
+      return (arg, arg_ty)
+    }
+    let msg = lower_coerce(self, b, arg, arg_ty, @ir.TText, meta)
+    let payload = self.int_const(b, ty_i64(), 0L)
+    let result = b.new_value(@ir.TError(None))
+    b.emit(instr_error_new(result, 0, msg, payload))
+    return (result, @ir.TError(None))
+  }
+  if name == "Err" {
+    if call.args.length() != 1 {
+      self.report(meta, "失败构造需要一个实参。")
+      let ty = match expected {
+        Some(@ir.TErrorResult(_, _) as result_ty) => result_ty
+        _ => @ir.TErrorResult(@ir.TRawPtr, [])
+      }
+      return (lower_default_value(self, b, ty, meta), ty)
+    }
+    let ty = match expected {
+      Some(@ir.TErrorResult(_, _) as result_ty) => result_ty
+      _ => @ir.TErrorResult(@ir.TRawPtr, [])
+    }
+    let (err_value, _) = self.lower_expr(b, env, call.args[0], None)
+    let result = b.new_value(ty)
+    let ok = self.int_const(b, ty_i32(), 0L)
+    b.emit(instr_new_error_result(result, ok, err_value))
+    return (result, ty)
+  }
+  if name == "Ok" || name == "Success" || name == "成功" {
+    let value_ty = if call.args.length() > 0 {
+      let (arg, ty) = self.lower_expr(b, env, call.args[0], None)
+      let zero = lower_default_value(self, b, @ir.TError(None), meta)
+      let ok = if arg < 0 {
+        let dummy = b.new_value(ty_i32())
+        b.emit(instr_const_int(dummy, 0L))
+        dummy
+      } else {
+        arg
+      }
+      let res = b.new_value(@ir.TErrorResult(ty, []))
+      b.emit(instr_new_error_result(res, ok, zero))
+      return (res, @ir.TErrorResult(ty, []))
+    } else {
+      @ir.TUnit
+    }
+    let dummy = b.new_value(ty_i32())
+    b.emit(instr_const_int(dummy, 0L))
+    let zero = lower_default_value(self, b, @ir.TError(None), meta)
+    let res = b.new_value(@ir.TErrorResult(value_ty, []))
+    b.emit(instr_new_error_result(res, dummy, zero))
+    return (res, @ir.TErrorResult(value_ty, []))
+  }
+  if name == "Some" || name == "有值" {
+    if call.args.length() != 1 {
+      self.report(meta, "有值构造需要一个实参。")
+      let ty = match expected { Some(t) => t; None => @ir.TErrorResult(@ir.TRawPtr, []) }
+      return (lower_default_value(self, b, ty, meta), ty)
+    }
+    let inner_ty = match expected {
+      Some(@ir.TErrorResult(inner, _)) => inner
+      Some(other) => other
+      None => @ir.TRawPtr
+    }
+    let (value, value_ty) = self.lower_expr(b, env, call.args[0], Some(inner_ty))
+    let coerced = lower_coerce(self, b, value, value_ty, inner_ty, meta)
+    let ty = @ir.TErrorResult(inner_ty, [])
+    let result = self.lower_option_some(b, coerced, ty, meta)
+    return (result, ty)
+  }
+  if name == "None" || name == "无值" {
+    if call.args.length() != 0 {
+      self.report(meta, "无值构造不接受实参。")
+    }
+    let ty = match expected {
+      Some(@ir.TErrorResult(_, _) as result_ty) => result_ty
+      _ => @ir.TErrorResult(@ir.TRawPtr, [])
+    }
+    let result = self.lower_option_none(b, ty, meta)
+    return (result, ty)
+  }
+  if self.try_lower_tuple_struct_ctor(b, env, name, call, meta) is Some(result) {
+    return result
+  }
+  if name == "设置退出码" {
+    if call.args.length() == 1 {
+      let (value, _) = self.lower_expr(b, env, call.args[0], Some(ty_i32()))
+      let _ = self.runtime_call(b, "退出", [value], @ir.TUnit, meta)
+    } else {
+      self.report(meta, "设置退出码需要且仅需要一个整数实参。")
+    }
+    return (-1, @ir.TUnit)
+  }
+  match receiver {
+    Some(rv) => {
+      if name == "length" || name == "长度" {
+        let rv_ty = b.value_ty(rv)
+        let result = match rv_ty {
+          @ir.TText => self.runtime_call(b, "运行库_文本长度", [rv], ty_i32(), meta)
+          @ir.TBytes => self.runtime_call(b, "运行库_字节串长度", [rv], ty_i32(), meta)
+          @ir.TArray(_) => self.runtime_call(b, "运行库_数组长度", [rv], ty_i32(), meta)
+          @ir.TTable(_, _) => self.runtime_call(b, "运行库_数组长度", [rv], ty_i32(), meta)
+          @ir.TFixedArray(_, _) =>
+            self.runtime_call(b, "运行库_定长数组长度", [rv], ty_i32(), meta)
+          @ir.TMap(_, _) => self.runtime_call(b, "运行库_映射长度", [rv], ty_i32(), meta)
+          _ => {
+            self.report(meta, "类型“" + ty_name(rv_ty) + "”没有长度成员。")
+            lower_default_value(self, b, ty_i32(), meta)
+          }
+        }
+        return (result, ty_i32())
+      }
+      let rv_ty = b.value_ty(rv)
+      match name {
+        "to_byte" | "to_int" | "to_int16" | "to_int64" | "to_uint" |
+        "to_uint16" | "to_uint64" | "to_double" | "to_float" => {
+          if call.args.length() == 0 {
+            let target : Ty = match name {
+              "to_byte" => @ir.TInt(@ir.I8, @ir.Unsigned)
+              "to_int" => ty_i32()
+              "to_int16" => @ir.TInt(@ir.I16, @ir.Signed)
+              "to_int64" => ty_i64()
+              "to_uint" => @ir.TInt(@ir.I32, @ir.Unsigned)
+              "to_uint16" => @ir.TInt(@ir.I16, @ir.Unsigned)
+              "to_uint64" => ty_u64()
+              "to_double" => ty_f64()
+              _ => @ir.TFloat(@ir.F32)
+            }
+            let converted = if rv_ty is @ir.TBool && name == "to_int" {
+              self.lower_bool_int(b, rv)
+            } else {
+              lower_coerce(self, b, rv, rv_ty, target, meta)
+            }
+            return (converted, target)
+          }
+        }
+        "reinterpret_as_uint" | "reinterpret_as_int" |
+        "reinterpret_as_uint64" | "reinterpret_as_int64" |
+        "reinterpret_as_uint16" | "reinterpret_as_int16" |
+        "reinterpret_as_uint8" | "reinterpret_as_int8" |
+        "reinterpret_as_double" | "reinterpret_as_float" => {
+          if call.args.length() == 0 {
+            let target = match name {
+              "reinterpret_as_double" => ty_f64()
+              "reinterpret_as_float" => @ir.TFloat(@ir.F32)
+              "reinterpret_as_uint64" | "reinterpret_as_int64" =>
+                @ir.TInt(@ir.I64, @ir.Unsigned)
+              "reinterpret_as_uint16" => @ir.TInt(@ir.I16, @ir.Unsigned)
+              "reinterpret_as_int16" => @ir.TInt(@ir.I16, @ir.Signed)
+              "reinterpret_as_uint8" => @ir.TInt(@ir.I8, @ir.Unsigned)
+              "reinterpret_as_int8" => @ir.TInt(@ir.I8, @ir.Signed)
+              "reinterpret_as_uint" => @ir.TInt(@ir.I32, @ir.Unsigned)
+              _ => @ir.TInt(@ir.I32, @ir.Signed)
+            }
+            let result = b.new_value(target)
+            match (rv_ty, target) {
+              (@ir.TFloat(_), @ir.TInt(_, _)) | (@ir.TInt(_, _), @ir.TFloat(_)) =>
+                b.emit(instr_convert(@ir.Bitcast, result, rv, true))
+              _ => b.emit(instr_convert(@ir.IntCast, result, rv, false))
+            }
+            return (result, target)
+          }
+        }
+        "lnot" => if call.args.length() == 0 {
+          let minus_one = self.int_const(b, rv_ty, -1L)
+          let result = b.new_value(rv_ty)
+          b.emit(instr_bin(@ir.IntXor, result, rv, minus_one))
+          return (result, rv_ty)
+        }
+        "clz" | "ctz" | "popcnt" => if call.args.length() == 0 {
+          let value = lower_coerce(self, b, rv, rv_ty, ty_i32(), meta)
+          let runtime_name = match name {
+            "clz" => "运行库_整数前导零"
+            "ctz" => "运行库_整数尾随零"
+            _ => "运行库_整数置位数"
+          }
+          let result = self.runtime_call(b, runtime_name, [value], ty_i32(), meta)
+          return (result, ty_i32())
+        }
+        "pow" => if call.args.length() == 1 && (rv_ty is @ir.TFloat(_)) {
+          let (arg, arg_ty) = self.lower_expr(b, env, call.args[0], Some(ty_f64()))
+          let right = lower_coerce(self, b, arg, arg_ty, ty_f64(), meta)
+          let left = if rv_ty is @ir.TFloat(@ir.F32) {
+            let wide = b.new_value(ty_f64())
+            b.emit(instr_convert(@ir.FloatCast, wide, rv, true))
+            wide
+          } else { rv }
+          let powered = self.runtime_call(
+            b, "运行库_数值幂", [left, right], ty_f64(), meta,
+          )
+          let result = if rv_ty is @ir.TFloat(@ir.F32) {
+            let narrow = b.new_value(@ir.TFloat(@ir.F32))
+            b.emit(instr_convert(@ir.FloatCast, narrow, powered, true))
+            narrow
+            } else { powered }
+          return (result, rv_ty)
+        }
+        "max" | "min" => if call.args.length() == 1 {
+          let (other, other_ty) = self.lower_expr(b, env, call.args[0], Some(rv_ty))
+          let right = lower_coerce(self, b, other, other_ty, rv_ty, meta)
+          let cond = b.new_value(@ir.TBool)
+          let pred = if name == "max" {
+            match rv_ty {
+              @ir.TFloat(_) => @ir.PGreaterEqual
+              _ => @ir.PGreaterEqual
+            }
+          } else {
+            @ir.PLessEqual
+          }
+          match rv_ty {
+            @ir.TFloat(_) => b.emit(instr_float_cmp(pred, cond, rv, right))
+            _ => b.emit(instr_int_cmp(pred, cond, rv, right))
+          }
+          let chosen = self.lower_choose_value(b, cond, rv, right, rv_ty, meta)
+          return (chosen, rv_ty)
+        }
+        _ => ()
+      }
+      if rv_ty is @ir.TText {
+        match name {
+          "code_units" => {
+            let raw = self.runtime_call(b, "运行库_文本转码元数组", [rv], @ir.TRawPtr, meta)
+            let ty_elem = @ir.TInt(@ir.I16, @ir.Unsigned)
+            let result_ty = @ir.TArray(ty_elem)
+            let result = lower_coerce(self, b, raw, @ir.TRawPtr, result_ty, meta)
+            return (result, result_ty)
+          }
+          "to_owned" => { return (rv, @ir.TText) }
+          _ => ()
+        }
+      }
+      if rv_ty is @ir.TBytes {
+        match name {
+          "data" => return (rv, @ir.TBytes)
+          "start_offset" => return (self.int_const(b, ty_i32(), 0L), ty_i32())
+          "to_array" => {
+            let raw = self.runtime_call(b, "运行库_字节串转数组", [rv], @ir.TRawPtr, meta)
+            let ty_elem = @ir.TInt(@ir.I8, @ir.Unsigned)
+            let result_ty = @ir.TArray(ty_elem)
+            let result = lower_coerce(self, b, raw, @ir.TRawPtr, result_ty, meta)
+            return (result, result_ty)
+          }
+          "to_unchecked_string" => {
+            let result = self.runtime_call(b, "运行库_字节串转文本", [rv], @ir.TText, meta)
+            return (result, @ir.TText)
+          }
+          _ => ()
+        }
+      }
+      match rv_ty {
+        @ir.TStruct(id) => if id == self.hasher_layout &&
+          (name.starts_with("combine_") || name == "finalize") {
+          let current = b.new_value(ty_i64())
+          b.emit(instr_struct_get(current, rv, 0))
+          if name == "finalize" {
+            let result = lower_coerce(self, b, current, ty_i64(), ty_i32(), meta)
+            return (result, ty_i32())
+          }
+          let mut piece = self.int_const(b, ty_i64(), 0L)
+          if call.args.length() > 0 {
+            let (arg, arg_ty) = self.lower_expr(b, env, call.args[0], None)
+            piece = match arg_ty {
+              @ir.TInt(_, _) | @ir.TChar =>
+                lower_coerce(self, b, arg, arg_ty, ty_i64(), meta)
+              @ir.TBool => {
+                let extended = lower_coerce(self, b, arg, @ir.TBool, ty_i64(), meta)
+                extended
+              }
+              @ir.TFloat(_) => {
+                let bits = b.new_value(ty_i64())
+                b.emit(instr_convert(@ir.Bitcast, bits, arg, false))
+                bits
+              }
+              _ => self.int_const(b, ty_i64(), 1L)
+            }
+          }
+          let multiplier = self.int_const(b, ty_i64(), 31L)
+          let mixed = b.new_value(ty_i64())
+          b.emit(instr_bin(@ir.IntMul, mixed, current, multiplier))
+          let next = b.new_value(ty_i64())
+          b.emit(instr_bin(@ir.IntAdd, next, mixed, piece))
+          b.emit(instr_struct_set(rv, 0, next))
+          return (-1, @ir.TUnit)
+        }
+        _ => ()
+      }
+      match rv_ty {
+        @ir.TFixedArray(elem_ty, _) => {
+          if (name == "blit_from_bytes" || name == "blit_from_bytesview") &&
+            call.args.length() >= 4 {
+            let (dst, dst_ty) = self.lower_expr(b, env, call.args[0], Some(ty_i32()))
+            let dst64 = lower_coerce(self, b, dst, dst_ty, ty_i64(), meta)
+            let (src, _) = self.lower_expr(b, env, call.args[1], None)
+            let (src_off, src_off_ty) = self.lower_expr(b, env, call.args[2], Some(ty_i32()))
+            let src_off64 = lower_coerce(self, b, src_off, src_off_ty, ty_i64(), meta)
+            let (count, count_ty) = self.lower_expr(b, env, call.args[3], Some(ty_i32()))
+            let count64 = lower_coerce(self, b, count, count_ty, ty_i64(), meta)
+            let _ = self.runtime_call(
+              b, "运行库_定长数组从字节串复制",
+              [rv, dst64, src, src_off64, count64], @ir.TUnit, meta,
+            )
+            return (-1, @ir.TUnit)
+          }
+          if (name == "unsafe_get" || name == "get") && call.args.length() >= 1 {
+            let (index, index_ty) = self.lower_expr(b, env, call.args[0], Some(ty_i32()))
+            let index64 = lower_coerce(self, b, index, index_ty, ty_i64(), meta)
+            let raw = self.runtime_call(
+              b, "运行库_定长数组取", [rv, index64], ty_i64(), meta,
+            )
+            let result = self.ty_from_i64_bits(b, raw, elem_ty, meta)
+            return (result, elem_ty)
+          }
+          if (name == "unsafe_set" || name == "set") && call.args.length() >= 2 {
+            let (index, index_ty) = self.lower_expr(b, env, call.args[0], Some(ty_i32()))
+            let index64 = lower_coerce(self, b, index, index_ty, ty_i64(), meta)
+            let (value, value_ty) = self.lower_expr(b, env, call.args[1], Some(elem_ty))
+            let word = lower_coerce(self, b, value, value_ty, ty_i64(), meta)
+            let _ = self.runtime_call(
+              b, "运行库_定长数组置", [rv, index64, word], @ir.TUnit, meta,
+            )
+            return (-1, @ir.TUnit)
+          }
+        }
+        _ => ()
+      }
+      if name == "to_string" {
+        let text = self.to_text(b, rv, rv_ty, meta)
+        return (text, @ir.TText)
+      }
+      if name == "hash" {
+        let result = match rv_ty {
+          @ir.TInt(_, _) => lower_coerce(self, b, rv, rv_ty, ty_i32(), meta)
+          @ir.TChar => lower_coerce(self, b, rv, rv_ty, ty_i32(), meta)
+          @ir.TBool => self.lower_bool_int(b, rv)
+          @ir.TText => self.runtime_call(
+            b, "运行库_文本哈希", [rv], ty_i32(), meta,
+          )
+          _ => {
+            self.report(meta, "类型“" + ty_name(rv_ty) + "”没有哈希成员。")
+            self.int_const(b, ty_i32(), 0L)
+          }
+        }
+        return (result, ty_i32())
+      }
+      if name == "equal" || name == "compare" {
+        if call.args.length() != 1 {
+          self.report(meta, "标量方法需要且仅需要一个实参。")
+          let out = lower_default_value(self, b, @ir.TBool, meta)
+          return (out, @ir.TBool)
+        }
+        let (other, other_ty) = self.lower_expr(b, env, call.args[0], Some(rv_ty))
+        let right = lower_coerce(self, b, other, other_ty, rv_ty, meta)
+        if name == "equal" {
+          let out = b.new_value(@ir.TBool)
+          match rv_ty {
+            @ir.TText => {
+              let eq = self.runtime_call(
+                b, "运行库_文本相等", [rv, right], @ir.TBool, meta,
+              )
+              return (eq, @ir.TBool)
+            }
+            @ir.TFloat(_) => b.emit(instr_float_cmp(@ir.PEqual, out, rv, right))
+            _ => b.emit(instr_int_cmp(@ir.PEqual, out, rv, right))
+          }
+          return (out, @ir.TBool)
+        }
+        let result = match rv_ty {
+          @ir.TText => self.runtime_call(
+            b, "运行库_文本比较", [rv, right], ty_i32(), meta,
+          )
+          @ir.TFloat(_) => {
+            let less = b.new_value(@ir.TBool)
+            b.emit(instr_float_cmp(@ir.PLess, less, rv, right))
+            let greater = b.new_value(@ir.TBool)
+            b.emit(instr_float_cmp(@ir.PGreater, greater, rv, right))
+            self.lower_three_way(b, less, greater, meta)
+          }
+          _ => {
+            let less = b.new_value(@ir.TBool)
+            b.emit(instr_int_cmp(@ir.PLess, less, rv, right))
+            let greater = b.new_value(@ir.TBool)
+            b.emit(instr_int_cmp(@ir.PGreater, greater, rv, right))
+            self.lower_three_way(b, less, greater, meta)
+          }
+        }
+        return (result, ty_i32())
+      }
+    }
+    None => ()
+  }
+  if lower_builtin_name(name) {
+    let expected_args : Array[Ty] = match name {
+      "文本长度" => [@ir.TText]
+      "文本取码元" => [@ir.TText, ty_i32()]
+      "读内存长整数" | "读内存双字节" | "读内存字节" => [@ir.TRawPtr]
+      "写内存长整数" => [@ir.TRawPtr, ty_i64()]
+      "写内存双字节" | "写内存字节" => [@ir.TRawPtr, ty_i32()]
+      "地址转长整数" => [@ir.TRawPtr]
+      "长整数转地址" => [ty_i64()]
+      "文本转长整数" => [@ir.TText]
+      "长整数转文本" => [ty_i64()]
+      "整数转长整数" => [ty_i32()]
+      "长整数转整数" => [ty_i64()]
+      "数值转长整数" => [ty_f64()]
+      "长整数转数值" => [ty_i64()]
+      _ => []
+    }
+    let vals : Array[Int] = []
+    for i in 0..<call.args.length() {
+      let exp = if i < expected_args.length() { Some(expected_args[i]) } else { None }
+      let (v, vt) = self.lower_expr(b, env, call.args[i], exp)
+      let coerced = if i < expected_args.length() {
+        lower_coerce(self, b, v, vt, expected_args[i], meta)
+      } else {
+        v
+      }
+      vals.push(coerced)
+    }
+    return self.lower_builtin(b, name, vals, meta)
+  }
+  if self.ctor_owner.get(name) is Some(base_owner) {
+    let tag = self.enum_case_tag(name)
+    let fields = self.enum_case_fields(name)
+    let mut owner = base_owner
+    let mut payload_types = self.enum_payload_types_for(base_owner, name)
+    match self.checked_enum_constructs.get(checked_meta_key(meta)) {
+      Some(resolution) => if resolution.type_arguments.length() > 0 {
+        let ir_args : Array[Ty] = []
+        for arg in resolution.type_arguments {
+          ir_args.push(self.semantic_ty_to_ir(arg))
+        }
+        let base_name = resolution.enum_type_id.display_name
+        if self.enum_ids.get(base_name) is Some(_) {
+          owner = self.specialize_enum_type(base_name, ir_args)
+          let spec_variant = self.spec_type_name(base_name, ir_args) + "::" + name
+          match self.specialized_enum_payload_types.get(spec_variant) {
+            Some(types) => payload_types = types
+            None => ()
+          }
+        }
+      }
+      None => ()
+    }
+    let ordered_args : Array[@sem.Expr?] = []
+    let used_args : Array[Bool] = []
+    for _ in payload_types {
+      ordered_args.push(None)
+      used_args.push(false)
+    }
+    for i in 0..<call.args.length() {
+      let label = if i < call.arg_labels.length() {
+        call.arg_labels[i]
+      } else {
+        None
+      }
+      let mut target = -1
+      match label {
+        Some(name) => {
+          for k in 0..<fields.length() {
+            if fields[k] == name {
+              target = k
+            }
+          }
+        }
+        None => {
+          for k in 0..<used_args.length() {
+            if target < 0 && !used_args[k] {
+              target = k
+            }
+          }
+        }
+      }
+      if target >= 0 && target < used_args.length() && !used_args[target] {
+        used_args[target] = true
+        ordered_args[target] = Some(call.args[i])
+      } else if i < ordered_args.length() && ordered_args[i] is None {
+        used_args[i] = true
+        ordered_args[i] = Some(call.args[i])
+      }
+    }
+    let vals : Array[Int] = []
+    for j in 0..<payload_types.length() {
+      let pty = payload_types[j]
+      let coerced = match ordered_args[j] {
+        Some(arg_expr) => {
+          let (v, vt) = self.lower_expr(b, env, arg_expr, Some(pty))
+          lower_coerce(self, b, v, vt, pty, meta)
+        }
+        None => lower_default_value(self, b, pty, meta)
+      }
+      vals.push(coerced)
+    }
+    if self.is_error_owner(owner) {
+      let msg_index = self.module.add_constant(@ir.CText(name))
+      let message = b.new_value(@ir.TText)
+      b.emit(instr_const_text(message, msg_index))
+      let payload = if vals.length() == 0 {
+        self.int_const(b, ty_i64(), 0L)
+      } else if vals.length() == 1 {
+        let value_ty = b.value_ty(vals[0])
+        if ty_equal(value_ty, @ir.TUnit) {
+          self.int_const(b, ty_i64(), 0L)
+        } else {
+          vals[0]
+        }
+      } else {
+        let tuple_ty = @ir.TTuple(payload_types)
+        let tuple_val = b.new_value(tuple_ty)
+        b.emit(instr_tuple_new(tuple_val, vals))
+        tuple_val
+      }
+      let code = self.error_variant_code(owner, tag)
+      let rty = match self.checked_type_of(meta) {
+        Some(@ir.TError(_) as found) => found
+        _ => @ir.TError(Some(owner))
+      }
+      let r = b.new_value(rty)
+      b.emit(instr_error_new(r, code, message, payload))
+      return (r, rty)
+    }
+    let rty = @ir.TEnum(owner)
+    let r = b.new_value(rty)
+    b.emit(instr_enum_new(r, owner, tag, vals))
+    let _ = fields
+    return (r, rty)
+  }
+  match self.struct_ids.get(name) {
+    Some(id) => {
+      let vals : Array[Int] = []
+      for arg in call.args {
+        let (v, _) = self.lower_expr(b, env, arg, None)
+        vals.push(v)
+      }
+      let rty = @ir.TStruct(id)
+      let r = b.new_value(rty)
+      b.emit(instr_struct_new(r, id, vals))
+      return (r, rty)
+    }
+    None => ()
+  }
+  let sig_opt = match self.find_sig(name) {
+    Some(s) => Some(s)
+    None => if receiver is Some(_) {
+      match self.find_sig(name) {
+        Some(s) => Some(s)
+        None => None
+      }
+    } else { None }
+  }
+  match sig_opt {
+    Some(sig) => {
+      let (vals, tys) = self.lower_call_sig_arguments(
+        b, env, sig, call.args, call.arg_labels, receiver, meta,
+      )
+      self.call_named(b, name, vals, tys, meta, expected)
+    }
+    None => {
+      self.report(meta, "未定义的函数“" + name + "”。")
+      let ty = match expected { Some(t) => t; None => @ir.TRawPtr }
+      (lower_default_value(self, b, ty, meta), ty)
+    }
+  }
+}

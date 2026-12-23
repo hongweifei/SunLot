@@ -1,0 +1,173 @@
+///|
+/// 降级赋值：赋值表达式、复合赋值与目标写回。
+
+fn LowerCtx::lower_assign_value(
+  self : LowerCtx,
+  b : FuncBuilder,
+  env : Array[LowerVar],
+  assign : @sem.AssignStmt,
+  binop : @sem.BinaryOp?,
+  target_ty : Ty,
+  meta : @sem.NodeMeta,
+) -> (Int, Ty) {
+  match binop {
+    Some(op) => {
+      let bin : @sem.BinaryExpr = {
+        op,
+        left: assign.target,
+        right: assign.value,
+        meta,
+      }
+      self.lower_binary(b, env, bin, meta, Some(target_ty))
+    }
+    None => self.lower_expr(b, env, assign.value, Some(target_ty))
+  }
+}
+
+fn LowerCtx::lower_assign(
+  self : LowerCtx,
+  b : FuncBuilder,
+  env : Array[LowerVar],
+  assign : @sem.AssignStmt,
+  meta : @sem.NodeMeta,
+) -> Unit {
+  let binop = lower_assign_op_to_bin(assign.op)
+  match assign.target.kind {
+    @sem.ExprKind::Var(name) => {
+      match find_lower_var(env, name) {
+        Some((_, info)) => {
+          let (value, vty) = match binop {
+            Some(op) => {
+              let bin : @sem.BinaryExpr = { op, left: assign.target, right: assign.value, meta }
+              self.lower_binary(b, env, bin, meta, Some(info.ty))
+            }
+            None => self.lower_expr(b, env, assign.value, Some(info.ty))
+          }
+          let coerced = lower_coerce(self, b, value, vty, info.ty, meta)
+          self.write_lower_var(b, info, coerced, meta)
+        }
+        None => match self.globals.get(name) {
+          Some(gty) => {
+            let (value, vty) = match binop {
+              Some(op) => {
+                let bin : @sem.BinaryExpr = { op, left: assign.target, right: assign.value, meta }
+                self.lower_binary(b, env, bin, meta, Some(gty))
+              }
+              None => self.lower_expr(b, env, assign.value, Some(gty))
+            }
+            let coerced = lower_coerce(self, b, value, vty, gty, meta)
+            let gi = self.module.find_global(name)
+            b.emit(instr_set_global(gi, coerced))
+          }
+          None => self.report(meta, "赋值目标“" + name + "”未定义。")
+        }
+      }
+    }
+    @sem.ExprKind::Index(index) => {
+      let (obj, obj_ty) = self.lower_expr(b, env, index.object, None)
+      let (idx, idx_ty) = self.lower_expr(b, env, index.index, None)
+      match obj_ty {
+        @ir.TArray(elem) => {
+          let i = lower_coerce(self, b, idx, idx_ty, ty_i64(), meta)
+          let (v, vt) = self.lower_assign_value(
+            b, env, assign, binop, elem, meta,
+          )
+          let val = lower_coerce(self, b, v, vt, elem, meta)
+          b.emit(instr_array_set(obj, i, val))
+        }
+        @ir.TFixedArray(elem, _) => {
+          let i = lower_coerce(self, b, idx, idx_ty, ty_i64(), meta)
+          let (v, vt) = self.lower_assign_value(
+            b, env, assign, binop, elem, meta,
+          )
+          let val = lower_coerce(self, b, v, vt, elem, meta)
+          b.emit(instr_fixed_array_set(obj, i, val))
+        }
+        @ir.TMap(key_ty, value_ty) => {
+          let k = lower_coerce(self, b, idx, idx_ty, key_ty, meta)
+          let (v, vt) = self.lower_assign_value(
+            b, env, assign, binop, value_ty, meta,
+          )
+          let val = lower_coerce(self, b, v, vt, value_ty, meta)
+          b.emit(instr_map_set(obj, k, val))
+        }
+        _ => self.report(meta, "该下标赋值目标类型不受支持。")
+      }
+    }
+    @sem.ExprKind::Member(member) => {
+      let (obj, obj_ty) = self.lower_expr(b, env, member.object, None)
+      match obj_ty {
+        @ir.TStruct(id) => {
+          let type_name = self.struct_name_of(id)
+          let idx = self.field_index(type_name, member.member_name)
+          if idx < 0 {
+            self.report(meta, "结构体“" + type_name + "”没有字段“" + member.member_name + "”。")
+          } else {
+            let fty = self.struct_field_ty(id, idx)
+            let (v, vt) = match binop {
+              Some(op) => {
+                let current = b.new_value(fty)
+                b.emit(instr_struct_get(current, obj, idx))
+                let temp_name = self.fresh("赋值旧值")
+                let temp_slot = b.add_slot(temp_name, fty, true, false)
+                b.emit(instr_slot_write(temp_slot, current))
+                let temp_env = env.copy()
+                temp_env.push({
+                  name: temp_name,
+                  slot: temp_slot,
+                  ty: fty,
+                  mutable: true,
+                })
+                let bin : @sem.BinaryExpr = {
+                  op,
+                  left: { kind: @sem.ExprKind::Var(temp_name), meta },
+                  right: assign.value,
+                  meta,
+                }
+                self.lower_binary(b, temp_env, bin, meta, Some(fty))
+              }
+              None => self.lower_expr(b, env, assign.value, Some(fty))
+            }
+            let val = lower_coerce(self, b, v, vt, fty, meta)
+            b.emit(instr_struct_set(obj, idx, val))
+          }
+        }
+        @ir.TEnum(id) => {
+          let (idx, fty) = self.enum_payload_field(id, member.member_name)
+          if idx < 0 {
+            self.report(meta, "枚举没有字段“" + member.member_name + "”。")
+          } else {
+            let (v, vt) = match binop {
+              Some(op) => {
+                let current = b.new_value(fty)
+                b.emit(instr_enum_payload(current, obj, idx))
+                let temp_name = self.fresh("赋值旧值")
+                let temp_slot = b.add_slot(temp_name, fty, true, false)
+                b.emit(instr_slot_write(temp_slot, current))
+                let temp_env = env.copy()
+                temp_env.push({
+                  name: temp_name,
+                  slot: temp_slot,
+                  ty: fty,
+                  mutable: true,
+                })
+                let bin : @sem.BinaryExpr = {
+                  op,
+                  left: { kind: @sem.ExprKind::Var(temp_name), meta },
+                  right: assign.value,
+                  meta,
+                }
+                self.lower_binary(b, temp_env, bin, meta, Some(fty))
+              }
+              None => self.lower_expr(b, env, assign.value, Some(fty))
+            }
+            let val = lower_coerce(self, b, v, vt, fty, meta)
+            b.emit(instr_enum_payload_set(obj, idx, val))
+          }
+        }
+        _ => self.report(meta, "该成员赋值目标类型不受支持。")
+      }
+    }
+    _ => self.report(meta, "不支持的赋值目标。")
+  }
+}

@@ -1,0 +1,423 @@
+///|
+/// 降级类型解析：类型表达式求值、导入类型候选与命名类型标识。
+
+fn LowerCtx::imported_type_candidate(
+  self : LowerCtx,
+  name : String,
+  surface_alias : String?,
+) -> String? {
+  let local_visible = self.type_context_package.length() == 0 ||
+    (self.current_package_path.length() > 0 &&
+      self.type_context_package == self.current_package_path)
+  if local_visible &&
+    (self.struct_ids.get(name) is Some(_) ||
+      self.enum_ids.get(name) is Some(_) ||
+      self.error_ids.get(name) is Some(_) ||
+      self.aliases.get(name) is Some(_)) {
+    return None
+  }
+  match surface_alias {
+    Some(alias) => match self.package_aliases.get(alias) {
+      Some(target) => {
+        let candidate = target + "::" + name
+        if self.imported_types.get(candidate) is Some(_) {
+          Some(candidate)
+        } else {
+          None
+        }
+      }
+      None => None
+    }
+    None => if self.type_context_package.length() > 0 {
+      let candidate = self.type_context_package + "::" + name
+      if self.imported_types.get(candidate) is Some(_) {
+        Some(candidate)
+      } else {
+        None
+      }
+    } else {
+      let mut local = false
+      if self.struct_ids.get(name) is Some(_) || self.enum_ids.get(name) is Some(_) ||
+        self.error_ids.get(name) is Some(_) || self.aliases.get(name) is Some(_) {
+        local = true
+      }
+      if local {
+        None
+      } else {
+        let mut found : String? = None
+        let mut builtin_found : String? = None
+        for key in self.imported_types.keys() {
+          if @pub.text_ends_with(key, "::" + name) {
+            let accepted = match self.imported_types.get(key) {
+              Some(item) => match item.kind {
+                @sem.TopItemKind::Struct(_) | @sem.TopItemKind::Enum(_) |
+                @sem.TopItemKind::ErrorType(_) => true
+                _ => false
+              }
+              None => false
+            }
+            if accepted {
+              if @pub.text_starts_with(key, "moonbitlang/core/builtin::") {
+                if builtin_found is None {
+                  builtin_found = Some(key)
+                }
+              } else if found is None {
+                found = Some(key)
+              }
+            }
+          }
+        }
+        match builtin_found {
+          Some(key) => Some(key)
+          None => found
+        }
+      }
+    }
+  }
+}
+
+fn LowerCtx::resolve_type(self : LowerCtx, te : @sem.TypeExpr) -> Ty {
+  match te.kind {
+    @sem.TypeKind::Named(name, surface_alias, args) => {
+      if name == "空" || name == "单元" || name == "Unit" {
+        return @ir.TUnit
+      }
+      if name == "布尔" || name == "真伪" || name == "Bool" {
+        return @ir.TBool
+      }
+      if name == "字节" || name == "Byte" {
+        return @ir.TInt(@ir.I8, @ir.Unsigned)
+      }
+      if name == "字符" || name == "Char" {
+        return @ir.TChar
+      }
+      if name == "整数" || name == "整数32" || name == "Int" || name == "Int32" {
+        return ty_i32()
+      }
+      if name == "长整数" || name == "整数64" || name == "Int64" {
+        return ty_i64()
+      }
+      if name == "整数8" || name == "Int8" {
+        return @ir.TInt(@ir.I8, @ir.Signed)
+      }
+      if name == "整数16" || name == "Int16" {
+        return @ir.TInt(@ir.I16, @ir.Signed)
+      }
+      if name == "无符号整数8" || name == "UInt8" {
+        return @ir.TInt(@ir.I8, @ir.Unsigned)
+      }
+      if name == "无符号整数16" || name == "UInt16" {
+        return @ir.TInt(@ir.I16, @ir.Unsigned)
+      }
+      if name == "无符号整数32" || name == "UInt" || name == "UInt32" {
+        return ty_u32()
+      }
+      if name == "无符号整数64" || name == "UInt64" {
+        return ty_u64()
+      }
+      if name == "单精度浮点数" || name == "Float" {
+        return @ir.TFloat(@ir.F32)
+      }
+      if name == "双精度浮点数" || name == "数值" || name == "浮点数" || name == "Double" {
+        return ty_f64()
+      }
+      if name == "文本" || name == "字符串" || name == "String" {
+        return @ir.TText
+      }
+      if name == "字节串" || name == "Bytes" {
+        return @ir.TBytes
+      }
+      if name == "文本视图" || name == "StringView" {
+        return @ir.TText
+      }
+      if name == "字节视图" || name == "BytesView" {
+        return @ir.TBytes
+      }
+      if name == "表视图" || name == "只读表视图" || name == "ArrayView" {
+        let elem = if args.length() > 0 { self.resolve_type(args[0]) } else { @ir.TRawPtr }
+        return @ir.TArray(elem)
+      }
+      if name == "地址" || name == "原始指针" || name == "RawPtr" || name == "Address" {
+        return @ir.TRawPtr
+      }
+      if name == "表" || name == "Array" {
+        let elem = if args.length() > 0 { self.resolve_type(args[0]) } else { @ir.TRawPtr }
+        return @ir.TArray(elem)
+      }
+      if name == "定长表" || name == "FixedArray" {
+        let elem = if args.length() > 0 { self.resolve_type(args[0]) } else { @ir.TRawPtr }
+        return @ir.TFixedArray(elem, 0)
+      }
+      if name == "映射" || name == "Map" {
+        let key = if args.length() > 0 { self.resolve_type(args[0]) } else { @ir.TRawPtr }
+        let value = if args.length() > 1 { self.resolve_type(args[1]) } else { @ir.TRawPtr }
+        return @ir.TMap(key, value)
+      }
+      if name == "Iter" || name == "Iterator" {
+        let elem = if args.length() > 0 { self.resolve_type(args[0]) } else { @ir.TRawPtr }
+        return @ir.TFunc([], @ir.TErrorResult(elem, []), [])
+      }
+      if name == "选项" || name == "Option" {
+        let elem = if args.length() > 0 { self.resolve_type(args[0]) } else { @ir.TRawPtr }
+        return @ir.TErrorResult(elem, [])
+      }
+      if name == "结果" || name == "Result" {
+        let ok = if args.length() > 0 { self.resolve_type(args[0]) } else { @ir.TRawPtr }
+        return @ir.TErrorResult(ok, [])
+      }
+      if name == "错误" || name == "Error" {
+        return @ir.TError(None)
+      }
+      if name == "引用" || name == "Ref" {
+        return @ir.TRef(0)
+      }
+      if name == "任意" || name == "Any" {
+        return @ir.TRawPtr
+      }
+      match self.specialization_types.get(name) {
+        Some(ty) => return ty
+        None => ()
+      }
+      if self.generic_params.get(name) is Some(_) {
+        return @ir.TRawPtr
+      }
+      if args.length() == 0 {
+        if name == "StringBuilder" {
+          return @ir.TStruct(self.ensure_string_builder_layout())
+        }
+        if name == "Hasher" {
+          return @ir.TStruct(self.ensure_hasher_layout())
+        }
+        if name == "SourceLoc" {
+          return @ir.TText
+        }
+      }
+      match self.imported_type_candidate(name, surface_alias) {
+        Some(base) => match self.imported_types.get(base) {
+          Some(item) => {
+            let resolved_args : Array[Ty] = []
+            for arg in args {
+              resolved_args.push(self.resolve_type(arg))
+            }
+            match item.kind {
+              @sem.TopItemKind::Struct(_) =>
+                return @ir.TStruct(
+                  self.ensure_imported_layout(base, resolved_args),
+                )
+              @sem.TopItemKind::Enum(_) =>
+                return @ir.TEnum(
+                  self.ensure_imported_layout(base, resolved_args),
+                )
+              @sem.TopItemKind::ErrorType(_) =>
+                return @ir.TError(Some(
+                  self.ensure_imported_layout(base, resolved_args),
+                ))
+              _ => ()
+            }
+          }
+          None => ()
+        }
+        None => ()
+      }
+      match @sem.resolve_builtin_scalar_type(name) {
+        Some(ty) => return self.semantic_ty_to_ir(ty)
+        None => ()
+      }
+      match @sem.resolve_builtin_generic(name) {
+        Some(@sem.BuiltinGeneric::ArrayKind) => {
+          let elem = if args.length() > 0 { self.resolve_type(args[0]) } else { @ir.TRawPtr }
+          return @ir.TArray(elem)
+        }
+        Some(@sem.BuiltinGeneric::FixedArrayKind) => {
+          let elem = if args.length() > 0 { self.resolve_type(args[0]) } else { @ir.TRawPtr }
+          return @ir.TFixedArray(elem, 0)
+        }
+        Some(@sem.BuiltinGeneric::ArrayViewKind) => {
+          let elem = if args.length() > 0 { self.resolve_type(args[0]) } else { @ir.TRawPtr }
+          return @ir.TArray(elem)
+        }
+        Some(@sem.BuiltinGeneric::ArrayViewMutKind) => {
+          let elem = if args.length() > 0 { self.resolve_type(args[0]) } else { @ir.TRawPtr }
+          return @ir.TArray(elem)
+        }
+        Some(@sem.BuiltinGeneric::MapKind) => {
+          let key = if args.length() > 0 { self.resolve_type(args[0]) } else { @ir.TRawPtr }
+          let value = if args.length() > 1 { self.resolve_type(args[1]) } else { @ir.TRawPtr }
+          return @ir.TMap(key, value)
+        }
+        Some(@sem.BuiltinGeneric::OptionKind) => {
+          let elem = if args.length() > 0 { self.resolve_type(args[0]) } else { @ir.TRawPtr }
+          return @ir.TErrorResult(elem, [])
+        }
+        Some(@sem.BuiltinGeneric::ResultKind) => {
+          let ok = if args.length() > 0 { self.resolve_type(args[0]) } else { @ir.TRawPtr }
+          return @ir.TErrorResult(ok, [])
+        }
+        Some(@sem.BuiltinGeneric::RefKind) => return @ir.TRef(0)
+        None => ()
+      }
+      if name == "ArrayViewMut" || name == "可变数组视图" || name == "可变表视图" {
+        return @ir.TArray(@ir.TRawPtr)
+      }
+      match self.specialization_types.get(name) {
+        Some(ty) => return ty
+        None => ()
+      }
+      if self.generic_params.get(name) is Some(_) {
+        return @ir.TRawPtr
+      }
+      let resolved_args_pre : Array[Ty] = []
+      for arg in args {
+        resolved_args_pre.push(self.resolve_type(arg))
+      }
+      if args.length() > 0 {
+        match self.struct_ids.get(name) {
+          Some(_) => {
+            let spec_id = self.specialize_struct_type(name, resolved_args_pre)
+            return @ir.TStruct(spec_id)
+          }
+          None => ()
+        }
+        match self.enum_ids.get(name) {
+          Some(_) => {
+            let spec_id = self.specialize_enum_type(name, resolved_args_pre)
+            return @ir.TEnum(spec_id)
+          }
+          None => ()
+        }
+      }
+      match self.aliases.get(name) {
+        Some(target) => return self.resolve_type(target)
+        None => ()
+      }
+      match self.struct_ids.get(name) {
+        Some(id) => return @ir.TStruct(id)
+        None => ()
+      }
+      match self.error_ids.get(name) {
+        Some(id) => return @ir.TError(Some(id))
+        None => ()
+      }
+      match self.enum_ids.get(name) {
+        Some(id) => return @ir.TEnum(id)
+        None => ()
+      }
+      if name == "StringBuilder" {
+        return @ir.TStruct(self.ensure_string_builder_layout())
+      }
+      if name == "Hasher" {
+        return @ir.TStruct(self.ensure_hasher_layout())
+      }
+      if self.trait_names.get(name) is Some(_) {
+        return @ir.TRawPtr
+      }
+      self.report(te.meta, "无法解析类型“" + name + "”。")
+      @ir.TRawPtr
+    }
+    @sem.TypeKind::Tuple(items) => {
+      let tys : Array[Ty] = []
+      for item in items {
+        tys.push(self.resolve_type(item))
+      }
+      @ir.TTuple(tys)
+    }
+    @sem.TypeKind::Function(params, ret) => {
+      let ps : Array[Ty] = []
+      for p in params {
+        ps.push(self.resolve_type(p))
+      }
+      let r = match ret {
+        Some(t) => self.resolve_type(t)
+        None => @ir.TUnit
+      }
+      @ir.TFunc(ps, r, [])
+    }
+    @sem.TypeKind::Array(elem) => @ir.TArray(self.resolve_type(elem))
+    @sem.TypeKind::FixedArray(elem) => @ir.TFixedArray(self.resolve_type(elem), 0)
+    @sem.TypeKind::Map(key, value) => @ir.TMap(self.resolve_type(key), self.resolve_type(value))
+    @sem.TypeKind::Option(elem) => @ir.TErrorResult(self.resolve_type(elem), [])
+    @sem.TypeKind::Result(ok, err) => @ir.TErrorResult(self.resolve_type(ok), [])
+    @sem.TypeKind::Ref(elem) => @ir.TRef(0)
+    @sem.TypeKind::Unit => @ir.TUnit
+    @sem.TypeKind::Infer | @sem.TypeKind::SelfType => @ir.TRawPtr
+  }
+}
+
+fn LowerCtx::is_error_type_name(self : LowerCtx, name : String) -> Bool {
+  match self.error_ids.get(name) {
+    Some(_) => true
+    None => false
+  }
+}
+
+fn LowerCtx::semantic_named_id(
+  self : LowerCtx,
+  id : @sem.NamedTypeId,
+) -> Int {
+  match self.struct_ids.get(id.name) {
+    Some(found) => return found
+    None => ()
+  }
+  match self.struct_ids.get(id.display_name) {
+    Some(found) => return found
+    None => ()
+  }
+  match self.enum_ids.get(id.name) {
+    Some(found) => return found
+    None => ()
+  }
+  match self.enum_ids.get(id.display_name) {
+    Some(found) => return found
+    None => ()
+  }
+  match self.error_ids.get(id.name) {
+    Some(found) => return found
+    None => ()
+  }
+  match self.error_ids.get(id.display_name) {
+    Some(found) => return found
+    None => ()
+  }
+  0
+}
+
+fn LowerCtx::local_specialized_base(
+  self : LowerCtx,
+  id : @sem.NamedTypeId,
+) -> String {
+  if self.struct_ids.get(id.display_name) is Some(_) ||
+    self.enum_ids.get(id.display_name) is Some(_) {
+    id.display_name
+  } else if self.struct_ids.get(id.name) is Some(_) ||
+    self.enum_ids.get(id.name) is Some(_) {
+    id.name
+  } else {
+    ""
+  }
+}
+
+fn LowerCtx::type_args_concrete(self : LowerCtx, args : Array[Ty]) -> Bool {
+  let mut concrete = true
+  for arg in args {
+    if ty_equal(arg, @ir.TRawPtr) {
+      concrete = false
+    }
+  }
+  concrete
+}
+
+fn is_builtin_iter(id : @sem.NamedTypeId) -> Bool {
+  id.pkg == "moonbitlang/core/builtin" &&
+    (id.name == "Iter" || id.display_name == "Iter" ||
+      id.name == "Iterator" || id.display_name == "Iterator")
+}
+
+fn is_builtin_hasher(id : @sem.NamedTypeId) -> Bool {
+  id.pkg == "moonbitlang/core/builtin" &&
+    (id.name == "Hasher" || id.display_name == "Hasher")
+}
+
+fn is_builtin_string_builder(id : @sem.NamedTypeId) -> Bool {
+  id.pkg == "moonbitlang/core/builtin" &&
+    (id.name == "StringBuilder" || id.display_name == "StringBuilder")
+}

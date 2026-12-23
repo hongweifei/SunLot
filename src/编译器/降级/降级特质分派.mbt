@@ -1,0 +1,406 @@
+///|
+/// 降级特质分派：实现键候选、泛型方法查找与静态/接收者特质派发。
+
+///|
+/// 为具体类型生成实现方法查找候选键。
+fn lower_impl_key_candidates(ty : Ty) -> Array[String] {
+  let keys : Array[String] = []
+  match ty {
+    @ir.TInt(@ir.I32, @ir.Signed) => {
+      keys.push("Int32")
+      keys.push("Int")
+      keys.push("整数")
+    }
+    @ir.TInt(@ir.I64, @ir.Signed) => {
+      keys.push("Int64")
+      keys.push("长整数")
+    }
+    @ir.TInt(@ir.I16, @ir.Signed) => {
+      keys.push("Int16")
+      keys.push("整数16")
+    }
+    @ir.TInt(@ir.I16, @ir.Unsigned) => {
+      keys.push("UInt16")
+      keys.push("无符号整数16")
+    }
+    @ir.TInt(@ir.I32, @ir.Unsigned) => {
+      keys.push("UInt")
+      keys.push("UInt32")
+      keys.push("无符号整数32")
+    }
+    @ir.TInt(@ir.I64, @ir.Unsigned) => {
+      keys.push("UInt64")
+      keys.push("无符号整数64")
+    }
+    @ir.TInt(@ir.I8, @ir.Unsigned) => {
+      keys.push("Byte")
+      keys.push("字节")
+      keys.push("UInt8")
+    }
+    @ir.TInt(@ir.I8, @ir.Signed) => {
+      keys.push("Int8")
+      keys.push("整数8")
+    }
+    @ir.TFloat(@ir.F64) => {
+      keys.push("Double")
+      keys.push("数值")
+    }
+    @ir.TFloat(@ir.F32) => {
+      keys.push("Float")
+      keys.push("单精度浮点数")
+    }
+    @ir.TText => {
+      keys.push("String")
+      keys.push("文本")
+      keys.push("StringView")
+      keys.push("文本视图")
+    }
+    @ir.TBytes => {
+      keys.push("Bytes")
+      keys.push("字节串")
+      keys.push("BytesView")
+      keys.push("字节视图")
+    }
+    @ir.TBool => {
+      keys.push("Bool")
+      keys.push("布尔")
+    }
+    @ir.TChar => {
+      keys.push("Char")
+      keys.push("字符")
+    }
+    @ir.TUnit => {
+      keys.push("Unit")
+      keys.push("空")
+    }
+    _ => ()
+  }
+  keys
+}
+
+fn last_type_name_segment(name : String) -> String {
+  let chars = name.to_array()
+  let mut cut = -1
+  let mut i = 0
+  while i + 1 < chars.length() {
+    if chars[i] == ':' && chars[i + 1] == ':' {
+      cut = i
+    }
+    i = i + 1
+  }
+  if cut >= 0 {
+    String::from_array(chars[(cut + 2):chars.length()])
+  } else {
+    name
+  }
+}
+
+fn LowerCtx::find_generic_method_key(
+  self : LowerCtx,
+  base : String,
+  method_name : String,
+) -> String? {
+  let exact = self.current_package_path + "::" + base + "::" + method_name
+  if self.generic_sources.get(exact) is Some(_) {
+    return Some(exact)
+  }
+  let suffix = "::" + base + "::" + method_name
+  for candidate in self.generic_sources.keys() {
+    if @pub.text_ends_with(candidate, suffix) {
+      return Some(candidate)
+    }
+  }
+  None
+}
+
+///|
+/// 在已求值的接收者上派发特质方法。
+fn LowerCtx::lower_trait_dispatch_core(
+  self : LowerCtx,
+  b : FuncBuilder,
+  env : Array[LowerVar],
+  receiver : Int,
+  receiver_ty : Ty,
+  method_name : String,
+  rest_args : Array[@sem.Expr],
+  rest_labels : Array[String?],
+  meta : @sem.NodeMeta,
+  expected : Ty?,
+) -> (Int, Ty)? {
+  let candidates = lower_impl_key_candidates(receiver_ty)
+  match receiver_ty {
+    @ir.TStruct(id) => {
+      let full = self.struct_name_of(id)
+      if full.length() > 0 {
+        candidates.push(full)
+        candidates.push(last_type_name_segment(full))
+      }
+    }
+    @ir.TEnum(id) => {
+      let full = self.enum_name_of(id)
+      if full.length() > 0 {
+        candidates.push(full)
+        candidates.push(last_type_name_segment(full))
+      }
+    }
+    @ir.TError(Some(id)) => {
+      let full = self.error_owner_name(id)
+      if full.length() > 0 {
+        candidates.push(full)
+        candidates.push(last_type_name_segment(full))
+      }
+    }
+    @ir.TError(None) => {
+      candidates.push("Error")
+      candidates.push("错误")
+    }
+    _ => ()
+  }
+  for key in candidates {
+    match self.impl_methods.get(key + "::" + method_name) {
+      Some(symbol) => match self.find_sig(symbol) {
+        Some(sig) => {
+          let (vals, tys) = self.lower_call_sig_arguments(
+            b, env, sig, rest_args, rest_labels, Some(receiver), meta,
+          )
+          return Some(self.call_named(b, sig.name, vals, tys, meta, expected))
+        }
+        None => ()
+      }
+      None => ()
+    }
+  }
+  let generic_attempts : Array[(String, Array[Ty])] = []
+  match receiver_ty {
+    @ir.TArray(elem) => generic_attempts.push(("Array", [elem]))
+    @ir.TFixedArray(elem, _) => generic_attempts.push(("FixedArray", [elem]))
+    @ir.TMap(key, value) => generic_attempts.push(("Map", [key, value]))
+    @ir.TErrorResult(ok, _) => {
+      generic_attempts.push(("Option", [ok]))
+      generic_attempts.push(("Result", [ok, @ir.TRawPtr]))
+    }
+    @ir.TTuple(items) => {
+      generic_attempts.push(("Tuple" + items.length().to_string(), items))
+    }
+    @ir.TStruct(id) | @ir.TEnum(id) => {
+      match self.specialized_type_base.get(id) {
+        Some(base) => match self.specialized_type_args.get(id) {
+          Some(args) => generic_attempts.push((last_type_name_segment(base), args))
+          None => ()
+        }
+        None => ()
+      }
+    }
+    _ => ()
+  }
+  for attempt in generic_attempts {
+    let base = attempt.0
+    let type_args = attempt.1
+    match self.find_generic_method_key(base, method_name) {
+      Some(generic_key) => {
+        match self.specialize_generic_method(
+          generic_key, method_name, type_args, receiver_ty, meta,
+        ) {
+          Some(sig) => {
+            let (vals, tys) = self.lower_call_sig_arguments(
+              b, env, sig, rest_args, rest_labels, Some(receiver), meta,
+            )
+            return Some(self.call_named(b, sig.name, vals, tys, meta, expected))
+          }
+          None => ()
+        }
+      }
+      None => ()
+    }
+  }
+  None
+}
+
+///|
+/// 按特质静态写法派发到具体类型实现，例如 Debug::to_repr(value)。
+fn LowerCtx::lower_trait_method_dispatch(
+  self : LowerCtx,
+  b : FuncBuilder,
+  env : Array[LowerVar],
+  receiver : Int,
+  receiver_ty : Ty,
+  method_name : String,
+  call : @sem.CallExpr,
+  meta : @sem.NodeMeta,
+  expected : Ty?,
+) -> (Int, Ty)? {
+  let rest_args : Array[@sem.Expr] = []
+  for i in 1..<call.args.length() {
+    rest_args.push(call.args[i])
+  }
+  let rest_labels : Array[String?] = []
+  for i in 1..<call.arg_labels.length() {
+    rest_labels.push(call.arg_labels[i])
+  }
+  self.lower_trait_dispatch_core(
+    b, env, receiver, receiver_ty, method_name, rest_args, rest_labels, meta,
+    expected,
+  )
+}
+
+fn LowerCtx::populate_trait_names(
+  self : LowerCtx,
+  semantic_output : @sem.SemanticOutput,
+) -> Unit {
+  for pkg_key in semantic_output.symbol_table.packages.keys() {
+    match semantic_output.symbol_table.packages.get(pkg_key) {
+      Some(scope) => {
+        for key in scope.traits.keys() {
+          match scope.traits.get(key) {
+            Some(info) => {
+              self.trait_names[info.id.name] = true
+              self.trait_names[info.id.display_name] = true
+            }
+            None => ()
+          }
+        }
+      }
+      None => ()
+    }
+  }
+}
+
+fn semantic_type_is_trait_object(ty : @sem.Type) -> Bool {
+  match ty {
+    @sem.Type::TraitObject(_) | @sem.Type::TraitObjectInst(_, _) => true
+    @sem.Type::Ref(inner) => semantic_type_is_trait_object(inner)
+    _ => false
+  }
+}
+
+fn LowerCtx::param_is_trait_object(
+  self : LowerCtx,
+  decl : @sem.FunctionDecl,
+  index : Int,
+) -> Bool {
+  match decl.params[index].type_expr {
+    Some(te) => match te.kind {
+      @sem.TypeKind::Named(name, _, _) =>
+        self.trait_names.get(name) is Some(_) &&
+        self.struct_ids.get(name) is None &&
+        self.enum_ids.get(name) is None
+      _ => false
+    }
+    None => match self.checked_function_types.get(checked_meta_key(decl.meta)) {
+      Some(sig) =>
+        if index < sig.params.length() {
+          semantic_type_is_trait_object(sig.params[index])
+        } else {
+          false
+        }
+      None => false
+    }
+  }
+}
+
+fn LowerCtx::function_has_trait_object_param(
+  self : LowerCtx,
+  decl : @sem.FunctionDecl,
+) -> Bool {
+  for i in 0..<decl.params.length() {
+    if self.param_is_trait_object(decl, i) {
+      return true
+    }
+  }
+  false
+}
+
+fn LowerCtx::lower_trait_object_function_call(
+  self : LowerCtx,
+  b : FuncBuilder,
+  env : Array[LowerVar],
+  call : @sem.CallExpr,
+  decl : @sem.FunctionDecl,
+  meta : @sem.NodeMeta,
+  expected : Ty?,
+) -> (Int, Ty) {
+  let arg_tys : Array[Ty] = []
+  for i in 0..<decl.params.length() {
+    let param = decl.params[i]
+    let mut ty = match param.type_expr {
+      Some(te) => self.resolve_type(te)
+      None => match self.checked_function_types.get(checked_meta_key(decl.meta)) {
+        Some(sig) =>
+          if i < sig.params.length() {
+            self.semantic_ty_to_ir(sig.params[i])
+          } else {
+            @ir.TRawPtr
+          }
+        None => @ir.TRawPtr
+      }
+    }
+    let is_trait_object = self.param_is_trait_object(decl, i)
+    if is_trait_object && i < call.args.length() {
+      match self.infer_expr_type(env, call.args[i]) {
+        Some(concrete) => ty = concrete
+        None => ()
+      }
+    }
+    arg_tys.push(ty)
+  }
+  let mut suffix = decl.name
+  for ty in arg_tys { suffix = suffix + "|" + ty_name(ty) }
+  let spec_name = match self.trait_specialized.get(suffix) {
+    Some(found) => found
+    None => {
+      let created = self.fresh("__特质特化:")
+      self.trait_specialized[suffix] = created
+      let ret_ty = match decl.return_type {
+        Some(te) => self.resolve_type(te)
+        None => match self.checked_function_types.get(checked_meta_key(decl.meta)) {
+          Some(sig) => self.semantic_ty_to_ir(sig.ret)
+          None => @ir.TUnit
+        }
+      }
+      let (fallible, errors) = self.decl_effect_info(decl)
+      let ir_ret = if fallible { @ir.TErrorResult(ret_ty, errors) } else { ret_ty }
+      let stub = {
+        ..new_function(created, "sunlot_" + created, @ir.CInternal),
+        ret_ty: ir_ret,
+        error_types: errors,
+      }
+      for i in 0..<arg_tys.length() {
+        let pname = if i < decl.params.length() {
+          decl.params[i].name
+        } else {
+          "参数" + i.to_string()
+        }
+        stub.params.push({ name: pname, slot: i, ty: arg_tys[i] })
+      }
+      let index = self.module.add_function(stub)
+      let sig : LowerSig = {
+        name: created,
+        index,
+        params: arg_tys,
+        ret: ret_ty,
+        fallible,
+        errors,
+        is_external: false,
+        external_index: -1,
+        is_syscall: false,
+        param_specs: lower_param_specs(decl.params),
+      }
+      self.funcs[created] = sig
+      let specialized_decl = { ..decl, name: created }
+      self.lower_function_impl(specialized_decl, sig)
+      created
+    }
+  }
+  let sig = match self.find_sig(spec_name) {
+    Some(found) => found
+    None => {
+      self.report(meta, "特质对象函数特化缺少签名：" + spec_name)
+      let ty = match expected { Some(t) => t; None => @ir.TRawPtr }
+      return (lower_default_value(self, b, ty, meta), ty)
+    }
+  }
+  let (values, tys) = self.lower_call_sig_arguments(
+    b, env, sig, call.args, call.arg_labels, None, meta,
+  )
+  self.call_named(b, sig.name, values, tys, meta, expected)
+}

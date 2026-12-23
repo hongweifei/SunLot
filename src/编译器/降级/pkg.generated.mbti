@@ -22,8 +22,6 @@ pub fn 缺失链接包(@中间表示.Module) -> Array[String]
 
 pub fn 链接外部调用(@中间表示.Module) -> Result[@中间表示.Module, Array[@公共.Diagnostic]]
 
-pub fn 链接桩名称(String) -> String
-
 pub fn 降级(@语义.LoweringInput, TargetParams, LowerOptions) -> Result[@中间表示.Module, Array[@公共.Diagnostic]]
 
 pub fn 降级测试(@语义.LoweringInput, TargetParams, LowerOptions, Array[String]) -> Result[@中间表示.Module, Array[@公共.Diagnostic]]

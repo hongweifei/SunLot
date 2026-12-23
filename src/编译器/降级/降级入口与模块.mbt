@@ -399,7 +399,7 @@ pub fn 降级测试(
 
 ///|
 /// 外部源码包函数的链接桩名称前缀。
-pub fn 链接桩名称(key : String) -> String {
+fn 链接桩名称(key : String) -> String {
   "__外部链接:" + key
 }
 

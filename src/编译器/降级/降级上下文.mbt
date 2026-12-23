@@ -1,0 +1,133 @@
+///|
+/// 降级上下文：检查器状态构造与错误类型命名辅助。
+
+fn new_lower_ctx(
+  module : Module,
+  source_file : String,
+  package_aliases : Map[String, String],
+  package_member_aliases : Map[String, String],
+) -> LowerCtx {
+  {
+    module,
+    struct_ids: Map([]),
+    enum_ids: Map([]),
+    aliases: Map([]),
+    error_ids: Map([]),
+    struct_fields: Map([]),
+    struct_field_types: Map([]),
+    enum_variants: Map([]),
+    enum_variant_tags: Map([]),
+    enum_variant_owner: Map([]),
+    enum_variant_fields: Map([]),
+    ctor_owner: Map([]),
+    ctor_tag: Map([]),
+    ctor_fields: Map([]),
+    impl_methods: Map([]),
+    funcs: Map([]),
+    linked_signatures: Map([]),
+    linked_stubs: Map([]),
+    linked_values: Map([]),
+    linked_value_stubs: Map([]),
+    struct_decls: Map([]),
+    enum_decls: Map([]),
+    specialized_structs: Map([]),
+    specialized_enums: Map([]),
+    specialized_type_base: Map([]),
+    specialized_type_args: Map([]),
+    specialized_enum_payload_types: Map([]),
+    checked_semantic_types: Map([]),
+    checked_function_types: Map([]),
+    checked_enum_constructs: Map([]),
+    checked_struct_constructs: Map([]),
+    generic_sources: Map([]),
+    imported_types: Map([]),
+    type_context_package: "",
+    specialization_types: Map([]),
+    specialized_functions: Map([]),
+    checked_calls: Map([]),
+    current_package_path: "",
+    generic_params: Map([]),
+    globals: Map([]),
+    diagnostics: [],
+    source_file,
+    package_aliases,
+    package_member_aliases,
+    checked_types: Map([]),
+    enum_payload_types: Map([]),
+    ignore_checked_metadata: false,
+    current_fallible: false,
+    current_ret: @ir.TUnit,
+    current_errors: [],
+    error_captures: [],
+    fold_contexts: [],
+    boxed_vars: Map([]),
+    local_call_targets: [],
+    trait_names: Map([]),
+    trait_function_decls: Map([]),
+    trait_methods: Map([]),
+    trait_specialized: Map([]),
+    string_builder_layout: -1,
+    hasher_layout: -1,
+    current_hidden_env: -1,
+    current_function_name: "",
+    active_loops: [],
+    active_cleanup_depth: 0,
+    temp_id: 0,
+  }
+}
+
+fn LowerCtx::is_error_owner(self : LowerCtx, id : Int) -> Bool {
+  for name in self.error_ids.keys() {
+    if self.error_ids.get(name) is Some(found) && found == id {
+      return true
+    }
+  }
+  false
+}
+
+fn stable_error_name_hash(name : String) -> Int {
+  let chars = name.to_array()
+  let mut hash = 5381
+  for i in 0..<chars.length() {
+    let code = chars[i].to_int()
+    hash = ((hash * 33) % 999983 + (code % 251) + 1) % 999983
+  }
+  if hash < 0 {
+    hash = 0 - hash
+  }
+  if hash == 0 {
+    1
+  } else {
+    hash
+  }
+}
+
+fn LowerCtx::error_owner_name(self : LowerCtx, id : Int) -> String {
+  let mut short = ""
+  let mut canonical = ""
+  for name in self.error_ids.keys() {
+    if self.error_ids.get(name) is Some(found) && found == id {
+      if name.contains("::") {
+        canonical = name
+      } else {
+        short = name
+      }
+    }
+  }
+  if canonical.length() > 0 {
+    return canonical
+  }
+  if short.length() > 0 {
+    if self.current_package_path.length() > 0 {
+      return self.current_package_path + "::" + short
+    }
+    return short
+  }
+  ""
+}
+
+fn LowerCtx::error_variant_code(self : LowerCtx, owner : Int, tag : Int) -> Int {
+  let name = self.error_owner_name(owner)
+  let base = stable_error_name_hash(name)
+  base * 64 + tag
+}

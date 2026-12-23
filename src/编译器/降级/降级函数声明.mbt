@@ -1,0 +1,385 @@
+///|
+/// 降级函数声明：函数实现与声明、全局入口收集及函数声明集合构建。
+
+fn LowerCtx::lower_function_impl(
+  self : LowerCtx,
+  decl : @sem.FunctionDecl,
+  sig : LowerSig,
+) -> Unit {
+  let b = new_func_builder(decl.name, "sunlot_" + decl.name, @ir.CInternal)
+  let saved_name = self.current_function_name
+  self.current_function_name = decl.name
+  let ir_ret = if sig.fallible { @ir.TErrorResult(sig.ret, sig.errors) } else { sig.ret }
+  b.set_return_type(ir_ret)
+  let saved_fallible = self.current_fallible
+  let saved_ret = self.current_ret
+  let saved_errors = self.current_errors
+  let saved_boxed = self.boxed_vars
+  self.boxed_vars = Map([])
+  self.current_fallible = sig.fallible
+  self.current_ret = sig.ret
+  self.current_errors = sig.errors
+  let env : Array[LowerVar] = []
+  for i in 0..<decl.params.length() {
+    let p = decl.params[i]
+    let ty = if i < sig.params.length() { sig.params[i] } else { @ir.TRawPtr }
+    let slot = b.add_param(p.name, ty)
+    env.push({ name: p.name, slot, ty, mutable: p.is_mut })
+  }
+  match decl.body {
+    Some(block) => {
+      let (body_val, body_ty) = self.lower_block_value(b, env, block, Some(sig.ret), [], 0)
+      if !b.current_terminated() {
+        if sig.fallible {
+          let ok_val = if ty_equal(sig.ret, @ir.TUnit) {
+            let dummy = b.new_value(ty_i32())
+            b.emit(instr_const_int(dummy, 0L))
+            dummy
+          } else {
+            lower_coerce(self, b, body_val, body_ty, sig.ret, decl.meta)
+          }
+          let zero = lower_default_value(self, b, @ir.TError(None), decl.meta)
+          let res = b.new_value(@ir.TErrorResult(sig.ret, sig.errors))
+          b.emit(instr_new_error_result(res, ok_val, zero))
+          b.emit(instr_return(res))
+        } else if ty_equal(sig.ret, @ir.TUnit) {
+          b.emit(instr_return_unit())
+        } else {
+          let coerced = lower_coerce(self, b, body_val, body_ty, sig.ret, decl.meta)
+          b.emit(instr_return(coerced))
+        }
+      }
+    }
+    None => if self.try_lower_primitive_body(b, env, decl, sig) {
+      ()
+    } else {
+      if sig.fallible {
+        let dummy = b.new_value(ty_i32())
+        b.emit(instr_const_int(dummy, 0L))
+        let zero = lower_default_value(self, b, @ir.TError(None), decl.meta)
+        let res = b.new_value(@ir.TErrorResult(sig.ret, sig.errors))
+        b.emit(instr_new_error_result(res, dummy, zero))
+        b.emit(instr_return(res))
+      } else if ty_equal(sig.ret, @ir.TUnit) {
+        b.emit(instr_return_unit())
+      } else {
+        let def = lower_default_value(self, b, sig.ret, decl.meta)
+        b.emit(instr_return(def))
+      }
+    }
+  }
+  self.current_fallible = saved_fallible
+  self.current_ret = saved_ret
+  self.current_errors = saved_errors
+  self.current_function_name = saved_name
+  self.boxed_vars = saved_boxed
+  let finished = b.finish()
+  self.module.functions[sig.index] = finished
+}
+
+fn LowerCtx::lower_function_decl(
+  self : LowerCtx,
+  parent_b : FuncBuilder,
+  env : Array[LowerVar],
+  decl : @sem.FunctionDecl,
+) -> Unit {
+  let _ = parent_b
+  let _ = env
+  let (ret, params) = self.resolve_decl_type(decl)
+  let (fallible, errors) = self.decl_effect_info(decl)
+  let ir_ret = if fallible { @ir.TErrorResult(ret, errors) } else { ret }
+  let name = decl.name
+  if self.find_sig(name) is Some(_) {
+    self.report(decl.meta, "函数“" + name + "”重复定义。")
+    return
+  }
+  let stub = { ..new_function(name, "sunlot_" + name, @ir.CInternal), ret_ty: ir_ret, error_types: errors }
+  for i in 0..<params.length() {
+    let pname = if i < decl.params.length() { decl.params[i].name } else { "参数" + i.to_string() }
+    stub.params.push({ name: pname, slot: i, ty: params[i] })
+  }
+  let index = self.module.add_function(stub)
+  let sig : LowerSig = {
+    name,
+    index,
+    params,
+    ret,
+    fallible,
+    errors,
+    is_external: false,
+    external_index: -1,
+    is_syscall: false,
+    param_specs: lower_param_specs(decl.params),
+  }
+  self.funcs[name] = sig
+  self.lower_function_impl(decl, sig)
+}
+
+fn LowerCtx::infer_top_value_type(self : LowerCtx, expr : @sem.Expr) -> Ty {
+  match self.infer_expr_type([], expr) {
+    Some(t) => t
+    None => @ir.TRawPtr
+  }
+}
+
+fn lower_global_init_stmt(name : String, value : @sem.Expr, meta : @sem.NodeMeta) -> @sem.Stmt {
+  let target : @sem.Expr = { kind: @sem.ExprKind::Var(name), meta }
+  {
+    kind: @sem.StmtKind::Assign({ target, op: @sem.AssignOp::Assign, value, meta }),
+    meta,
+  }
+}
+
+fn entry_call_stmt(name : String, meta : @sem.NodeMeta) -> @sem.Stmt {
+  let callee : @sem.Expr = { kind: @sem.ExprKind::Var(name), meta }
+  let call : @sem.CallExpr = {
+    callee,
+    args: [],
+    arg_labels: [],
+    style: @sem.CallStyle::Direct,
+    type_args: [],
+    meta,
+  }
+  let expr : @sem.Expr = { kind: @sem.ExprKind::Call(call), meta }
+  { kind: @sem.StmtKind::Evaluate(expr), meta }
+}
+
+fn LowerCtx::collect_globals_and_entry(
+  self : LowerCtx,
+  items : Array[@sem.TopItem],
+) -> Array[@sem.Stmt] {
+  let entry : Array[@sem.Stmt] = []
+  let init_calls : Array[@sem.Stmt] = []
+  for item in items {
+    match item.kind {
+      @sem.TopItemKind::Function(decl) => match decl.kind {
+        @sem.FunctionKind::Main => entry.push(entry_call_stmt(decl.name, decl.meta))
+        @sem.FunctionKind::Init => init_calls.push(entry_call_stmt(decl.name, decl.meta))
+        _ => ()
+      }
+      @sem.TopItemKind::VarDecl(decl) => {
+        let ty = match decl.type_expr {
+          Some(te) => self.resolve_type(te)
+          None => match decl.value {
+            Some(e) => self.infer_top_value_type(e)
+            None => @ir.TRawPtr
+          }
+        }
+        ignore(self.module.add_global({
+          name: decl.name,
+          ty,
+          mutable: true,
+          root: is_managed(ty),
+          has_init: false,
+          init_int: 0L,
+          line: decl.meta.span.start.line,
+          col: decl.meta.span.start.column,
+        }))
+        self.globals[decl.name] = ty
+        match decl.value {
+          Some(e) => entry.push(lower_global_init_stmt(decl.name, e, decl.meta))
+          None => ()
+        }
+      }
+      @sem.TopItemKind::ConstDecl(decl) => {
+        let ty = match decl.type_expr {
+          Some(te) => self.resolve_type(te)
+          None => self.infer_top_value_type(decl.value)
+        }
+        ignore(self.module.add_global({
+          name: decl.name,
+          ty,
+          mutable: true,
+          root: is_managed(ty),
+          has_init: false,
+          init_int: 0L,
+          line: decl.meta.span.start.line,
+          col: decl.meta.span.start.column,
+        }))
+        self.globals[decl.name] = ty
+        entry.push(lower_global_init_stmt(decl.name, decl.value, decl.meta))
+      }
+      @sem.TopItemKind::Statement(stmt) => entry.push(stmt)
+      @sem.TopItemKind::ModuleInit(block) => {
+        for stmt in block.stmts {
+          entry.push(stmt)
+        }
+      }
+      _ => ()
+    }
+  }
+  if init_calls.length() > 0 {
+    let combined : Array[@sem.Stmt] = []
+    for stmt in init_calls {
+      combined.push(stmt)
+    }
+    for stmt in entry {
+      combined.push(stmt)
+    }
+    return combined
+  }
+  entry
+}
+
+fn LowerCtx::collect_functions(
+  self : LowerCtx,
+  items : Array[@sem.TopItem],
+) -> Array[@sem.FunctionDecl] {
+  let decls : Array[@sem.FunctionDecl] = []
+  for item in items {
+    match item.kind {
+      @sem.TopItemKind::Trait(decl) => {
+        for method in decl.methods {
+          self.trait_methods[decl.name + "::" + method.name] = method
+        }
+      }
+      @sem.TopItemKind::Function(decl) => if decl.type_params.length() == 0 {
+        decls.push(decl)
+      }
+      @sem.TopItemKind::Impl(impl_decl) => if impl_decl.type_params.length() == 0 {
+        let type_key = lower_impl_type_key(impl_decl.for_type)
+        let inherent_names : Map[String, Bool] = Map([])
+        for candidate in items {
+          match candidate.kind {
+            @sem.TopItemKind::Impl(other) =>
+              if other.type_params.length() == 0 &&
+                other.trait_type is None {
+                let other_key = lower_impl_type_key(other.for_type)
+                for method in other.methods {
+                  inherent_names[other_key + "::" + method.name] = true
+                }
+              }
+            _ => ()
+          }
+        }
+        for method in impl_decl.methods {
+          if method.type_params.length() > 0 {
+            continue
+          }
+          let method_key = type_key + "::" + method.name
+          if impl_decl.trait_type is Some(_) &&
+            inherent_names.get(method_key) is Some(_) {
+            continue
+          }
+          let symbol = "#impl:" + type_key + "::" + method.name
+          if impl_decl.trait_type is None ||
+            self.impl_methods.get(method_key) is None {
+            self.impl_methods[method_key] = symbol
+          }
+          let mut bound = lower_bind_impl_self(method, impl_decl.for_type)
+          match impl_decl.trait_type {
+            Some(trait_te) => match trait_te.kind {
+              @sem.TypeKind::Named(trait_name, _, _) =>
+                match self.trait_methods.get(trait_name + "::" + method.name) {
+                  Some(tm) => {
+                    if bound.effect is None && tm.effect is Some(_) {
+                      bound = { ..bound, effect: tm.effect }
+                    }
+                  }
+                  None => ()
+                }
+              _ => ()
+            }
+            None => ()
+          }
+          decls.push({ ..bound, name: symbol, type_params: [] })
+        }
+      }
+      _ => ()
+    }
+  }
+  let normal : Array[@sem.FunctionDecl] = []
+  for decl in decls {
+    if self.find_sig(decl.name) is Some(_) ||
+      self.trait_function_decls.get(decl.name) is Some(_) {
+      self.report(decl.meta, "函数“" + decl.name + "”重复定义。")
+      continue
+    }
+    let is_trait_object_function = self.function_has_trait_object_param(decl)
+    if is_trait_object_function {
+      self.trait_function_decls[decl.name] = decl
+      continue
+    }
+    self.generic_params = Map([])
+    for param in decl.type_params {
+      self.generic_params[param.name] = true
+    }
+    let (ret, params) = self.resolve_decl_type(decl)
+    let (fallible, errors) = self.decl_effect_info(decl)
+    if decl.kind == @sem.FunctionKind::Extern || decl.extern_symbols.length() > 0 {
+      let symbol = if decl.extern_symbols.length() > 0 {
+        decl.extern_symbols[0]
+      } else {
+        decl.name
+      }
+      if symbol.starts_with("%") {
+        let ir_ret = if fallible { @ir.TErrorResult(ret, errors) } else { ret }
+        let stub = { ..new_function(decl.name, "sunlot_" + decl.name, @ir.CInternal), ret_ty: ir_ret, error_types: errors }
+        for i in 0..<params.length() {
+          let pname = if i < decl.params.length() { decl.params[i].name } else { "参数" + i.to_string() }
+          stub.params.push({ name: pname, slot: i, ty: params[i] })
+        }
+        let index = self.module.add_function(stub)
+        self.funcs[decl.name] = {
+          name: decl.name,
+          index,
+          params,
+          ret,
+          fallible,
+          errors,
+          is_external: false,
+          external_index: -1,
+          is_syscall: false,
+          param_specs: lower_param_specs(decl.params),
+        }
+        normal.push(decl)
+        continue
+      }
+      let is_syscall = symbol == "__syscall"
+      let conv = if is_syscall { @ir.CSyscall } else { @ir.CExternal }
+      let ir_ret = if fallible { @ir.TErrorResult(ret, errors) } else { ret }
+      let ext_index = self.module.add_external({
+        name: decl.name,
+        symbol,
+        params,
+        ret_ty: ir_ret,
+        conv,
+        is_syscall,
+      })
+      self.funcs[decl.name] = {
+        name: decl.name,
+        index: -1,
+        params,
+        ret,
+        fallible,
+        errors,
+        is_external: true,
+        external_index: ext_index,
+        is_syscall,
+        param_specs: lower_param_specs(decl.params),
+      }
+    } else {
+      let ir_ret = if fallible { @ir.TErrorResult(ret, errors) } else { ret }
+      let stub = { ..new_function(decl.name, "sunlot_" + decl.name, @ir.CInternal), ret_ty: ir_ret, error_types: errors }
+      for i in 0..<params.length() {
+        let pname = if i < decl.params.length() { decl.params[i].name } else { "参数" + i.to_string() }
+        stub.params.push({ name: pname, slot: i, ty: params[i] })
+      }
+      let index = self.module.add_function(stub)
+      self.funcs[decl.name] = {
+        name: decl.name,
+        index,
+        params,
+        ret,
+        fallible,
+        errors,
+        is_external: false,
+        external_index: -1,
+        is_syscall: false,
+        param_specs: lower_param_specs(decl.params),
+      }
+      normal.push(decl)
+    }
+  }
+  normal
+}

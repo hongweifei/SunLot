@@ -29,6 +29,18 @@ pub(all) enum ErrorFormat {
 }
 
 ///|
+/// 中间表示文本转储阶段。
+#derive(Eq, @debug.Debug)
+pub(all) enum IrDumpStage {
+  Lowered
+  Merged
+  Linked
+  Optimized
+  Final
+  All
+}
+
+///|
 /// 解析后的命令行选项。
 pub(all) struct Options {
   subcommand : Subcommand
@@ -45,6 +57,9 @@ pub(all) struct Options {
   debug_explicit : Bool
   output : String?
   path : String?
+  dump_ir : IrDumpStage?
+  dump_ir_function : String?
+  ir_out : String?
   check_only : Bool
   format_paths : Array[String]
   test_filter : String?
@@ -104,8 +119,22 @@ fn parse_error_format_value(text : String) -> ErrorFormat? {
 fn option_requires_value(name : String) -> Bool {
   match name {
     "--profile" | "--target" | "--backend" | "--package" | "-p" | "--包" | "-o" |
-    "-error-format" | "--error-format" => true
+    "-error-format" | "--error-format" | "--dump-ir" | "--dump-ir-function" |
+    "--ir-out" => true
     _ => false
+  }
+}
+
+///|
+fn parse_ir_dump_stage(text : String) -> IrDumpStage? {
+  match text {
+    "lowered" => Some(IrDumpStage::Lowered)
+    "merged" => Some(IrDumpStage::Merged)
+    "linked" => Some(IrDumpStage::Linked)
+    "optimized" => Some(IrDumpStage::Optimized)
+    "final" => Some(IrDumpStage::Final)
+    "all" => Some(IrDumpStage::All)
+    _ => None
   }
 }
 
@@ -140,6 +169,9 @@ pub fn parse_command_line(args : Array[String]) -> CommandLineOutcome {
   let mut opt_explicit = false
   let debug_explicit = false
   let mut output : String? = None
+  let mut dump_ir : IrDumpStage? = None
+  let mut dump_ir_function : String? = None
+  let mut ir_out : String? = None
   let mut check_only = false
   let positional : Array[String] = []
   let program_args : Array[String] = []
@@ -169,6 +201,14 @@ pub fn parse_command_line(args : Array[String]) -> CommandLineOutcome {
       positional.push(raw)
       index = index + 1
       continue
+    }
+    if raw == "--dump-ir" || raw == "--dump-ir-function" || raw == "--ir-out" {
+      if subcommand != Subcommand::Check && subcommand != Subcommand::Build {
+        return command_line_failure(
+          error_format,
+          "选项「" + raw + "」仅用于 build 或 check 子命令。",
+        )
+      }
     }
     if raw == "--check" {
       if subcommand != Subcommand::Format && subcommand != Subcommand::Build {
@@ -249,11 +289,37 @@ pub fn parse_command_line(args : Array[String]) -> CommandLineOutcome {
       }
       "--package" | "-p" | "--包" => packages.push(value)
       "-o" => output = Some(value)
+      "--dump-ir" =>
+        match parse_ir_dump_stage(value) {
+          Some(stage) => dump_ir = Some(stage)
+          None =>
+            return command_line_failure(
+              error_format,
+              "无法识别的 IR 转储阶段「" + value +
+              "」：应为 lowered、merged、linked、optimized、final 或 all。",
+            )
+        }
+      "--dump-ir-function" => dump_ir_function = Some(value)
+      "--ir-out" => ir_out = Some(value)
       _ => ()
     }
   }
   if all_packages && packages.length() > 0 {
     return command_line_failure(error_format, "选项「--all」与「--package」不能同时使用。")
+  }
+  if dump_ir is None {
+    if dump_ir_function is Some(_) {
+      return command_line_failure(
+        error_format,
+        "选项「--dump-ir-function」需要与「--dump-ir」同时使用。",
+      )
+    }
+    if ir_out is Some(_) {
+      return command_line_failure(
+        error_format,
+        "选项「--ir-out」需要与「--dump-ir」同时使用。",
+      )
+    }
   }
   let mut path : String? = None
   let mut test_filter : String? = None
@@ -344,6 +410,9 @@ pub fn parse_command_line(args : Array[String]) -> CommandLineOutcome {
       debug_explicit,
       output,
       path,
+      dump_ir,
+      dump_ir_function,
+      ir_out,
       check_only,
       format_paths,
       test_filter,

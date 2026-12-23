@@ -77,7 +77,9 @@ pub fn run_cli(args : Array[String]) -> Int {
   match parsed.options {
     None => {
       let diagnostic = if parsed.message.contains("后端") ||
-        parsed.message.contains("目标") || parsed.message.contains("配置档") {
+        parsed.message.contains("目标") || parsed.message.contains("配置档") ||
+        parsed.message.contains("--dump-ir") || parsed.message.contains("--ir-out") ||
+        parsed.message.contains("IR 转储") {
         @driver.manifest_diagnostic(
           "<命令行>", 1, 1, @driver.SJ_PROFILE, parsed.message,
         )

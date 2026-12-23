@@ -116,6 +116,16 @@ pub(all) enum ErrorFormat {
   Text
 }
 
+#derive(Eq, @debug.Debug)
+pub(all) enum IrDumpStage {
+  Lowered
+  Merged
+  Linked
+  Optimized
+  Final
+  All
+}
+
 pub(all) struct Options {
   subcommand : Subcommand
   error_format : ErrorFormat
@@ -131,6 +141,9 @@ pub(all) struct Options {
   debug_explicit : Bool
   output : String?
   path : String?
+  dump_ir : IrDumpStage?
+  dump_ir_function : String?
+  ir_out : String?
   check_only : Bool
   format_paths : Array[String]
   test_filter : String?

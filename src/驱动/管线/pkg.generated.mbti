@@ -22,6 +22,8 @@ pub fn collect_generic_sources(String, Array[@前端.TopItem], Array[@语义.Int
 
 pub fn collect_imported_types(String, Array[@前端.TopItem], Map[String, @前端.TopItem]) -> Unit
 
+pub fn compile_ir_module_to_bytes(@中间表示.Module, @公共.Target) -> Result[Bytes, Array[@公共.Diagnostic]]
+
 pub fn compile_ir_to_bytes(@中间表示.Module, @公共.Target, Int32) -> Result[Bytes, Array[@公共.Diagnostic]]
 
 pub fn compile_runtime_for_target(@公共.Target, @降级.TargetParams) -> Result[(@中间表示.Module, Array[@前端.TopItem]), Array[@公共.Diagnostic]]

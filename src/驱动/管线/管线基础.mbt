@@ -227,7 +227,32 @@ pub fn ensure_supported_target(
 }
 
 ///|
+/// 复制函数基本块内的指令数组，供优化遍在独立副本上原地改写。
+fn clone_module_for_optimization(md : @ir.Module) -> @ir.Module {
+  let functions : Array[@ir.Function] = []
+  for func in md.functions {
+    let blocks : Array[@ir.Block] = []
+    for block in func.blocks {
+      let instrs : Array[@ir.Instr] = []
+      for instr in block.instrs {
+        let operands = instr.operands.copy()
+        let targets = instr.targets.copy()
+        let target_args : Array[Array[Int]] = []
+        for args in instr.target_args {
+          target_args.push(args.copy())
+        }
+        instrs.push({ ..instr, operands, targets, target_args })
+      }
+      blocks.push({ ..block, params: block.params.copy(), instrs })
+    }
+    functions.push({ ..func, blocks })
+  }
+  { ..md, functions }
+}
+
+///|
 /// 调用优化遍并执行降级后与优化后的中间表示校验。
+/// 优化开启时在独立副本上执行并返回优化模块，不修改传入模块，便于同时观察链接与优化阶段。
 pub fn optimization_stage(
   ir_module : @ir.Module,
   opt_level : Int,
@@ -237,18 +262,37 @@ pub fn optimization_stage(
     return Err(initial.诊断列表)
   }
   if opt_level > 0 {
-    let _ = @opt.fold_module(ir_module)
-    let _ = @opt.eliminate_dead_module(ir_module)
-    let final_check = @verify.校验(ir_module)
+    let optimized = clone_module_for_optimization(ir_module)
+    let _ = @opt.fold_module(optimized)
+    let _ = @opt.eliminate_dead_module(optimized)
+    let final_check = @verify.校验(optimized)
     if !final_check.通过 {
       return Err(final_check.诊断列表)
     }
+    Ok(optimized)
+  } else {
+    Ok(ir_module)
   }
-  Ok(ir_module)
 }
 
 ///|
-/// 将中间表示模块编译为目标格式字节流。
+/// 将已通过校验与优化的中间表示模块编译为目标格式字节流。
+pub fn compile_ir_module_to_bytes(
+  ir_module : @ir.Module,
+  target : @pub.Target,
+) -> Result[Bytes, Array[@pub.Diagnostic]] {
+  match ensure_supported_target(target) {
+    Err(diagnostics) => return Err(diagnostics)
+    Ok(_) => ()
+  }
+  match @biface.编译到目标(ir_module, target) {
+    Ok(bytes) => Ok(Bytes::from_array(bytes))
+    Err(diagnostics) => Err(diagnostics)
+  }
+}
+
+///|
+/// 将中间表示模块按优化级别处理后编译为目标格式字节流。
 pub fn compile_ir_to_bytes(
   ir_module : @ir.Module,
   target : @pub.Target,
@@ -262,10 +306,7 @@ pub fn compile_ir_to_bytes(
     Ok(value) => value
     Err(diagnostics) => return Err(diagnostics)
   }
-  match @biface.编译到目标(optimized, target) {
-    Ok(bytes) => Ok(Bytes::from_array(bytes))
-    Err(diagnostics) => Err(diagnostics)
-  }
+  compile_ir_module_to_bytes(optimized, target)
 }
 
 ///|

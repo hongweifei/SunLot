@@ -15,6 +15,7 @@ from .基础用例 import (
     test_mixed_package,
 )
 from .工程管理套件 import run as run_project_management
+from .IR转储 import test_ir_dump
 from .测试声明 import test_manifest
 from .单二进制 import test_single_binary_flow
 from .裸机 import test_bare_metal
@@ -36,6 +37,7 @@ def _run(reporter: Reporter, sun: Path, work: Path, target: str | None = None) -
     test_single_binary_flow(reporter, sun, work)
     test_illegal_cases(reporter, sun, work)
     test_manifest(reporter, sun, work)
+    test_ir_dump(reporter, sun, work)
     run_project_management(reporter, sun, work)
 
 

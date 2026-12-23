@@ -9,6 +9,7 @@ import {
   "sunlot/编译器/前端/语义/接口摘要" @iface,
   "sunlot/编译器/中间表示" @ir,
   "sunlot/编译器/中间表示/降级" @lower,
+  "sunlot/编译器/中间表示/校验" @verify,
   "moonbitlang/x/fs" @fs,
 }
 

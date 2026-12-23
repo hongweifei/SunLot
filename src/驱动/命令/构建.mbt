@@ -266,33 +266,32 @@ fn runtime_function_names(
 }
 
 ///|
-/// 编译工程主包为原生可执行字节流；库包生成接口并按依赖顺序合并其中间表示。
-fn compile_project(
+/// 按模块筛选参与降级的包，保留模块自身包、外部依赖与主包。
+fn analyzed_for_module(
+  analyzed : Array[@pipe.AnalyzedPackage],
+  module_name : String,
+  main_package : String,
+) -> Array[@pipe.AnalyzedPackage] {
+  let result : Array[@pipe.AnalyzedPackage] = []
+  for item in analyzed {
+    if item.spec.module_name == module_name || item.spec.external ||
+      (main_package.length() > 0 && item.spec.package_name == main_package) {
+      result.push(item)
+    }
+  }
+  result
+}
+
+///|
+/// 执行降级、合并、外部链接、优化并收集请求阶段的转储；返回送入后端的最终模块。
+fn run_ir_pipeline(
   project : @proj.SunProject,
   options : @driver.Options,
+  analyzed : Array[@pipe.AnalyzedPackage],
   main_package : String,
-) -> Result[BuildOutput, Array[@pub.Diagnostic]] {
-  match @pipe.ensure_supported_target(options.target) {
-    Err(diagnostics) => return Err(diagnostics)
-    Ok(_) => ()
-  }
-  let contents_all : Map[String, String] = Map([])
-  let analyzed = match analyze_project(project, contents_all) {
-    Ok(value) => value
-    Err(diagnostics) => return Err(diagnostics)
-  }
-  match write_library_interfaces(project, options, analyzed, main_package) {
-    Err(diag) => return Err([diag])
-    Ok(_) => ()
-  }
-  let output_path = build_output_path_for(project, options, main_package)
-  if main_package.length() == 0 {
-    return Ok({
-      bytes: Bytes::from_array([]),
-      output_path: "",
-      contents: contents_all,
-    })
-  }
+  owner : String,
+  sections : Array[String],
+) -> Result[@ir.Module, Array[@pub.Diagnostic]] {
   let target_params = @pipe.target_params_for(
     options.target,
     options.debug_info || build_profile_name(options) == "debug",
@@ -375,6 +374,16 @@ fn compile_project(
       Ok(value) => value
       Err(diagnostics) => return Err(diagnostics)
     }
+    match append_ir_stage_dump(
+      sections,
+      options,
+      @driver.IrDumpStage::Lowered,
+      "包 " + source.import_path,
+      source_ir,
+    ) {
+      Err(diagnostics) => return Err(diagnostics)
+      Ok(_) => ()
+    }
     let entry_name = "__生态包入口_" + @driver.safe_file_stem(source.import_path)
     source_initializers.push(
       @pipe.ecosystem_function_name(source.import_path, entry_name),
@@ -411,27 +420,59 @@ fn compile_project(
       Ok(value) => value
       Err(diagnostics) => return Err(diagnostics)
     }
+    match append_ir_stage_dump(
+      sections,
+      options,
+      @driver.IrDumpStage::Lowered,
+      "包 " + item.spec.package_name,
+      lowered,
+    ) {
+      Err(diagnostics) => return Err(diagnostics)
+      Ok(_) => ()
+    }
     let entry_name = "__模块入口_" + @driver.safe_file_stem(item.spec.package_name)
     let detached = @pipe.detach_module_entry(lowered, entry_name)
     merged = @ir.合并模块(merged, detached)
   }
-  let main_item = match find_analyzed_package(analyzed, main_package) {
-    Some(value) => value
-    None => return Err([@driver.config_error("未找到主可执行包「" + main_package + "」。")])
+  if main_package.length() > 0 {
+    let main_item = match find_analyzed_package(analyzed, main_package) {
+      Some(value) => value
+      None => return Err([@driver.config_error("未找到主可执行包「" + main_package + "」。")])
+    }
+    let main_ir = match @pipe.lower_semantic_with_runtime_links_values_generic(
+      main_item.semantic,
+      runtime_declarations,
+      target_params,
+      link_signatures,
+      link_values,
+      generic_sources,
+      imported_types,
+    ) {
+      Ok(value) => value
+      Err(diagnostics) => return Err(diagnostics)
+    }
+    match append_ir_stage_dump(
+      sections,
+      options,
+      @driver.IrDumpStage::Lowered,
+      "包 " + main_item.spec.package_name,
+      main_ir,
+    ) {
+      Err(diagnostics) => return Err(diagnostics)
+      Ok(_) => ()
+    }
+    merged = @ir.合并模块(merged, main_ir)
   }
-  let main_ir = match @pipe.lower_semantic_with_runtime_links_values_generic(
-    main_item.semantic,
-    runtime_declarations,
-    target_params,
-    link_signatures,
-    link_values,
-    generic_sources,
-    imported_types,
+  match append_ir_stage_dump(
+    sections,
+    options,
+    @driver.IrDumpStage::Merged,
+    "模块 " + owner,
+    merged,
   ) {
-    Ok(value) => value
     Err(diagnostics) => return Err(diagnostics)
+    Ok(_) => ()
   }
-  let merged = @ir.合并模块(merged, main_ir)
   let linked = match @lower.链接外部调用(merged) {
     Ok(value) => value
     Err(diagnostics) => return Err(diagnostics)
@@ -442,7 +483,98 @@ fn compile_project(
     Ok(value) => value
     Err(diagnostics) => return Err(diagnostics)
   }
-  let bytes = match @pipe.compile_ir_to_bytes(linked, options.target, options.opt_level) {
+  match append_ir_stage_dump(
+    sections,
+    options,
+    @driver.IrDumpStage::Linked,
+    "模块 " + owner,
+    linked,
+  ) {
+    Err(diagnostics) => return Err(diagnostics)
+    Ok(_) => ()
+  }
+  let optimized = match @pipe.optimization_stage(linked, options.opt_level) {
+    Ok(value) => value
+    Err(diagnostics) => return Err(diagnostics)
+  }
+  match append_ir_stage_dump(
+    sections,
+    options,
+    @driver.IrDumpStage::Optimized,
+    "模块 " + owner,
+    optimized,
+  ) {
+    Err(diagnostics) => return Err(diagnostics)
+    Ok(_) => ()
+  }
+  let final_module = if options.opt_level > 0 { optimized } else { linked }
+  match append_ir_stage_dump(
+    sections,
+    options,
+    @driver.IrDumpStage::Final,
+    "模块 " + owner,
+    final_module,
+  ) {
+    Err(diagnostics) => return Err(diagnostics)
+    Ok(_) => ()
+  }
+  Ok(final_module)
+}
+
+///|
+/// 编译工程主包为原生可执行字节流；库包生成接口并按依赖顺序合并其中间表示。
+fn compile_project(
+  project : @proj.SunProject,
+  options : @driver.Options,
+  main_package : String,
+  owner : String,
+  sections : Array[String],
+) -> Result[BuildOutput, Array[@pub.Diagnostic]] {
+  match @pipe.ensure_supported_target(options.target) {
+    Err(diagnostics) => return Err(diagnostics)
+    Ok(_) => ()
+  }
+  let contents_all : Map[String, String] = Map([])
+  let analyzed = match analyze_project(project, contents_all) {
+    Ok(value) => value
+    Err(diagnostics) => return Err(diagnostics)
+  }
+  match write_library_interfaces(project, options, analyzed, main_package) {
+    Err(diag) => return Err([diag])
+    Ok(_) => ()
+  }
+  let output_path = build_output_path_for(project, options, main_package)
+  if main_package.length() == 0 && options.dump_ir is None {
+    return Ok({
+      bytes: Bytes::from_array([]),
+      output_path: "",
+      contents: contents_all,
+    })
+  }
+  let pipeline_analyzed = if options.dump_ir is Some(_) {
+    analyzed_for_module(analyzed, owner, main_package)
+  } else {
+    analyzed
+  }
+  let final_module = match run_ir_pipeline(
+    project,
+    options,
+    pipeline_analyzed,
+    main_package,
+    owner,
+    sections,
+  ) {
+    Ok(value) => value
+    Err(diagnostics) => return Err(diagnostics)
+  }
+  if main_package.length() == 0 {
+    return Ok({
+      bytes: Bytes::from_array([]),
+      output_path: "",
+      contents: contents_all,
+    })
+  }
+  let bytes = match @pipe.compile_ir_module_to_bytes(final_module, options.target) {
     Ok(value) => value
     Err(diagnostics) => return Err(diagnostics)
   }
@@ -540,6 +672,7 @@ pub fn handle_check(options : @driver.Options) -> CommandOutcome {
   let contents : Map[String, String] = Map([])
   let diagnostics : Array[@pub.Diagnostic] = []
   let bindings : Map[String, @iface.LoadedModuleBinding] = Map([])
+  let analyzed_all : Array[@pipe.AnalyzedPackage] = []
   for pkg in project.packages {
     if !pkg.external {
       let mut belongs = false
@@ -557,7 +690,8 @@ pub fn handle_check(options : @driver.Options) -> CommandOutcome {
         for item in items {
           diagnostics.push(item)
         }
-      Ok(item) =>
+      Ok(item) => {
+        analyzed_all.push(item)
         match @iface.load_interface_summary(item.semantic.interface_summary) {
           Ok(binding) => bindings[pkg.package_name] = binding
           Err(items) =>
@@ -565,19 +699,61 @@ pub fn handle_check(options : @driver.Options) -> CommandOutcome {
               diagnostics.push(error)
             }
         }
+      }
     }
   }
   if diagnostics.length() > 0 {
-    finalize_outcome(
+    return finalize_outcome(
       { exit_code: 0, diagnostics, stdout_text: "" },
       contents,
     )
-  } else {
-    match sync_lock(project, options) {
-      Err(diag) => finalize_outcome(failure_outcome(diag), contents)
-      Ok(_) => finalize_outcome(success_outcome(""), contents)
-    }
   }
+  match sync_lock(project, options) {
+    Err(diag) => return finalize_outcome(failure_outcome(diag), contents)
+    Ok(_) => ()
+  }
+  if options.dump_ir is Some(_) {
+    let all_sections : Array[String] = []
+    for (module, profile) in selected {
+      let effective = effective_options(options, profile)
+      match @pipe.ensure_supported_target(effective.target) {
+        Err(diagnostics) =>
+          return finalize_outcome(
+            { exit_code: 0, diagnostics, stdout_text: "" },
+            contents,
+          )
+        Ok(_) => ()
+      }
+      let module_analyzed = analyzed_for_module(
+        analyzed_all,
+        module.manifest.name,
+        module.main_package,
+      )
+      let module_sections : Array[String] = []
+      match run_ir_pipeline(
+        project,
+        effective,
+        module_analyzed,
+        module.main_package,
+        module.manifest.name,
+        module_sections,
+      ) {
+        Err(diagnostics) =>
+          return finalize_outcome(
+            { exit_code: 0, diagnostics, stdout_text: "" },
+            contents,
+          )
+        Ok(_) => ()
+      }
+      append_module_dump_sections(
+        all_sections,
+        module.manifest.name,
+        module_sections,
+      )
+    }
+    return finish_ir_dump_outcome(options, all_sections)
+  }
+  finalize_outcome(success_outcome(""), contents)
 }
 
 ///|
@@ -604,12 +780,20 @@ pub fn handle_build(options : @driver.Options) -> CommandOutcome {
     Ok(_) => ()
     Err(diag) => return finalize_outcome(failure_outcome(diag), Map([]))
   }
+  let all_sections : Array[String] = []
   for (module, profile) in selected {
-    if module.main_package.length() == 0 {
+    if module.main_package.length() == 0 && options.dump_ir is None {
       continue
     }
     let effective = effective_options(options, profile)
-    match compile_project(project, effective, module.main_package) {
+    let module_sections : Array[String] = []
+    match compile_project(
+      project,
+      effective,
+      module.main_package,
+      module.manifest.name,
+      module_sections,
+    ) {
       Ok(_) => ()
       Err(diagnostics) =>
         return finalize_outcome(
@@ -617,6 +801,14 @@ pub fn handle_build(options : @driver.Options) -> CommandOutcome {
           Map([]),
         )
     }
+    append_module_dump_sections(
+      all_sections,
+      module.manifest.name,
+      module_sections,
+    )
+  }
+  if options.dump_ir is Some(_) {
+    return finish_ir_dump_outcome(options, all_sections)
   }
   success_outcome("")
 }
@@ -674,7 +866,14 @@ fn run_project_with_args(
   }
   let (module, profile) = selected[0]
   let effective = effective_options(options, profile)
-  let output = match compile_project(project, effective, module.main_package) {
+  let sections : Array[String] = []
+  let output = match compile_project(
+    project,
+    effective,
+    module.main_package,
+    module.manifest.name,
+    sections,
+  ) {
     Ok(value) => value
     Err(diagnostics) =>
       return finalize_outcome(

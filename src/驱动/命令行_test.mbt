@@ -87,3 +87,52 @@ test "sun 非法选项、目标与子命令返回配置提示" {
   assert_true(cli_error(["new"]).contains("new 子命令需要"))
   assert_true(cli_error(["fmt", "--check", "--bad"]).contains("无法识别的命令行选项"))
 }
+
+///|
+test "sun IR 转储选项解析与校验" {
+  let stages : Array[(String, IrDumpStage)] = [
+    ("lowered", IrDumpStage::Lowered),
+    ("merged", IrDumpStage::Merged),
+    ("linked", IrDumpStage::Linked),
+    ("optimized", IrDumpStage::Optimized),
+    ("final", IrDumpStage::Final),
+    ("all", IrDumpStage::All),
+  ]
+  for item in stages {
+    let (text, expected) = item
+    let built = cli_ok([
+      "build", "--dump-ir", text, "--dump-ir-function", "核心", "--ir-out", "ir.txt",
+    ])
+    assert_eq(built.dump_ir, Some(expected))
+    assert_eq(built.dump_ir_function, Some("核心"))
+    assert_eq(built.ir_out, Some("ir.txt"))
+    let checked = cli_ok(["check", "--dump-ir", text])
+    assert_eq(checked.dump_ir, Some(expected))
+    assert_eq(checked.dump_ir_function, None)
+    assert_eq(checked.ir_out, None)
+  }
+  let defaults = cli_ok(["build", "工程目录"])
+  assert_eq(defaults.dump_ir, None)
+  assert_eq(defaults.dump_ir_function, None)
+  assert_eq(defaults.ir_out, None)
+  let checked_defaults = cli_ok(["check"])
+  assert_eq(checked_defaults.dump_ir, None)
+  assert_true(cli_error(["build", "--dump-ir"]).contains("缺少取值"))
+  assert_true(cli_error(["build", "--dump-ir", ""]).contains("取值不能为空"))
+  assert_true(cli_error(["build", "--dump-ir", "unknown"]).contains("IR 转储阶段"))
+  assert_true(cli_error(["build", "--dump-ir-function", "核心"]).contains("--dump-ir"))
+  assert_true(cli_error(["build", "--ir-out", "ir.txt"]).contains("--dump-ir"))
+  for command in ["run", "test", "fmt"] {
+    assert_true(
+      cli_error([command, "--dump-ir", "lowered"]).contains("仅用于 build 或 check"),
+    )
+    assert_true(
+      cli_error([command, "--dump-ir-function", "核心"]).contains("仅用于 build 或 check"),
+    )
+    assert_true(
+      cli_error([command, "--ir-out", "ir.txt"]).contains("仅用于 build 或 check"),
+    )
+  }
+  let run_separated = cli_ok(["run", "--", "--dump-ir", "lowered"])
+  assert_eq(run_separated.program_args, ["--dump-ir", "lowered"])
+}

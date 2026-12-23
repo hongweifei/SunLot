@@ -12,8 +12,8 @@ SunLot 采用分层包结构：
 - `src/编译器/语义`（`@sem`）提供语义模型、类型与符号表、接口摘要与检查；子包为 `内建`、`检查`、`接口摘要`。
 - `src/编译器/内建目录`（`@catalog`）是叶子目录包，集中登记内建名称、功能族、语义规则、降级方式与运行库符号，供语义检查、降级、后端查询与测试共同使用。
 - `src/编译器/降级`（`@lower`）消费 `@sem.LoweringInput` 声明式降级契约并生成类型化中间表示，依赖中间表示、校验、语义与内建规则；该包直接消费语义层契约，不依赖语法树子包或检查器。
-- `src/编译器/中间表示`（`@ir`）提供类型化静态单赋值 IR、槽位、清理区与文本转储；子包 `优化`、`校验` 分别负责优化管线和结构校验。
-- `src/编译器/后端`（`@backend`）提供目标无关的数据布局与映像材料；子包 `接口` 按公共目标枚举分派架构与格式，`x86_64`、`aarch64` 生成机器码，`共享` 提供安全点、活跃集合等代码生成分析，`格式` 写出 ELF64、PE32+、Mach-O 64 与裸机 ELF64。
+- `src/编译器/中间表示`（`@ir`）提供语义指令 `Instr`/`InstrKind`、强类型实体标识、模块符号索引、目标布局契约与确定性文本转储；子包 `优化`、`校验` 分别负责多遍优化管线与严格结构校验。
+- `src/编译器/后端`（`@backend`）提供基于 `TargetLayout` 的对象布局与映像材料；子包 `接口` 按公共目标枚举分派架构与格式，`x86_64`、`aarch64` 生成机器码，`共享` 提供安全点、活跃集合等代码生成分析，`格式` 写出 ELF64、PE32+、Mach-O 64 与裸机 ELF64。
 - `src/驱动`（`@driver`）提供共享命令行选项、配置档、目标与后端选择、结果类型与诊断；子包 `工程`（`@proj`）是纯工程模型，`生态接口`（`@ecoiface`）负责 `.mbti`/`.suni`/生态源码装载，`编译器服务`（`@service`）是唯一跨层编译组合根，`命令`（`@cmd`）是薄命令处理层，`sun` 是可执行入口。
 
 ```mermaid
@@ -132,7 +132,7 @@ sun check --profile debug 示例/你好.sun
 sun build --profile release --target linux-x86_64
 ```
 
-调试中间表示时，`build` 与 `check` 支持 `--dump-ir <阶段>`，阶段取 `lowered`、`merged`、`linked`、`optimized`、`final` 或 `all`；`--dump-ir-function <名称>` 按函数名或符号精确筛选；`--ir-out <路径>` 将同一 UTF-8 转储写入文件，标准输出保持为空。`check --dump-ir` 与 `build --check --dump-ir` 执行真实降级与校验；其他命令拒绝这些选项：
+调试中间表示时，`build` 与 `check` 支持 `--dump-ir <阶段>`，阶段取 `lowered`、`merged`、`linked`、`optimized`、`final` 或 `all`；转储输出完整确定性的语义指令、强类型标识与布局信息。`--dump-ir-function <名称>` 按函数名或符号精确筛选；`--ir-out <路径>` 将同一 UTF-8 转储写入文件，标准输出保持为空。`check --dump-ir` 与 `build --check --dump-ir` 执行真实降级与校验；其他命令拒绝这些选项：
 
 ```bash
 sun build --profile release --dump-ir all --dump-ir-function 计算

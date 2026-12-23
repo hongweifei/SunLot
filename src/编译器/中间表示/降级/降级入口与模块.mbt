@@ -261,6 +261,7 @@ fn lower_semantic_output(
   linked_signatures : Map[String, LinkedFunctionSignature],
   linked_values : Map[String, LinkedValueSignature],
   generic_sources : Map[String, @ast.TopItem],
+  imported_types : Map[String, @ast.TopItem],
   for_test : Bool,
   filters : Array[String],
 ) -> Result[Module, Array[@pub.Diagnostic]] {
@@ -317,6 +318,11 @@ fn lower_semantic_output(
       ctx.generic_sources[key] = value
     }
   }
+  for key in imported_types.keys() {
+    if imported_types.get(key) is Some(value) {
+      ctx.imported_types[key] = value
+    }
+  }
   ctx.collect_types(package_node.items)
   ctx.populate_checked_types(semantic_output)
   let entry_stmts = ctx.collect_globals_and_entry(package_node.items)
@@ -351,7 +357,7 @@ pub fn 降级(
   options : LowerOptions,
 ) -> Result[Module, Array[@pub.Diagnostic]] {
   lower_semantic_output(
-    semantic_output, target_params, options, Map([]), Map([]), Map([]), false, [],
+    semantic_output, target_params, options, Map([]), Map([]), Map([]), Map([]), false, [],
   )
 }
 
@@ -363,7 +369,7 @@ pub fn 降级测试(
   filters : Array[String],
 ) -> Result[Module, Array[@pub.Diagnostic]] {
   lower_semantic_output(
-    semantic_output, target_params, options, Map([]), Map([]), Map([]), true, filters,
+    semantic_output, target_params, options, Map([]), Map([]), Map([]), Map([]), true, filters,
   )
 }
 
@@ -381,6 +387,7 @@ pub fn 降级链接(
     target_params,
     options,
     linked_signatures,
+    Map([]),
     Map([]),
     Map([]),
     false,
@@ -404,6 +411,7 @@ pub fn 降级链接值(
     linked_signatures,
     linked_values,
     Map([]),
+    Map([]),
     false,
     [],
   )
@@ -418,6 +426,7 @@ pub fn 降级链接值泛型(
   linked_signatures : Map[String, LinkedFunctionSignature],
   linked_values : Map[String, LinkedValueSignature],
   generic_sources : Map[String, @ast.TopItem],
+  imported_types : Map[String, @ast.TopItem],
 ) -> Result[Module, Array[@pub.Diagnostic]] {
   lower_semantic_output(
     semantic_output,
@@ -426,6 +435,7 @@ pub fn 降级链接值泛型(
     linked_signatures,
     linked_values,
     generic_sources,
+    imported_types,
     false,
     [],
   )

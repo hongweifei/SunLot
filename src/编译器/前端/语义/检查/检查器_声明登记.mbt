@@ -621,19 +621,28 @@ fn Checker::register_impl_decl(
     let param_types : Array[Type] = []
     for index in 0..<method.params.length() {
       let param = method.params[index]
-      match param.type_expr {
+      let type_expr = match param.type_expr {
+        Some(te) if te.kind == @ast.TypeKind::Infer => None
+        Some(te) => Some(te)
+        None => None
+      }
+      match type_expr {
         Some(type_expr) => param_types.push(
           self.resolve_type_expr(type_expr, false),
         )
         None => match expected_opt {
           Some(expected) if index < expected.params.length() =>
             param_types.push(expected.params[index])
-          _ => raise SemanticError(
-            meta_diagnostic(
-              param.meta, SE_SIGNATURE_ANNOTATION,
-              "实现方法签名必须显式标注类型：参数“" + param.name + "”缺少类型标注",
-            ),
-          )
+          _ => if index == 0 && trait_info is None {
+            param_types.push(self_type)
+          } else {
+            raise SemanticError(
+              meta_diagnostic(
+                param.meta, SE_SIGNATURE_ANNOTATION,
+                "实现方法签名必须显式标注类型：参数“" + param.name + "”缺少类型标注",
+              ),
+            )
+          }
         }
       }
     }

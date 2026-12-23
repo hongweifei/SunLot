@@ -57,16 +57,18 @@ fn mb_impl_decl(
   loc~ : @mb_basic.Location,
   relation_only~ : Bool,
 ) -> @ast.ImplDecl raise @pub.CompileError {
-  let trait_type = mb_type_name_expr(file, source, trait_)
-  let for_type = match self_ty {
+  let trait_expr = mb_type_name_expr(file, source, trait_)
+  let for_type : @ast.TypeExpr = match self_ty {
     Some(ty) => mb_type(file, source, ty)
-    None => {
-      let result : @ast.TypeExpr = {
-        kind: @ast.TypeKind::Infer,
-        meta: mb_meta(file, source, loc),
-      }
-      result
+    None => trait_expr
+  }
+  let trait_type : @ast.TypeExpr? = match self_ty {
+    Some(_) => if trait_expr.kind == @ast.TypeKind::Infer {
+      None
+    } else {
+      Some(trait_expr)
     }
+    None => None
   }
   let type_params = mb_type_params(file, source, quantifiers)
   let methods : Array[@ast.FunctionDecl] = []
@@ -112,7 +114,7 @@ fn mb_impl_decl(
   }
   {
     type_params: type_params,
-    trait_type: Some(trait_type),
+    trait_type,
     for_type: for_type,
     methods: methods,
     meta: mb_meta(file, source, loc),

@@ -41,6 +41,9 @@ CASES = [
     ("源码结果", "源码结果", "5\n"),
     ("元组结构体", "元组结构体", "1\n2\n42\n"),
     ("cmp调用", "cmp调用", "2\n2\n1\n1\n"),
+    ("cmp回调", "cmp回调", "-2\n-2\n1\n-2\n"),
+    ("cmp类型", "cmp类型", "0\n0\n1\n1\n0\n0\n0\n3\n"),
+    ("跨包类型", "跨包类型", "4\n5\n9\n4\n5\n11\n17\n7\n0\n0\n"),
     ("泛型派生", "泛型派生", "假\n-1\n假\n-1\nOne(5)\n"),
     ("泛型嵌套", "泛型嵌套", "真\n假\n-1\n{ 0: { 0: 1 } }\n"),
 ]
@@ -343,45 +346,51 @@ def _compare_core(reporter: Reporter, sun: Path, work: Path) -> None:
 
 
 def _compare_cmp_source(reporter: Reporter, sun: Path, work: Path) -> None:
-    fixture = FIXTURES / "cmp调用"
-    project = make_project(work / "cmp_source_sun", fixture / "main.mbt")
-    shutil.copyfile(fixture / "sun.pkg", project / "src" / "sun.pkg")
-    compiled, artifacts = build_project(sun, project, "windows-x86_64")
-    if compiled.returncode != 0 or not artifacts:
-        reporter.fail("cmp 源码调用 moonc 对照", f"sun 构建失败：{_detail(compiled)}")
-        return
-    ran = run_cmd([artifacts[0]], timeout=60)
-    actual = decode(ran.stdout).replace("\r\n", "\n")
-    moon_project = work / "cmp_source_moon"
-    if moon_project.exists():
-        shutil.rmtree(moon_project)
-    (moon_project / "src").mkdir(parents=True)
-    (moon_project / "moon.mod").write_text(
-        'name = "cmp-source"\nversion = "0.1.0"\n', encoding="utf-8"
-    )
-    (moon_project / "src" / "moon.pkg").write_text(
-        'options("is-main": true)\n\n'
-        'import {\n  "moonbitlang/core/cmp",\n}\n',
-        encoding="utf-8",
-    )
-    (moon_project / "src" / "main.mbt").write_text(
-        (fixture / "main.mbt").read_text(encoding="utf-8"), encoding="utf-8"
-    )
-    completed = run_cmd(
-        [moon_executable(), "run", "src", "--target", "native"],
-        cwd=moon_project,
-        timeout=300,
-        env={"MOON_HOME": str(moon_home())},
-    )
-    if completed.returncode != 0:
-        reporter.fail("cmp 源码调用 moonc 对照", f"moonc 运行失败：{_detail(completed)}")
-        return
-    expected = decode(completed.stdout).replace("\r\n", "\n")
-    reporter.check(
-        actual == expected and ran.returncode == completed.returncode,
-        "cmp 源码调用 moonc 对照",
-        f"moonc 输出={expected!r}；sun 输出={actual!r}",
-    )
+    for fixture_name in ["cmp调用", "cmp回调", "cmp类型"]:
+        label = (
+            "cmp 源码调用 moonc 对照"
+            if fixture_name == "cmp调用"
+            else f"{fixture_name} moonc 对照"
+        )
+        fixture = FIXTURES / fixture_name
+        project = make_project(work / f"{fixture_name}_sun", fixture / "main.mbt")
+        shutil.copyfile(fixture / "sun.pkg", project / "src" / "sun.pkg")
+        compiled, artifacts = build_project(sun, project, "windows-x86_64")
+        if compiled.returncode != 0 or not artifacts:
+            reporter.fail(label, f"sun 构建失败：{_detail(compiled)}")
+            continue
+        ran = run_cmd([artifacts[0]], timeout=60)
+        actual = decode(ran.stdout).replace("\r\n", "\n")
+        moon_project = work / f"{fixture_name}_moon"
+        if moon_project.exists():
+            shutil.rmtree(moon_project)
+        (moon_project / "src").mkdir(parents=True)
+        (moon_project / "moon.mod").write_text(
+            'name = "cmp-source"\nversion = "0.1.0"\n', encoding="utf-8"
+        )
+        (moon_project / "src" / "moon.pkg").write_text(
+            'options("is-main": true)\n\n'
+            'import {\n  "moonbitlang/core/cmp",\n}\n',
+            encoding="utf-8",
+        )
+        (moon_project / "src" / "main.mbt").write_text(
+            (fixture / "main.mbt").read_text(encoding="utf-8"), encoding="utf-8"
+        )
+        completed = run_cmd(
+            [moon_executable(), "run", "src", "--target", "native"],
+            cwd=moon_project,
+            timeout=300,
+            env={"MOON_HOME": str(moon_home())},
+        )
+        if completed.returncode != 0:
+            reporter.fail(label, f"moonc 运行失败：{_detail(completed)}")
+            continue
+        expected = decode(completed.stdout).replace("\r\n", "\n")
+        reporter.check(
+            actual == expected and ran.returncode == completed.returncode,
+            label,
+            f"moonc 输出={expected!r}；sun 输出={actual!r}",
+        )
 
 
 def run(reporter: Reporter, sun: Path, work: Path) -> None:

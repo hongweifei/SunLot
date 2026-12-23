@@ -1,5 +1,46 @@
 // SunLot 语义层 · 职责：名称解析、函数类型查询与值名称判定。
 
+fn builtin_rule_scalar_type(text : String) -> Type? {
+  match text {
+    "整数" | "整数32" | "Int32" | "Int" => Some(signed_int(Bits32))
+    "长整数" | "整数64" | "Int64" => Some(signed_int(Bits64))
+    "整数8" | "Int8" => Some(signed_int(Bits8))
+    "整数16" | "Int16" => Some(signed_int(Bits16))
+    "无符号整数8" | "UInt8" | "字节" | "Byte" => Some(unsigned_int(Bits8))
+    "无符号整数16" | "UInt16" => Some(unsigned_int(Bits16))
+    "无符号整数32" | "UInt" | "UInt32" => Some(unsigned_int(Bits32))
+    "无符号整数64" | "UInt64" => Some(unsigned_int(Bits64))
+    "数值" | "浮点数" | "Double" | "双精度浮点数" => Some(Type::Float(@sem.FloatWidth::Double))
+    "单精度浮点数" | "Float" => Some(Type::Float(@sem.FloatWidth::Single))
+    "真伪" | "Bool" => Some(Bool)
+    "字符" | "Char" => Some(Char)
+    "文本" | "String" => Some(Text)
+    "空" | "单元" | "Unit" => Some(Unit)
+    _ => None
+  }
+}
+
+fn builtin_function_value_type(func : BuiltinFunction) -> Type? {
+  let rule = match lookup_builtin_type_rule(builtin_function_rule_name(func)) {
+    Some(found) => found
+    None => return None
+  }
+  let params : Array[Type] = []
+  if rule.params.length() > 0 {
+    for text in split_text(rule.params, ", ") {
+      match builtin_rule_scalar_type(text.trim().to_string()) {
+        Some(ty) => params.push(ty)
+        None => return None
+      }
+    }
+  }
+  let ret = match builtin_rule_scalar_type(rule.result.trim().to_string()) {
+    Some(found) => found
+    None => return None
+  }
+  Some(Func(FuncType::{ params, ret, errors: [] }))
+}
+
 ///|
 /// 检查名称引用表达式。
 fn Checker::check_var_expr(
@@ -38,12 +79,23 @@ fn Checker::check_var_expr(
           "构造子“" + ctor.display_name + "”在当前包不可见",
         ),
       )
-      NotFound | QualifierNotFound => raise SemanticError(
-        meta_diagnostic(
-          meta, SE_UNDEFINED_NAME,
-          "未定义名称：“" + name + "”",
-        ),
-      )
+      NotFound | QualifierNotFound => match resolve_builtin_function(name) {
+        Some(func) => match builtin_function_value_type(func) {
+          Some(ty) => { ty: ty, effects: [] }
+          None => raise SemanticError(
+            meta_diagnostic(
+              meta, SE_UNSUPPORTED,
+              "内建函数“" + name + "”的函数值类型尚未支持",
+            ),
+          )
+        }
+        None => raise SemanticError(
+          meta_diagnostic(
+            meta, SE_UNDEFINED_NAME,
+            "未定义名称：“" + name + "”",
+          ),
+        )
+      }
     }
   } else {
     match self.lookup_local_symbol(name) {

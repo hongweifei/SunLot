@@ -3,56 +3,15 @@
 /// 并为跨包调用补全链接签名。
 
 ///|
-/// 把接口摘要类型映射为链接 ABI 类型；聚合与泛型类型按受管理指针传递。
-fn link_signature_ty(ty : @sem.Type) -> @ir.Ty {
-  match ty {
-    @sem.Type::Unit => @ir.TUnit
-    @sem.Type::Bool => @ir.TBool
-    @sem.Type::Int(info) =>
-      match (info.width, info.signedness) {
-        (@sem.IntWidth::Bits8, @sem.IntSignedness::Signed) => @ir.TInt(@ir.I8, @ir.Signed)
-        (@sem.IntWidth::Bits8, @sem.IntSignedness::Unsigned) => @ir.TInt(@ir.I8, @ir.Unsigned)
-        (@sem.IntWidth::Bits16, @sem.IntSignedness::Signed) => @ir.TInt(@ir.I16, @ir.Signed)
-        (@sem.IntWidth::Bits16, @sem.IntSignedness::Unsigned) => @ir.TInt(@ir.I16, @ir.Unsigned)
-        (@sem.IntWidth::Bits32, @sem.IntSignedness::Signed) => @ir.ty_i32()
-        (@sem.IntWidth::Bits32, @sem.IntSignedness::Unsigned) => @ir.ty_u32()
-        (@sem.IntWidth::Bits64, @sem.IntSignedness::Signed) => @ir.ty_i64()
-        (@sem.IntWidth::Bits64, @sem.IntSignedness::Unsigned) => @ir.ty_u64()
-      }
-    @sem.Type::Float(@sem.FloatWidth::Single) => @ir.TFloat(@ir.F32)
-    @sem.Type::Float(@sem.FloatWidth::Double) => @ir.TFloat(@ir.F64)
-    @sem.Type::Char => @ir.TChar
-    @sem.Type::Text => @ir.TText
-    @sem.Type::Bytes => @ir.TBytes
-    @sem.Type::Option(elem) =>
-      @ir.TErrorResult(link_signature_ty(elem), [])
-    @sem.Type::Result(ok, _) =>
-      @ir.TErrorResult(link_signature_ty(ok), [])
-    @sem.Type::Array(_) | @sem.Type::FixedArray(_) | @sem.Type::ArrayView(_) |
-    @sem.Type::ArrayViewMut(_) | @sem.Type::BytesView | @sem.Type::StringView |
-    @sem.Type::Map(_, _) | @sem.Type::Tuple(_) | @sem.Type::Func(_) |
-    @sem.Type::Ref(_) |
-    @sem.Type::Struct(_) | @sem.Type::StructInst(_, _) | @sem.Type::Enum(_) |
-    @sem.Type::EnumInst(_, _) | @sem.Type::TraitObject(_) |
-    @sem.Type::TraitObjectInst(_, _) | @sem.Type::NamedError(_) |
-    @sem.Type::NamedErrorInst(_, _) | @sem.Type::ErrorType |
-    @sem.Type::GenericParam(_) | @sem.Type::TypeVar(_) | @sem.Type::Any |
-    @sem.Type::Json | @sem.Type::BigInt | @sem.Type::V128 | @sem.Type::Regex |
-    @sem.Type::Address | @sem.Type::Byte | @sem.Type::Bottom |
-    @sem.Type::Range(_) | @sem.Type::Refined(_, _) => @ir.TRawPtr
-  }
-}
-
-///|
 /// 由接口摘要构造源码包函数的链接签名表。
 pub fn link_signatures_from_summary(
   summary : @sem.InterfaceSummary,
 ) -> Map[String, @lower.LinkedFunctionSignature] {
   let signatures : Map[String, @lower.LinkedFunctionSignature] = Map([])
   for fn_summary in summary.functions {
-    let params : Array[@ir.Ty] = []
+    let params : Array[@sem.Type] = []
     for ty in fn_summary.param_types {
-      params.push(link_signature_ty(ty))
+      params.push(ty)
     }
     let kinds : Array[String] = []
     let labels : Array[String?] = []
@@ -80,11 +39,50 @@ pub fn link_signatures_from_summary(
     }
     signatures[summary.package_path + "::" + fn_summary.name] = {
       params,
-      ret: link_signature_ty(fn_summary.return_type),
+      ret: fn_summary.return_type,
       fallible: fn_summary.error_effects.length() > 0,
       param_labels: labels,
       param_kinds: kinds,
       param_defaults: defaults,
+    }
+  }
+  for impl_summary in summary.impls {
+    let type_base = match impl_summary.for_type {
+      @sem.Type::Struct(id) | @sem.Type::StructInst(id, _) |
+      @sem.Type::Enum(id) | @sem.Type::EnumInst(id, _) =>
+        id.display_name
+      _ => ""
+    }
+    if type_base.length() == 0 {
+      continue
+    }
+    for method in impl_summary.methods {
+      let params : Array[@sem.Type] = []
+      for ty in method.param_types {
+        params.push(ty)
+      }
+      let kinds : Array[String] = []
+      for _ in method.param_types {
+        kinds.push("positional")
+      }
+      let labels : Array[String?] = []
+      for _ in method.param_types {
+        labels.push(None)
+      }
+      let defaults : Array[@lower.LinkedDefaultValue?] = []
+      for _ in method.param_types {
+        defaults.push(None)
+      }
+      let impl_key = summary.package_path + "::#impl:" + type_base + "::" +
+        method.name
+      signatures[impl_key] = {
+        params,
+        ret: method.return_type,
+        fallible: method.error_effects.length() > 0,
+        param_labels: labels,
+        param_kinds: kinds,
+        param_defaults: defaults,
+      }
     }
   }
   signatures
@@ -191,10 +189,47 @@ pub fn prefix_ecosystem_module(
 }
 
 ///|
+/// 把源码包中的类型声明登记到跨包共享类型仓库。
+pub fn collect_imported_types(
+  package_path : String,
+  items : Array[@ast.TopItem],
+  imported_types : Map[String, @ast.TopItem],
+) -> Unit {
+  for item in items {
+    match item.kind {
+      @ast.TopItemKind::Struct(_) | @ast.TopItemKind::Enum(_) |
+      @ast.TopItemKind::ErrorType(_) => match item.kind {
+        @ast.TopItemKind::Struct(decl) =>
+          imported_types[package_path + "::" + decl.name] = item
+        @ast.TopItemKind::Enum(decl) =>
+          imported_types[package_path + "::" + decl.name] = item
+        @ast.TopItemKind::ErrorType(decl) =>
+          imported_types[package_path + "::" + decl.name] = item
+        _ => ()
+      }
+      _ => ()
+    }
+  }
+}
+
+fn impl_summary_matches_base(
+  summary : @sem.InterfaceImplSummary,
+  base : String,
+) -> Bool {
+  match summary.for_type {
+    @sem.Type::Struct(id) | @sem.Type::StructInst(id, _) |
+    @sem.Type::Enum(id) | @sem.Type::EnumInst(id, _) =>
+      id.display_name == base || id.name == base
+    _ => false
+  }
+}
+
+///|
 /// 把源码包中的泛型函数登记到单态化仓库。
 pub fn collect_generic_sources(
   package_path : String,
   items : Array[@ast.TopItem],
+  impls : Array[@sem.InterfaceImplSummary],
   generic_sources : Map[String, @ast.TopItem],
 ) -> Unit {
   for item in items {
@@ -208,8 +243,58 @@ pub fn collect_generic_sources(
           _ => ""
         }
         if base.length() > 0 {
+          let updated_methods : Array[@ast.FunctionDecl] = []
           for method in impl_decl.methods {
-            generic_sources[package_path + "::" + base + "::" + method.name] = item
+            let mut param_typs : Array[@sem.Type] = []
+            let mut ret_ty : @sem.Type? = None
+            for summary in impls {
+              if impl_summary_matches_base(summary, base) {
+                for candidate in summary.methods {
+                  if candidate.name == method.name {
+                    param_typs = candidate.param_types
+                    ret_ty = Some(candidate.return_type)
+                  }
+                }
+              }
+            }
+            let new_params : Array[@ast.Param] = []
+            for i in 0..<method.params.length() {
+              let param = method.params[i]
+              let type_expr = match param.type_expr {
+                Some(existing) => Some(existing)
+                None => if i < param_typs.length() {
+                  match semantic_type_to_ast(param_typs[i], param.meta) {
+                    Some(found) => Some(found)
+                    None => None
+                  }
+                } else {
+                  None
+                }
+              }
+              new_params.push({ ..param, type_expr })
+            }
+            let new_ret = match method.return_type {
+              Some(existing) => Some(existing)
+              None => match ret_ty {
+                Some(found) => match semantic_type_to_ast(found, method.meta) {
+                  Some(te) => Some(te)
+                  None => None
+                }
+                None => None
+              }
+            }
+            updated_methods.push({
+              ..method,
+              params: new_params,
+              return_type: new_ret,
+            })
+          }
+          let updated_item = @ast.TopItem::{
+            kind: @ast.TopItemKind::Impl({ ..impl_decl, methods: updated_methods }),
+            meta: item.meta,
+          }
+          for method in updated_methods {
+            generic_sources[package_path + "::" + base + "::" + method.name] = updated_item
           }
         }
       }
@@ -228,6 +313,7 @@ pub fn lower_ecosystem_source(
   linked_signatures : Map[String, @lower.LinkedFunctionSignature],
   linked_values : Map[String, @lower.LinkedValueSignature],
   generic_sources : Map[String, @ast.TopItem],
+  imported_types : Map[String, @ast.TopItem],
 ) -> Result[@ir.Module, Array[@pub.Diagnostic]] {
   let lowered = match lower_semantic_with_runtime_links_values_generic(
     item.semantic,
@@ -236,6 +322,7 @@ pub fn lower_ecosystem_source(
     linked_signatures,
     linked_values,
     generic_sources,
+    imported_types,
   ) {
     Ok(value) => value
     Err(diagnostics) => return Err(diagnostics)
@@ -306,7 +393,7 @@ pub fn link_values_from_summary(
   let values : Map[String, @lower.LinkedValueSignature] = Map([])
   for item in summary.values {
     values[summary.package_path + "::" + item.name] = {
-      ty: link_signature_ty(item.ty),
+      ty: item.ty,
       mutable: item.mutable,
     }
   }

@@ -136,15 +136,15 @@ pub(all) enum LinkedDefaultValue {
 ///|
 /// 外部源码包值的链接签名。
 pub(all) struct LinkedValueSignature {
-  ty : Ty
+  ty : @sem.Type
   mutable : Bool
 }
 
 ///|
 /// 外部源码包函数的链接签名：参数与返回类型、是否带错误效应。
 pub(all) struct LinkedFunctionSignature {
-  params : Array[Ty]
-  ret : Ty
+  params : Array[@sem.Type]
+  ret : @sem.Type
   fallible : Bool
   param_labels : Array[String?]
   param_kinds : Array[String]
@@ -183,6 +183,8 @@ struct LowerCtx {
   checked_enum_constructs : Map[String, @sem.EnumConstructResolution]
   checked_struct_constructs : Map[String, @sem.StructConstructResolution]
   generic_sources : Map[String, @ast.TopItem]
+  imported_types : Map[String, @ast.TopItem]
+  mut type_context_package : String
   mut specialization_types : Map[String, Ty]
   specialized_functions : Map[String, String]
   checked_calls : Map[String, @sem.CallResolution]
@@ -251,7 +253,7 @@ fn lower_ty_equal(a : Ty, b : Ty) -> Bool {
 
 fn LowerCtx::resolve_type(self : LowerCtx, te : @ast.TypeExpr) -> Ty {
   match te.kind {
-    @ast.TypeKind::Named(name, _, args) => {
+    @ast.TypeKind::Named(name, surface_alias, args) => {
       if name == "空" || name == "单元" || name == "Unit" {
         return @ir.TUnit
       }
@@ -380,21 +382,52 @@ fn LowerCtx::resolve_type(self : LowerCtx, te : @ast.TypeExpr) -> Ty {
       if self.generic_params.get(name) is Some(_) {
         return @ir.TRawPtr
       }
-      if args.length() > 0 {
-        let resolved_args : Array[Ty] = []
-        for arg in args {
-          resolved_args.push(self.resolve_type(arg))
+      let resolved_args_pre : Array[Ty] = []
+      for arg in args {
+        resolved_args_pre.push(self.resolve_type(arg))
+      }
+      let mut imported_base = ""
+      match surface_alias {
+        Some(alias) => match self.package_aliases.get(alias) {
+          Some(target) => {
+            let candidate = target + "::" + name
+            if self.imported_types.get(candidate) is Some(_) {
+              imported_base = candidate
+            }
+          }
+          None => ()
         }
+        None => if self.type_context_package.length() > 0 {
+          let candidate = self.type_context_package + "::" + name
+          if self.imported_types.get(candidate) is Some(_) {
+            imported_base = candidate
+          }
+        }
+      }
+      if imported_base.length() > 0 {
+        let item = self.imported_types.get(imported_base)
+        match item {
+          Some(found) => match found.kind {
+            @ast.TopItemKind::Struct(_) =>
+              return @ir.TStruct(self.ensure_imported_layout(imported_base, resolved_args_pre))
+            @ast.TopItemKind::Enum(_) | @ast.TopItemKind::ErrorType(_) =>
+              return @ir.TEnum(self.ensure_imported_layout(imported_base, resolved_args_pre))
+            _ => ()
+          }
+          None => ()
+        }
+      }
+      if args.length() > 0 {
         match self.struct_ids.get(name) {
           Some(_) => {
-            let spec_id = self.specialize_struct_type(name, resolved_args)
+            let spec_id = self.specialize_struct_type(name, resolved_args_pre)
             return @ir.TStruct(spec_id)
           }
           None => ()
         }
         match self.enum_ids.get(name) {
           Some(_) => {
-            let spec_id = self.specialize_enum_type(name, resolved_args)
+            let spec_id = self.specialize_enum_type(name, resolved_args_pre)
             return @ir.TEnum(spec_id)
           }
           None => ()
@@ -590,33 +623,81 @@ fn LowerCtx::semantic_ty_to_ir(self : LowerCtx, ty : @sem.Type) -> Ty {
       }
       @ir.TFunc(ps, self.semantic_ty_to_ir(func_ty.ret), errs)
     }
-    @sem.Type::Struct(id) => @ir.TStruct(self.semantic_named_id(id))
-    @sem.Type::StructInst(id, args) => {
-      if args.length() > 0 {
-        let ir_args : Array[Ty] = []
-        for arg in args {
-          ir_args.push(self.semantic_ty_to_ir(arg))
+    @sem.Type::Struct(id) => {
+      match self.imported_base_for_semantic(id) {
+        Some(base) => {
+          let layout_id = self.ensure_imported_layout(base, [])
+          @ir.TStruct(layout_id)
         }
-        let base = self.local_specialized_base(id)
-        if base.length() > 0 && self.type_args_concrete(ir_args) {
-          return @ir.TStruct(self.specialize_struct_type(base, ir_args))
-        }
+        None => @ir.TStruct(self.semantic_named_id(id))
       }
-      @ir.TStruct(self.semantic_named_id(id))
     }
-    @sem.Type::Enum(id) => @ir.TEnum(self.semantic_named_id(id))
-    @sem.Type::EnumInst(id, args) => {
-      if args.length() > 0 {
-        let ir_args : Array[Ty] = []
-        for arg in args {
-          ir_args.push(self.semantic_ty_to_ir(arg))
+    @sem.Type::StructInst(id, args) => {
+      let ir_args : Array[Ty] = []
+      for arg in args {
+        ir_args.push(self.semantic_ty_to_ir(arg))
+      }
+      match self.imported_base_for_semantic(id) {
+        Some(base) => {
+          if self.type_args_concrete(ir_args) {
+            @ir.TStruct(self.ensure_imported_layout(base, ir_args))
+          } else {
+            self.diagnostics.push(lower_diag(
+              "<类型布局>", 1, 1,
+              "导入泛型结构体“" + base + "”的实例化实参尚未具体化。",
+            ))
+            @ir.TStruct(0)
+          }
         }
-        let base = self.local_specialized_base(id)
-        if base.length() > 0 && self.type_args_concrete(ir_args) {
-          return @ir.TEnum(self.specialize_enum_type(base, ir_args))
+        None => if ir_args.length() > 0 {
+          let base = self.local_specialized_base(id)
+          if base.length() > 0 && self.type_args_concrete(ir_args) {
+            @ir.TStruct(self.specialize_struct_type(base, ir_args))
+          } else {
+            @ir.TStruct(self.semantic_named_id(id))
+          }
+        } else {
+          @ir.TStruct(self.semantic_named_id(id))
         }
       }
-      @ir.TEnum(self.semantic_named_id(id))
+    }
+    @sem.Type::Enum(id) => {
+      match self.imported_base_for_semantic(id) {
+        Some(base) => {
+          let layout_id = self.ensure_imported_layout(base, [])
+          @ir.TEnum(layout_id)
+        }
+        None => @ir.TEnum(self.semantic_named_id(id))
+      }
+    }
+    @sem.Type::EnumInst(id, args) => {
+      let ir_args : Array[Ty] = []
+      for arg in args {
+        ir_args.push(self.semantic_ty_to_ir(arg))
+      }
+      match self.imported_base_for_semantic(id) {
+        Some(base) => {
+          if self.type_args_concrete(ir_args) {
+            @ir.TEnum(self.ensure_imported_layout(base, ir_args))
+          } else {
+            self.diagnostics.push(lower_diag(
+              "<类型布局>", 1, 1,
+              "导入泛型枚举“" + base + "”的实例化实参尚未具体化。",
+            ))
+            @ir.TEnum(0)
+          }
+        }
+        None => if ir_args.length() > 0 {
+          let base = self.local_specialized_base(id)
+          if base.length() > 0 && self.type_args_concrete(ir_args) {
+            @ir.TEnum(self.specialize_enum_type(base, ir_args))
+          } else {
+            @ir.TEnum(self.semantic_named_id(id))
+          }
+        } else {
+          @ir.TEnum(self.semantic_named_id(id))
+        }
+      }
     }
     @sem.Type::Refined(_, base) => self.semantic_ty_to_ir(base)
     _ => @ir.TRawPtr

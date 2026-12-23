@@ -663,6 +663,25 @@ fn LowerCtx::lower_expr(
           return (r, item.ty)
         }
       }
+      if name.contains("::") {
+        match @builtin.resolve_builtin_function(name) {
+          Some(_) => {
+            let target_ty = match expected {
+              Some(@ir.TFunc(_, _, _) as found) => Some(found)
+              _ => match self.checked_type_of(meta) {
+                Some(@ir.TFunc(_, _, _) as found) => Some(found)
+                _ => None
+              }
+            }
+            match target_ty {
+              Some(func_ty) =>
+                return self.lower_function_value(b, name, func_ty, meta)
+              None => ()
+            }
+          }
+          None => ()
+        }
+      }
       match self.globals.get(name) {
         Some(ty) => {
           let gi = self.module.find_global(name)
@@ -729,9 +748,18 @@ fn LowerCtx::lower_expr(
       self.lower_expr(b, env, c.expr, Some(to))
     }
     @ast.ExprKind::FunctionRef(inner) => {
-      let name = match inner.kind {
-        @ast.ExprKind::Var(n) => n
-        _ => ""
+      let name = function_ref_name(inner)
+      let target_ty = match expected {
+        Some(@ir.TFunc(_, _, _) as found) => Some(found)
+        _ => match self.checked_type_of(meta) {
+          Some(@ir.TFunc(_, _, _) as found) => Some(found)
+          _ => None
+        }
+      }
+      match target_ty {
+        Some(func_ty) =>
+          return self.lower_function_value(b, name, func_ty, meta)
+        None => ()
       }
       let idx = self.module.find_function(name)
       if idx < 0 {

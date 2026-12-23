@@ -86,6 +86,42 @@ fn semantic_type_to_ast(
       }
       Some(synthetic_type_expr(@ast.TypeKind::Tuple(parsed), meta))
     }
+    @sem.Type::GenericParam(name) =>
+      Some(synthetic_type_expr(
+        @ast.TypeKind::Named(name, None, []), meta,
+      ))
+    @sem.Type::Struct(id) =>
+      Some(synthetic_type_expr(
+        @ast.TypeKind::Named(id.display_name, None, []), meta,
+      ))
+    @sem.Type::StructInst(id, args) => {
+      let parsed : Array[@ast.TypeExpr] = []
+      for arg in args {
+        match semantic_type_to_ast(arg, meta) {
+          Some(te) => parsed.push(te)
+          None => return None
+        }
+      }
+      Some(synthetic_type_expr(
+        @ast.TypeKind::Named(id.display_name, None, parsed), meta,
+      ))
+    }
+    @sem.Type::Enum(id) =>
+      Some(synthetic_type_expr(
+        @ast.TypeKind::Named(id.display_name, None, []), meta,
+      ))
+    @sem.Type::EnumInst(id, args) => {
+      let parsed : Array[@ast.TypeExpr] = []
+      for arg in args {
+        match semantic_type_to_ast(arg, meta) {
+          Some(te) => parsed.push(te)
+          None => return None
+        }
+      }
+      Some(synthetic_type_expr(
+        @ast.TypeKind::Named(id.display_name, None, parsed), meta,
+      ))
+    }
     @sem.Type::Func(func) => {
       let params : Array[@ast.TypeExpr] = []
       for param in func.params {
@@ -112,6 +148,21 @@ fn checked_function_signature(
 ) -> @sem.FuncType? {
   for item in semantic.checked_declarations.functions {
     if item.name == name {
+      return Some(item.signature)
+    }
+  }
+  None
+}
+
+fn checked_impl_method_signature(
+  semantic : @sem.SemanticOutput,
+  type_name : String,
+  method_name : String,
+) -> @sem.FuncType? {
+  let suffix = type_name + "::" + method_name
+  for item in semantic.checked_declarations.functions {
+    if item.name == method_name &&
+      @pub.text_ends_with(item.symbol_name, suffix) {
       return Some(item.signature)
     }
   }
@@ -205,8 +256,18 @@ fn function_return_expr(
 fn patch_function_decl(
   semantic : @sem.SemanticOutput,
   decl : @ast.FunctionDecl,
+  impl_type : String?,
 ) -> @ast.FunctionDecl {
-  let signature = match checked_function_signature(semantic, decl.name) {
+  let signature = match impl_type {
+    Some(type_name) => match checked_impl_method_signature(
+      semantic, type_name, decl.name,
+    ) {
+      Some(value) => Some(value)
+      None => checked_function_signature(semantic, decl.name)
+    }
+    None => checked_function_signature(semantic, decl.name)
+  }
+  let signature = match signature {
     Some(value) => value
     None => return decl
   }
@@ -254,16 +315,24 @@ pub fn patch_semantic_signatures(
   for item in package_node.items {
     match item.kind {
       @ast.TopItemKind::Function(decl) => {
-        let patched = patch_function_decl(semantic, decl)
+        let patched = patch_function_decl(semantic, decl, None)
         items.push({
           kind: @ast.TopItemKind::Function(patched),
           meta: item.meta,
         })
       }
       @ast.TopItemKind::Impl(impl_decl) => {
+        let type_name = match impl_decl.for_type.kind {
+          @ast.TypeKind::Named(name, _, _) => name
+          _ => ""
+        }
         let methods : Array[@ast.FunctionDecl] = []
         for method_decl in impl_decl.methods {
-          methods.push(patch_function_decl(semantic, method_decl))
+          methods.push(patch_function_decl(
+            semantic,
+            method_decl,
+            if type_name.length() > 0 { Some(type_name) } else { None },
+          ))
         }
         items.push({
           kind: @ast.TopItemKind::Impl({ ..impl_decl, methods }),

@@ -345,6 +345,7 @@ pub fn lower_semantic_with_runtime_links_values(
     linked_signatures,
     linked_values,
     Map([]),
+    Map([]),
   )
 }
 
@@ -357,6 +358,7 @@ pub fn lower_semantic_with_runtime_links_values_generic(
   linked_signatures : Map[String, @lower.LinkedFunctionSignature],
   linked_values : Map[String, @lower.LinkedValueSignature],
   generic_sources : Map[String, @ast.TopItem],
+  imported_types : Map[String, @ast.TopItem],
 ) -> Result[@ir.Module, Array[@pub.Diagnostic]] {
   let package_node = semantic_output.typed_syntax_tree.package_node
   let items : Array[@ast.TopItem] = []
@@ -380,5 +382,6 @@ pub fn lower_semantic_with_runtime_links_values_generic(
     linked_signatures,
     linked_values,
     generic_sources,
+    imported_types,
   )
 }

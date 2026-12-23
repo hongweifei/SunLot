@@ -155,6 +155,7 @@ fn LowerCtx::lower_closure_expr(
   let name = self.fresh("闭包")
   let cb = new_func_builder(name, "sunlot_" + name, @ir.CInternal)
   let ps : Array[Ty] = []
+  let _env_slot = cb.add_param("环境", @ir.TRawPtr)
   let cenv : Array[LowerVar] = []
   for p in cl.params {
     let ty = match p.type_expr {
@@ -180,10 +181,14 @@ fn LowerCtx::lower_closure_expr(
     }
   }
   let idx = self.module.add_function(cb.finish())
+  let all_params : Array[Ty] = [@ir.TRawPtr]
+  for param_ty in ps {
+    all_params.push(param_ty)
+  }
   self.funcs[name] = {
     name,
     index: idx,
-    params: ps,
+    params: all_params,
     ret,
     fallible: false,
     errors: [],
@@ -225,6 +230,43 @@ fn LowerCtx::lower_error_flag(
   let out = b.new_value(@ir.TBool)
   b.emit(instr_slot_read(out, slot))
   out
+}
+
+fn LowerCtx::resolve_pattern_variant(
+  self : LowerCtx,
+  value_ty : Ty,
+  raw_name : String,
+) -> (Int, String)? {
+  match value_ty {
+    @ir.TEnum(id) => {
+      let enum_name = self.enum_name_of(id)
+      let names = match self.enum_variants.get(enum_name) {
+        Some(found) => found
+        None => []
+      }
+      let mut short = raw_name
+      let chars = raw_name.to_array()
+      let mut cut = -1
+      let mut i = chars.length() - 2
+      while i >= 0 {
+        if chars[i] == ':' && chars[i + 1] == ':' {
+          cut = i
+          break
+        }
+        i = i - 1
+      }
+      if cut >= 0 {
+        short = String::from_array(chars[(cut + 2):chars.length()])
+      }
+      for i in 0..<names.length() {
+        if names[i] == raw_name || names[i] == short {
+          return Some((i, names[i]))
+        }
+      }
+    }
+    _ => ()
+  }
+  None
 }
 
 fn LowerCtx::lower_pattern_test(
@@ -323,8 +365,17 @@ fn LowerCtx::lower_pattern_test(
           }
         _ => ()
       }
-      let owner = self.enum_case_owner(name)
-      let tag = self.enum_case_tag(name)
+      let mut owner = self.enum_case_owner(name)
+      let mut tag = self.enum_case_tag(name)
+      let mut variant_name = name
+      match self.resolve_pattern_variant(value_ty, name) {
+        Some((resolved_tag, resolved_name)) => {
+          tag = resolved_tag
+          variant_name = resolved_name
+          owner = 0
+        }
+        None => ()
+      }
       if owner < 0 || tag < 0 {
         self.report(pat.meta, "无法解析模式构造子“" + name + "”。")
         return (self.bool_const(b, true), binds)
@@ -335,8 +386,8 @@ fn LowerCtx::lower_pattern_test(
       let mut cond = b.new_value(@ir.TBool)
       b.emit(instr_int_cmp(@ir.PEqual, cond, actual_ty, expected_ty))
       let payload_types = match value_ty {
-        @ir.TEnum(enum_id) => self.enum_payload_types_for(enum_id, name)
-        _ => match self.enum_payload_types.get(name) {
+        @ir.TEnum(enum_id) => self.enum_payload_types_for(enum_id, variant_name)
+        _ => match self.enum_payload_types.get(variant_name) {
           Some(types) => types
           None => []
         }
@@ -403,8 +454,17 @@ fn LowerCtx::lower_pattern_test(
       (cond, binds)
     }
     @ast.PatternKind::ConstructorFields(name, _, fields) => {
-      let owner = self.enum_case_owner(name)
-      let tag = self.enum_case_tag(name)
+      let mut owner = self.enum_case_owner(name)
+      let mut tag = self.enum_case_tag(name)
+      let mut variant_name = name
+      match self.resolve_pattern_variant(value_ty, name) {
+        Some((resolved_tag, resolved_name)) => {
+          tag = resolved_tag
+          variant_name = resolved_name
+          owner = 0
+        }
+        None => ()
+      }
       if owner < 0 || tag < 0 {
         return (self.bool_const(b, true), binds)
       }
@@ -414,8 +474,8 @@ fn LowerCtx::lower_pattern_test(
       let mut cond = b.new_value(@ir.TBool)
       b.emit(instr_int_cmp(@ir.PEqual, cond, actual, expected))
       let payload_types = match value_ty {
-        @ir.TEnum(enum_id) => self.enum_payload_types_for(enum_id, name)
-        _ => match self.enum_payload_types.get(name) {
+        @ir.TEnum(enum_id) => self.enum_payload_types_for(enum_id, variant_name)
+        _ => match self.enum_payload_types.get(variant_name) {
           Some(types) => types
           None => []
         }

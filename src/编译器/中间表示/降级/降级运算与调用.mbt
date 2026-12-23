@@ -111,6 +111,12 @@ fn LowerCtx::lower_binary(
   let (r, rt) = self.lower_expr(b, env, bin.right, Some(operand_ty))
   let lv = lower_coerce(self, b, l, lt, operand_ty, meta)
   let rv = lower_coerce(self, b, r, rt, operand_ty, meta)
+  match self.lower_binary_user_compare(
+    b, bin.op, lv, rv, operand_ty, meta,
+  ) {
+    Some(found) => return found
+    None => ()
+  }
   if ty_equal(operand_ty, @ir.TText) {
     match bin.op {
       @ast.BinaryOp::Add => {
@@ -253,6 +259,249 @@ fn LowerCtx::lower_binary(
     _ => {
       self.report(meta, "二元运算需要整数、浮点或文本类型。")
       (lower_default_value(self, b, @ir.TRawPtr, meta), @ir.TRawPtr)
+    }
+  }
+}
+
+fn function_ref_name(inner : @ast.Expr) -> String {
+  match inner.kind {
+    @ast.ExprKind::Var(name) => name
+    @ast.ExprKind::Member(member) => {
+      let head = function_ref_name(member.object)
+      if head.length() > 0 {
+        head + "::" + member.member_name
+      } else {
+        member.member_name
+      }
+    }
+    _ => ""
+  }
+}
+
+///|
+/// 将函数名转换为值函数对象，供函数类型参数传递与间接调用。
+fn LowerCtx::lower_function_value(
+  self : LowerCtx,
+  b : FuncBuilder,
+  name : String,
+  func_ty : Ty,
+  meta : @ast.NodeMeta,
+) -> (Int, Ty) {
+  let (ps, ret, errors) = match func_ty {
+    @ir.TFunc(params, ret_ty, errs) => (params, ret_ty, errs)
+    _ => {
+      self.report(meta, "函数值需要函数类型。")
+      return (lower_default_value(self, b, @ir.TRawPtr, meta), @ir.TRawPtr)
+    }
+  }
+  if errors.length() > 0 {
+    self.report(meta, "带错误效应的函数值暂不支持间接调用。")
+    return (lower_default_value(self, b, func_ty, meta), func_ty)
+  }
+  let wrapper_name = self.fresh("函数值包装:")
+  let wb = new_func_builder(wrapper_name, "sunlot_" + wrapper_name, @ir.CInternal)
+  wb.set_return_type(ret)
+  ignore(wb.add_param("环境", @ir.TRawPtr))
+  let wrapper_env : Array[LowerVar] = []
+  let wrapper_param_vals : Array[Int] = []
+  let wrapper_param_tys : Array[Ty] = []
+  for i in 0..<ps.length() {
+    let pname = "参数" + i.to_string()
+    let slot = wb.add_param(pname, ps[i])
+    wrapper_env.push({ name: pname, slot, ty: ps[i], mutable: false })
+    let v = wb.new_value(ps[i])
+    wb.emit(instr_slot_read(v, slot))
+    wrapper_param_vals.push(v)
+    wrapper_param_tys.push(ps[i])
+  }
+  let mut produced = false
+  match @builtin.resolve_builtin_function(name) {
+    Some(func) => {
+      let args : Array[@ast.Expr] = []
+      for i in 0..<ps.length() {
+        args.push({ kind: @ast.ExprKind::Var("参数" + i.to_string()), meta })
+      }
+      let (value, value_ty) = self.lower_semantic_builtin(
+        wb, wrapper_env, func, args, meta, Some(ret),
+      )
+      if !wb.current_terminated() {
+        if ty_equal(ret, @ir.TUnit) {
+          wb.emit(instr_return_unit())
+        } else {
+          let coerced = lower_coerce(self, wb, value, value_ty, ret, meta)
+          wb.emit(instr_return(coerced))
+        }
+      }
+      produced = true
+    }
+    None => ()
+  }
+  if !produced {
+    match self.find_sig(name) {
+      Some(target) => {
+        let result = self.call_named(
+          wb, target.name, wrapper_param_vals, wrapper_param_tys, meta, Some(ret),
+        )
+        if !wb.current_terminated() {
+          if ty_equal(ret, @ir.TUnit) {
+            wb.emit(instr_return_unit())
+          } else {
+            wb.emit(instr_return(result.0))
+          }
+        }
+        produced = true
+      }
+      None => ()
+    }
+  }
+  if !produced {
+    self.report(meta, "找不到函数值目标“" + name + "”。")
+    return (lower_default_value(self, b, func_ty, meta), func_ty)
+  }
+  let wrapper_idx = self.module.add_function(wb.finish())
+  let all_params : Array[Ty] = [@ir.TRawPtr]
+  for pty in ps {
+    all_params.push(pty)
+  }
+  self.funcs[wrapper_name] = {
+    name: wrapper_name,
+    index: wrapper_idx,
+    params: all_params,
+    ret,
+    fallible: false,
+    errors: [],
+    is_external: false,
+    external_index: -1,
+    is_syscall: false,
+    param_specs: [],
+  }
+  let env_zero = lower_default_value(self, b, @ir.TRawPtr, meta)
+  let result = b.new_value(func_ty)
+  b.emit(instr_closure_new(result, wrapper_idx, env_zero))
+  (result, func_ty)
+}
+
+fn LowerCtx::lower_function_value_call(
+  self : LowerCtx,
+  b : FuncBuilder,
+  env : Array[LowerVar],
+  call : @ast.CallExpr,
+  meta : @ast.NodeMeta,
+  callee_ty : Ty,
+) -> (Int, Ty) {
+  let (ps, ret, errors) = match callee_ty {
+    @ir.TFunc(params, ret_ty, errs) => (params, ret_ty, errs)
+    _ => return (lower_default_value(self, b, @ir.TRawPtr, meta), @ir.TRawPtr)
+  }
+  if errors.length() > 0 {
+    self.report(meta, "带错误效应的函数值暂不支持间接调用。")
+    return (lower_default_value(self, b, ret, meta), ret)
+  }
+  let callee_name = match call.callee.kind {
+    @ast.ExprKind::Var(name) => name
+    _ => ""
+  }
+  let mut slot = -1
+  for item in env {
+    if item.name == callee_name {
+      slot = item.slot
+    }
+  }
+  if slot < 0 {
+    self.report(meta, "函数值“" + callee_name + "”不在当前作用域。")
+    return (lower_default_value(self, b, ret, meta), ret)
+  }
+  let callee_val = b.new_value(callee_ty)
+  b.emit(instr_slot_read(callee_val, slot))
+  let values : Array[Int] = []
+  for i in 0..<call.args.length() {
+    let expected_ty = if i < ps.length() { Some(ps[i]) } else { None }
+    let (v, vt) = self.lower_expr(b, env, call.args[i], expected_ty)
+    let coerced = if i < ps.length() {
+      lower_coerce(self, b, v, vt, ps[i], meta)
+    } else {
+      v
+    }
+    values.push(coerced)
+  }
+  let result = if ty_equal(ret, @ir.TUnit) {
+    -1
+  } else {
+    b.new_value(ret)
+  }
+  b.emit(instr_call_indirect(callee_val, values, result))
+  if ty_equal(ret, @ir.TUnit) {
+    (-1, @ir.TUnit)
+  } else {
+    (result, ret)
+  }
+}
+
+fn LowerCtx::lower_binary_user_compare(
+  self : LowerCtx,
+  b : FuncBuilder,
+  op : @ast.BinaryOp,
+  left : Int,
+  right : Int,
+  operand_ty : Ty,
+  meta : @ast.NodeMeta,
+) -> (Int, Ty)? {
+  let method_name = match op {
+    @ast.BinaryOp::Eq | @ast.BinaryOp::Ne => "equal"
+    @ast.BinaryOp::Lt | @ast.BinaryOp::Le | @ast.BinaryOp::Gt |
+    @ast.BinaryOp::Ge => "compare"
+    _ => return None
+  }
+  let type_key = match operand_ty {
+    @ir.TStruct(id) => self.struct_name_of(id)
+    @ir.TEnum(id) => self.enum_name_of(id)
+    _ => return None
+  }
+  let sig = match self.impl_methods.get(type_key + "::" + method_name) {
+    Some(symbol) => match self.find_sig(symbol) {
+      Some(found) => found
+      None => return None
+    }
+    None => match self.generic_type_origin(operand_ty) {
+      Some((base, type_args)) => {
+        let key = base + "::" + method_name
+        if self.generic_sources.get(key) is Some(_) {
+          match self.specialize_generic_method(
+            key, method_name, type_args, operand_ty, meta,
+          ) {
+            Some(found) => found
+            None => return None
+          }
+        } else {
+          return None
+        }
+      }
+      None => return None
+    }
+  }
+  let result = self.call_named(
+    b, sig.name, [left, right], [operand_ty, operand_ty], meta, None,
+  )
+  match method_name {
+    "equal" => match op {
+      @ast.BinaryOp::Ne => {
+        let inv = b.new_value(@ir.TBool)
+        b.emit(instr_unary(@ir.BoolNot, inv, result.0))
+        Some((inv, @ir.TBool))
+      }
+      _ => Some(result)
+    }
+    _ => {
+      let predicate = match op {
+        @ast.BinaryOp::Lt => @ir.PLess
+        @ast.BinaryOp::Le => @ir.PLessEqual
+        @ast.BinaryOp::Gt => @ir.PGreater
+        _ => @ir.PGreaterEqual
+      }
+      let zero = self.int_const(b, ty_i32(), 0L)
+      let out = b.new_value(@ir.TBool)
+      b.emit(instr_int_cmp(predicate, out, result.0, zero))
+      Some((out, @ir.TBool))
     }
   }
 }
@@ -554,6 +803,20 @@ fn LowerCtx::specialize_generic_function(
   Some(sig)
 }
 
+fn base_of_method_key(key : String) -> String {
+  let chars = key.to_array()
+  let mut cut = chars.length()
+  let mut i = chars.length() - 2
+  while i >= 0 {
+    if chars[i] == ':' && chars[i + 1] == ':' {
+      cut = i
+      break
+    }
+    i = i - 1
+  }
+  String::from_array(chars[0:cut])
+}
+
 ///|
 /// 为泛型实现方法按具体类型实参生成单态函数。
 fn LowerCtx::specialize_generic_method(
@@ -609,6 +872,7 @@ fn LowerCtx::specialize_generic_method(
   }
   self.specialization_types = next_spec
   self.generic_params = Map([])
+  self.type_context_package = canonical_package_of(base_of_method_key(key))
   let bound = lower_bind_impl_self(method, impl_decl.for_type)
   let params : Array[Ty] = []
   for index in 0..<bound.params.length() {
@@ -683,20 +947,25 @@ fn LowerCtx::lower_linked_call(
   call : @ast.CallExpr,
   meta : @ast.NodeMeta,
 ) -> (Int, Ty) {
+  let ret_ir = self.semantic_ty_to_ir(decl.ret)
   let base_ret = match self.checked_type_of(meta) {
     Some(found) => found
-    None => decl.ret
+    None => ret_ir
   }
   let stub_ret = if decl.fallible {
     @ir.TErrorResult(base_ret, [])
   } else {
     base_ret
   }
+  let params : Array[Ty] = []
+  for param_ty in decl.params {
+    params.push(self.semantic_ty_to_ir(param_ty))
+  }
   let fallback_ty = stub_ret
   let values_by_param : Array[Int] = []
   let tys_by_param : Array[Ty] = []
   let provided : Array[Bool] = []
-  for _ in decl.params {
+  for _ in params {
     values_by_param.push(-1)
     tys_by_param.push(@ir.TRawPtr)
     provided.push(false)
@@ -713,7 +982,7 @@ fn LowerCtx::lower_linked_call(
       None => {
         let mut found = -1
         let mut index = positional
-        while index < decl.params.length() {
+        while index < params.length() {
           if !provided[index] {
             found = index
             positional = index + 1
@@ -740,7 +1009,7 @@ fn LowerCtx::lower_linked_call(
     } else {
       "positional"
     }
-    let param_ty = decl.params[param_index]
+    let param_ty = params[param_index]
     let expected_ty = if kind == "optional" {
       linked_optional_inner(param_ty)
     } else {
@@ -758,7 +1027,7 @@ fn LowerCtx::lower_linked_call(
     }
     provided[param_index] = true
   }
-  for index in 0..<decl.params.length() {
+  for index in 0..<params.length() {
     if provided[index] {
       continue
     }
@@ -767,7 +1036,7 @@ fn LowerCtx::lower_linked_call(
     } else {
       "positional"
     }
-    let param_ty = decl.params[index]
+    let param_ty = params[index]
     if kind == "optional" {
       let none = self.lower_option_none(b, param_ty, meta)
       values_by_param[index] = none
@@ -814,7 +1083,7 @@ fn LowerCtx::lower_linked_call(
       let name = 链接桩名称(key)
       let stub_builder = new_func_builder(name, "sunlot_" + name, @ir.CInternal)
       stub_builder.set_return_type(stub_ret)
-      for index, ty in decl.params {
+      for index, ty in params {
         ignore(stub_builder.add_param("参数" + index.to_string(), ty))
       }
       let default_value = lower_default_value(self, stub_builder, stub_ret, meta)
@@ -827,7 +1096,7 @@ fn LowerCtx::lower_linked_call(
       let found : LowerSig = {
         name,
         index,
-        params: decl.params,
+        params: params,
         ret: stub_ret,
         fallible: decl.fallible,
         errors: [],
@@ -841,7 +1110,7 @@ fn LowerCtx::lower_linked_call(
     }
   }
   let values : Array[Int] = []
-  for index in 0..<decl.params.length() {
+  for index in 0..<params.length() {
     values.push(
       lower_coerce(
         self, b, values_by_param[index], tys_by_param[index],
@@ -950,6 +1219,41 @@ fn LowerCtx::lower_package_call(
     return (-1, @ir.TUnit)
   }
   let key = target + "::" + actual_member
+  match self.imported_types.get(key) {
+    Some(item) => match item.kind {
+      @ast.TopItemKind::Struct(decl) => {
+        let (v, ty) = self.lower_imported_struct_call(
+          b, env, key, decl, call, meta, expected,
+        )
+        return (v, ty)
+      }
+      @ast.TopItemKind::Enum(decl) => {
+        let mut variant_index = -1
+        for i in 0..<decl.variants.length() {
+          if decl.variants[i].name == actual_member {
+            variant_index = i
+          }
+        }
+        if variant_index >= 0 {
+          let (v, ty) = self.lower_imported_enum_ctor_call(
+            b, env, key, decl, variant_index, call, meta, expected,
+          )
+          return (v, ty)
+        }
+      }
+      _ => ()
+    }
+    None => ()
+  }
+  match self.find_imported_enum_variant(target, actual_member) {
+    Some((base, decl, variant_index)) => {
+      let (v, ty) = self.lower_imported_enum_ctor_call(
+        b, env, base, decl, variant_index, call, meta, expected,
+      )
+      return (v, ty)
+    }
+    None => ()
+  }
   if self.generic_sources.get(key) is Some(_) {
     let type_args : Array[Ty] = match self.checked_calls.get(checked_meta_key(meta)) {
       Some(resolution) => {

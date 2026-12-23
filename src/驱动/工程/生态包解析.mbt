@@ -890,7 +890,7 @@ fn mbti_to_summary(
           @mbti_ast.TypeDefinition::ExtendEnum(..) => "opaque"
           @mbti_ast.TypeDefinition::Abstract => "opaque"
           @mbti_ast.TypeDefinition::Newtype(_) => "opaque"
-          @mbti_ast.TypeDefinition::TupleStruct(_) => "opaque"
+          @mbti_ast.TypeDefinition::TupleStruct(_) => "struct"
           @mbti_ast.TypeDefinition::Alias(_) => "alias"
         }
         ctx.register_local_type(ty.name.name, kind, ty.type_params.length())
@@ -1031,6 +1031,21 @@ fn mbti_to_summary(
             let converted = ctx.resolve_fields(fields, generics)
             for item in converted {
               field_summaries.push(item)
+            }
+          }
+          @mbti_ast.TypeDefinition::TupleStruct(types) => {
+            kind = "记录"
+            let mut index = 0
+            for ty in types.to_array() {
+              let field_ty = ctx.resolve_type(ty, generics, None)
+              field_summaries.push(@sem.InterfaceFieldSummary::{
+                name: index.to_string(),
+                ty: field_ty,
+                mutable: false,
+                visibility: @ast.Visibility::Public,
+                type_text: @sem.type_text(field_ty),
+              })
+              index = index + 1
             }
           }
           @mbti_ast.TypeDefinition::Variant(constrs) => {

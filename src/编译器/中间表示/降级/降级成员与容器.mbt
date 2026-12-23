@@ -234,6 +234,173 @@ fn LowerCtx::lower_bool_int(
   out
 }
 
+fn LowerCtx::canonical_spec_name(self : LowerCtx, base : String, args : Array[Ty]) -> String {
+  if args.length() > 0 {
+    self.spec_type_name(base, args)
+  } else {
+    base
+  }
+}
+
+fn LowerCtx::semantic_struct_args_at(
+  self : LowerCtx,
+  meta : @ast.NodeMeta,
+) -> Array[Ty] {
+  let result : Array[Ty] = []
+  match self.checked_semantic_types.get(checked_meta_key(meta)) {
+    Some(@sem.Type::StructInst(_, args)) => for arg in args {
+      result.push(self.semantic_ty_to_ir(arg))
+    }
+    Some(@sem.Type::EnumInst(_, args)) => for arg in args {
+      result.push(self.semantic_ty_to_ir(arg))
+    }
+    _ => ()
+  }
+  result
+}
+
+fn LowerCtx::semantic_enum_args_at(
+  self : LowerCtx,
+  meta : @ast.NodeMeta,
+) -> Array[Ty] {
+  let result : Array[Ty] = []
+  match self.checked_enum_constructs.get(checked_meta_key(meta)) {
+    Some(resolution) => {
+      for arg in resolution.type_arguments {
+        result.push(self.semantic_ty_to_ir(arg))
+      }
+    }
+    None => ()
+  }
+  if result.length() == 0 {
+    return self.semantic_struct_args_at(meta)
+  }
+  result
+}
+
+///|
+/// 构造导入结构体实例。
+fn LowerCtx::lower_imported_struct_call(
+  self : LowerCtx,
+  b : FuncBuilder,
+  env : Array[LowerVar],
+  base : String,
+  decl : @ast.StructDecl,
+  call : @ast.CallExpr,
+  meta : @ast.NodeMeta,
+  expected : Ty?,
+) -> (Int, Ty) {
+  let args = self.semantic_struct_args_at(meta)
+  if args.length() == 0 && decl.type_params.length() > 0 {
+    self.report(
+      meta,
+      "无法确定导入泛型结构体“" + base + "”的具体类型实参。",
+    )
+    let ty = match expected { Some(t) => t; None => @ir.TRawPtr }
+    return (lower_default_value(self, b, ty, meta), ty)
+  }
+  let layout_id = self.ensure_imported_layout(base, args)
+  let spec_name = self.canonical_spec_name(base, args)
+  let field_types = match self.struct_field_types.get(spec_name) {
+    Some(found) => found
+    None => []
+  }
+  if call.args.length() != field_types.length() {
+    self.report(
+      meta,
+      "导入结构体“" + base + "”需要 " + field_types.length().to_string() +
+      " 个字段实参，实际为 " + call.args.length().to_string() + " 个。",
+    )
+  }
+  let vals : Array[Int] = []
+  for i in 0..<call.args.length() {
+    let fty = if i < field_types.length() { field_types[i] } else { @ir.TRawPtr }
+    let (v, vt) = self.lower_expr(b, env, call.args[i], Some(fty))
+    vals.push(lower_coerce(self, b, v, vt, fty, meta))
+  }
+  let rty = @ir.TStruct(layout_id)
+  let r = b.new_value(rty)
+  b.emit(instr_struct_new(r, layout_id, vals))
+  (r, rty)
+}
+
+fn LowerCtx::find_imported_enum_variant(
+  self : LowerCtx,
+  package_path : String,
+  variant_name : String,
+) -> (String, @ast.EnumDecl, Int)? {
+  for key in self.imported_types.keys() {
+    if !@pub.text_starts_with(key, package_path + "::") {
+      continue
+    }
+    match self.imported_types.get(key) {
+      Some(item) => match item.kind {
+        @ast.TopItemKind::Enum(decl) => {
+          for i in 0..<decl.variants.length() {
+            if decl.variants[i].name == variant_name {
+              return Some((key, decl, i))
+            }
+          }
+        }
+        _ => ()
+      }
+      None => ()
+    }
+  }
+  None
+}
+
+///|
+/// 构造导入枚举构造子实例。
+fn LowerCtx::lower_imported_enum_ctor_call(
+  self : LowerCtx,
+  b : FuncBuilder,
+  env : Array[LowerVar],
+  base : String,
+  decl : @ast.EnumDecl,
+  variant_index : Int,
+  call : @ast.CallExpr,
+  meta : @ast.NodeMeta,
+  expected : Ty?,
+) -> (Int, Ty) {
+  let args = self.semantic_enum_args_at(meta)
+  if args.length() == 0 && decl.type_params.length() > 0 {
+    self.report(
+      meta,
+      "无法确定导入泛型枚举“" + base + "”的具体类型实参。",
+    )
+    let ty = match expected { Some(t) => t; None => @ir.TRawPtr }
+    return (lower_default_value(self, b, ty, meta), ty)
+  }
+  let layout_id = self.ensure_imported_layout(base, args)
+  let spec_name = self.canonical_spec_name(base, args)
+  let variant = decl.variants[variant_index]
+  let payload_types = match self.specialized_enum_payload_types.get(
+    spec_name + "::" + variant.name,
+  ) {
+    Some(found) => found
+    None => []
+  }
+  if call.args.length() != payload_types.length() {
+    self.report(
+      meta,
+      "导入枚举构造子“" + variant.name + "”需要 " +
+      payload_types.length().to_string() + " 个载荷实参，实际为 " +
+      call.args.length().to_string() + " 个。",
+    )
+  }
+  let vals : Array[Int] = []
+  for i in 0..<call.args.length() {
+    let pty = if i < payload_types.length() { payload_types[i] } else { @ir.TRawPtr }
+    let (v, vt) = self.lower_expr(b, env, call.args[i], Some(pty))
+    vals.push(lower_coerce(self, b, v, vt, pty, meta))
+  }
+  let rty = @ir.TEnum(layout_id)
+  let r = b.new_value(rty)
+  b.emit(instr_enum_new(r, layout_id, variant_index, vals))
+  (r, rty)
+}
+
 ///|
 /// 尝试按位置构造元组结构体；字段名须为连续数字字符串。
 fn LowerCtx::try_lower_tuple_struct_ctor(
@@ -303,6 +470,101 @@ fn LowerCtx::try_lower_tuple_struct_ctor(
   Some((result, rty))
 }
 
+fn LowerCtx::linked_method_call(
+  self : LowerCtx,
+  b : FuncBuilder,
+  env : Array[LowerVar],
+  receiver : Int,
+  method_name : String,
+  call : @ast.CallExpr,
+  meta : @ast.NodeMeta,
+  expected : Ty?,
+) -> (Int, Ty)? {
+  match receiver {
+    _ => {
+      let rv_ty = b.value_ty(receiver)
+      match self.generic_type_origin(rv_ty) {
+        Some((base, _)) => {
+          let type_name = base_type_name(base)
+          let key = base_package_of(base) + "::#impl:" + type_name + "::" +
+            method_name
+          match self.linked_signatures.get(key) {
+            Some(decl) => {
+              let temp_name = self.fresh("方法接收者")
+              let temp_slot = b.add_slot(temp_name, rv_ty, true, false)
+              b.emit(instr_slot_write(temp_slot, receiver))
+              let synthetic_args : Array[@ast.Expr] = [{
+                kind: @ast.ExprKind::Var(temp_name),
+                meta,
+              }]
+              for arg in call.args {
+                synthetic_args.push(arg)
+              }
+              let synthetic_labels : Array[String?] = [None]
+              for label in call.arg_labels {
+                synthetic_labels.push(label)
+              }
+              let synthetic_call : @ast.CallExpr = {
+                callee: { kind: @ast.ExprKind::Var(temp_name), meta },
+                args: synthetic_args,
+                arg_labels: synthetic_labels,
+                style: @ast.CallStyle::Direct,
+                type_args: [],
+                meta,
+              }
+              let temp_env = env.copy()
+              temp_env.push({
+                name: temp_name,
+                slot: temp_slot,
+                ty: rv_ty,
+                mutable: true,
+              })
+              let result = self.lower_linked_call(
+                b, temp_env, key, decl, synthetic_call, meta,
+              )
+              return Some(result)
+            }
+            None => return None
+          }
+        }
+        None => return None
+      }
+    }
+  }
+}
+
+fn base_type_name(base : String) -> String {
+  let chars = base.to_array()
+  let mut cut = chars.length()
+  let mut i = chars.length() - 2
+  while i >= 0 {
+    if chars[i] == ':' && chars[i + 1] == ':' {
+      cut = i
+      break
+    }
+    i = i - 1
+  }
+  String::from_array(chars[(cut + 2):chars.length()])
+}
+
+fn base_package_of(base : String) -> String {
+  let chars = base.to_array()
+  let mut cut = -1
+  let mut i = chars.length() - 2
+  while i >= 0 {
+    if chars[i] == ':' && chars[i + 1] == ':' {
+      cut = i
+      break
+    }
+    i = i - 1
+  }
+  if cut < 0 {
+    ""
+  } else {
+    String::from_array(chars[0:cut])
+  }
+}
+
 fn LowerCtx::lower_call(
   self : LowerCtx,
   b : FuncBuilder,
@@ -311,6 +573,20 @@ fn LowerCtx::lower_call(
   meta : @ast.NodeMeta,
   expected : Ty?,
 ) -> (Int, Ty) {
+  match call.callee.kind {
+    @ast.ExprKind::Var(callee_name) => {
+      for item in env {
+        if item.name == callee_name {
+          match item.ty {
+            @ir.TFunc(_, _, _) =>
+              return self.lower_function_value_call(b, env, call, meta, item.ty)
+            _ => ()
+          }
+        }
+      }
+    }
+    _ => ()
+  }
   let mut name = ""
   let mut receiver : Int? = None
   match call.callee.kind {
@@ -392,6 +668,8 @@ fn LowerCtx::lower_call(
           let mut resolved_key = ""
           if self.generic_sources.get(generic_key) is Some(_) {
             resolved_key = generic_key
+          } else if self.generic_sources.get(base + "::" + name) is Some(_) {
+            resolved_key = base + "::" + name
           } else {
             let suffix = "::" + base + "::" + name
             for candidate in self.generic_sources.keys() {
@@ -419,9 +697,23 @@ fn LowerCtx::lower_call(
     }
     None => ()
   }
-  match @builtin.resolve_builtin_function(name) {
-    Some(func) => return self.lower_semantic_builtin(b, env, func, call.args, meta, expected)
-    None => ()
+  match receiver {
+    Some(rv) => {
+      match self.linked_method_call(b, env, rv, name, call, meta, expected) {
+        Some(result) => return result
+        None => ()
+      }
+      match @builtin.resolve_builtin_function(name) {
+        Some(func) =>
+          return self.lower_semantic_builtin(b, env, func, call.args, meta, expected)
+        None => ()
+      }
+    }
+    None => match @builtin.resolve_builtin_function(name) {
+      Some(func) =>
+        return self.lower_semantic_builtin(b, env, func, call.args, meta, expected)
+      None => ()
+    }
   }
   if name == "报错" || name == "Failure" {
     if call.args.length() < 1 {
@@ -820,14 +1112,15 @@ fn LowerCtx::lower_linked_value(
   decl : LinkedValueSignature,
   meta : @ast.NodeMeta,
 ) -> (Int, Ty) {
+  let value_ty = self.semantic_ty_to_ir(decl.ty)
   let sig = match self.linked_value_stubs.get(key) {
     Some(found) => found
     None => {
       let name = "__外部取值:" + key
       let stub_builder = new_func_builder(name, "sunlot_" + name, @ir.CInternal)
-      stub_builder.set_return_type(decl.ty)
-      let default_value = lower_default_value(self, stub_builder, decl.ty, meta)
-      if ty_equal(decl.ty, @ir.TUnit) {
+      stub_builder.set_return_type(value_ty)
+      let default_value = lower_default_value(self, stub_builder, value_ty, meta)
+      if ty_equal(value_ty, @ir.TUnit) {
         stub_builder.emit(instr_return_unit())
       } else {
         stub_builder.emit(instr_return(default_value))
@@ -837,7 +1130,7 @@ fn LowerCtx::lower_linked_value(
         name,
         index,
         params: [],
-        ret: decl.ty,
+        ret: value_ty,
         fallible: false,
         errors: [],
         is_external: false,
@@ -873,6 +1166,28 @@ fn LowerCtx::lower_member(
           let key = target + "::" + actual
           match self.linked_values.get(key) {
             Some(decl) => return self.lower_linked_value(b, key, decl, meta)
+            None => ()
+          }
+          match self.find_imported_enum_variant(target, actual) {
+            Some((base, decl, variant_index)) => {
+              let variant = decl.variants[variant_index]
+              match variant.payload {
+                @ast.EnumPayload::Unit => ()
+                _ => {
+                  self.report(
+                    meta,
+                    "导入枚举构造子“" + actual + "”带载荷，需要以调用形式构造。",
+                  )
+                  return (lower_default_value(self, b, @ir.TRawPtr, meta), @ir.TRawPtr)
+                }
+              }
+              let args = self.semantic_enum_args_at(meta)
+              let layout_id = self.ensure_imported_layout(base, args)
+              let rty = @ir.TEnum(layout_id)
+              let r = b.new_value(rty)
+              b.emit(instr_enum_new(r, layout_id, variant_index, []))
+              return (r, rty)
+            }
             None => ()
           }
         }
@@ -1203,6 +1518,15 @@ fn LowerCtx::lower_struct_literal(
       None => ()
     }
   } else {
+    match expected {
+      Some(@ir.TStruct(id)) => {
+        type_id = id
+        type_name = self.struct_name_of(id)
+      }
+      _ => ()
+    }
+  }
+  if type_id < 0 {
     match expected {
       Some(@ir.TStruct(id)) => {
         type_id = id

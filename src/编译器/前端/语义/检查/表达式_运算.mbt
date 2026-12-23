@@ -322,6 +322,46 @@ fn Checker::binary_result_type(
         )
       }
       (Char, Char) => Bool
+      (Struct(id), Struct(other_id)) => if id == other_id {
+        Bool
+      } else {
+        raise SemanticError(
+          meta_diagnostic(
+            meta, SE_OPERATOR_TYPE,
+            "结构体比较运算符两侧类型不一致",
+          ),
+        )
+      }
+      (StructInst(id, a_args), StructInst(other_id, other_args)) => if id == other_id && a_args == other_args {
+        Bool
+      } else {
+        raise SemanticError(
+          meta_diagnostic(
+            meta, SE_OPERATOR_TYPE,
+            "结构体比较运算符两侧类型不一致",
+          ),
+        )
+      }
+      (Enum(id), Enum(other_id)) => if id == other_id {
+        Bool
+      } else {
+        raise SemanticError(
+          meta_diagnostic(
+            meta, SE_OPERATOR_TYPE,
+            "枚举比较运算符两侧类型不一致",
+          ),
+        )
+      }
+      (EnumInst(id, a_args), EnumInst(other_id, other_args)) => if id == other_id && a_args == other_args {
+        Bool
+      } else {
+        raise SemanticError(
+          meta_diagnostic(
+            meta, SE_OPERATOR_TYPE,
+            "枚举比较运算符两侧类型不一致",
+          ),
+        )
+      }
       (GenericParam(a), GenericParam(b)) => if a == b && self.generic_param_has_trait(
         a, "Compare",
       ) {

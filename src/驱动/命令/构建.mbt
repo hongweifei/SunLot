@@ -300,6 +300,7 @@ fn compile_project(
   let link_signatures : Map[String, @lower.LinkedFunctionSignature] = Map([])
   let link_values : Map[String, @lower.LinkedValueSignature] = Map([])
   let generic_sources : Map[String, @ast.TopItem] = Map([])
+  let imported_types : Map[String, @ast.TopItem] = Map([])
   let source_initializers : Array[String] = []
   let source_queue : Array[String] = []
   let queued : Map[String, Bool] = Map([])
@@ -343,7 +344,13 @@ fn compile_project(
       }
     }
     @pipe.collect_generic_sources(
-      source.import_path, source_item.package_node.items, generic_sources,
+      source.import_path,
+      source_item.package_node.items,
+      source_item.semantic.interface_summary.impls,
+      generic_sources,
+    )
+    @pipe.collect_imported_types(
+      source.import_path, source_item.package_node.items, imported_types,
     )
     let source_ir = match @pipe.lower_ecosystem_source(
       source_item,
@@ -353,6 +360,7 @@ fn compile_project(
       link_signatures,
       link_values,
       generic_sources,
+      imported_types,
     ) {
       Ok(value) => value
       Err(diagnostics) => return Err(diagnostics)
@@ -371,7 +379,10 @@ fn compile_project(
   }
   for item in analyzed {
     @pipe.collect_generic_sources(
-      item.spec.package_name, item.package_node.items, generic_sources,
+      item.spec.package_name,
+      item.package_node.items,
+      item.semantic.interface_summary.impls,
+      generic_sources,
     )
   }
   for item in analyzed {
@@ -385,6 +396,7 @@ fn compile_project(
       link_signatures,
       link_values,
       generic_sources,
+      imported_types,
     ) {
       Ok(value) => value
       Err(diagnostics) => return Err(diagnostics)
@@ -404,6 +416,7 @@ fn compile_project(
     link_signatures,
     link_values,
     generic_sources,
+    imported_types,
   ) {
     Ok(value) => value
     Err(diagnostics) => return Err(diagnostics)

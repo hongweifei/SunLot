@@ -41,6 +41,7 @@ CASES = [
     ("源码链接", "源码链接", "43\n"),
     ("源码签名", "源码签名", "3\n3\n1\n8\n3\n"),
     ("源码错误", "源码错误", "3\n7\n"),
+    ("跨包错误", "跨包错误", "4\n7\n"),
     ("源码结果", "源码结果", "5\n"),
     ("元组结构体", "元组结构体", "1\n2\n42\n"),
     ("cmp调用", "cmp调用", "2\n2\n1\n1\n"),
@@ -205,6 +206,57 @@ def _compare_source_result(reporter: Reporter, sun: Path, work: Path) -> None:
     reporter.check(
         actual == expected and ran.returncode == completed.returncode,
         "源码结果 moonc 对照",
+        f"moonc 输出={expected!r}；sun 输出={actual!r}",
+    )
+
+
+def _compare_cross_package_error(reporter: Reporter, sun: Path, work: Path) -> None:
+    fixture = FIXTURES / "跨包错误"
+    project = make_project(work / "cross_package_error_sun", fixture / "main.mbt")
+    shutil.copyfile(fixture / "sun.pkg", project / "src" / "sun.pkg")
+    shutil.copytree(
+        fixture / "third_party", project / "third_party",
+    )
+    compiled, artifacts = build_project(sun, project, "windows-x86_64")
+    if compiled.returncode != 0 or not artifacts:
+        reporter.fail("跨包错误 moonc 对照", f"sun 构建失败：{_detail(compiled)}")
+        return
+    ran = run_cmd([artifacts[0]], timeout=60)
+    actual = decode(ran.stdout).replace("\r\n", "\n")
+    moon_project = work / "cross_package_error_moon"
+    if moon_project.exists():
+        shutil.rmtree(moon_project)
+    (moon_project / "err").mkdir(parents=True)
+    (moon_project / "main").mkdir(parents=True)
+    (moon_project / "moon.mod").write_text(
+        'name = "moonbitlang/itest"\nversion = "0.1.0"\n', encoding="utf-8"
+    )
+    (moon_project / "err" / "moon.pkg").write_text("", encoding="utf-8")
+    shutil.copyfile(
+        fixture / "third_party" / "moonbitlang" / "itest" / "err" / "err.mbt",
+        moon_project / "err" / "err.mbt",
+    )
+    (moon_project / "main" / "moon.pkg").write_text(
+        'options("is-main": true)\n\n'
+        'import {\n  "moonbitlang/itest/err",\n}\n',
+        encoding="utf-8",
+    )
+    shutil.copyfile(
+        fixture / "main.mbt", moon_project / "main" / "main.mbt",
+    )
+    completed = run_cmd(
+        [moon_executable(), "run", "main", "--target", "native"],
+        cwd=moon_project,
+        timeout=300,
+        env={"MOON_HOME": str(moon_home())},
+    )
+    if completed.returncode != 0:
+        reporter.fail("跨包错误 moonc 对照", f"moonc 运行失败：{_detail(completed)}")
+        return
+    expected = decode(completed.stdout).replace("\r\n", "\n")
+    reporter.check(
+        actual == expected and ran.returncode == completed.returncode,
+        "跨包错误 moonc 对照",
         f"moonc 输出={expected!r}；sun 输出={actual!r}",
     )
 
@@ -407,6 +459,7 @@ def run(reporter: Reporter, sun: Path, work: Path) -> None:
     _compare_cmp_source(reporter, sun, work)
     _compare_source_call(reporter, sun, work)
     _compare_source_result(reporter, sun, work)
+    _compare_cross_package_error(reporter, sun, work)
     _moonc_compare(
         reporter,
         sun,

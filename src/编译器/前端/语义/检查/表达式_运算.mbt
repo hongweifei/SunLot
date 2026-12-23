@@ -88,7 +88,7 @@ fn Checker::require_equality_type(
 ) -> Unit raise SemanticError {
   let resolved = self.subst.apply(ty)
   match resolved {
-    Bool | Char | Text | Byte | Bytes | Unit | ErrorType | Int(_) | Float(_) |
+    Bool | Char | Text | StringView | Byte | Bytes | BytesView | Unit | ErrorType | Int(_) | Float(_) |
     Struct(_) | StructInst(_, _) | Enum(_) | EnumInst(_, _) | NamedError(_) | NamedErrorInst(_, _) |
     BigInt | TypeVar(_) => ()
     Refined(_, base) => self.require_equality_type(base, meta)
@@ -115,6 +115,18 @@ fn Checker::require_equality_type(
       ),
     )
   }
+}
+
+///|
+/// 判断类型是否具有指定内置特质的实现。
+fn Checker::has_named_trait_impl(self : Checker, ty : Type, trait_name : String) -> Bool {
+  let trait_id = NamedTypeId::{
+    pkg: "moonbitlang/core/builtin",
+    name: trait_name,
+    display_name: trait_name,
+  }
+  let key = trait_id.key() + "::" + type_identity_key(ty)
+  self.trait_impls.get(key) is Some(_)
 }
 
 ///|
@@ -176,13 +188,17 @@ fn Checker::binary_result_type(
           "整数与数值不能直接相加，请显式转换",
         ),
       )
-      _ => raise SemanticError(
-        meta_diagnostic(
-          meta, SE_OPERATOR_TYPE,
-          "运算符“" + op_text + "”不适用于类型“" + type_text(left) + "”与“" +
-          type_text(right) + "”",
-        ),
-      )
+      _ => if type_equal(left, right) && self.has_named_trait_impl(left, "Add") {
+        left
+      } else {
+        raise SemanticError(
+          meta_diagnostic(
+            meta, SE_OPERATOR_TYPE,
+            "运算符“" + op_text + "”不适用于类型“" + type_text(left) + "”与“" +
+            type_text(right) + "”",
+          ),
+        )
+      }
     }
     @ast.BinaryOp::Sub | @ast.BinaryOp::Mul | @ast.BinaryOp::Div |
     @ast.BinaryOp::Mod => match (left, right) {
@@ -495,22 +511,34 @@ fn Checker::check_is_expr(
             "判断目标类型“" + symbol.display_name + "”在当前包不可见",
           ),
         )
-        NotAType(symbol) => raise SemanticError(
-          meta_diagnostic(
-            is_expr.pattern.meta, SE_UNDEFINED_NAME,
-            "判断句右侧“" + symbol.display_name + "”不属于已定义类型",
-          ),
-        )
+        NotAType(_) => {
+          let symbol = make_symbol(
+            self.current_pkg,
+            name,
+            name,
+            LocalVariable(false),
+            @ast.Visibility::Public,
+            is_expr.pattern.meta,
+            Some(ty),
+          )
+          let _ = self.scopes.define(symbol)
+        }
         NotFound => match resolve_builtin_scalar_type(name) {
           Some(_) => ()
           None => match resolve_builtin_generic(name) {
             Some(_) => ()
-            None => raise SemanticError(
-              meta_diagnostic(
-                is_expr.pattern.meta, SE_UNDEFINED_NAME,
-                "判断句右侧“" + name + "”不属于已定义类型",
-              ),
-            )
+            None => {
+              let symbol = make_symbol(
+                self.current_pkg,
+                name,
+                name,
+                LocalVariable(false),
+                @ast.Visibility::Public,
+                is_expr.pattern.meta,
+                Some(ty),
+              )
+              let _ = self.scopes.define(symbol)
+            }
           }
         }
       }
@@ -520,7 +548,8 @@ fn Checker::check_is_expr(
     )
     @ast.PatternKind::Wildcard => ()
     _ => {
-      let _ = self.check_pattern(is_expr.pattern, ty)
+      let bindings = self.check_pattern(is_expr.pattern, ty)
+      self.define_pattern_bindings(bindings)
     }
   }
   { ty: Bool, effects: info.effects }

@@ -656,12 +656,9 @@ fn LowerCtx::lower_expr(
       (acc, @ir.TText)
     }
     @ast.ExprKind::Var(name) => {
-      for item in env {
-        if item.name == name {
-          let r = b.new_value(item.ty)
-          b.emit(instr_slot_read(r, item.slot))
-          return (r, item.ty)
-        }
+      match find_lower_var(env, name) {
+        Some((_, item)) => return self.read_lower_var(b, item, meta)
+        None => ()
       }
       if name.contains("::") {
         match @builtin.resolve_builtin_function(name) {
@@ -732,7 +729,7 @@ fn LowerCtx::lower_expr(
     @ast.ExprKind::IfExpr(ifexpr) => self.lower_if_expr(b, env, ifexpr, meta, expected)
     @ast.ExprKind::BlockExpr(block) => self.lower_block_value(b, env, block, expected, [], 0)
     @ast.ExprKind::MatchExpr(match_expr) => self.lower_match_expr(b, env, match_expr, meta, expected)
-    @ast.ExprKind::Closure(cl) => self.lower_closure_expr(b, env, cl, meta, expected)
+    @ast.ExprKind::Closure(cl) => self.lower_closure_with_captures(b, env, cl, meta)
     @ast.ExprKind::Conversion(conv) => {
       let (v, from) = self.lower_expr(b, env, conv.expr, None)
       let fake : @ast.TypeExpr = {
@@ -847,7 +844,19 @@ fn LowerCtx::lower_expr(
     }
     @ast.ExprKind::IsExpr(is_expr) => {
       let (v, ty) = self.lower_expr(b, env, is_expr.expr, None)
-      let (cond, _) = self.lower_pattern_test(b, v, ty, is_expr.pattern, meta)
+      let (cond, binds) = self.lower_pattern_test(
+        b, v, ty, is_expr.pattern, meta,
+      )
+      for bind in binds {
+        let slot = b.add_slot(bind.name, bind.ty, true, false)
+        b.emit(instr_slot_write(slot, bind.value))
+        env.push({
+          name: bind.name,
+          slot,
+          ty: bind.ty,
+          mutable: false,
+        })
+      }
       (cond, @ir.TBool)
     }
     @ast.ExprKind::Range(_) => {

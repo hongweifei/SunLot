@@ -224,6 +224,13 @@ fn new_lower_ctx(
     current_errors: [],
     error_captures: [],
     fold_contexts: [],
+    boxed_vars: Map([]),
+    local_call_targets: [],
+    trait_names: Map([]),
+    trait_function_decls: Map([]),
+    trait_specialized: Map([]),
+    string_builder_layout: -1,
+    current_hidden_env: -1,
     current_function_name: "",
     temp_id: 0,
   }
@@ -1082,8 +1089,14 @@ fn LowerCtx::collect_functions(
   }
   let normal : Array[@ast.FunctionDecl] = []
   for decl in decls {
-    if self.find_sig(decl.name) is Some(_) {
+    if self.find_sig(decl.name) is Some(_) ||
+      self.trait_function_decls.get(decl.name) is Some(_) {
       self.report(decl.meta, "函数“" + decl.name + "”重复定义。")
+      continue
+    }
+    let is_trait_object_function = self.function_has_trait_object_param(decl)
+    if is_trait_object_function {
+      self.trait_function_decls[decl.name] = decl
       continue
     }
     self.generic_params = Map([])

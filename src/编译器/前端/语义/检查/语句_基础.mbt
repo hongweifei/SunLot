@@ -293,12 +293,8 @@ fn Checker::check_stmt_inner(
       }
       { ty: result_ty, effects: info.effects }
     }
-    @ast.StmtKind::LocalFunction(decl) => raise SemanticError(
-      meta_diagnostic(
-        decl.meta, SE_UNSUPPORTED,
-        "当前版本尚未支持局部函数“" + decl.name + "”",
-      ),
-    )
+    @ast.StmtKind::LocalFunction(decl) =>
+      self.check_local_function(decl, stmt.meta)
   }
 }
 
@@ -711,4 +707,76 @@ fn Checker::check_assign_stmt(
       { ty: Unit, effects: effects }
     }
   }
+}
+///|
+/// 检查局部函数声明：先登记名称以支持递归，再按闭包体检查捕获与签名。
+fn Checker::check_local_function(
+  self : Checker,
+  decl : @ast.FunctionDecl,
+  meta : @ast.NodeMeta,
+) -> ExprInfo raise SemanticError {
+  if decl.type_params.length() > 0 {
+    raise SemanticError(
+      meta_diagnostic(
+        decl.meta, SE_UNSUPPORTED,
+        "当前版本尚未支持带类型参数的局部函数“" + decl.name + "”",
+      ),
+    )
+  }
+  let param_types : Array[Type] = []
+  for param in decl.params {
+    let ty = match param.type_expr {
+      Some(type_expr) => self.resolve_type_expr(type_expr, true)
+      None => self.fresh_var()
+    }
+    param_types.push(ty)
+  }
+  let ret_ty = match decl.return_type {
+    Some(type_expr) => self.resolve_type_expr(type_expr, true)
+    None => self.fresh_var()
+  }
+  let errors = self.resolve_effect_spec(decl.effect, decl.meta)
+  let provisional = FuncType::{
+    params: param_types,
+    ret: ret_ty,
+    errors: errors,
+  }
+  let symbol = make_symbol(
+    self.current_pkg,
+    decl.name,
+    decl.name,
+    LocalVariable(false),
+    @ast.Visibility::Public,
+    decl.meta,
+    Some(Func(provisional)),
+  )
+  if !self.scopes.define(symbol) {
+    raise SemanticError(
+      meta_diagnostic(
+        decl.meta, SE_DUPLICATE_DEFINITION,
+        "局部函数“" + decl.name + "”重复定义",
+      ),
+    )
+  }
+  let closure : @ast.ClosureExpr = {
+    params: decl.params,
+    return_type: decl.return_type,
+    body: match decl.body {
+      Some(body) => body
+      None => raise SemanticError(
+        meta_diagnostic(
+          decl.meta, SE_DECLARATION,
+          "局部函数“" + decl.name + "”缺少函数体",
+        ),
+      )
+    },
+    is_async: decl.is_async,
+    effect: decl.effect,
+    meta: decl.meta,
+  }
+  let _ = self.check_closure(
+    closure, Some(Func(provisional)), decl.meta,
+  )
+  let _ = meta
+  { ty: Unit, effects: [] }
 }

@@ -121,10 +121,13 @@ fn LowerCtx::lower_stmts_inner(
 ) -> Unit {
   let deferred : Array[Int] = []
   let mut depth = cleanup_depth
-  for stmt in stmts {
+  let mut stmt_index = 0
+  while stmt_index < stmts.length() {
     if b.current_terminated() {
       break
     }
+    let stmt = stmts[stmt_index]
+    stmt_index = stmt_index + 1
     let meta = stmt.meta
     match stmt.kind {
       @ast.StmtKind::Comment(_) => ()
@@ -486,7 +489,17 @@ fn LowerCtx::lower_stmts_inner(
         depth = depth + 1
       }
       @ast.StmtKind::LocalFunction(decl) => {
-        self.lower_function_decl(b, env, decl)
+        let group : Array[@ast.FunctionDecl] = [decl]
+        while stmt_index < stmts.length() {
+          match stmts[stmt_index].kind {
+            @ast.StmtKind::LocalFunction(next) => {
+              group.push(next)
+              stmt_index = stmt_index + 1
+            }
+            _ => break
+          }
+        }
+        self.lower_local_function_group(b, env, group, meta)
       }
     }
   }
@@ -508,14 +521,8 @@ fn LowerCtx::lower_assign(
   let binop = lower_assign_op_to_bin(assign.op)
   match assign.target.kind {
     @ast.ExprKind::Var(name) => {
-      let mut var_info : LowerVar? = None
-      for item in env {
-        if item.name == name {
-          var_info = Some(item)
-        }
-      }
-      match var_info {
-        Some(info) => {
+      match find_lower_var(env, name) {
+        Some((_, info)) => {
           let (value, vty) = match binop {
             Some(op) => {
               let bin : @ast.BinaryExpr = { op, left: assign.target, right: assign.value, meta }
@@ -524,7 +531,7 @@ fn LowerCtx::lower_assign(
             None => self.lower_expr(b, env, assign.value, Some(info.ty))
           }
           let coerced = lower_coerce(self, b, value, vty, info.ty, meta)
-          b.emit(instr_slot_write(info.slot, coerced))
+          self.write_lower_var(b, info, coerced, meta)
         }
         None => match self.globals.get(name) {
           Some(gty) => {

@@ -210,6 +210,13 @@ struct LowerCtx {
   mut current_errors : Array[Int]
   error_captures : Array[ErrorCapture]
   fold_contexts : Array[FoldContext]
+  boxed_vars : Map[Int, Bool]
+  local_call_targets : Array[Map[String, String]]
+  trait_names : Map[String, Bool]
+  trait_function_decls : Map[String, @ast.FunctionDecl]
+  trait_specialized : Map[String, String]
+  mut string_builder_layout : Int
+  mut current_hidden_env : Int
   mut current_function_name : String
   mut temp_id : Int
 }
@@ -457,6 +464,12 @@ fn LowerCtx::resolve_type(self : LowerCtx, te : @ast.TypeExpr) -> Ty {
         Some(id) => return @ir.TEnum(id)
         None => ()
       }
+      if name == "StringBuilder" {
+        return @ir.TStruct(self.ensure_string_builder_layout())
+      }
+      if self.trait_names.get(name) is Some(_) {
+        return @ir.TRawPtr
+      }
       self.report(te.meta, "无法解析类型“" + name + "”。")
       @ir.TRawPtr
     }
@@ -566,6 +579,33 @@ fn LowerCtx::type_args_concrete(self : LowerCtx, args : Array[Ty]) -> Bool {
   concrete
 }
 
+fn is_builtin_string_builder(id : @sem.NamedTypeId) -> Bool {
+  id.pkg == "moonbitlang/core/builtin" &&
+    (id.name == "StringBuilder" || id.display_name == "StringBuilder")
+}
+
+fn LowerCtx::ensure_string_builder_layout(self : LowerCtx) -> Int {
+  if self.string_builder_layout >= 0 {
+    return self.string_builder_layout
+  }
+  let mut next_id = 0
+  for desc in self.module.types {
+    if desc.id >= next_id {
+      next_id = desc.id + 1
+    }
+  }
+  let id = next_id
+  let desc = struct_type_desc(
+    id,
+    "StringBuilder",
+    [{ name: "文本", ty: @ir.TText, mutable: true }],
+    "",
+  )
+  ignore(self.module.add_type(desc))
+  self.string_builder_layout = id
+  id
+}
+
 fn LowerCtx::semantic_ty_to_ir(self : LowerCtx, ty : @sem.Type) -> Ty {
   match ty {
     @sem.Type::Unit => @ir.TUnit
@@ -670,6 +710,9 @@ fn LowerCtx::semantic_ty_to_ir(self : LowerCtx, ty : @sem.Type) -> Ty {
       }
     }
     @sem.Type::Enum(id) => {
+      if is_builtin_string_builder(id) {
+        return @ir.TStruct(self.ensure_string_builder_layout())
+      }
       match self.imported_base_for_semantic(id) {
         Some(base) => {
           let layout_id = self.ensure_imported_layout(base, [])
@@ -679,6 +722,9 @@ fn LowerCtx::semantic_ty_to_ir(self : LowerCtx, ty : @sem.Type) -> Ty {
       }
     }
     @sem.Type::EnumInst(id, args) => {
+      if is_builtin_string_builder(id) {
+        return @ir.TStruct(self.ensure_string_builder_layout())
+      }
       let ir_args : Array[Ty] = []
       for arg in args {
         ir_args.push(self.semantic_ty_to_ir(arg))
@@ -1048,10 +1094,8 @@ fn LowerCtx::to_text(
       self.runtime_call(b, "运行库_长整数转文本", [i64], @ir.TText, meta)
     }
     @ir.TBool => self.runtime_call(b, "运行库_布尔转文本", [value], @ir.TText, meta)
-    @ir.TChar => {
-      let i32 = lower_coerce(self, b, value, @ir.TChar, ty_i32(), meta)
-      self.runtime_call(b, "运行库_整数转文本", [i32], @ir.TText, meta)
-    }
+    @ir.TChar =>
+      self.runtime_call(b, "运行库_字符转文本", [value], @ir.TText, meta)
     @ir.TFloat(@ir.F64) => self.runtime_call(b, "运行库_浮点转文本", [value], @ir.TText, meta)
     @ir.TFloat(@ir.F32) => {
       let f64 = lower_coerce(self, b, value, @ir.TFloat(@ir.F32), ty_f64(), meta)
@@ -1061,6 +1105,38 @@ fn LowerCtx::to_text(
     @ir.TRawPtr => {
       let i64 = lower_coerce(self, b, value, @ir.TRawPtr, ty_i64(), meta)
       self.runtime_call(b, "运行库_长整数转文本", [i64], @ir.TText, meta)
+    }
+    @ir.TStruct(id) => if id == self.string_builder_layout {
+      let text = b.new_value(@ir.TText)
+      b.emit(instr_struct_get(text, value, 0))
+      text
+    } else {
+      let type_key = self.lower_value_type_key(ty)
+      let method_key = type_key + "::to_string"
+      match self.impl_methods.get(method_key) {
+        Some(symbol) => match self.find_sig(symbol) {
+          Some(sig) => {
+            let result = self.call_named(
+              b, sig.name, [value], [ty], meta, Some(@ir.TText),
+            )
+            result.0
+          }
+          None => {
+            self.report(meta, "输出缺少文本转换函数“" + symbol + "”。")
+            let idx = self.module.add_constant(@ir.CText(""))
+            let empty = b.new_value(@ir.TText)
+            b.emit(instr_const_text(empty, idx))
+            empty
+          }
+        }
+        None => {
+          self.report(meta, "输出暂不支持类型“" + ty_name(ty) + "”。")
+          let idx = self.module.add_constant(@ir.CText(""))
+          let empty = b.new_value(@ir.TText)
+          b.emit(instr_const_text(empty, idx))
+          empty
+        }
+      }
     }
     _ => {
       let type_key = self.lower_value_type_key(ty)

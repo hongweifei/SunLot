@@ -178,6 +178,7 @@ fn Checker::check_regex_match(
 fn Checker::check_fold_loop(
   self : Checker,
   fold : @ast.FoldLoopExpr,
+  expected : Type?,
 ) -> ExprInfo raise SemanticError {
   let source_info = self.check_expr(fold.source, None)
   let source_ty = self.subst.apply(source_info.ty)
@@ -221,7 +222,7 @@ fn Checker::check_fold_loop(
   self.loop_depth = self.loop_depth - 1
   effects = merge_effects(effects, body_info.effects)
   let result_info = match fold.else_block {
-    Some(block) => self.check_block(block, None)
+    Some(block) => self.check_block(block, expected)
     None => { ty: Unit, effects: [] }
   }
   effects = merge_effects(effects, result_info.effects)

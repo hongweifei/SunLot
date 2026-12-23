@@ -260,11 +260,23 @@ fn mb_constr_variant(
 }
 
 ///|
+fn mb_has_attribute(
+  attrs : @list.List[@mb_attribute.Attribute],
+  expected : String,
+) -> Bool {
+  for attr in attrs.to_array() {
+    if attr.name() is Some(name) && name == expected {
+      return true
+    }
+  }
+  false
+}
+
 fn mb_type_decl(
   file : String,
   source : String,
   decl : @mb_ast.TypeDecl,
-) -> @ast.TopItem raise @pub.CompileError {
+) -> @ast.TopItem? raise @pub.CompileError {
   let meta = mb_meta(file, source, decl.loc)
   let visibility = mb_visibility(decl.type_vis)
   let derives = mb_deriving_names(decl.deriving)
@@ -308,10 +320,10 @@ fn mb_type_decl(
         derives: derives,
         meta: meta,
       }
-      {
+      Some({
         kind: @ast.TopItemKind::Struct(struct_decl),
         meta: meta,
-      }
+      })
     }
     @mb_ast.TypeDesc::Variant(constrs) => {
       let variants : Array[@ast.EnumVariantDecl] = []
@@ -327,10 +339,10 @@ fn mb_type_decl(
         is_error: false,
         meta: meta,
       }
-      {
+      Some({
         kind: @ast.TopItemKind::Enum(enum_decl),
         meta: meta,
-      }
+      })
     }
     @mb_ast.TypeDesc::Error(exception_decl) => {
       let variants : Array[@ast.EnumVariantDecl] = []
@@ -350,10 +362,10 @@ fn mb_type_decl(
         is_error: true,
         meta: meta,
       }
-      {
+      Some({
         kind: @ast.TopItemKind::ErrorType(enum_decl),
         meta: meta,
-      }
+      })
     }
     @mb_ast.TypeDesc::Alias(target) => {
       let alias_decl : @ast.TypeAliasDecl = {
@@ -363,13 +375,29 @@ fn mb_type_decl(
         visibility: visibility,
         meta: meta,
       }
-      {
+      Some({
         kind: @ast.TopItemKind::TypeAlias(alias_decl),
         meta: meta,
-      }
+      })
     }
     @mb_ast.TypeDesc::Abstract =>
-      unsupported_node(file, source, decl.loc, "抽象类型声明")
+      if mb_has_attribute(decl.attrs, "builtin") {
+        None
+      } else {
+        let enum_decl : @ast.EnumDecl = {
+          name: decl.tycon,
+          type_params: type_params,
+          variants: [],
+          visibility: visibility,
+          derives: derives,
+          is_error: false,
+          meta: meta,
+        }
+        Some({
+          kind: @ast.TopItemKind::Enum(enum_decl),
+          meta: meta,
+        })
+      }
     @mb_ast.TypeDesc::TupleStruct(types) => {
       let converted_fields : Array[@ast.FieldDecl] = []
       for index, ty in types.to_array() {
@@ -389,10 +417,10 @@ fn mb_type_decl(
         derives: derives,
         meta: meta,
       }
-      {
+      Some({
         kind: @ast.TopItemKind::Struct(struct_decl),
         meta: meta,
-      }
+      })
     }
     @mb_ast.TypeDesc::ExtensibleEnum(_) =>
       unsupported_node(file, source, decl.loc, "可扩展枚举声明")

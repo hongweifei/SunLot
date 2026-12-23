@@ -565,6 +565,78 @@ fn base_package_of(base : String) -> String {
   }
 }
 
+fn LowerCtx::is_string_builder_ty(self : LowerCtx, ty : Ty) -> Bool {
+  match ty {
+    @ir.TStruct(id) => id == self.string_builder_layout
+    _ => false
+  }
+}
+
+fn LowerCtx::lower_string_builder_method(
+  self : LowerCtx,
+  b : FuncBuilder,
+  env : Array[LowerVar],
+  receiver : Int,
+  name : String,
+  call : @ast.CallExpr,
+  meta : @ast.NodeMeta,
+) -> (Int, Ty)? {
+  if !self.is_string_builder_ty(b.value_ty(receiver)) {
+    return None
+  }
+  match name {
+    "to_string" => {
+      let text = b.new_value(@ir.TText)
+      b.emit(instr_struct_get(text, receiver, 0))
+      Some((text, @ir.TText))
+    }
+    "is_empty" => {
+      let text = b.new_value(@ir.TText)
+      b.emit(instr_struct_get(text, receiver, 0))
+      let idx = self.module.add_constant(@ir.CText(""))
+      let empty = b.new_value(@ir.TText)
+      b.emit(instr_const_text(empty, idx))
+      let result = self.runtime_call(
+        b, "运行库_文本相等", [text, empty], @ir.TBool, meta,
+      )
+      Some((result, @ir.TBool))
+    }
+    "reset" => {
+      let idx = self.module.add_constant(@ir.CText(""))
+      let empty = b.new_value(@ir.TText)
+      b.emit(instr_const_text(empty, idx))
+      b.emit(instr_struct_set(receiver, 0, empty))
+      Some((-1, @ir.TUnit))
+    }
+    "write_char" => if call.args.length() > 0 {
+      let (ch, _) = self.lower_expr(b, env, call.args[0], Some(@ir.TChar))
+      let piece = self.runtime_call(
+        b, "运行库_字符转文本", [ch], @ir.TText, meta,
+      )
+      let current = b.new_value(@ir.TText)
+      b.emit(instr_struct_get(current, receiver, 0))
+      let next = b.new_value(@ir.TText)
+      b.emit(instr_text_concat(next, current, piece))
+      b.emit(instr_struct_set(receiver, 0, next))
+      Some((-1, @ir.TUnit))
+    } else {
+      None
+    }
+    "write_string" | "write_view" | "write_stringview" => if call.args.length() > 0 {
+      let (piece, _) = self.lower_expr(b, env, call.args[0], Some(@ir.TText))
+      let current = b.new_value(@ir.TText)
+      b.emit(instr_struct_get(current, receiver, 0))
+      let next = b.new_value(@ir.TText)
+      b.emit(instr_text_concat(next, current, piece))
+      b.emit(instr_struct_set(receiver, 0, next))
+      Some((-1, @ir.TUnit))
+    } else {
+      None
+    }
+    _ => None
+  }
+}
+
 fn LowerCtx::lower_call(
   self : LowerCtx,
   b : FuncBuilder,
@@ -575,13 +647,45 @@ fn LowerCtx::lower_call(
 ) -> (Int, Ty) {
   match call.callee.kind {
     @ast.ExprKind::Var(callee_name) => {
-      for item in env {
-        if item.name == callee_name {
-          match item.ty {
-            @ir.TFunc(_, _, _) =>
-              return self.lower_function_value_call(b, env, call, meta, item.ty)
-            _ => ()
+      match find_lower_var(env, callee_name) {
+        Some((_, item)) => match item.ty {
+          @ir.TFunc(_, _, _) =>
+            return self.lower_function_value_call(b, env, call, meta, item.ty)
+          _ => ()
+        }
+        None => ()
+      }
+      if callee_name == "StringBuilder" &&
+        self.find_sig(callee_name) is None &&
+        self.struct_ids.get(callee_name) is None &&
+        find_lower_var(env, callee_name) is None {
+        let layout_id = self.ensure_string_builder_layout()
+        let idx = self.module.add_constant(@ir.CText(""))
+        let initial = b.new_value(@ir.TText)
+        b.emit(instr_const_text(initial, idx))
+        let result = b.new_value(@ir.TStruct(layout_id))
+        b.emit(instr_struct_new(result, layout_id, [initial]))
+        return (result, @ir.TStruct(layout_id))
+      }
+      match self.trait_function_decls.get(callee_name) {
+        Some(trait_decl) => {
+          let is_param = find_lower_var(env, callee_name) is Some(_)
+          if !is_param {
+            return self.lower_trait_object_function_call(
+              b, env, call, trait_decl, meta, expected,
+            )
           }
+        }
+        None => ()
+      }
+      if self.local_call_targets.length() > 0 {
+        let targets = self.local_call_targets[self.local_call_targets.length() - 1]
+        match targets.get(callee_name) {
+          Some(target_name) =>
+            return self.lower_local_direct_call(
+              b, env, call, target_name, meta, expected,
+            )
+          None => ()
         }
       }
     }
@@ -654,6 +758,32 @@ fn LowerCtx::lower_call(
     }
     _ => ()
   }
+  match call.callee.kind {
+    @ast.ExprKind::Var(callee_name) => if callee_name.contains("::") &&
+      @builtin.resolve_builtin_function(callee_name) is None &&
+      self.find_sig(callee_name) is None && call.args.length() > 0 {
+      let method_name = lower_last_name_segment(callee_name)
+      match self.infer_expr_type(env, call.args[0]) {
+        Some(arg_ty) => {
+          let type_key = self.lower_value_type_key(arg_ty)
+          match self.impl_methods.get(type_key + "::" + method_name) {
+            Some(symbol) => match self.find_sig(symbol) {
+              Some(sig) => {
+                let (vals, tys) = self.lower_call_sig_arguments(
+                  b, env, sig, call.args, call.arg_labels, None, meta,
+                )
+                return self.call_named(b, sig.name, vals, tys, meta, expected)
+              }
+              None => ()
+            }
+            None => ()
+          }
+        }
+        None => ()
+      }
+    }
+    _ => ()
+  }
   if name.length() == 0 {
     self.report(meta, "无法解析调用目标。")
     let ty = match expected { Some(t) => t; None => @ir.TRawPtr }
@@ -699,6 +829,10 @@ fn LowerCtx::lower_call(
   }
   match receiver {
     Some(rv) => {
+      match self.lower_string_builder_method(b, env, rv, name, call, meta) {
+        Some(result) => return result
+        None => ()
+      }
       match self.linked_method_call(b, env, rv, name, call, meta, expected) {
         Some(result) => return result
         None => ()

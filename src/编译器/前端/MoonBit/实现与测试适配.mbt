@@ -269,7 +269,10 @@ fn mb_impl_items(
       }
     }
     @mb_ast.Impl::TopTypeDef(decl) => {
-      items.push(mb_type_decl(file, source, decl))
+      match mb_type_decl(file, source, decl) {
+        Some(item) => items.push(item)
+        None => ()
+      }
     }
     @mb_ast.Impl::TopTrait(decl) => {
       let trait_decl = mb_trait_decl(file, source, decl)

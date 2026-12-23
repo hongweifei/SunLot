@@ -117,6 +117,27 @@ fn LowerCtx::lower_binary(
     Some(found) => return found
     None => ()
   }
+  if bin.op == @ast.BinaryOp::Add {
+    let type_key = match operand_ty {
+      @ir.TStruct(id) => self.struct_name_of(id)
+      @ir.TEnum(id) => self.enum_name_of(id)
+      _ => ""
+    }
+    if type_key.length() > 0 {
+      match self.impl_methods.get(type_key + "::add") {
+        Some(symbol) => match self.find_sig(symbol) {
+          Some(sig) => {
+            let result = self.call_named(
+              b, sig.name, [lv, rv], [operand_ty, operand_ty], meta, Some(operand_ty),
+            )
+            return result
+          }
+          None => ()
+        }
+        None => ()
+      }
+    }
+  }
   if ty_equal(operand_ty, @ir.TText) {
     match bin.op {
       @ast.BinaryOp::Add => {
@@ -401,18 +422,18 @@ fn LowerCtx::lower_function_value_call(
     @ast.ExprKind::Var(name) => name
     _ => ""
   }
-  let mut slot = -1
-  for item in env {
-    if item.name == callee_name {
-      slot = item.slot
+  let callee_item = match find_lower_var(env, callee_name) {
+    Some((_, item)) => Some(item)
+    None => None
+  }
+  let item = match callee_item {
+    Some(found) => found
+    None => {
+      self.report(meta, "函数值“" + callee_name + "”不在当前作用域。")
+      return (lower_default_value(self, b, ret, meta), ret)
     }
   }
-  if slot < 0 {
-    self.report(meta, "函数值“" + callee_name + "”不在当前作用域。")
-    return (lower_default_value(self, b, ret, meta), ret)
-  }
-  let callee_val = b.new_value(callee_ty)
-  b.emit(instr_slot_read(callee_val, slot))
+  let (callee_val, _) = self.read_lower_var(b, item, meta)
   let values : Array[Int] = []
   for i in 0..<call.args.length() {
     let expected_ty = if i < ps.length() { Some(ps[i]) } else { None }
@@ -1131,6 +1152,30 @@ fn LowerCtx::lower_linked_call(
   (result, sig.ret)
 }
 
+fn LowerCtx::scalar_constructor_type(
+  self : LowerCtx,
+  target : String,
+  member : String,
+) -> Ty? {
+  let matches = match target {
+    "moonbitlang/core/builtin" => true
+    "moonbitlang/core/float" => member == "Float"
+    "moonbitlang/core/double" => member == "Double"
+    "moonbitlang/core/int16" => member == "Int16" || member == "UInt16"
+    "moonbitlang/core/int64" => member == "Int64" || member == "UInt64"
+    "moonbitlang/core/uint16" => member == "UInt16"
+    "moonbitlang/core/uint64" => member == "UInt64"
+    _ => false
+  }
+  if !matches {
+    return None
+  }
+  match @sem.resolve_builtin_scalar_type(member) {
+    Some(semantic_ty) => Some(self.semantic_ty_to_ir(semantic_ty))
+    None => None
+  }
+}
+
 fn LowerCtx::lower_package_call(
   self : LowerCtx,
   b : FuncBuilder,
@@ -1153,6 +1198,18 @@ fn LowerCtx::lower_package_call(
     }
   }
   let actual_member = self.resolve_package_member(alias, member)
+  match self.scalar_constructor_type(target, actual_member) {
+    Some(scalar_ty) => {
+      if call.args.length() != 1 {
+        self.report(meta, "标量构造调用需要且仅需要一个实参。")
+        return (lower_default_value(self, b, scalar_ty, meta), scalar_ty)
+      }
+      let (value, value_ty) = self.lower_expr(b, env, call.args[0], Some(scalar_ty))
+      let coerced = lower_coerce(self, b, value, value_ty, scalar_ty, meta)
+      return (coerced, scalar_ty)
+    }
+    None => ()
+  }
   if target == "moonbitlang/core/env" &&
     (actual_member == "exit" || actual_member == "退出" || member == "退出") {
     if call.args.length() != 1 {

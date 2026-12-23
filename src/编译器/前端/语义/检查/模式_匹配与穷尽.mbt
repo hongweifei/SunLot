@@ -162,21 +162,37 @@ fn Checker::collect_enum_coverage(
   match pattern.kind {
     @ast.PatternKind::Constructor(name, qualifier, subpatterns) => {
       if patterns_all_irrefutable(subpatterns) {
-        match self.table.resolve_constructor(self.current_pkg, name, qualifier) {
-          Found(ctor) => if ctor.enum_id.key() == enum_key {
-            result.push(ctor.name)
+        let mapped = map_constructor_name(name)
+        match self.enums.get(enum_key) {
+          Some(info) => for variant in info.variants {
+            if variant.name == mapped || variant.display_name == name {
+              result.push(variant.name)
+            }
           }
-          _ => ()
+          None => match self.table.resolve_constructor(self.current_pkg, name, qualifier) {
+            Found(ctor) => if ctor.enum_id.key() == enum_key {
+              result.push(ctor.name)
+            }
+            _ => ()
+          }
         }
       }
     }
     @ast.PatternKind::ConstructorFields(name, qualifier, field_patterns) => {
       if field_patterns_all_irrefutable(field_patterns) {
-        match self.table.resolve_constructor(self.current_pkg, name, qualifier) {
-          Found(ctor) => if ctor.enum_id.key() == enum_key {
-            result.push(ctor.name)
+        let mapped = map_constructor_name(name)
+        match self.enums.get(enum_key) {
+          Some(info) => for variant in info.variants {
+            if variant.name == mapped || variant.display_name == name {
+              result.push(variant.name)
+            }
           }
-          _ => ()
+          None => match self.table.resolve_constructor(self.current_pkg, name, qualifier) {
+            Found(ctor) => if ctor.enum_id.key() == enum_key {
+              result.push(ctor.name)
+            }
+            _ => ()
+          }
         }
       }
     }
@@ -223,6 +239,12 @@ fn array_pattern_coverage(
         } else {
           (false, 0, [subpatterns.length()])
         }
+      } else {
+        (false, 0, [])
+      }
+    @ast.PatternKind::ArrayRest(before, after, _) =>
+      if patterns_all_irrefutable(before) && patterns_all_irrefutable(after) {
+        (true, before.length() + after.length(), [])
       } else {
         (false, 0, [])
       }

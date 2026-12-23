@@ -17,8 +17,14 @@ fn mb_constant_literal(
         unsupported_node(file, source, loc, "超出 32 位范围的长整数字面量")
       }
     }
-    @mb_ast.Constant::UInt(text) =>
-      @ast.Literal::Int(parse_int_text(file, source, loc, text))
+    @mb_ast.Constant::UInt(text) => {
+      let value = parse_unsigned_base_u64(file, source, loc, text)
+      if value <= 4294967295UL {
+        @ast.Literal::Int(value.to_int())
+      } else {
+        unsupported_node(file, source, loc, "超出 32 位范围的无符号整数字面量")
+      }
+    }
     @mb_ast.Constant::UInt64(text) => {
       let value = parse_uint64_text(file, source, loc, text)
       if value <= 2147483647UL {
@@ -84,6 +90,20 @@ fn parse_int64_text(
   } else if chars.length() > 0 && chars[0] == '+' {
     index = 1
   }
+  let mut radix = 10
+  if index + 1 < chars.length() && chars[index] == '0' {
+    let second = chars[index + 1]
+    if second == 'x' || second == 'X' {
+      radix = 16
+      index = index + 2
+    } else if second == 'o' || second == 'O' {
+      radix = 8
+      index = index + 2
+    } else if second == 'b' || second == 'B' {
+      radix = 2
+      index = index + 2
+    }
+  }
   let mut value : Int64 = 0
   let mut digits = 0
   while index < chars.length() {
@@ -92,11 +112,11 @@ fn parse_int64_text(
       index = index + 1
       continue
     }
-    let digit = char_digit_value(ch)
-    if digit < 0 {
+    let digit = char_radix_value(ch)
+    if digit < 0 || digit >= radix {
       unsupported_node(file, source, loc, "无法解析的长整数字面量")
     }
-    value = value * 10L + digit.to_int64()
+    value = value * radix.to_int64() + digit.to_int64()
     digits = digits + 1
     index = index + 1
   }

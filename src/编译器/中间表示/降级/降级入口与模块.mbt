@@ -323,6 +323,7 @@ fn lower_semantic_output(
       ctx.imported_types[key] = value
     }
   }
+  ctx.populate_trait_names(semantic_output)
   ctx.collect_types(package_node.items)
   ctx.populate_checked_types(semantic_output)
   let entry_stmts = ctx.collect_globals_and_entry(package_node.items)

@@ -225,7 +225,9 @@ fn MbtiCtx::register_local_type(
   arity : Int,
 ) -> Unit {
   self.local_arity[name] = arity
-  if @sem.is_builtin_type_name(name) ||
+  let keep_core_json = self.package_path == "moonbitlang/core/json" &&
+    name == "Json"
+  if (@sem.is_builtin_type_name(name) && !keep_core_json) ||
     (self.package_path == "moonbitlang/core/builtin" &&
       (name == "Failure" || name == "Option" || name == "Result")) {
     self.skip_types[name] = true
@@ -430,6 +432,33 @@ fn mbti_named_type(
 }
 
 ///|
+/// 把 Self 的类型实参应用到接收者类型。
+fn apply_self_type_args(self_type : @sem.Type, args : Array[@sem.Type]) -> @sem.Type {
+  if args.length() == 0 {
+    return self_type
+  }
+  match self_type {
+    @sem.Type::Array(_) if args.length() == 1 => @sem.Type::Array(args[0])
+    @sem.Type::FixedArray(_) if args.length() == 1 => @sem.Type::FixedArray(args[0])
+    @sem.Type::ArrayView(_) if args.length() == 1 => @sem.Type::ArrayView(args[0])
+    @sem.Type::ArrayViewMut(_) if args.length() == 1 => @sem.Type::ArrayViewMut(args[0])
+    @sem.Type::Option(_) if args.length() == 1 => @sem.Type::Option(args[0])
+    @sem.Type::Ref(_) if args.length() == 1 => @sem.Type::Ref(args[0])
+    @sem.Type::Map(_, _) if args.length() == 2 => @sem.Type::Map(args[0], args[1])
+    @sem.Type::Result(_, _) if args.length() == 2 => @sem.Type::Result(args[0], args[1])
+    @sem.Type::Struct(id) | @sem.Type::StructInst(id, _) =>
+      @sem.make_struct_type(id, args)
+    @sem.Type::Enum(id) | @sem.Type::EnumInst(id, _) =>
+      @sem.make_enum_type(id, args)
+    @sem.Type::NamedError(id) | @sem.Type::NamedErrorInst(id, _) =>
+      @sem.Type::NamedErrorInst(id, args)
+    @sem.Type::TraitObject(id) | @sem.Type::TraitObjectInst(id, _) =>
+      @sem.Type::TraitObjectInst(id, args)
+    _ => self_type
+  }
+}
+
+///|
 /// 解析类型名称。
 fn MbtiCtx::resolve_named(
   self : MbtiCtx,
@@ -442,7 +471,7 @@ fn MbtiCtx::resolve_named(
     @mbti_syntax.LongIdent::Ident(name~) => {
       if name == "Self" {
         match self_type {
-          Some(ty) => return ty
+          Some(ty) => return apply_self_type_args(ty, args)
           None => raise MbtiFailure("类型 Self 只能出现在方法签名中")
         }
       }
@@ -809,7 +838,11 @@ fn MbtiCtx::resolve_variants(
             }
             @sem.InterfacePayloadSummary::PayloadRecord(fields)
           } else {
-            raise MbtiFailure("枚举构造子“" + name + "”混合标签与位置载荷")
+            let types : Array[@sem.Type] = []
+            for param in list {
+              types.push(self.resolve_type(param.ty, generics, None))
+            }
+            @sem.InterfacePayloadSummary::PayloadTuple(types)
           }
         }
       }
@@ -975,10 +1008,18 @@ fn mbti_to_summary(
             }
             let receiver_args : Array[@sem.Type] = []
             let receiver_type_params : Array[String] = []
+            let method_extra_params : Array[String] = []
             for i in 0..<arity {
-              let name = "I" + i.to_string()
+              let name = if i < type_params.length() {
+                type_params[i]
+              } else {
+                "I" + i.to_string()
+              }
               receiver_type_params.push(name)
               receiver_args.push(@sem.Type::GenericParam(name))
+            }
+            for i in arity..<type_params.length() {
+              method_extra_params.push(type_params[i])
             }
             let receiver = ctx.resolve_named(
               self_type_name.name, receiver_args, Map([]), None,
@@ -992,7 +1033,7 @@ fn mbti_to_summary(
               err, generics, Some(receiver),
             )
             let method = mbti_method_summary(
-              ctx, func.name.name, type_params, params, ret_ty, errors,
+              ctx, func.name.name, method_extra_params, params, ret_ty, errors,
             )
             let key = @sem.type_text(receiver)
             match method_groups.get(key) {
@@ -1047,14 +1088,10 @@ fn mbti_to_summary(
             }
           }
           @mbti_ast.TypeDefinition::Variant(constrs) => {
-            if mbti_any_mixed(constrs) {
-              kind = "不透明类型"
-            } else {
-              kind = "枚举"
-              let converted = ctx.resolve_variants(constrs, generics)
-              for item in converted {
-                variant_summaries.push(item)
-              }
+            kind = "枚举"
+            let converted = ctx.resolve_variants(constrs, generics)
+            for item in converted {
+              variant_summaries.push(item)
             }
           }
           @mbti_ast.TypeDefinition::Error(exception_decl) => {
@@ -1070,14 +1107,10 @@ fn mbti_to_summary(
             }
           }
           @mbti_ast.TypeDefinition::ExtensibleEnum(constrs) => {
-            if mbti_any_mixed(constrs) {
-              kind = "不透明类型"
-            } else {
-              kind = "枚举"
-              let converted = ctx.resolve_variants(constrs, generics)
-              for item in converted {
-                variant_summaries.push(item)
-              }
+            kind = "枚举"
+            let converted = ctx.resolve_variants(constrs, generics)
+            for item in converted {
+              variant_summaries.push(item)
             }
           }
           @mbti_ast.TypeDefinition::Alias(target) => {

@@ -560,3 +560,61 @@ test "MoonBit 元组结构体、关联函数、extend 与模板写入转换" {
     _ => abort("缺少函数声明")
   }
 }
+
+test "MoonBit 守卫、内建抽象类型与十六进制字面量转换" {
+  let source =
+    "#builtin\n" +
+    "pub type Scalar\n" +
+    "pub type Opaque\n" +
+    "fn pick(x : Int) -> Int {\n" +
+    "  let mask = 0xFFFF\n" +
+    "  guard! x >= 0\n" +
+    "  guard mask > x else { 0 }\n" +
+    "  x\n" +
+    "}\n"
+  let pkg = mbt_parse_ok("守卫.mbt", source)
+  assert_eq(pkg.items.length(), 2)
+  match pkg.items[0].kind {
+    @ast.TopItemKind::Enum(decl) => {
+      assert_eq(decl.name, "Opaque")
+      assert_eq(decl.variants.length(), 0)
+    }
+    _ => assert_true(false)
+  }
+  match pkg.items[1].kind {
+    @ast.TopItemKind::Function(decl) => {
+      assert_eq(decl.name, "pick")
+      match decl.body {
+        Some(body) => {
+          let mut mask_value = -1
+          for stmt in body.stmts {
+            match stmt.kind {
+              @ast.StmtKind::VarDecl(variable) => if variable.name == "mask" {
+                match variable.value {
+                  Some(value) => match value.kind {
+                    @ast.ExprKind::Literal(@ast.Literal::Int(parsed)) =>
+                      mask_value = parsed
+                    _ => ()
+                  }
+                  None => ()
+                }
+              }
+              _ => ()
+            }
+          }
+          assert_eq(mask_value, 65535)
+          match body.tail {
+            Some(tail_expr) =>
+              match tail_expr.kind {
+                @ast.ExprKind::IfExpr(_) => ()
+                _ => assert_true(false)
+              }
+            None => assert_true(false)
+          }
+        }
+        None => assert_true(false)
+      }
+    }
+    _ => assert_true(false)
+  }
+}

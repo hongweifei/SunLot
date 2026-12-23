@@ -157,6 +157,18 @@ pub fn analyze_project_package(
     Err(diagnostics) => return Err(diagnostics)
   }
   let package_node = @proj.inject_manifest_imports(package_node, pkg.config)
+  let package_node = if pkg.external {
+    let kept : Array[@ast.TopItem] = []
+    for item in package_node.items {
+      match item.kind {
+        @ast.TopItemKind::Test(_) => ()
+        _ => kept.push(item)
+      }
+    }
+    { ..package_node, items: kept }
+  } else {
+    package_node
+  }
   let loaded_modules = match load_import_modules(
     project_root,
     pkg,

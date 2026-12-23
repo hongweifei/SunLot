@@ -752,8 +752,47 @@ fn mb_expr(
       }
       result
     }
-    @mb_ast.Expr::Guard(loc~, ..) =>
-      unsupported_node(file, source, loc, "守卫表达式")
+    @mb_ast.Expr::Guard(cond~, otherwise~, body~, exclamation~, loc~) => {
+      let meta = mb_meta(file, source, loc)
+      let else_block = match otherwise {
+        Some(otherwise_expr) => mb_block_of_expr(file, source, otherwise_expr)
+        None => {
+          if !exclamation {
+            unsupported_node(file, source, loc, "缺少 else 分支的守卫表达式")
+          }
+          let panic_callee : @ast.Expr = {
+            kind: @ast.ExprKind::Var("%panic"),
+            meta: meta,
+          }
+          let panic_call : @ast.Expr = {
+            kind: @ast.ExprKind::Call({
+              callee: panic_callee,
+              args: [],
+              arg_labels: [],
+              style: @ast.CallStyle::Direct,
+              type_args: [],
+              meta: meta,
+            }),
+            meta: meta,
+          }
+          {
+            stmts: [],
+            tail: Some(panic_call),
+            meta: meta,
+          }
+        }
+      }
+      let if_expr : @ast.IfExpr = {
+        condition: mb_expr(file, source, cond),
+        then_block: mb_block_of_expr(file, source, body),
+        else_block: Some(else_block),
+        meta: meta,
+      }
+      {
+        kind: @ast.ExprKind::IfExpr(if_expr),
+        meta: meta,
+      }
+    }
     @mb_ast.Expr::RegexMatch(expr~, pat~, bindings~, loc~) => {
       let meta = mb_meta(file, source, loc)
       let pattern_text = mb_regex_pattern_text(file, source, pat)

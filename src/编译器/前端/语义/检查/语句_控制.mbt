@@ -51,13 +51,15 @@ fn Checker::check_loop_stmt(
       let iter_info = self.check_expr(iterable, None)
       let iter_ty = self.subst.apply(iter_info.ty)
       let elem_ty = match iter_ty {
-        Array(elem) => elem
-        FixedArray(elem) => elem
+        Array(elem) | FixedArray(elem) | ArrayView(elem) |
+        ArrayViewMut(elem) => elem
         Map(key, value) => Tuple([key, value])
+        Text => Char
+        Bytes => Byte
         _ => raise SemanticError(
           meta_diagnostic(
             iterable.meta, SE_TYPE_MISMATCH,
-            "遍历表达式类型必须为数组、定长数组或映射，实际为“" +
+            "遍历表达式类型必须为数组、定长数组、视图、映射、文本或字节串，实际为“" +
             type_text(iter_ty) + "”",
           ),
         )

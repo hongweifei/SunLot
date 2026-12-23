@@ -299,7 +299,9 @@ fn Checker::check_expr_inner(
     @ast.ExprKind::RegexLiteral(pattern) =>
       self.check_literal_regex(pattern)
     @ast.ExprKind::RegexMatch(rm) => self.check_regex_match(rm)
-    @ast.ExprKind::FoldLoop(fold_loop) => self.check_fold_loop(fold_loop)
+    @ast.ExprKind::FoldLoop(fold_loop) => self.check_fold_loop(
+      fold_loop, expected,
+    )
   }
   self.enforce_expected(info, expected, expr.meta)
 }
@@ -329,6 +331,13 @@ fn Checker::enforce_expected(
             }
             { ty: Refined(id, self.subst.apply(resolved_base)), effects: info.effects }
           }
+          TraitObject(id) | TraitObjectInst(id, _) =>
+            if type_equal(actual, target) ||
+              self.trait_constraint_satisfied(actual, id) {
+              { ty: target, effects: info.effects }
+            } else {
+              raise SemanticError(type_mismatch_diag(meta, target, actual, ""))
+            }
           _ => if !self.subst.unify(actual, target) {
             raise SemanticError(type_mismatch_diag(meta, target, actual, ""))
           } else {

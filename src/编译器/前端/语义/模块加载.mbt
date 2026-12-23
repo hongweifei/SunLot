@@ -117,7 +117,9 @@ fn register_enum_like(
   visibility : @ast.Visibility,
 ) -> Unit raise SemanticError {
   let mapped = map_type_name(decl.name)
-  if is_builtin_type_name(mapped) {
+  let keep_core_json = package_full == "moonbitlang/core/json" &&
+    decl.name == "Json"
+  if is_builtin_type_name(mapped) && !keep_core_json {
     raise SemanticError(
       meta_diagnostic(
         decl.meta, SE_BUILTIN_CONFLICT,

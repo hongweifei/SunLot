@@ -784,7 +784,7 @@ fn Checker::register_impl_decl(
       symbol_key: full_key(pkg, synthetic_name),
       func_type: func_type,
       param_specs: param_specs_of(method.params),
-      type_params: method_type_param_names,
+      type_params: all_type_param_names,
     }
     impl_method_infos.push({
       name: method.name,

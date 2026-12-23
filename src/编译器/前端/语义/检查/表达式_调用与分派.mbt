@@ -440,6 +440,13 @@ fn Checker::check_call_var(
           )
         }
         None => {
+          match self.table.resolve_type(self.current_pkg, qualifier, None) {
+            Found(trait_symbol) if trait_symbol.kind == TraitType =>
+              return self.check_trait_qualified_method_call(
+                trait_symbol, raw_last, call, call.meta,
+              )
+            _ => ()
+          }
           let type_name = segments[segments.length() - 1 - 1]
           let type_key = match self.table.resolve_type(
             self.current_pkg, type_name, None,
@@ -632,6 +639,134 @@ fn Checker::check_call_var(
 }
 
 ///|
+/// 判断包路径与成员名是否对应内置标量构造调用。
+fn scalar_constructor_package_matches(target : String, member : String) -> Bool {
+  match target {
+    "moonbitlang/core/builtin" => true
+    "moonbitlang/core/float" => member == "Float"
+    "moonbitlang/core/double" => member == "Double"
+    "moonbitlang/core/int16" => member == "Int16" || member == "UInt16"
+    "moonbitlang/core/int64" => member == "Int64" || member == "UInt64"
+    "moonbitlang/core/uint16" => member == "UInt16"
+    "moonbitlang/core/uint64" => member == "UInt64"
+    _ => false
+  }
+}
+
+fn Checker::check_scalar_constructor_call(
+  self : Checker,
+  scalar_ty : Type,
+  call : @ast.CallExpr,
+  meta : @ast.NodeMeta,
+) -> ExprInfo raise SemanticError {
+  if call.args.length() != 1 {
+    raise SemanticError(
+      meta_diagnostic(
+        meta, SE_ARGUMENT_COUNT,
+        "标量构造调用需要且仅需要一个实参",
+      ),
+    )
+  }
+  let arg_info = self.check_expr(call.args[0], Some(scalar_ty))
+  let actual = self.subst.apply(arg_info.ty)
+  if !self.subst.unify(scalar_ty, actual) {
+    raise SemanticError(
+      meta_diagnostic(
+        meta, SE_TYPE_MISMATCH,
+        "标量构造实参期望类型“" + type_text(self.subst.apply(scalar_ty)) +
+        "”，实际为“" + type_text(actual) + "”",
+      ),
+    )
+  }
+  self.record_call_resolution({
+    callee_symbol_key: type_text(scalar_ty),
+    callee_display_name: type_text(scalar_ty),
+    is_builtin: true,
+    type_arguments: [],
+    trait_dispatch: false,
+    trait_id: None,
+    trait_method_name: None,
+    impl_target: None,
+  })
+  {
+    ty: self.subst.apply(scalar_ty),
+    effects: arg_info.effects,
+  }
+}
+
+fn Checker::check_trait_qualified_method_call(
+  self : Checker,
+  trait_symbol : Symbol,
+  method_name : String,
+  call : @ast.CallExpr,
+  meta : @ast.NodeMeta,
+) -> ExprInfo raise SemanticError {
+  let id = NamedTypeId::{
+    pkg: trait_symbol.pkg,
+    name: trait_symbol.name,
+    display_name: trait_symbol.display_name,
+  }
+  let trait_info = match self.traits.get(id.key()) {
+    Some(found) => found
+    None => abort("内部错误：特质信息缺失（" + id.key() + "）")
+  }
+  let mut found_method : TraitMethodInfo? = None
+  for method in trait_info.methods {
+    if method.name == method_name {
+      found_method = Some(method)
+    }
+  }
+  let method = match found_method {
+    Some(found) => found
+    None => raise SemanticError(
+      meta_diagnostic(
+        meta, SE_MEMBER_ERROR,
+        "特质“" + trait_symbol.display_name + "”没有方法“" + method_name + "”",
+      ),
+    )
+  }
+  let self_var = self.fresh_var()
+  let param_types : Array[Type] = []
+  for param_ty in method.func_type.params {
+    param_types.push(substitute_self_type(param_ty, self_var))
+  }
+  let ret_ty = substitute_self_type(method.func_type.ret, self_var)
+  let errors : Array[Type] = []
+  for err in method.func_type.errors {
+    errors.push(substitute_self_type(err, self_var))
+  }
+  let instantiated = FuncType::{
+    params: param_types,
+    ret: ret_ty,
+    errors: errors,
+  }
+  let result = self.check_function_call(
+    instantiated, call.args, call.arg_labels, None, [], meta,
+  )
+  let concrete = self.subst.apply(self_var)
+  if !self.trait_constraint_satisfied(concrete, id) {
+    raise SemanticError(
+      meta_diagnostic(
+        meta, SE_TYPE_MISMATCH,
+        "类型“" + type_text(concrete) + "”未实现特质“" +
+        trait_symbol.display_name + "”",
+      ),
+    )
+  }
+  self.record_call_resolution({
+    callee_symbol_key: id.key() + "::" + method_name,
+    callee_display_name: trait_symbol.display_name + "·" + method_name,
+    is_builtin: false,
+    type_arguments: [],
+    trait_dispatch: true,
+    trait_id: Some(id),
+    trait_method_name: Some(method_name),
+    impl_target: None,
+  })
+  result
+}
+
+///|
 /// 按包别名或类型限定名分派调用。
 fn Checker::check_call_member(
   self : Checker,
@@ -666,12 +801,19 @@ fn Checker::check_call_member(
         NotAType(symbol) => self.dispatch_symbol_call(
           symbol, call.args, call.arg_labels, call.meta,
         )
-        NotFound => raise SemanticError(
-          meta_diagnostic(
-            call.meta, SE_UNDEFINED_NAME,
-            "包“" + surface_alias + "”中未定义函数或构造子“" + member_expr.member_name + "”",
-          ),
-        )
+        NotFound => match resolve_builtin_scalar_type(member_expr.member_name) {
+          Some(scalar_ty) if scalar_constructor_package_matches(
+            target, member_expr.member_name,
+          ) => self.check_scalar_constructor_call(
+            scalar_ty, call, call.meta,
+          )
+          _ => raise SemanticError(
+            meta_diagnostic(
+              call.meta, SE_UNDEFINED_NAME,
+              "包“" + surface_alias + "”中未定义函数或构造子“" + member_expr.member_name + "”",
+            ),
+          )
+        }
       }
     }
     @ast.ExprKind::Var(qualifier) => if !self.name_is_value(qualifier) {
@@ -694,13 +836,20 @@ fn Checker::check_call_member(
             NotAType(symbol) => self.dispatch_symbol_call(
               symbol, call.args, call.arg_labels, call.meta,
             )
-            NotFound => raise SemanticError(
-              meta_diagnostic(
-                call.meta, SE_UNDEFINED_NAME,
-                "包“" + qualifier + "”中未定义函数或构造子“" +
-                member_expr.member_name + "”",
-              ),
-            )
+            NotFound => match resolve_builtin_scalar_type(member_expr.member_name) {
+              Some(scalar_ty) if scalar_constructor_package_matches(
+                target, member_expr.member_name,
+              ) => self.check_scalar_constructor_call(
+                scalar_ty, call, call.meta,
+              )
+              _ => raise SemanticError(
+                meta_diagnostic(
+                  call.meta, SE_UNDEFINED_NAME,
+                  "包“" + qualifier + "”中未定义函数或构造子“" +
+                  member_expr.member_name + "”",
+                ),
+              )
+            }
           }
         }
         None => match self.table.resolve_type(self.current_pkg, qualifier, None) {
@@ -728,6 +877,9 @@ fn Checker::check_call_member(
               None => ()
             }
             match type_symbol.kind {
+            TraitType => self.check_trait_qualified_method_call(
+              type_symbol, member_expr.member_name, call, call.meta,
+            )
             EnumType | ErrorType => match self.table.resolve_constructor(
               self.current_pkg, member_expr.member_name, Some(qualifier),
             ) {

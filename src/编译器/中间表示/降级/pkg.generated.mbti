@@ -38,6 +38,8 @@ pub fn 降级链接值泛型(@语义.SemanticOutput, TargetParams, LowerOptions,
 // Errors
 
 // Types and methods
+type ClosureCompileResult
+
 type ErrorCapture
 
 type FoldContext
@@ -63,6 +65,8 @@ pub(all) struct LinkedValueSignature {
   ty : @语义.Type
   mutable : Bool
 }
+
+type LowerCapture
 
 type LowerCtx
 

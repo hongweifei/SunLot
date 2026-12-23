@@ -646,6 +646,82 @@ fn Checker::check_pattern(
 
 
 ///|
+/// 在模式匹配中按期望枚举类型解析未限定构造子，允许只读枚举的公开变体。
+fn Checker::resolve_pattern_ctor_entity(
+  self : Checker,
+  name : String,
+  qualifier : String?,
+  expected : Type,
+  meta : @ast.NodeMeta,
+) -> ResolvedCtor raise SemanticError {
+  if qualifier is None {
+    match self.subst.apply(expected) {
+      Enum(id) | EnumInst(id, _) | NamedError(id) |
+      NamedErrorInst(id, _) => match self.enums.get(id.key()) {
+        Some(info) => {
+          let mapped = map_constructor_name(name)
+          for variant in info.variants {
+            if variant.name == mapped || variant.display_name == name {
+              return UserCtor(ConstructorRef::{
+                pkg: id.pkg,
+                enum_id: id,
+                name: variant.name,
+                display_name: variant.display_name,
+                visibility: @ast.Visibility::PublicAll,
+                meta: variant.meta,
+              })
+            }
+          }
+        }
+        None => ()
+      }
+      _ => ()
+    }
+  }
+  match self.table.resolve_constructor(self.current_pkg, name, qualifier) {
+    Found(ctor) => UserCtor(ctor)
+    Invisible(ctor) => raise SemanticError(
+      meta_diagnostic(
+        meta, SE_MEMBER_ERROR,
+        "构造子“" + ctor.display_name + "”在当前包不可见",
+      ),
+    )
+    NotFound | QualifierNotFound => match qualifier {
+      None => match resolve_builtin_constructor(name) {
+        Some(ctor) => PreludeCtor(ctor)
+        None => raise SemanticError(
+          meta_diagnostic(
+            meta, SE_UNDEFINED_NAME,
+            "未定义的构造子：“" + name + "”",
+          ),
+        )
+      }
+      Some(text) => raise SemanticError(
+        meta_diagnostic(
+          meta, SE_UNDEFINED_NAME,
+          "未定义的构造子：“" + text + "·" + name + "”",
+        ),
+      )
+    }
+  }
+}
+
+fn Checker::ensure_ctor_pattern_usable(
+  self : Checker,
+  ctor : ConstructorRef,
+  meta : @ast.NodeMeta,
+) -> Unit raise SemanticError {
+  if ctor.pkg != self.current_pkg && ctor.visibility == @ast.Visibility::Private {
+    raise SemanticError(
+      meta_diagnostic(
+        meta, SE_MEMBER_ERROR,
+        "构造子“" + ctor.display_name + "”在当前包不可见",
+      ),
+    )
+  }
+}
+
+///|
 /// 检查用户枚举或内置构造子的位置参数模式。
 fn Checker::check_constructor_pattern(
   self : Checker,
@@ -706,10 +782,12 @@ fn Checker::check_constructor_pattern(
         }
         _ => ()
       }
-      let entity = self.resolve_ctor_entity(name, surface_alias, pattern.meta)
+      let entity = self.resolve_pattern_ctor_entity(
+        name, surface_alias, expected, pattern.meta,
+      )
       match entity {
         UserCtor(ctor) => {
-          self.ensure_ctor_usable(ctor, pattern.meta)
+          self.ensure_ctor_pattern_usable(ctor, pattern.meta)
           let info = match self.enums.get(ctor.enum_id.key()) {
             Some(found) => found
             None => abort("内部错误：枚举信息缺失")
@@ -933,10 +1011,12 @@ fn Checker::check_constructor_fields_pattern(
   expected : Type,
   bindings : Array[Symbol],
 ) -> Unit raise SemanticError {
-      let entity = self.resolve_ctor_entity(name, surface_alias, pattern.meta)
+      let entity = self.resolve_pattern_ctor_entity(
+        name, surface_alias, expected, pattern.meta,
+      )
       match entity {
         UserCtor(ctor) => {
-          self.ensure_ctor_usable(ctor, pattern.meta)
+          self.ensure_ctor_pattern_usable(ctor, pattern.meta)
           let info = match self.enums.get(ctor.enum_id.key()) {
             Some(found) => found
             None => abort("内部错误：枚举信息缺失")

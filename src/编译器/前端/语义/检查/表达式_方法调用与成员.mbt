@@ -83,6 +83,79 @@ fn Checker::check_method_call(
     }
     None => ()
   }
+  match receiver_ty {
+    GenericParam(param_name) => {
+      let constraints : Array[NamedTypeId] = match self.functions.get(
+        self.current_function_symbol,
+      ) {
+        Some(info) => match info.type_param_constraints.get(param_name) {
+          Some(items) => items
+          None => []
+        }
+        None => []
+      }
+      for trait_id in constraints {
+        match self.traits.get(trait_id.key()) {
+          Some(trait_info) => {
+            let mut found : TraitMethodInfo? = None
+            for method in trait_info.methods {
+              if method.name == method_name {
+                found = Some(method)
+              }
+            }
+            match found {
+              Some(method) => {
+                let all_args : Array[@ast.Expr] = [receiver]
+                for arg in args {
+                  all_args.push(arg)
+                }
+                let all_labels : Array[String?] = [None]
+                for label in labels {
+                  all_labels.push(label)
+                }
+                let param_types : Array[Type] = []
+                for param_ty in method.func_type.params {
+                  param_types.push(substitute_self_type(param_ty, receiver_ty))
+                }
+                let instantiated = FuncType::{
+                  params: param_types,
+                  ret: substitute_self_type(method.func_type.ret, receiver_ty),
+                  errors: method.func_type.errors,
+                }
+                let result = self.check_function_call(
+                  instantiated, all_args, all_labels, None, [], meta,
+                )
+                let trait_method_key = trait_id.key() + "::" + method_name
+                self.record_call_resolution({
+                  callee_symbol_key: trait_method_key,
+                  callee_display_name: trait_id.display_name + "·" +
+                  method_name,
+                  is_builtin: false,
+                  type_arguments: [],
+                  trait_dispatch: true,
+                  trait_id: Some(trait_id),
+                  trait_method_name: Some(method_name),
+                  impl_target: None,
+                })
+                self.record_field_resolution({
+                  owner_type_id: Some(trait_id),
+                  owner_kind: FieldOwnerMethod,
+                  field_name: method_name,
+                  field_type: Some(self.subst.apply(instantiated.ret)),
+                  mutable: false,
+                  method_target: Some(trait_method_key),
+                })
+                return result
+              }
+              None => ()
+            }
+          }
+          None => ()
+        }
+      }
+    }
+    _ => ()
+  }
   let scalar_method : (String, Type)? = match receiver_ty {
     Text | StringView | Bytes | BytesView | Char | Bool | Byte |
     Int(_) | Float(_) =>

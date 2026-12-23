@@ -648,14 +648,6 @@ fn derive_one(
   derive_name : String,
   meta : @ast.NodeMeta,
 ) -> @ast.TopItem raise @pub.CompileError {
-  if type_params.length() > 0 && derive_generic_payload_used(
-    type_params, fields, variants,
-  ) {
-    @pub.raise_error_in_source(
-      meta.file, "", meta.span.start, "SE2017",
-      "泛型派生暂不支持类型参数出现在字段或载荷中：降级阶段需要单态化。",
-    )
-  }
   let methods : Array[@ast.FunctionDecl] = []
   let string_ty = derive_named_type("String", meta)
   let bool_ty = derive_named_type("Bool", meta)
@@ -784,6 +776,56 @@ fn derive_one(
       "不支持的派生属性“" + other + "”。",
     )
   }
+  let constraint_name = match derive_name {
+    "Show" => Some("Show")
+    "Debug" => Some("Show")
+    "Eq" => Some("Eq")
+    "Compare" => Some("Compare")
+    "Hash" => Some("Hash")
+    "Default" => Some("Default")
+    _ => None
+  }
+  let constrained_params : Array[@ast.TypeParam] = []
+  for param in type_params {
+    let constraints : Array[@ast.TypeExpr] = []
+    for existing in param.constraints {
+      constraints.push(existing)
+    }
+    let mut used = false
+    for field in fields {
+      if derive_type_uses_param(field.type_expr, param.name) {
+        used = true
+      }
+    }
+    for variant in variants {
+      match variant.payload {
+        @ast.EnumPayload::Unit => ()
+        @ast.EnumPayload::Tuple(types) => for item in types {
+          if derive_type_uses_param(item, param.name) {
+            used = true
+          }
+        }
+        @ast.EnumPayload::Record(record_fields) => for field in record_fields {
+          if derive_type_uses_param(field.type_expr, param.name) {
+            used = true
+          }
+        }
+      }
+    }
+    match constraint_name {
+      Some(trait_name) => if used {
+        constraints.push(derive_type(
+          @ast.TypeKind::Named(trait_name, None, []), meta,
+        ))
+      }
+      None => ()
+    }
+    constrained_params.push({
+      name: param.name,
+      constraints: constraints,
+      meta: param.meta,
+    })
+  }
   let self_args : Array[@ast.TypeExpr] = []
   for param in type_params {
     self_args.push(derive_type(
@@ -794,7 +836,7 @@ fn derive_one(
     @ast.TypeKind::Named(type_name, None, self_args), meta,
   )
   let impl_decl : @ast.ImplDecl = {
-    type_params,
+    type_params: constrained_params,
     trait_type: None,
     for_type,
     methods,
@@ -873,45 +915,47 @@ fn derive_enum_equal(
   variants : Array[@ast.EnumVariantDecl],
   meta : @ast.NodeMeta,
 ) -> @ast.Expr {
-  let arms : Array[@ast.MatchArm] = []
-  for variant in variants {
-    let (left_pattern, left_bindings) = derive_variant_pattern(variant, "左", meta)
-    let (right_pattern, right_bindings) = derive_variant_pattern(variant, "右", meta)
-    let payload_types = derive_variant_payload_types(variant)
-    let mut condition = derive_bool(true, meta)
-    for index in 0..<left_bindings.length() {
-      condition = derive_binary(
-        @ast.BinaryOp::And,
-        condition,
-        derive_payload_equal(
-          left_bindings[index].0,
-          right_bindings[index].0,
-          payload_types[index],
-          meta,
-        ),
-        meta,
-      )
-    }
-    let pair_pattern = derive_pattern(
-      @ast.PatternKind::Tuple([left_pattern, right_pattern]), meta,
+  let outer_arms : Array[@ast.MatchArm] = []
+  for left_index in 0..<variants.length() {
+    let left_variant = variants[left_index]
+    let (left_pattern, left_bindings) = derive_variant_pattern(
+      left_variant, "左", meta,
     )
-    arms.push(derive_arm(pair_pattern, condition, meta))
+    let payload_types = derive_variant_payload_types(left_variant)
+    let inner_arms : Array[@ast.MatchArm] = []
+    for right_index in 0..<variants.length() {
+      let right_variant = variants[right_index]
+      let (right_pattern, right_bindings) = derive_variant_pattern(
+        right_variant, "右", meta,
+      )
+      let body = if left_index == right_index {
+        let mut condition = derive_bool(true, meta)
+        for index in 0..<left_bindings.length() {
+          condition = derive_binary(
+            @ast.BinaryOp::And,
+            condition,
+            derive_payload_equal(
+              left_bindings[index].0,
+              right_bindings[index].0,
+              payload_types[index],
+              meta,
+            ),
+            meta,
+          )
+        }
+        condition
+      } else {
+        derive_bool(false, meta)
+      }
+      inner_arms.push(derive_arm(right_pattern, body, meta))
+    }
+    outer_arms.push(derive_arm(
+      left_pattern,
+      derive_match(derive_other(meta), inner_arms, meta),
+      meta,
+    ))
   }
-  let wildcard_pair = derive_pattern(
-    @ast.PatternKind::Tuple([
-      derive_pattern(@ast.PatternKind::Wildcard, meta),
-      derive_pattern(@ast.PatternKind::Wildcard, meta),
-    ]),
-    meta,
-  )
-  arms.push(derive_arm(wildcard_pair, derive_bool(false, meta), meta))
-  derive_match(
-    derive_expr(
-      @ast.ExprKind::Tuple([derive_self(meta), derive_other(meta)]), meta,
-    ),
-    arms,
-    meta,
-  )
+  derive_match(derive_self(meta), outer_arms, meta)
 }
 
 ///|

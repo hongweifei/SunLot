@@ -55,6 +55,31 @@ fn promote_integers(left : IntType, right : IntType) -> IntType? {
 }
 
 ///|
+/// 判断当前函数类型参数是否带有指定特质约束。
+fn Checker::generic_param_has_trait(
+  self : Checker,
+  param_name : String,
+  trait_name : String,
+) -> Bool {
+  let constraints : Array[NamedTypeId] = match self.functions.get(
+    self.current_function_symbol,
+  ) {
+    Some(info) => match info.type_param_constraints.get(param_name) {
+      Some(items) => items
+      None => []
+    }
+    None => []
+  }
+  let mut found = false
+  for trait_id in constraints {
+    if trait_id.name == trait_name {
+      found = true
+    }
+  }
+  found
+}
+
+///|
 /// 检查相等比较两侧类型，覆盖二元比较与断言相等。
 fn Checker::require_equality_type(
   self : Checker,
@@ -64,9 +89,19 @@ fn Checker::require_equality_type(
   let resolved = self.subst.apply(ty)
   match resolved {
     Bool | Char | Text | Byte | Bytes | Unit | ErrorType | Int(_) | Float(_) |
-    Enum(_) | EnumInst(_, _) | NamedError(_) | NamedErrorInst(_, _) |
+    Struct(_) | StructInst(_, _) | Enum(_) | EnumInst(_, _) | NamedError(_) | NamedErrorInst(_, _) |
     BigInt | TypeVar(_) => ()
     Refined(_, base) => self.require_equality_type(base, meta)
+    GenericParam(param_name) => if !self.generic_param_has_trait(
+      param_name, "Eq",
+    ) && !self.generic_param_has_trait(param_name, "Compare") {
+      raise SemanticError(
+        meta_diagnostic(
+          meta, SE_OPERATOR_TYPE,
+          "类型参数“" + param_name + "”缺少 Eq 或 Compare 约束，不能进行相等比较",
+        ),
+      )
+    }
     Option(inner) => self.require_equality_type(inner, meta)
     Result(ok, err) => {
       self.require_equality_type(ok, meta)
@@ -287,6 +322,19 @@ fn Checker::binary_result_type(
         )
       }
       (Char, Char) => Bool
+      (GenericParam(a), GenericParam(b)) => if a == b && self.generic_param_has_trait(
+        a, "Compare",
+      ) {
+        Bool
+      } else {
+        raise SemanticError(
+          meta_diagnostic(
+            meta, SE_OPERATOR_TYPE,
+            "运算符“" + op_text + "”不适用于类型“" + type_text(left) + "”与“" +
+            type_text(right) + "”",
+          ),
+        )
+      }
       (TypeVar(_), TypeVar(_)) => raise SemanticError(
         meta_diagnostic(
           meta, SE_OPERATOR_TYPE,

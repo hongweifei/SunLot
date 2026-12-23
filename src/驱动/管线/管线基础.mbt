@@ -338,6 +338,26 @@ pub fn lower_semantic_with_runtime_links_values(
   linked_signatures : Map[String, @lower.LinkedFunctionSignature],
   linked_values : Map[String, @lower.LinkedValueSignature],
 ) -> Result[@ir.Module, Array[@pub.Diagnostic]] {
+  lower_semantic_with_runtime_links_values_generic(
+    semantic_output,
+    runtime_declarations,
+    target_params,
+    linked_signatures,
+    linked_values,
+    Map([]),
+  )
+}
+
+///|
+/// 降级语义输出并携带泛型源码仓库，供调用点生成单态函数。
+pub fn lower_semantic_with_runtime_links_values_generic(
+  semantic_output : @sem.SemanticOutput,
+  runtime_declarations : Array[@ast.TopItem],
+  target_params : @lower.TargetParams,
+  linked_signatures : Map[String, @lower.LinkedFunctionSignature],
+  linked_values : Map[String, @lower.LinkedValueSignature],
+  generic_sources : Map[String, @ast.TopItem],
+) -> Result[@ir.Module, Array[@pub.Diagnostic]] {
   let package_node = semantic_output.typed_syntax_tree.package_node
   let items : Array[@ast.TopItem] = []
   for item in runtime_declarations {
@@ -353,11 +373,12 @@ pub fn lower_semantic_with_runtime_links_values(
       package_node: { ..package_node, items },
     },
   }
-  @lower.降级链接值(
+  @lower.降级链接值泛型(
     lowering_input,
     target_params,
     @lower.default_lower_options(),
     linked_signatures,
     linked_values,
+    generic_sources,
   )
 }

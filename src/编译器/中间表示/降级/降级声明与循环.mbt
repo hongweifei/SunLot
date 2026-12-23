@@ -193,6 +193,21 @@ fn new_lower_ctx(
     linked_stubs: Map([]),
     linked_values: Map([]),
     linked_value_stubs: Map([]),
+    struct_decls: Map([]),
+    enum_decls: Map([]),
+    specialized_structs: Map([]),
+    specialized_enums: Map([]),
+    specialized_type_base: Map([]),
+    specialized_type_args: Map([]),
+    specialized_enum_payload_types: Map([]),
+    checked_semantic_types: Map([]),
+    checked_enum_constructs: Map([]),
+    checked_struct_constructs: Map([]),
+    generic_sources: Map([]),
+    specialization_types: Map([]),
+    specialized_functions: Map([]),
+    checked_calls: Map([]),
+    current_package_path: "",
     generic_params: Map([]),
     globals: Map([]),
     diagnostics: [],
@@ -201,6 +216,7 @@ fn new_lower_ctx(
     package_member_aliases,
     checked_types: Map([]),
     enum_payload_types: Map([]),
+    ignore_checked_metadata: false,
     current_fallible: false,
     current_ret: @ir.TUnit,
     current_errors: [],
@@ -359,6 +375,7 @@ fn LowerCtx::collect_types(self : LowerCtx, items : Array[@ast.TopItem]) -> Unit
   for item in items {
     match item.kind {
       @ast.TopItemKind::Struct(decl) => {
+        self.struct_decls[decl.name] = decl
         self.generic_params = Map([])
         for param in decl.type_params {
           self.generic_params[param.name] = true
@@ -381,6 +398,7 @@ fn LowerCtx::collect_types(self : LowerCtx, items : Array[@ast.TopItem]) -> Unit
         ignore(self.module.add_type(struct_type_desc(id, decl.name, desc_fields, "")))
       }
       @ast.TopItemKind::Enum(decl) => {
+        self.enum_decls[decl.name] = decl
         self.generic_params = Map([])
         for param in decl.type_params {
           self.generic_params[param.name] = true
@@ -466,6 +484,172 @@ fn LowerCtx::collect_types(self : LowerCtx, items : Array[@ast.TopItem]) -> Unit
       }
       _ => ()
     }
+  }
+}
+
+fn LowerCtx::spec_type_args_key(self : LowerCtx, base : String, args : Array[Ty]) -> String {
+  let key = StringBuilder::new()
+  key.write_string(base)
+  for ty in args {
+    key.write_string("|")
+    key.write_string(ty_name(ty))
+  }
+  key.to_string()
+}
+
+fn LowerCtx::spec_type_name(self : LowerCtx, base : String, args : Array[Ty]) -> String {
+  let name = StringBuilder::new()
+  name.write_string(base)
+  name.write_string("<")
+  for i in 0..<args.length() {
+    if i > 0 {
+      name.write_string(",")
+    }
+    name.write_string(ty_name(args[i]))
+  }
+  name.write_string(">")
+  name.to_string()
+}
+
+///|
+/// 为泛型结构体生成具体字段布局与类型描述。
+fn LowerCtx::specialize_struct_type(
+  self : LowerCtx,
+  base : String,
+  args : Array[Ty],
+) -> Int {
+  let key = self.spec_type_args_key(base, args)
+  match self.specialized_structs.get(key) {
+    Some(id) => return id
+    None => ()
+  }
+  let base_id = match self.struct_ids.get(base) {
+    Some(id) => id
+    None => return 0
+  }
+  let decl = match self.struct_decls.get(base) {
+    Some(found) => found
+    None => return base_id
+  }
+  if decl.type_params.length() != args.length() {
+    return base_id
+  }
+  let id = self.module.types.length()
+  let spec_name = self.spec_type_name(base, args)
+  let saved = self.specialization_types
+  let mapping : Map[String, Ty] = Map([])
+  for i in 0..<decl.type_params.length() {
+    mapping[decl.type_params[i].name] = args[i]
+  }
+  self.specialization_types = mapping
+  let field_names : Array[String] = []
+  let field_tys : Array[Ty] = []
+  let desc_fields : Array[StructFieldDesc] = []
+  for field in decl.fields {
+    let ty = self.resolve_type(field.type_expr)
+    field_names.push(field.name)
+    field_tys.push(ty)
+    desc_fields.push({ name: field.name, ty, mutable: field.is_mut })
+  }
+  self.specialization_types = saved
+  self.struct_ids[spec_name] = id
+  self.struct_fields[spec_name] = field_names
+  self.struct_field_types[spec_name] = field_tys
+  self.specialized_structs[key] = id
+  self.specialized_type_base[id] = base
+  self.specialized_type_args[id] = args
+  ignore(self.module.add_type(struct_type_desc(id, spec_name, desc_fields, "")))
+  id
+}
+
+///|
+/// 为泛型枚举生成具体载荷布局与类型描述。
+fn LowerCtx::specialize_enum_type(
+  self : LowerCtx,
+  base : String,
+  args : Array[Ty],
+) -> Int {
+  let key = self.spec_type_args_key(base, args)
+  match self.specialized_enums.get(key) {
+    Some(id) => return id
+    None => ()
+  }
+  let base_id = match self.enum_ids.get(base) {
+    Some(id) => id
+    None => return 0
+  }
+  let decl = match self.enum_decls.get(base) {
+    Some(found) => found
+    None => return base_id
+  }
+  if decl.type_params.length() != args.length() {
+    return base_id
+  }
+  let id = self.module.types.length()
+  let spec_name = self.spec_type_name(base, args)
+  let saved = self.specialization_types
+  let mapping : Map[String, Ty] = Map([])
+  for i in 0..<decl.type_params.length() {
+    mapping[decl.type_params[i].name] = args[i]
+  }
+  self.specialization_types = mapping
+  let case_descs : Array[EnumCaseDesc] = []
+  let variant_names : Array[String] = []
+  for i in 0..<decl.variants.length() {
+    let variant = decl.variants[i]
+    let payload_types : Array[Ty] = []
+    match variant.payload {
+      @ast.EnumPayload::Unit => ()
+      @ast.EnumPayload::Tuple(types) => for item in types {
+        payload_types.push(self.resolve_type(item))
+      }
+      @ast.EnumPayload::Record(fields) => for field in fields {
+        payload_types.push(self.resolve_type(field.type_expr))
+      }
+    }
+    variant_names.push(variant.name)
+    self.specialized_enum_payload_types[spec_name + "::" + variant.name] = payload_types
+    case_descs.push({ name: variant.name, tag: i, payload: payload_types })
+  }
+  self.specialization_types = saved
+  self.enum_ids[spec_name] = id
+  self.enum_variants[spec_name] = variant_names
+  self.specialized_enums[key] = id
+  self.specialized_type_base[id] = base
+  self.specialized_type_args[id] = args
+  ignore(self.module.add_type(enum_type_desc(id, spec_name, case_descs, "")))
+  id
+}
+
+fn LowerCtx::enum_payload_types_for(
+  self : LowerCtx,
+  id : Int,
+  variant : String,
+) -> Array[Ty] {
+  let name = self.enum_name_of(id)
+  match self.specialized_enum_payload_types.get(name + "::" + variant) {
+    Some(types) => types
+    None => match self.enum_payload_types.get(variant) {
+      Some(types) => types
+      None => []
+    }
+  }
+}
+
+fn LowerCtx::generic_type_origin(
+  self : LowerCtx,
+  ty : Ty,
+) -> (String, Array[Ty])? {
+  match ty {
+    @ir.TStruct(id) | @ir.TEnum(id) =>
+      match self.specialized_type_base.get(id) {
+        Some(base) => match self.specialized_type_args.get(id) {
+          Some(args) => Some((base, args))
+          None => None
+        }
+        None => None
+      }
+    _ => None
   }
 }
 
@@ -698,21 +882,19 @@ fn LowerCtx::collect_functions(
   let decls : Array[@ast.FunctionDecl] = []
   for item in items {
     match item.kind {
-      @ast.TopItemKind::Function(decl) => decls.push(decl)
-      @ast.TopItemKind::Impl(impl_decl) => {
+      @ast.TopItemKind::Function(decl) => if decl.type_params.length() == 0 {
+        decls.push(decl)
+      }
+      @ast.TopItemKind::Impl(impl_decl) => if impl_decl.type_params.length() == 0 {
         let type_key = lower_impl_type_key(impl_decl.for_type)
         for method in impl_decl.methods {
-      let symbol = "#impl:" + type_key + "::" + method.name
-      self.impl_methods[type_key + "::" + method.name] = symbol
-      let bound = lower_bind_impl_self(method, impl_decl.for_type)
-      let type_params : Array[@ast.TypeParam] = []
-      for param in impl_decl.type_params {
-        type_params.push(param)
-      }
-      for param in bound.type_params {
-        type_params.push(param)
-      }
-      decls.push({ ..bound, name: symbol, type_params })
+          if method.type_params.length() > 0 {
+            continue
+          }
+          let symbol = "#impl:" + type_key + "::" + method.name
+          self.impl_methods[type_key + "::" + method.name] = symbol
+          let bound = lower_bind_impl_self(method, impl_decl.for_type)
+          decls.push({ ..bound, name: symbol, type_params: [] })
         }
       }
       _ => ()

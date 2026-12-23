@@ -260,6 +260,7 @@ fn lower_semantic_output(
   options : LowerOptions,
   linked_signatures : Map[String, LinkedFunctionSignature],
   linked_values : Map[String, LinkedValueSignature],
+  generic_sources : Map[String, @ast.TopItem],
   for_test : Bool,
   filters : Array[String],
 ) -> Result[Module, Array[@pub.Diagnostic]] {
@@ -300,6 +301,7 @@ fn lower_semantic_output(
     None => ()
   }
   let ctx = new_lower_ctx(module, package_node.meta.file, package_aliases, package_member_aliases)
+  ctx.current_package_path = current_package
   for key in linked_signatures.keys() {
     if linked_signatures.get(key) is Some(value) {
       ctx.linked_signatures[key] = value
@@ -308,6 +310,11 @@ fn lower_semantic_output(
   for key in linked_values.keys() {
     if linked_values.get(key) is Some(value) {
       ctx.linked_values[key] = value
+    }
+  }
+  for key in generic_sources.keys() {
+    if generic_sources.get(key) is Some(value) {
+      ctx.generic_sources[key] = value
     }
   }
   ctx.collect_types(package_node.items)
@@ -344,7 +351,7 @@ pub fn 降级(
   options : LowerOptions,
 ) -> Result[Module, Array[@pub.Diagnostic]] {
   lower_semantic_output(
-    semantic_output, target_params, options, Map([]), Map([]), false, [],
+    semantic_output, target_params, options, Map([]), Map([]), Map([]), false, [],
   )
 }
 
@@ -356,7 +363,7 @@ pub fn 降级测试(
   filters : Array[String],
 ) -> Result[Module, Array[@pub.Diagnostic]] {
   lower_semantic_output(
-    semantic_output, target_params, options, Map([]), Map([]), true, filters,
+    semantic_output, target_params, options, Map([]), Map([]), Map([]), true, filters,
   )
 }
 
@@ -374,6 +381,7 @@ pub fn 降级链接(
     target_params,
     options,
     linked_signatures,
+    Map([]),
     Map([]),
     false,
     [],
@@ -395,6 +403,29 @@ pub fn 降级链接值(
     options,
     linked_signatures,
     linked_values,
+    Map([]),
+    false,
+    [],
+  )
+}
+
+///|
+/// 语义输出降级为中间表示模块，携带领取值与泛型源码仓库。
+pub fn 降级链接值泛型(
+  semantic_output : @sem.SemanticOutput,
+  target_params : TargetParams,
+  options : LowerOptions,
+  linked_signatures : Map[String, LinkedFunctionSignature],
+  linked_values : Map[String, LinkedValueSignature],
+  generic_sources : Map[String, @ast.TopItem],
+) -> Result[Module, Array[@pub.Diagnostic]] {
+  lower_semantic_output(
+    semantic_output,
+    target_params,
+    options,
+    linked_signatures,
+    linked_values,
+    generic_sources,
     false,
     [],
   )

@@ -191,6 +191,34 @@ pub fn prefix_ecosystem_module(
 }
 
 ///|
+/// 把源码包中的泛型函数登记到单态化仓库。
+pub fn collect_generic_sources(
+  package_path : String,
+  items : Array[@ast.TopItem],
+  generic_sources : Map[String, @ast.TopItem],
+) -> Unit {
+  for item in items {
+    match item.kind {
+      @ast.TopItemKind::Function(decl) => if decl.type_params.length() > 0 {
+        generic_sources[package_path + "::" + decl.name] = item
+      }
+      @ast.TopItemKind::Impl(impl_decl) => if impl_decl.type_params.length() > 0 {
+        let base = match impl_decl.for_type.kind {
+          @ast.TypeKind::Named(name, _, _) => name
+          _ => ""
+        }
+        if base.length() > 0 {
+          for method in impl_decl.methods {
+            generic_sources[package_path + "::" + base + "::" + method.name] = item
+          }
+        }
+      }
+      _ => ()
+    }
+  }
+}
+
+///|
 /// 降级生态包源码并添加包名前缀；入口解除绑定，初始化保持合并顺序。
 pub fn lower_ecosystem_source(
   item : AnalyzedPackage,
@@ -199,13 +227,15 @@ pub fn lower_ecosystem_source(
   runtime_function_names : Array[String],
   linked_signatures : Map[String, @lower.LinkedFunctionSignature],
   linked_values : Map[String, @lower.LinkedValueSignature],
+  generic_sources : Map[String, @ast.TopItem],
 ) -> Result[@ir.Module, Array[@pub.Diagnostic]] {
-  let lowered = match lower_semantic_with_runtime_links_values(
+  let lowered = match lower_semantic_with_runtime_links_values_generic(
     item.semantic,
     runtime_declarations,
     target_params,
     linked_signatures,
     linked_values,
+    generic_sources,
   ) {
     Ok(value) => value
     Err(diagnostics) => return Err(diagnostics)

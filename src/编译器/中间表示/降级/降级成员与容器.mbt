@@ -244,15 +244,28 @@ fn LowerCtx::try_lower_tuple_struct_ctor(
   call : @ast.CallExpr,
   meta : @ast.NodeMeta,
 ) -> (Int, Ty)? {
-  let type_id = match self.struct_ids.get(name) {
+  let base_id = match self.struct_ids.get(name) {
     Some(id) => id
     None => return None
   }
-  let fields = match self.struct_fields.get(name) {
+  let mut type_id = base_id
+  let mut type_name = name
+  match self.checked_semantic_types.get(checked_meta_key(meta)) {
+    Some(@sem.Type::StructInst(_, args)) => if args.length() > 0 {
+      let ir_args : Array[Ty] = []
+      for arg in args {
+        ir_args.push(self.semantic_ty_to_ir(arg))
+      }
+      type_id = self.specialize_struct_type(name, ir_args)
+      type_name = self.spec_type_name(name, ir_args)
+    }
+    _ => ()
+  }
+  let fields = match self.struct_fields.get(type_name) {
     Some(found) => found
     None => return None
   }
-  let field_types = match self.struct_field_types.get(name) {
+  let field_types = match self.struct_field_types.get(type_name) {
     Some(found) => found
     None => []
   }
@@ -369,6 +382,42 @@ fn LowerCtx::lower_call(
     self.report(meta, "无法解析调用目标。")
     let ty = match expected { Some(t) => t; None => @ir.TRawPtr }
     return (lower_default_value(self, b, ty, meta), ty)
+  }
+  match receiver {
+    Some(rv) => {
+      let rv_ty = b.value_ty(rv)
+      match self.generic_type_origin(rv_ty) {
+        Some((base, type_args)) => {
+          let generic_key = self.current_package_path + "::" + base + "::" + name
+          let mut resolved_key = ""
+          if self.generic_sources.get(generic_key) is Some(_) {
+            resolved_key = generic_key
+          } else {
+            let suffix = "::" + base + "::" + name
+            for candidate in self.generic_sources.keys() {
+              if @pub.text_ends_with(candidate, suffix) && resolved_key.length() == 0 {
+                resolved_key = candidate
+              }
+            }
+          }
+          if resolved_key.length() > 0 {
+            match self.specialize_generic_method(
+              resolved_key, name, type_args, rv_ty, meta,
+            ) {
+              Some(sig) => {
+                let (vals, tys) = self.lower_call_sig_arguments(
+                  b, env, sig, call.args, call.arg_labels, Some(rv), meta,
+                )
+                return self.call_named(b, sig.name, vals, tys, meta, expected)
+              }
+              None => ()
+            }
+          }
+        }
+        None => ()
+      }
+    }
+    None => ()
   }
   match @builtin.resolve_builtin_function(name) {
     Some(func) => return self.lower_semantic_builtin(b, env, func, call.args, meta, expected)
@@ -588,13 +637,42 @@ fn LowerCtx::lower_call(
     }
     return self.lower_builtin(b, name, vals, meta)
   }
-  if self.ctor_owner.get(name) is Some(owner) {
+  if self.ctor_owner.get(name) is Some(base_owner) {
     let tag = self.enum_case_tag(name)
     let fields = self.enum_case_fields(name)
+    let mut owner = base_owner
+    let mut payload_types = self.enum_payload_types_for(base_owner, name)
+    match self.checked_enum_constructs.get(checked_meta_key(meta)) {
+      Some(resolution) => if resolution.type_arguments.length() > 0 {
+        let ir_args : Array[Ty] = []
+        for arg in resolution.type_arguments {
+          ir_args.push(self.semantic_ty_to_ir(arg))
+        }
+        let base_name = resolution.enum_type_id.display_name
+        if self.enum_ids.get(base_name) is Some(_) {
+          owner = self.specialize_enum_type(base_name, ir_args)
+          let spec_variant = self.spec_type_name(base_name, ir_args) + "::" + name
+          match self.specialized_enum_payload_types.get(spec_variant) {
+            Some(types) => payload_types = types
+            None => ()
+          }
+        }
+      }
+      None => ()
+    }
     let vals : Array[Int] = []
     for i in 0..<call.args.length() {
-      let (v, _) = self.lower_expr(b, env, call.args[i], None)
-      vals.push(v)
+      let expected = if i < payload_types.length() {
+        Some(payload_types[i])
+      } else {
+        None
+      }
+      let (v, vt) = self.lower_expr(b, env, call.args[i], expected)
+      let coerced = match expected {
+        Some(pty) => lower_coerce(self, b, v, vt, pty, meta)
+        None => v
+      }
+      vals.push(coerced)
     }
     let rty = @ir.TEnum(owner)
     let r = b.new_value(rty)
@@ -676,9 +754,11 @@ fn LowerCtx::enum_payload_field(
       Some(fields) => {
         for i in 0..<fields.length() {
           if fields[i] == field {
-            let ty = match self.enum_payload_types.get(variant) {
-              Some(types) => if i < types.length() { types[i] } else { @ir.TRawPtr }
-              None => @ir.TRawPtr
+            let payload_types = self.enum_payload_types_for(id, variant)
+            let ty = if i < payload_types.length() {
+              payload_types[i]
+            } else {
+              @ir.TRawPtr
             }
             return (i, ty)
           }
@@ -883,9 +963,12 @@ fn LowerCtx::lower_member(
       }
       let (field_index, field_ty) = self.enum_payload_field(id, name)
       if field_index >= 0 {
-        let result_ty = match self.checked_type_of(meta) {
-          Some(t) => t
-          None => field_ty
+        let result_ty = match field_ty {
+          @ir.TRawPtr => match self.checked_type_of(meta) {
+            Some(t) => t
+            None => @ir.TRawPtr
+          }
+          _ => field_ty
         }
         let r = b.new_value(result_ty)
         b.emit(instr_enum_payload(r, obj, field_index))
@@ -918,9 +1001,13 @@ fn LowerCtx::lower_member(
         self.report(meta, "结构体“" + type_name + "”没有字段“" + name + "”。")
         return (lower_default_value(self, b, @ir.TRawPtr, meta), @ir.TRawPtr)
       }
-      let fty = match self.checked_type_of(meta) {
-        Some(t) => t
-        None => self.struct_field_ty(id, idx)
+      let declared_ty = self.struct_field_ty(id, idx)
+      let fty = match declared_ty {
+        @ir.TRawPtr => match self.checked_type_of(meta) {
+          Some(t) => t
+          None => @ir.TRawPtr
+        }
+        _ => declared_ty
       }
       let r = b.new_value(fty)
       b.emit(instr_struct_get(r, obj, idx))

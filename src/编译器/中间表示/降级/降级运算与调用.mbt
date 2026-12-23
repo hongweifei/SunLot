@@ -476,6 +476,196 @@ fn LowerCtx::lower_linked_default(
 }
 
 ///|
+/// 为泛型源码函数按具体类型实参生成单态函数。
+fn LowerCtx::specialize_generic_function(
+  self : LowerCtx,
+  key : String,
+  type_args : Array[Ty],
+  meta : @ast.NodeMeta,
+) -> LowerSig? {
+  let item = match self.generic_sources.get(key) {
+    Some(found) => found
+    None => return None
+  }
+  let decl = match item.kind {
+    @ast.TopItemKind::Function(found) => found
+    _ => return None
+  }
+  if decl.type_params.length() == 0 {
+    return None
+  }
+  if decl.type_params.length() != type_args.length() {
+    self.report(
+      meta,
+      "泛型函数“" + key + "”需要 " + decl.type_params.length().to_string() +
+      " 个类型实参，实际为 " + type_args.length().to_string() + " 个。",
+    )
+    return None
+  }
+  let mut suffix = key
+  for ty in type_args {
+    suffix = suffix + "|" + ty_name(ty)
+  }
+  match self.specialized_functions.get(suffix) {
+    Some(existing) => return self.find_sig(existing)
+    None => ()
+  }
+  let spec_name = self.fresh("__单态:")
+  let saved_spec = self.specialization_types
+  let saved_generic = self.generic_params
+  let saved_current = self.current_function_name
+  let next_spec : Map[String, Ty] = Map([])
+  for i in 0..<decl.type_params.length() {
+    next_spec[decl.type_params[i].name] = type_args[i]
+  }
+  self.specialization_types = next_spec
+  self.generic_params = Map([])
+  let (ret, params) = self.resolve_decl_type(decl)
+  let (fallible, errors) = self.decl_effect_info(decl)
+  let ir_ret = if fallible { @ir.TErrorResult(ret, errors) } else { ret }
+  let stub = { ..new_function(spec_name, "sunlot_" + spec_name, @ir.CInternal), ret_ty: ir_ret, error_types: errors }
+  for i in 0..<params.length() {
+    let pname = if i < decl.params.length() { decl.params[i].name } else { "参数" + i.to_string() }
+    stub.params.push({ name: pname, slot: i, ty: params[i] })
+  }
+  let index = self.module.add_function(stub)
+  let sig : LowerSig = {
+    name: spec_name,
+    index,
+    params,
+    ret,
+    fallible,
+    errors,
+    is_external: false,
+    external_index: -1,
+    is_syscall: false,
+    param_specs: lower_param_specs(decl.params),
+  }
+  self.funcs[spec_name] = sig
+  self.specialized_functions[suffix] = spec_name
+  let specialized_decl = { ..decl, name: spec_name }
+  let saved_ignore = self.ignore_checked_metadata
+  self.ignore_checked_metadata = true
+  self.lower_function_impl(specialized_decl, sig)
+  self.ignore_checked_metadata = saved_ignore
+  self.specialization_types = saved_spec
+  self.generic_params = saved_generic
+  self.current_function_name = saved_current
+  Some(sig)
+}
+
+///|
+/// 为泛型实现方法按具体类型实参生成单态函数。
+fn LowerCtx::specialize_generic_method(
+  self : LowerCtx,
+  key : String,
+  method_name : String,
+  type_args : Array[Ty],
+  receiver_ty : Ty,
+  meta : @ast.NodeMeta,
+) -> LowerSig? {
+  let item = match self.generic_sources.get(key) {
+    Some(found) => found
+    None => return None
+  }
+  let impl_decl = match item.kind {
+    @ast.TopItemKind::Impl(found) => found
+    _ => return None
+  }
+  let mut found_method : @ast.FunctionDecl? = None
+  for method in impl_decl.methods {
+    if method.name == method_name {
+      found_method = Some(method)
+    }
+  }
+  let method = match found_method {
+    Some(found) => found
+    None => return None
+  }
+  if impl_decl.type_params.length() != type_args.length() {
+    self.report(
+      meta,
+      "泛型实现方法“" + method_name + "”需要 " +
+      impl_decl.type_params.length().to_string() + " 个类型实参，实际为 " +
+      type_args.length().to_string() + " 个。",
+    )
+    return None
+  }
+  let mut suffix = key
+  for ty in type_args {
+    suffix = suffix + "|" + ty_name(ty)
+  }
+  match self.specialized_functions.get(suffix) {
+    Some(existing) => return self.find_sig(existing)
+    None => ()
+  }
+  let spec_name = self.fresh("__单态方法:")
+  let saved_spec = self.specialization_types
+  let saved_generic = self.generic_params
+  let saved_current = self.current_function_name
+  let next_spec : Map[String, Ty] = Map([])
+  for i in 0..<impl_decl.type_params.length() {
+    next_spec[impl_decl.type_params[i].name] = type_args[i]
+  }
+  self.specialization_types = next_spec
+  self.generic_params = Map([])
+  let bound = lower_bind_impl_self(method, impl_decl.for_type)
+  let params : Array[Ty] = []
+  for index in 0..<bound.params.length() {
+    let param = bound.params[index]
+    let ty = match param.type_expr {
+      Some(te) => self.resolve_type(te)
+      None => if index == 0 { receiver_ty } else { receiver_ty }
+    }
+    params.push(ty)
+  }
+  let ret = match bound.return_type {
+    Some(te) => self.resolve_type(te)
+    None => {
+      self.report(
+        meta,
+        "泛型实现方法“" + method_name + "”缺少显式返回类型，无法完成单态化。",
+      )
+      self.specialization_types = saved_spec
+      self.generic_params = saved_generic
+      self.current_function_name = saved_current
+      return None
+    }
+  }
+  let (fallible, errors) = self.decl_effect_info(bound)
+  let ir_ret = if fallible { @ir.TErrorResult(ret, errors) } else { ret }
+  let stub = { ..new_function(spec_name, "sunlot_" + spec_name, @ir.CInternal), ret_ty: ir_ret, error_types: errors }
+  for i in 0..<params.length() {
+    let pname = if i < bound.params.length() { bound.params[i].name } else { "参数" + i.to_string() }
+    stub.params.push({ name: pname, slot: i, ty: params[i] })
+  }
+  let index = self.module.add_function(stub)
+  let sig : LowerSig = {
+    name: spec_name,
+    index,
+    params,
+    ret,
+    fallible,
+    errors,
+    is_external: false,
+    external_index: -1,
+    is_syscall: false,
+    param_specs: lower_param_specs(bound.params),
+  }
+  self.funcs[spec_name] = sig
+  self.specialized_functions[suffix] = spec_name
+  let specialized_decl = { ..bound, name: spec_name }
+  let saved_ignore = self.ignore_checked_metadata
+  self.ignore_checked_metadata = true
+  self.lower_function_impl(specialized_decl, sig)
+  self.ignore_checked_metadata = saved_ignore
+  self.specialization_types = saved_spec
+  self.generic_params = saved_generic
+  self.current_function_name = saved_current
+  Some(sig)
+}
+
+///|
 /// 取可选参数的内部类型。
 fn linked_optional_inner(ty : Ty) -> Ty {
   match ty {
@@ -760,6 +950,27 @@ fn LowerCtx::lower_package_call(
     return (-1, @ir.TUnit)
   }
   let key = target + "::" + actual_member
+  if self.generic_sources.get(key) is Some(_) {
+    let type_args : Array[Ty] = match self.checked_calls.get(checked_meta_key(meta)) {
+      Some(resolution) => {
+        let converted : Array[Ty] = []
+        for ty in resolution.type_arguments {
+          converted.push(self.semantic_ty_to_ir(ty))
+        }
+        converted
+      }
+      None => []
+    }
+    match self.specialize_generic_function(key, type_args, meta) {
+      Some(sig) => {
+        let (vals, tys) = self.lower_call_sig_arguments(
+          b, env, sig, call.args, call.arg_labels, None, meta,
+        )
+        return self.call_named(b, sig.name, vals, tys, meta, expected)
+      }
+      None => ()
+    }
+  }
   match self.linked_signatures.get(key) {
     Some(decl) => return self.lower_linked_call(b, env, key, decl, call, meta)
     None => ()

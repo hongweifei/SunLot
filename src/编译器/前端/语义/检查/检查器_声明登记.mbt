@@ -224,8 +224,8 @@ fn Checker::register_function_signature(
     let trait_ids : Array[NamedTypeId] = []
     for constraint in type_param.constraints {
       match constraint.kind {
-        @ast.TypeKind::Named(trait_name, _, _) => match self.table.resolve_type(
-          self.current_pkg, trait_name, None,
+        @ast.TypeKind::Named(trait_name, constraint_alias, _) => match self.table.resolve_type(
+          self.current_pkg, trait_name, constraint_alias,
         ) {
           Found(symbol) => if symbol.kind == TraitType {
             trait_ids.push(NamedTypeId::{
@@ -498,6 +498,31 @@ fn Checker::register_impl_decl(
     }
   }
   let impl_key_base = type_identity_key(self_type)
+  let impl_constraints : Map[String, Array[NamedTypeId]] = Map([])
+  for type_param in decl.type_params {
+    let mapped_param = map_type_param_name(type_param.name)
+    let trait_ids : Array[NamedTypeId] = []
+    for constraint in type_param.constraints {
+      match constraint.kind {
+        @ast.TypeKind::Named(trait_name, constraint_alias, _) => match self.table.resolve_type(
+          self.current_pkg, trait_name, constraint_alias,
+        ) {
+          Found(symbol) => if symbol.kind == TraitType {
+            trait_ids.push(NamedTypeId::{
+              pkg: symbol.pkg,
+              name: symbol.name,
+              display_name: symbol.display_name,
+            })
+          }
+          _ => ()
+        }
+        _ => ()
+      }
+    }
+    if trait_ids.length() > 0 {
+      impl_constraints[mapped_param] = trait_ids
+    }
+  }
   let impl_method_infos : Array[TraitMethodInfo] = []
   match trait_info {
     Some(info) => {
@@ -508,13 +533,19 @@ fn Checker::register_impl_decl(
   for method in decl.methods {
     let method_type_param_names = self.enter_extra_type_params(method.type_params)
     let method_constraints : Map[String, Array[NamedTypeId]] = Map([])
+    for key in impl_constraints.keys() {
+      match impl_constraints.get(key) {
+        Some(items) => method_constraints[key] = items
+        None => ()
+      }
+    }
     for type_param in method.type_params {
       let mapped_param = map_type_param_name(type_param.name)
       let trait_ids : Array[NamedTypeId] = []
       for constraint in type_param.constraints {
         match constraint.kind {
-          @ast.TypeKind::Named(trait_name, _, _) => match self.table.resolve_type(
-            self.current_pkg, trait_name, None,
+          @ast.TypeKind::Named(trait_name, constraint_alias, _) => match self.table.resolve_type(
+            self.current_pkg, trait_name, constraint_alias,
           ) {
             Found(symbol) => if symbol.kind == TraitType {
               trait_ids.push(NamedTypeId::{
@@ -539,30 +570,7 @@ fn Checker::register_impl_decl(
     for name in method_type_param_names {
       all_type_param_names.push(name)
     }
-    let param_types : Array[Type] = []
-    for param in method.params {
-      match param.type_expr {
-        Some(type_expr) => param_types.push(
-          self.resolve_type_expr(type_expr, false),
-        )
-        None => raise SemanticError(
-          meta_diagnostic(
-            param.meta, SE_SIGNATURE_ANNOTATION,
-            "实现方法签名必须显式标注类型：参数“" + param.name + "”缺少类型标注",
-          ),
-        )
-      }
-    }
-    let ret_type = match method.return_type {
-      Some(type_expr) => self.resolve_type_expr(type_expr, false)
-      None => self.fresh_var()
-    }
-    let errors = self.resolve_effect_spec(method.effect, method.meta)
-    let func_type = FuncType::{
-      params: param_types,
-      ret: ret_type,
-      errors: errors,
-    }
+    let mut expected_opt : FuncType? = None
     match trait_info {
       Some(info) => {
         let mut declared : TraitMethodInfo? = None
@@ -600,21 +608,59 @@ fn Checker::register_impl_decl(
                 ),
               )
             }
-            let expected = FuncType::{
+            expected_opt = Some(FuncType::{
               params: mapped_params,
               ret: mapped_ret,
               errors: mapped_errors,
-            }
-            if !func_type_matches(func_type, expected) {
-              raise SemanticError(
-                meta_diagnostic(
-                  method.meta, SE_TYPE_MISMATCH,
-                  "实现方法“" + method.name + "”的签名与特质“" +
-                  info.id.display_name + "”中的声明不一致",
-                ),
-              )
-            }
+            })
           }
+        }
+      }
+      None => ()
+    }
+    let param_types : Array[Type] = []
+    for index in 0..<method.params.length() {
+      let param = method.params[index]
+      match param.type_expr {
+        Some(type_expr) => param_types.push(
+          self.resolve_type_expr(type_expr, false),
+        )
+        None => match expected_opt {
+          Some(expected) if index < expected.params.length() =>
+            param_types.push(expected.params[index])
+          _ => raise SemanticError(
+            meta_diagnostic(
+              param.meta, SE_SIGNATURE_ANNOTATION,
+              "实现方法签名必须显式标注类型：参数“" + param.name + "”缺少类型标注",
+            ),
+          )
+        }
+      }
+    }
+    let ret_type = match method.return_type {
+      Some(type_expr) => self.resolve_type_expr(type_expr, false)
+      None => match expected_opt {
+        Some(expected) => expected.ret
+        None => self.fresh_var()
+      }
+    }
+    let errors = self.resolve_effect_spec(method.effect, method.meta)
+    let func_type = FuncType::{
+      params: param_types,
+      ret: ret_type,
+      errors: errors,
+    }
+    match expected_opt {
+      Some(expected) => if !func_type_matches(func_type, expected) {
+        match trait_info {
+          Some(info) => raise SemanticError(
+            meta_diagnostic(
+              method.meta, SE_TYPE_MISMATCH,
+              "实现方法“" + method.name + "”的签名与特质“" +
+              info.id.display_name + "”中的声明不一致",
+            ),
+          )
+          None => ()
         }
       }
       None => ()

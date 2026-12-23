@@ -10,6 +10,32 @@ fn Checker::require_showable_type(
   let resolved = self.subst.apply(ty)
   match resolved {
     Unit | Bool | Char | Text | Byte | Bytes | Int(_) | Float(_) | BigInt => ()
+    GenericParam(param_name) => {
+      let constraints : Array[NamedTypeId] = match self.functions.get(
+        self.current_function_symbol,
+      ) {
+        Some(info) => match info.type_param_constraints.get(param_name) {
+          Some(items) => items
+          None => []
+        }
+        None => []
+      }
+      let mut has_show = false
+      for trait_id in constraints {
+        if trait_id.name == "Show" {
+          has_show = true
+        }
+      }
+      if !has_show {
+        raise SemanticError(
+          meta_diagnostic(
+            meta, SE_UNSUPPORTED,
+            "当前版本尚未支持类型“" + type_text(resolved) +
+            "”的文本输出（需要 Show 实现）",
+          ),
+        )
+      }
+    }
     _ => raise SemanticError(
       meta_diagnostic(
         meta, SE_UNSUPPORTED,

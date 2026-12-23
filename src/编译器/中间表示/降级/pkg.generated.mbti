@@ -4,6 +4,7 @@ package "sunlot/编译器/中间表示/降级"
 import {
   "sunlot/公共",
   "sunlot/编译器/中间表示",
+  "sunlot/编译器/前端",
   "sunlot/编译器/前端/语义",
 }
 
@@ -31,6 +32,8 @@ pub fn 降级测试(@语义.SemanticOutput, TargetParams, LowerOptions, Array[St
 pub fn 降级链接(@语义.SemanticOutput, TargetParams, LowerOptions, Map[String, LinkedFunctionSignature]) -> Result[@中间表示.Module, Array[@公共.Diagnostic]]
 
 pub fn 降级链接值(@语义.SemanticOutput, TargetParams, LowerOptions, Map[String, LinkedFunctionSignature], Map[String, LinkedValueSignature]) -> Result[@中间表示.Module, Array[@公共.Diagnostic]]
+
+pub fn 降级链接值泛型(@语义.SemanticOutput, TargetParams, LowerOptions, Map[String, LinkedFunctionSignature], Map[String, LinkedValueSignature], Map[String, @前端.TopItem]) -> Result[@中间表示.Module, Array[@公共.Diagnostic]]
 
 // Errors
 

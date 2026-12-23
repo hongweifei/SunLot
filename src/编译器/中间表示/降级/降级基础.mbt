@@ -172,6 +172,21 @@ struct LowerCtx {
   linked_stubs : Map[String, LowerSig]
   linked_values : Map[String, LinkedValueSignature]
   linked_value_stubs : Map[String, LowerSig]
+  struct_decls : Map[String, @ast.StructDecl]
+  enum_decls : Map[String, @ast.EnumDecl]
+  specialized_structs : Map[String, Int]
+  specialized_enums : Map[String, Int]
+  specialized_type_base : Map[Int, String]
+  specialized_type_args : Map[Int, Array[Ty]]
+  specialized_enum_payload_types : Map[String, Array[Ty]]
+  checked_semantic_types : Map[String, @sem.Type]
+  checked_enum_constructs : Map[String, @sem.EnumConstructResolution]
+  checked_struct_constructs : Map[String, @sem.StructConstructResolution]
+  generic_sources : Map[String, @ast.TopItem]
+  mut specialization_types : Map[String, Ty]
+  specialized_functions : Map[String, String]
+  checked_calls : Map[String, @sem.CallResolution]
+  mut current_package_path : String
   mut generic_params : Map[String, Bool]
   globals : Map[String, Ty]
   diagnostics : Array[@pub.Diagnostic]
@@ -180,6 +195,7 @@ struct LowerCtx {
   package_member_aliases : Map[String, String]
   checked_types : Map[String, Ty]
   enum_payload_types : Map[String, Array[Ty]]
+  mut ignore_checked_metadata : Bool
   mut current_fallible : Bool
   mut current_ret : Ty
   mut current_errors : Array[Int]
@@ -288,19 +304,25 @@ fn LowerCtx::resolve_type(self : LowerCtx, te : @ast.TypeExpr) -> Ty {
         return @ir.TRawPtr
       }
       if name == "表" || name == "Array" {
-        return @ir.TArray(@ir.TRawPtr)
+        let elem = if args.length() > 0 { self.resolve_type(args[0]) } else { @ir.TRawPtr }
+        return @ir.TArray(elem)
       }
       if name == "定长表" || name == "FixedArray" {
-        return @ir.TFixedArray(@ir.TRawPtr, 0)
+        let elem = if args.length() > 0 { self.resolve_type(args[0]) } else { @ir.TRawPtr }
+        return @ir.TFixedArray(elem, 0)
       }
       if name == "映射" || name == "Map" {
-        return @ir.TMap(@ir.TRawPtr, @ir.TRawPtr)
+        let key = if args.length() > 0 { self.resolve_type(args[0]) } else { @ir.TRawPtr }
+        let value = if args.length() > 1 { self.resolve_type(args[1]) } else { @ir.TRawPtr }
+        return @ir.TMap(key, value)
       }
       if name == "选项" || name == "Option" {
-        return @ir.TErrorResult(@ir.TRawPtr, [])
+        let elem = if args.length() > 0 { self.resolve_type(args[0]) } else { @ir.TRawPtr }
+        return @ir.TErrorResult(elem, [])
       }
       if name == "结果" || name == "Result" {
-        return @ir.TErrorResult(@ir.TRawPtr, [])
+        let ok = if args.length() > 0 { self.resolve_type(args[0]) } else { @ir.TRawPtr }
+        return @ir.TErrorResult(ok, [])
       }
       if name == "错误" || name == "Error" {
         return @ir.TError(None)
@@ -316,21 +338,67 @@ fn LowerCtx::resolve_type(self : LowerCtx, te : @ast.TypeExpr) -> Ty {
         None => ()
       }
       match @sem.resolve_builtin_generic(name) {
-        Some(@sem.BuiltinGeneric::ArrayKind) => return @ir.TArray(@ir.TRawPtr)
-        Some(@sem.BuiltinGeneric::FixedArrayKind) => return @ir.TFixedArray(@ir.TRawPtr, 0)
-        Some(@sem.BuiltinGeneric::ArrayViewKind) => return @ir.TArray(@ir.TRawPtr)
-        Some(@sem.BuiltinGeneric::ArrayViewMutKind) => return @ir.TArray(@ir.TRawPtr)
-        Some(@sem.BuiltinGeneric::MapKind) => return @ir.TMap(@ir.TRawPtr, @ir.TRawPtr)
-        Some(@sem.BuiltinGeneric::OptionKind) => return @ir.TErrorResult(@ir.TRawPtr, [])
-        Some(@sem.BuiltinGeneric::ResultKind) => return @ir.TErrorResult(@ir.TRawPtr, [])
+        Some(@sem.BuiltinGeneric::ArrayKind) => {
+          let elem = if args.length() > 0 { self.resolve_type(args[0]) } else { @ir.TRawPtr }
+          return @ir.TArray(elem)
+        }
+        Some(@sem.BuiltinGeneric::FixedArrayKind) => {
+          let elem = if args.length() > 0 { self.resolve_type(args[0]) } else { @ir.TRawPtr }
+          return @ir.TFixedArray(elem, 0)
+        }
+        Some(@sem.BuiltinGeneric::ArrayViewKind) => {
+          let elem = if args.length() > 0 { self.resolve_type(args[0]) } else { @ir.TRawPtr }
+          return @ir.TArray(elem)
+        }
+        Some(@sem.BuiltinGeneric::ArrayViewMutKind) => {
+          let elem = if args.length() > 0 { self.resolve_type(args[0]) } else { @ir.TRawPtr }
+          return @ir.TArray(elem)
+        }
+        Some(@sem.BuiltinGeneric::MapKind) => {
+          let key = if args.length() > 0 { self.resolve_type(args[0]) } else { @ir.TRawPtr }
+          let value = if args.length() > 1 { self.resolve_type(args[1]) } else { @ir.TRawPtr }
+          return @ir.TMap(key, value)
+        }
+        Some(@sem.BuiltinGeneric::OptionKind) => {
+          let elem = if args.length() > 0 { self.resolve_type(args[0]) } else { @ir.TRawPtr }
+          return @ir.TErrorResult(elem, [])
+        }
+        Some(@sem.BuiltinGeneric::ResultKind) => {
+          let ok = if args.length() > 0 { self.resolve_type(args[0]) } else { @ir.TRawPtr }
+          return @ir.TErrorResult(ok, [])
+        }
         Some(@sem.BuiltinGeneric::RefKind) => return @ir.TRef(0)
         None => ()
       }
       if name == "ArrayViewMut" || name == "可变数组视图" || name == "可变表视图" {
         return @ir.TArray(@ir.TRawPtr)
       }
+      match self.specialization_types.get(name) {
+        Some(ty) => return ty
+        None => ()
+      }
       if self.generic_params.get(name) is Some(_) {
         return @ir.TRawPtr
+      }
+      if args.length() > 0 {
+        let resolved_args : Array[Ty] = []
+        for arg in args {
+          resolved_args.push(self.resolve_type(arg))
+        }
+        match self.struct_ids.get(name) {
+          Some(_) => {
+            let spec_id = self.specialize_struct_type(name, resolved_args)
+            return @ir.TStruct(spec_id)
+          }
+          None => ()
+        }
+        match self.enum_ids.get(name) {
+          Some(_) => {
+            let spec_id = self.specialize_enum_type(name, resolved_args)
+            return @ir.TEnum(spec_id)
+          }
+          None => ()
+        }
       }
       match self.aliases.get(name) {
         Some(target) => return self.resolve_type(target)
@@ -394,7 +462,11 @@ fn checked_meta_key(meta : @ast.NodeMeta) -> String {
 }
 
 fn LowerCtx::checked_type_of(self : LowerCtx, meta : @ast.NodeMeta) -> Ty? {
-  self.checked_types.get(checked_meta_key(meta))
+  if self.ignore_checked_metadata {
+    None
+  } else {
+    self.checked_types.get(checked_meta_key(meta))
+  }
 }
 
 fn LowerCtx::semantic_named_id(
@@ -426,6 +498,31 @@ fn LowerCtx::semantic_named_id(
     None => ()
   }
   0
+}
+
+fn LowerCtx::local_specialized_base(
+  self : LowerCtx,
+  id : @sem.NamedTypeId,
+) -> String {
+  if self.struct_ids.get(id.display_name) is Some(_) ||
+    self.enum_ids.get(id.display_name) is Some(_) {
+    id.display_name
+  } else if self.struct_ids.get(id.name) is Some(_) ||
+    self.enum_ids.get(id.name) is Some(_) {
+    id.name
+  } else {
+    ""
+  }
+}
+
+fn LowerCtx::type_args_concrete(self : LowerCtx, args : Array[Ty]) -> Bool {
+  let mut concrete = true
+  for arg in args {
+    if ty_equal(arg, @ir.TRawPtr) {
+      concrete = false
+    }
+  }
+  concrete
 }
 
 fn LowerCtx::semantic_ty_to_ir(self : LowerCtx, ty : @sem.Type) -> Ty {
@@ -493,10 +590,34 @@ fn LowerCtx::semantic_ty_to_ir(self : LowerCtx, ty : @sem.Type) -> Ty {
       }
       @ir.TFunc(ps, self.semantic_ty_to_ir(func_ty.ret), errs)
     }
-    @sem.Type::Struct(id) | @sem.Type::StructInst(id, _) =>
+    @sem.Type::Struct(id) => @ir.TStruct(self.semantic_named_id(id))
+    @sem.Type::StructInst(id, args) => {
+      if args.length() > 0 {
+        let ir_args : Array[Ty] = []
+        for arg in args {
+          ir_args.push(self.semantic_ty_to_ir(arg))
+        }
+        let base = self.local_specialized_base(id)
+        if base.length() > 0 && self.type_args_concrete(ir_args) {
+          return @ir.TStruct(self.specialize_struct_type(base, ir_args))
+        }
+      }
       @ir.TStruct(self.semantic_named_id(id))
-    @sem.Type::Enum(id) | @sem.Type::EnumInst(id, _) =>
+    }
+    @sem.Type::Enum(id) => @ir.TEnum(self.semantic_named_id(id))
+    @sem.Type::EnumInst(id, args) => {
+      if args.length() > 0 {
+        let ir_args : Array[Ty] = []
+        for arg in args {
+          ir_args.push(self.semantic_ty_to_ir(arg))
+        }
+        let base = self.local_specialized_base(id)
+        if base.length() > 0 && self.type_args_concrete(ir_args) {
+          return @ir.TEnum(self.specialize_enum_type(base, ir_args))
+        }
+      }
       @ir.TEnum(self.semantic_named_id(id))
+    }
     @sem.Type::Refined(_, base) => self.semantic_ty_to_ir(base)
     _ => @ir.TRawPtr
   }
@@ -507,8 +628,27 @@ fn LowerCtx::populate_checked_types(
   semantic_output : @sem.SemanticOutput,
 ) -> Unit {
   for node in semantic_output.checked_declarations.nodes {
+    let key = checked_meta_key(node.meta)
     let ty = self.semantic_ty_to_ir(node.ty)
-    self.checked_types[checked_meta_key(node.meta)] = ty
+    self.checked_types[key] = ty
+    self.checked_semantic_types[key] = node.ty
+    match node.semantic {
+      Some(metadata) => {
+        match metadata.call {
+          Some(resolution) => self.checked_calls[key] = resolution
+          None => ()
+        }
+        match metadata.enum_construct {
+          Some(resolution) => self.checked_enum_constructs[key] = resolution
+          None => ()
+        }
+        match metadata.struct_construct {
+          Some(resolution) => self.checked_struct_constructs[key] = resolution
+          None => ()
+        }
+      }
+      None => ()
+    }
   }
 }
 

@@ -18,6 +18,8 @@ pub fn analyze_package_node(String, @前端.PackageNode, Array[@前端.ModuleNod
 
 pub fn analyze_project_package(String, @工程.PackageSpec, Map[String, @接口摘要.LoadedModuleBinding], Map[String, String]) -> Result[AnalyzedPackage, Array[@公共.Diagnostic]]
 
+pub fn collect_generic_sources(String, Array[@前端.TopItem], Map[String, @前端.TopItem]) -> Unit
+
 pub fn compile_ir_to_bytes(@中间表示.Module, @公共.Target, Int32) -> Result[Bytes, Array[@公共.Diagnostic]]
 
 pub fn compile_runtime_for_target(@公共.Target, @降级.TargetParams) -> Result[(@中间表示.Module, Array[@前端.TopItem]), Array[@公共.Diagnostic]]
@@ -42,13 +44,15 @@ pub fn link_values_from_summary(@语义.InterfaceSummary) -> Map[String, @降级
 
 pub fn load_import_modules(String, @工程.PackageSpec, Map[String, @接口摘要.LoadedModuleBinding]) -> Result[Array[@前端.ModuleNode], Array[@公共.Diagnostic]]
 
-pub fn lower_ecosystem_source(AnalyzedPackage, Array[@前端.TopItem], @降级.TargetParams, Array[String], Map[String, @降级.LinkedFunctionSignature], Map[String, @降级.LinkedValueSignature]) -> Result[@中间表示.Module, Array[@公共.Diagnostic]]
+pub fn lower_ecosystem_source(AnalyzedPackage, Array[@前端.TopItem], @降级.TargetParams, Array[String], Map[String, @降级.LinkedFunctionSignature], Map[String, @降级.LinkedValueSignature], Map[String, @前端.TopItem]) -> Result[@中间表示.Module, Array[@公共.Diagnostic]]
 
 pub fn lower_semantic_with_runtime(@语义.SemanticOutput, Array[@前端.TopItem], @降级.TargetParams) -> Result[@中间表示.Module, Array[@公共.Diagnostic]]
 
 pub fn lower_semantic_with_runtime_links(@语义.SemanticOutput, Array[@前端.TopItem], @降级.TargetParams, Map[String, @降级.LinkedFunctionSignature]) -> Result[@中间表示.Module, Array[@公共.Diagnostic]]
 
 pub fn lower_semantic_with_runtime_links_values(@语义.SemanticOutput, Array[@前端.TopItem], @降级.TargetParams, Map[String, @降级.LinkedFunctionSignature], Map[String, @降级.LinkedValueSignature]) -> Result[@中间表示.Module, Array[@公共.Diagnostic]]
+
+pub fn lower_semantic_with_runtime_links_values_generic(@语义.SemanticOutput, Array[@前端.TopItem], @降级.TargetParams, Map[String, @降级.LinkedFunctionSignature], Map[String, @降级.LinkedValueSignature], Map[String, @前端.TopItem]) -> Result[@中间表示.Module, Array[@公共.Diagnostic]]
 
 pub fn merge_runtime_with_user(@中间表示.Module, @中间表示.Module) -> @中间表示.Module
 

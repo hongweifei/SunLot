@@ -548,8 +548,8 @@ fn Checker::enter_type_params(
     names.push(mapped)
     for constraint in type_param.constraints {
       match constraint.kind {
-        @ast.TypeKind::Named(trait_name, _, []) => match self.table.resolve_type(
-          self.current_pkg, trait_name, None,
+        @ast.TypeKind::Named(trait_name, constraint_alias, []) => match self.table.resolve_type(
+          self.current_pkg, trait_name, constraint_alias,
         ) {
           Found(symbol) => match symbol.kind {
             TraitType => ()
@@ -635,8 +635,8 @@ fn Checker::enter_extra_type_params(
     names.push(mapped)
     for constraint in type_param.constraints {
       match constraint.kind {
-        @ast.TypeKind::Named(trait_name, _, []) => match self.table.resolve_type(
-          self.current_pkg, trait_name, None,
+        @ast.TypeKind::Named(trait_name, constraint_alias, []) => match self.table.resolve_type(
+          self.current_pkg, trait_name, constraint_alias,
         ) {
           Found(symbol) => match symbol.kind {
             TraitType => ()

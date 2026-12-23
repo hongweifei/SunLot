@@ -74,6 +74,15 @@ pub fn SymbolTable::resolve_in_package(
 }
 
 ///|
+/// 判断映射后的类型名是否属于内建前导特质。
+fn is_prelude_trait_name(mapped : String) -> Bool {
+  match mapped {
+    "Eq" | "Compare" | "Hash" | "Show" | "Default" | "Logger" => true
+    _ => false
+  }
+}
+
+///|
 /// 解析类型名称，可带导入包别名。
 pub fn SymbolTable::resolve_type(
   self : SymbolTable,
@@ -84,9 +93,20 @@ pub fn SymbolTable::resolve_type(
   match surface_alias {
     None => {
       let mapped = map_type_name(raw_name)
-      match self.packages.get(pkg) {
+      let local = match self.packages.get(pkg) {
         Some(scope) => lookup_type(scope, mapped, pkg)
         None => NotFound
+      }
+      match local {
+        NotFound => if is_prelude_trait_name(mapped) {
+          match self.packages.get("moonbitlang/core/builtin") {
+            Some(scope) => lookup_type(scope, mapped, pkg)
+            None => NotFound
+          }
+        } else {
+          NotFound
+        }
+        _ => local
       }
     }
     Some(alias_name) => match self.resolve_package_alias(pkg, alias_name) {

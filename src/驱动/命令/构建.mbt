@@ -299,6 +299,7 @@ fn compile_project(
   let preserved_names = runtime_function_names(runtime_declarations)
   let link_signatures : Map[String, @lower.LinkedFunctionSignature] = Map([])
   let link_values : Map[String, @lower.LinkedValueSignature] = Map([])
+  let generic_sources : Map[String, @ast.TopItem] = Map([])
   let source_initializers : Array[String] = []
   let source_queue : Array[String] = []
   let queued : Map[String, Bool] = Map([])
@@ -341,6 +342,9 @@ fn compile_project(
         link_values[key] = value
       }
     }
+    @pipe.collect_generic_sources(
+      source.import_path, source_item.package_node.items, generic_sources,
+    )
     let source_ir = match @pipe.lower_ecosystem_source(
       source_item,
       runtime_declarations,
@@ -348,6 +352,7 @@ fn compile_project(
       preserved_names,
       link_signatures,
       link_values,
+      generic_sources,
     ) {
       Ok(value) => value
       Err(diagnostics) => return Err(diagnostics)
@@ -365,15 +370,21 @@ fn compile_project(
     }
   }
   for item in analyzed {
+    @pipe.collect_generic_sources(
+      item.spec.package_name, item.package_node.items, generic_sources,
+    )
+  }
+  for item in analyzed {
     if item.spec.package_name == main_package {
       continue
     }
-    let lowered = match @pipe.lower_semantic_with_runtime_links_values(
+    let lowered = match @pipe.lower_semantic_with_runtime_links_values_generic(
       item.semantic,
       runtime_declarations,
       target_params,
       link_signatures,
       link_values,
+      generic_sources,
     ) {
       Ok(value) => value
       Err(diagnostics) => return Err(diagnostics)
@@ -386,12 +397,13 @@ fn compile_project(
     Some(value) => value
     None => return Err([@driver.config_error("未找到主可执行包「" + main_package + "」。")])
   }
-  let main_ir = match @pipe.lower_semantic_with_runtime_links_values(
+  let main_ir = match @pipe.lower_semantic_with_runtime_links_values_generic(
     main_item.semantic,
     runtime_declarations,
     target_params,
     link_signatures,
     link_values,
+    generic_sources,
   ) {
     Ok(value) => value
     Err(diagnostics) => return Err(diagnostics)

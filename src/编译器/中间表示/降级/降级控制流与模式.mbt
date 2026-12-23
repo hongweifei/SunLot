@@ -334,9 +334,12 @@ fn LowerCtx::lower_pattern_test(
       let expected_ty = self.int_const(b, ty_i32(), tag.to_int64())
       let mut cond = b.new_value(@ir.TBool)
       b.emit(instr_int_cmp(@ir.PEqual, cond, actual_ty, expected_ty))
-      let payload_types = match self.enum_payload_types.get(name) {
-        Some(types) => types
-        None => []
+      let payload_types = match value_ty {
+        @ir.TEnum(enum_id) => self.enum_payload_types_for(enum_id, name)
+        _ => match self.enum_payload_types.get(name) {
+          Some(types) => types
+          None => []
+        }
       }
       for i in 0..<args.length() {
         let payload_ty = if i < payload_types.length() { payload_types[i] } else { @ir.TRawPtr }
@@ -410,9 +413,12 @@ fn LowerCtx::lower_pattern_test(
       let expected = self.int_const(b, ty_i32(), tag.to_int64())
       let mut cond = b.new_value(@ir.TBool)
       b.emit(instr_int_cmp(@ir.PEqual, cond, actual, expected))
-      let payload_types = match self.enum_payload_types.get(name) {
-        Some(types) => types
-        None => []
+      let payload_types = match value_ty {
+        @ir.TEnum(enum_id) => self.enum_payload_types_for(enum_id, name)
+        _ => match self.enum_payload_types.get(name) {
+          Some(types) => types
+          None => []
+        }
       }
       for i in 0..<fields.length() {
         let payload_ty = if i < payload_types.length() { payload_types[i] } else { @ir.TRawPtr }

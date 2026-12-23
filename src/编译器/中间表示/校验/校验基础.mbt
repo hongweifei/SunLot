@@ -162,8 +162,12 @@ fn ty_errors_equal(a : Array[TypeId], b : Array[TypeId]) -> Bool {
 fn ty_compatible(declared : Ty, actual : Ty) -> Bool {
   match (declared, actual) {
     (TRawPtr, _) => !ty_equal(actual, TUnit)
+    (TRefCell(d), TRefCell(a)) => ty_compatible(d, a)
+    (TOption(d), TOption(a)) => ty_compatible(d, a)
     (TArray(d), TArray(a)) => ty_compatible(d, a)
     (TFixedArray(d, _), TFixedArray(a, _)) => ty_compatible(d, a)
+    (TArrayView(d, dm), TArrayView(a, am)) =>
+      dm == am && ty_compatible(d, a)
     (TTable(dk, dv), TTable(ak, av)) =>
       ty_compatible(dk, ak) && ty_compatible(dv, av)
     (TMap(dk, dv), TMap(ak, av)) =>

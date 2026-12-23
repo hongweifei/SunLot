@@ -630,6 +630,42 @@ fn check_enum_payload_set(
   )
 }
 
+fn error_payload_storage(actual : Ty) -> Bool {
+  if is_scalar(actual) || is_managed(actual) {
+    return true
+  }
+  match actual {
+    TTuple(_) => true
+    _ => false
+  }
+}
+
+fn error_payload_accepts(desc : TypeDesc, actual : Ty) -> Bool {
+  if desc.cases.length() == 0 {
+    return error_payload_storage(actual)
+  }
+  for item in desc.cases {
+    match item.payload.length() {
+      0 => {
+        if is_integer(actual) || ty_equal(actual, TUnit) {
+          return true
+        }
+      }
+      1 => {
+        if ty_compatible(item.payload[0], actual) {
+          return true
+        }
+      }
+      _ => {
+        if ty_compatible(TTuple(item.payload), actual) {
+          return true
+        }
+      }
+    }
+  }
+  false
+}
+
 fn check_error_new(
   module : Module,
   func : Function,
@@ -641,9 +677,9 @@ fn check_error_new(
 ) -> Unit raise ValidationError {
   check(code >= 0, msg + "：错误代码不得为负。")
   let result_ty = value_type(func, result, msg)
-  match result_ty {
-    TError(Some(id)) => ignore(require_type_kind(module, id, KError, msg))
-    TError(None) => ()
+  let desc = match result_ty {
+    TError(Some(id)) => Some(require_type_kind(module, id, KError, msg))
+    TError(None) => None
     _ =>
       raise ValidationError(
         msg + "：新建错误结果必须为错误类型，实际为 " + ty_name(result_ty) + "。",
@@ -652,6 +688,18 @@ fn check_error_new(
   check_operand_type(func, message, TText, msg)
   let payload_ty = value_type(func, payload, msg)
   check(!ty_equal(payload_ty, TUnit), msg + "：错误载荷不得为单元类型。")
+  match desc {
+    Some(info) =>
+      check(
+        error_payload_accepts(info, payload_ty),
+        msg + "：错误载荷类型 " + ty_name(payload_ty) +
+        " 与错误构造子定义不兼容。",
+      )
+    None => check(
+      error_payload_storage(payload_ty),
+      msg + "：错误载荷类型 " + ty_name(payload_ty) + " 不可承载错误数据。",
+    )
+  }
 }
 
 fn check_error_type_id(
@@ -689,24 +737,33 @@ fn check_error_message(
 }
 
 fn check_error_payload(
+  module : Module,
   func : Function,
   result : Int,
   error : Int,
   msg : String,
 ) -> Unit raise ValidationError {
   let err_ty = value_type(func, error, msg)
-  check(
-    match err_ty {
-      TError(_) => true
-      _ => false
-    },
-    msg + "：错误载荷操作数必须为错误类型。",
-  )
+  let desc = match err_ty {
+    TError(Some(id)) => Some(require_type_kind(module, id, KError, msg))
+    TError(None) => None
+    _ =>
+      raise ValidationError(
+        msg + "：错误载荷操作数必须为错误类型，实际为 " + ty_name(err_ty) + "。",
+      )
+  }
   let result_ty = value_type(func, result, msg)
-  check(
-    is_scalar(result_ty) || is_managed(result_ty),
-    msg + "：错误载荷结果必须为标量或受管理引用类型。",
-  )
+  match desc {
+    Some(info) => check(
+      error_payload_accepts(info, result_ty),
+      msg + "：错误载荷结果类型 " + ty_name(result_ty) +
+      " 与错误构造子定义不兼容。",
+    )
+    None => check(
+      error_payload_storage(result_ty),
+      msg + "：错误载荷结果必须为标量、受管理引用或元组类型。",
+    )
+  }
 }
 
 fn check_closure_new(
@@ -755,6 +812,10 @@ fn check_closure_new(
     ty_equal(callee.ret_ty, expected_ret),
     msg + "：闭包入口函数返回类型应为 " + ty_name(expected_ret) + "，实际为 " +
     ty_name(callee.ret_ty) + "。",
+  )
+  check(
+    ty_errors_equal(callee.error_types, errors),
+    msg + "：闭包入口函数错误效应与函数类型不匹配。",
   )
 }
 

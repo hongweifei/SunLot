@@ -31,6 +31,13 @@ fn lower_default_value(ctx : LowerCtx, b : FuncBuilder, ty : Ty, meta : @sem.Nod
       b.emit(instr_convert(@ir.IntToPtr, p, i))
       p
     }
+    @ir.TVector(_) => {
+      let zero = b.new_value(ty_i64())
+      b.emit(instr_const_int(zero, 0L))
+      let v = b.new_value(ty)
+      b.emit(instr_vector_splat(v, zero, @ir.V128Bits))
+      v
+    }
     _ => {
       if is_managed(ty) {
         let i = b.new_value(ty_i64())
@@ -48,6 +55,21 @@ fn lower_default_value(ctx : LowerCtx, b : FuncBuilder, ty : Ty, meta : @sem.Nod
       }
     }
   }
+}
+
+fn lower_view_word(
+  ctx : LowerCtx,
+  b : FuncBuilder,
+  view_ptr : Int,
+  offset : Int,
+  meta : @sem.NodeMeta,
+) -> Int {
+  let offset_value = ctx.int_const(b, ty_i64(), offset.to_int64())
+  let field_addr = b.new_value(@ir.TRawPtr)
+  b.emit(instr_ptr_offset(field_addr, view_ptr, offset_value))
+  let word = b.new_value(ty_i64())
+  b.emit(instr_mem_load(word, field_addr, @ir.W64, false))
+  word
 }
 
 fn lower_coerce(
@@ -145,6 +167,68 @@ fn lower_coerce(
         b, "运行库_定长数组转数组", [value], @ir.TRawPtr, meta,
       )
       lower_coerce(ctx, b, raw, @ir.TRawPtr, @ir.TArray(target), meta)
+    }
+    (@ir.TText, @ir.TStringView) => {
+      let len = ctx.runtime_call(b, "运行库_文本长度", [value], ty_i32(), meta)
+      let len64 = lower_coerce(ctx, b, len, ty_i32(), ty_i64(), meta)
+      let zero = ctx.int_const(b, ty_i64(), 0L)
+      let raw = ctx.runtime_call(
+        b, "运行库_文本视图构造", [value, zero, len64], @ir.TRawPtr, meta,
+      )
+      lower_coerce(ctx, b, raw, @ir.TRawPtr, @ir.TStringView, meta)
+    }
+    (@ir.TBytes, @ir.TBytesView) => {
+      let len = ctx.runtime_call(b, "运行库_字节串长度", [value], ty_i32(), meta)
+      let len64 = lower_coerce(ctx, b, len, ty_i32(), ty_i64(), meta)
+      let zero = ctx.int_const(b, ty_i64(), 0L)
+      let raw = ctx.runtime_call(
+        b, "运行库_字节视图构造", [value, zero, len64], @ir.TRawPtr, meta,
+      )
+      lower_coerce(ctx, b, raw, @ir.TRawPtr, @ir.TBytesView, meta)
+    }
+    (@ir.TStringView, @ir.TText) => {
+      let view_ptr = b.new_value(@ir.TRawPtr)
+      b.emit(instr_convert(@ir.RefToPtr, view_ptr, value))
+      let source = lower_view_word(
+        ctx, b, view_ptr, ctx.module.layout.view_source_offset(), meta,
+      )
+      let start = lower_view_word(
+        ctx, b, view_ptr, ctx.module.layout.view_start_offset(), meta,
+      )
+      let end = lower_view_word(
+        ctx, b, view_ptr, ctx.module.layout.view_end_offset(), meta,
+      )
+      let length = b.new_value(ty_i64())
+      b.emit(instr_int_bin(@ir.IntSub, length, end, start))
+      let source_ptr = b.new_value(@ir.TRawPtr)
+      b.emit(instr_convert(@ir.IntToPtr, source_ptr, source))
+      let source_text = b.new_value(@ir.TText)
+      b.emit(instr_convert(@ir.PtrToRef, source_text, source_ptr))
+      let raw = ctx.runtime_call(
+        b, "运行库_文本切片", [source_text, start, length], @ir.TRawPtr, meta,
+      )
+      lower_coerce(ctx, b, raw, @ir.TRawPtr, @ir.TText, meta)
+    }
+    (@ir.TBytesView, @ir.TBytes) => {
+      let view_ptr = b.new_value(@ir.TRawPtr)
+      b.emit(instr_convert(@ir.RefToPtr, view_ptr, value))
+      let source = lower_view_word(
+        ctx, b, view_ptr, ctx.module.layout.view_source_offset(), meta,
+      )
+      let start = lower_view_word(
+        ctx, b, view_ptr, ctx.module.layout.view_start_offset(), meta,
+      )
+      let end = lower_view_word(
+        ctx, b, view_ptr, ctx.module.layout.view_end_offset(), meta,
+      )
+      let source_ptr = b.new_value(@ir.TRawPtr)
+      b.emit(instr_convert(@ir.IntToPtr, source_ptr, source))
+      let source_bytes = b.new_value(@ir.TBytes)
+      b.emit(instr_convert(@ir.PtrToRef, source_bytes, source_ptr))
+      let raw = ctx.runtime_call(
+        b, "运行库_字节串切片", [source_bytes, start, end], @ir.TRawPtr, meta,
+      )
+      lower_coerce(ctx, b, raw, @ir.TRawPtr, @ir.TBytes, meta)
     }
     _ => {
       ctx.report(meta, "无法把“" + ty_name(from_ty) + "”转换为“" + ty_name(to_ty) + "”。")

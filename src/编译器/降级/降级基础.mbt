@@ -283,7 +283,9 @@ fn LowerCtx::ty_from_i64_bits(
     }
     @ir.TText | @ir.TBytes | @ir.TArray(_) | @ir.TFixedArray(_, _) |
     @ir.TMap(_, _) | @ir.TStruct(_) | @ir.TEnum(_) | @ir.TError(_) |
-    @ir.TErrorResult(_, _) | @ir.TTuple(_) => {
+    @ir.TErrorResult(_, _) | @ir.TOption(_) | @ir.TRefCell(_) |
+    @ir.TArrayView(_, _) | @ir.TStringView | @ir.TBytesView |
+    @ir.TTuple(_) => {
       let ptr = lower_coerce(self, b, value, ty_i64(), @ir.TRawPtr, meta)
       lower_coerce(self, b, ptr, @ir.TRawPtr, to_ty, meta)
     }

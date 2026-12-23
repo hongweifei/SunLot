@@ -345,6 +345,7 @@ fn mem_width_bytes(width : MemWidth) -> Int {
 }
 
 fn check_mem_load(
+  layout : TargetLayout,
   func : Function,
   result : Int,
   addr : Int,
@@ -359,12 +360,12 @@ fn check_mem_load(
   let result_ty = value_type(func, result, msg)
   check(is_scalar(result_ty), msg + "：装载结果必须为标量类型。")
   check(
-    ty_size(result_ty) >= mem_width_bytes(width),
+    layout.ty_size(result_ty) >= mem_width_bytes(width),
     msg + "：装载宽度超过结果类型宽度。",
   )
 }
-
 fn check_mem_store(
+  layout : TargetLayout,
   func : Function,
   addr : Int,
   value : Int,
@@ -379,7 +380,7 @@ fn check_mem_store(
   let value_ty = value_type(func, value, msg)
   check(is_scalar(value_ty), msg + "：存储值必须为标量类型。")
   check(
-    ty_size(value_ty) >= mem_width_bytes(width),
+    layout.ty_size(value_ty) >= mem_width_bytes(width),
     msg + "：存储宽度超过值类型宽度。",
   )
 }

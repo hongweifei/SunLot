@@ -6,21 +6,40 @@ fn compile_function(
   start_offset : Int,
   target : String,
 ) -> (@backend.FunctionMeta, Array[@backend.StackMapEntry]) {
+  if @ir.is_vector(func.ret_ty) {
+    abort("AArch64 后端：暂不支持向量返回值机器码传递。")
+  }
+  for p in func.params {
+    if @ir.is_vector(p.ty) {
+      abort("AArch64 后端：暂不支持向量参数机器码传递。")
+    }
+  }
+  for block in func.blocks {
+    for param in block.params {
+      if @ir.is_vector(func.values[param]) {
+        abort("AArch64 后端：暂不支持向量块参数机器码传递。")
+      }
+    }
+  }
+  let layout = module.layout
+  let word = layout.word_bytes()
   let value_offsets : Array[Int] = Array::make(func.values.length(), 0)
   let slot_offsets : Array[Int] = Array::make(func.slots.length(), 0)
   let mut cell = 0
   for i in 0..<func.values.length() {
-    value_offsets[i] = value_offset(cell)
-    cell = cell + 1
+    let cells = layout.ty_stack_cells(func.values[i])
+    value_offsets[i] = -(cell + cells) * word
+    cell = cell + cells
   }
   for i in 0..<func.slots.length() {
-    slot_offsets[i] = value_offset(cell)
-    cell = cell + 1
+    let cells = layout.ty_stack_cells(func.slots[i].ty)
+    slot_offsets[i] = -(cell + cells) * word
+    cell = cell + cells
   }
-  // 根帧节点 24 字节。
-  let root_offset = value_offset(cell + 2)
+  // 根帧节点占三个机器字。
+  let root_offset = -(cell + 3) * word
   cell = cell + 3
-  let frame_size = @ir.align_up(cell * 8, 16)
+  let frame_size = layout.align_up(cell * word, layout.stack_align)
   let live_at = @gen.compute_live_sets(func, value_offsets, slot_offsets)
   let cleanup_before = @ir.cleanup_instr_stacks(func)
   // 序言。
@@ -31,10 +50,10 @@ fn compile_function(
   emit_addr_x29(asm, root_offset)
   asm.str_u64(19, 16)
   asm.mov_imm64(17, func_index.to_int64().reinterpret_as_uint64())
-  emit_addr_x29(asm, root_offset + 8)
+  emit_addr_x29(asm, root_offset + word)
   asm.str_u64(17, 16)
   asm.mov_imm64(17, 0UL)
-  emit_addr_x29(asm, root_offset + 16)
+  emit_addr_x29(asm, root_offset + word * 2)
   asm.str_u64(17, 16)
   emit_addr_x29(asm, root_offset)
   asm.mov_reg(19, 16)

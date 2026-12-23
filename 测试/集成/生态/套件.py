@@ -256,7 +256,7 @@ def _source_blocker_checks(reporter: Reporter, sun: Path, work: Path, root: Path
             "moonbitlang/core/debug",
             "package_debug",
             "fn main { println(@core.to_string(1)) }\n",
-            {"SE2017"},
+            {"SI1002"},
         ),
     ]
     for name, package, project_name, source, expected_codes in cases:

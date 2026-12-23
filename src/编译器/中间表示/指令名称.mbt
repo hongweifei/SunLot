@@ -16,12 +16,14 @@ pub fn has_side_effect(instr : Instr) -> Bool {
     | ConstText(..) | ConstBytes(..) | ConstTable(..) | SlotRead(..)
     | SlotAddr(..) | FuncAddr(..) | GlobalAddr(..) | IntNeg(..)
     | IntCmp(..) | BoolNot(..) | BoolBin(..) | FloatBin(..)
-    | FloatNeg(..) | FloatCmp(..) | Convert(..) | RefIsNull(..)
-    | RefNonNull(..) | PtrOffset(..) | StructGet(..) | ArrayLen(..)
-    | FixedArrayLen(..) | TextLen(..) | TextCodeUnitAt(..) | BytesLen(..)
-    | BytesByteAt(..) | TupleLen(..) | EnumTag(..) | EnumPayload(..)
-    | ErrorTypeId(..) | ErrorMessage(..) | ErrorPayload(..)
-    | ClosureEntry(..) | ClosureEnv(..) | ObjectTypeId(..) => false
+    | FloatNeg(..) | FloatCmp(..) | Convert(..) | VectorMake(..)
+    | VectorSplat(..) | VectorHalfExtract(..) | RefCellGet(..)
+    | RefIsNull(..) | RefNonNull(..) | PtrOffset(..) | StructGet(..)
+    | ArrayLen(..) | FixedArrayLen(..) | TextLen(..)
+    | TextCodeUnitAt(..) | BytesLen(..) | BytesByteAt(..)
+    | TupleLen(..) | EnumTag(..) | EnumPayload(..) | ErrorTypeId(..)
+    | ErrorMessage(..) | ErrorPayload(..) | ClosureEntry(..)
+    | ClosureEnv(..) | ObjectTypeId(..) => false
     IntBin(op~, ..) => match op {
       IntDiv | IntRem => true
       _ => false
@@ -37,12 +39,14 @@ pub fn is_pure_deletable(instr : Instr) -> Bool {
     | ConstText(..) | ConstBytes(..) | ConstTable(..) | SlotRead(..)
     | SlotAddr(..) | FuncAddr(..) | GlobalAddr(..) | IntNeg(..)
     | IntCmp(..) | BoolNot(..) | BoolBin(..) | FloatBin(..)
-    | FloatNeg(..) | FloatCmp(..) | RefIsNull(..) | RefNonNull(..)
-    | PtrOffset(..) | StructGet(..) | ArrayLen(..) | FixedArrayLen(..)
-    | TextLen(..) | TextCodeUnitAt(..) | BytesLen(..) | BytesByteAt(..)
-    | TupleLen(..) | EnumTag(..) | EnumPayload(..) | ErrorTypeId(..)
-    | ErrorMessage(..) | ErrorPayload(..) | ClosureEntry(..)
-    | ClosureEnv(..) | ObjectTypeId(..) => true
+    | FloatNeg(..) | FloatCmp(..) | VectorMake(..) | VectorSplat(..)
+    | VectorHalfExtract(..) | RefCellGet(..) | RefIsNull(..)
+    | RefNonNull(..) | PtrOffset(..) | StructGet(..) | ArrayLen(..)
+    | FixedArrayLen(..) | TextLen(..) | TextCodeUnitAt(..)
+    | BytesLen(..) | BytesByteAt(..) | TupleLen(..) | EnumTag(..)
+    | EnumPayload(..) | ErrorTypeId(..) | ErrorMessage(..)
+    | ErrorPayload(..) | ClosureEntry(..) | ClosureEnv(..)
+    | ObjectTypeId(..) => true
     IntBin(op~, ..) => match op {
       IntDiv | IntRem => false
       _ => true
@@ -61,6 +65,7 @@ pub fn touches_memory(instr : Instr) -> Bool {
     MemLoad(..) | MemStore(..) | MemCopy(..) | MemZero(..) | Deref(..)
     | AddrOf(..) | SlotRead(..) | SlotWrite(..) | SlotAddr(..)
     | GetGlobal(..) | SetGlobal(..) | GlobalAddr(..) | RefReplace(..)
+    | RefCellGet(..) | RefCellSet(..)
     | RefInc(..) | RefDec(..) | RootPush(..) | RootPop(..)
     | MemBarrier => true
     _ => false
@@ -184,6 +189,9 @@ pub fn kind_name(kind : InstrKind) -> String {
     FloatBin(op~, ..) => float_bin_name(op)
     FloatNeg(..) => "浮点取负"
     FloatCmp(..) => "浮点比较"
+    VectorMake(..) => "向量构造"
+    VectorSplat(..) => "向量广播"
+    VectorHalfExtract(..) => "向量取半"
     RefIsNull(..) => "引用为空"
     RefNonNull(..) => "引用非空"
     PtrOffset(..) => "原始指针偏移"
@@ -235,6 +243,9 @@ pub fn kind_name(kind : InstrKind) -> String {
     ErrorTypeId(..) => "错误类型标识"
     ErrorMessage(..) => "错误消息"
     ErrorPayload(..) => "错误载荷"
+    RefCellNew(..) => "新建引用单元"
+    RefCellGet(..) => "读取引用单元"
+    RefCellSet(..) => "写入引用单元"
     ClosureNew(..) => "新建值函数"
     ClosureEntry(..) => "值函数入口"
     ClosureEnv(..) => "值函数环境"

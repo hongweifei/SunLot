@@ -159,30 +159,30 @@ fn LowerCtx::lower_builtin_receiver_method(
         let zero = self.int_const(b, ty_i32(), 0L)
         let cond = b.new_value(@ir.TBool)
         b.emit(instr_int_cmp(@ir.PGreaterEqual, cond, plen, zero))
-        let slot = b.add_slot(self.fresh("去前缀结果"), @ir.TErrorResult(@ir.TText, []), true, false)
+        let slot = b.add_slot(self.fresh("去前缀结果"), @ir.TOption(@ir.TText), true, false)
         let yes_block = b.add_block(b.fresh_label("去前缀有"))
         let no_block = b.add_block(b.fresh_label("去前缀无"))
         let merge = b.add_block(b.fresh_label("去前缀合"))
         b.emit(instr_cond_jump(cond, yes_block, [], no_block, []))
         b.set_block(yes_block)
         let rest = self.runtime_call(b, "运行库_文本后缀", [receiver, plen], @ir.TText, meta)
-        let some = self.lower_option_some(b, rest, @ir.TErrorResult(@ir.TText, []), meta)
+        let some = self.lower_option_some(b, rest, @ir.TOption(@ir.TText), meta)
         b.emit(instr_slot_write(slot, some))
         b.emit(instr_jump(merge, []))
         b.set_block(no_block)
-        let none = self.lower_option_none(b, @ir.TErrorResult(@ir.TText, []), meta)
+        let none = self.lower_option_none(b, @ir.TOption(@ir.TText), meta)
         b.emit(instr_slot_write(slot, none))
         b.emit(instr_jump(merge, []))
         b.set_block(merge)
-        let out = b.new_value(@ir.TErrorResult(@ir.TText, []))
+        let out = b.new_value(@ir.TOption(@ir.TText))
         b.emit(instr_slot_read(out, slot))
-        return Some((out, @ir.TErrorResult(@ir.TText, [])))
+        return Some((out, @ir.TOption(@ir.TText)))
       }
       if name == "strip_suffix" && call.args.length() >= 1 {
         let (suf, suf_ty) = self.lower_expr(b, env, call.args[0], Some(@ir.TText))
         let suffix = lower_coerce(self, b, suf, suf_ty, @ir.TText, meta)
         let matched = self.runtime_call(b, "运行库_尾段匹配", [receiver, suffix], @ir.TBool, meta)
-        let slot = b.add_slot(self.fresh("去后缀结果"), @ir.TErrorResult(@ir.TText, []), true, false)
+        let slot = b.add_slot(self.fresh("去后缀结果"), @ir.TOption(@ir.TText), true, false)
         let yes_block = b.add_block(b.fresh_label("去后缀有"))
         let no_block = b.add_block(b.fresh_label("去后缀无"))
         let merge = b.add_block(b.fresh_label("去后缀合"))
@@ -198,17 +198,17 @@ fn LowerCtx::lower_builtin_receiver_method(
           b, "运行库_文本切片", [receiver, zero64, diff64], @ir.TRawPtr, meta,
         )
         let text = lower_coerce(self, b, raw, @ir.TRawPtr, @ir.TText, meta)
-        let some = self.lower_option_some(b, text, @ir.TErrorResult(@ir.TText, []), meta)
+        let some = self.lower_option_some(b, text, @ir.TOption(@ir.TText), meta)
         b.emit(instr_slot_write(slot, some))
         b.emit(instr_jump(merge, []))
         b.set_block(no_block)
-        let none = self.lower_option_none(b, @ir.TErrorResult(@ir.TText, []), meta)
+        let none = self.lower_option_none(b, @ir.TOption(@ir.TText), meta)
         b.emit(instr_slot_write(slot, none))
         b.emit(instr_jump(merge, []))
         b.set_block(merge)
-        let out = b.new_value(@ir.TErrorResult(@ir.TText, []))
+        let out = b.new_value(@ir.TOption(@ir.TText))
         b.emit(instr_slot_read(out, slot))
-        return Some((out, @ir.TErrorResult(@ir.TText, [])))
+        return Some((out, @ir.TOption(@ir.TText)))
       }
     }
     @ir.TBytes => {
@@ -232,6 +232,116 @@ fn LowerCtx::lower_builtin_receiver_method(
         let out = b.new_value(@ir.TBool)
         b.emit(instr_int_cmp(@ir.PEqual, out, len, zero))
         return Some((out, @ir.TBool))
+      }
+    }
+    @ir.TArrayView(elem_ty, mutability) => {
+      if name == "length" || name == "长度" {
+        let len = self.runtime_call(b, "运行库_数组视图长度", [receiver], ty_i32(), meta)
+        return Some((len, ty_i32()))
+      }
+      if name == "is_empty" {
+        let len = self.runtime_call(b, "运行库_数组视图长度", [receiver], ty_i32(), meta)
+        let zero = self.int_const(b, ty_i32(), 0L)
+        let out = b.new_value(@ir.TBool)
+        b.emit(instr_int_cmp(@ir.PEqual, out, len, zero))
+        return Some((out, @ir.TBool))
+      }
+      if (name == "get" || name == "unsafe_get") && call.args.length() >= 1 {
+        let (index, index_ty) = self.lower_expr(b, env, call.args[0], Some(ty_i32()))
+        let index64 = lower_coerce(self, b, index, index_ty, ty_i64(), meta)
+        let raw = self.runtime_call(
+          b, "运行库_数组视图取", [receiver, index64], ty_i64(), meta,
+        )
+        let result = self.ty_from_i64_bits(b, raw, elem_ty, meta)
+        return Some((result, elem_ty))
+      }
+      if (name == "set" || name == "unsafe_set") && call.args.length() >= 2 {
+        if mutability is @ir.ViewMutable {
+          let (index, index_ty) = self.lower_expr(b, env, call.args[0], Some(ty_i32()))
+          let index64 = lower_coerce(self, b, index, index_ty, ty_i64(), meta)
+          let (value, value_ty) = self.lower_expr(b, env, call.args[1], Some(elem_ty))
+          let coerced = lower_coerce(self, b, value, value_ty, elem_ty, meta)
+          let word = self.value_to_word(b, coerced, elem_ty, meta)
+          let _ = self.runtime_call(
+            b, "运行库_数组视图置", [receiver, index64, word], @ir.TUnit, meta,
+          )
+          return Some((-1, @ir.TUnit))
+        }
+        self.report(meta, "只读表视图不支持写入。")
+        return Some((-1, @ir.TUnit))
+      }
+    }
+    @ir.TStringView => {
+      if name == "length" || name == "长度" {
+        let len = self.runtime_call(b, "运行库_文本视图长度", [receiver], ty_i32(), meta)
+        return Some((len, ty_i32()))
+      }
+      if name == "is_empty" {
+        let len = self.runtime_call(b, "运行库_文本视图长度", [receiver], ty_i32(), meta)
+        let zero = self.int_const(b, ty_i32(), 0L)
+        let out = b.new_value(@ir.TBool)
+        b.emit(instr_int_cmp(@ir.PEqual, out, len, zero))
+        return Some((out, @ir.TBool))
+      }
+      if (name == "get" || name == "at" || name == "unsafe_get") &&
+        call.args.length() >= 1 {
+        let (index, index_ty) = self.lower_expr(b, env, call.args[0], Some(ty_i32()))
+        let index32 = lower_coerce(self, b, index, index_ty, ty_i32(), meta)
+        let raw = self.runtime_call(
+          b, "运行库_文本视图取码元", [receiver, index32], ty_i32(), meta,
+        )
+        let result = lower_coerce(
+          self, b, raw, ty_i32(), @ir.TInt(@ir.I16, @ir.Unsigned), meta,
+        )
+        return Some((result, @ir.TInt(@ir.I16, @ir.Unsigned)))
+      }
+    }
+    @ir.TBytesView => {
+      if name == "length" || name == "长度" {
+        let len = self.runtime_call(b, "运行库_字节视图长度", [receiver], ty_i32(), meta)
+        return Some((len, ty_i32()))
+      }
+      if name == "is_empty" {
+        let len = self.runtime_call(b, "运行库_字节视图长度", [receiver], ty_i32(), meta)
+        let zero = self.int_const(b, ty_i32(), 0L)
+        let out = b.new_value(@ir.TBool)
+        b.emit(instr_int_cmp(@ir.PEqual, out, len, zero))
+        return Some((out, @ir.TBool))
+      }
+      if (name == "get" || name == "at" || name == "unsafe_get") &&
+        call.args.length() >= 1 {
+        let (index, index_ty) = self.lower_expr(b, env, call.args[0], Some(ty_i32()))
+        let index32 = lower_coerce(self, b, index, index_ty, ty_i32(), meta)
+        let raw = self.runtime_call(
+          b, "运行库_字节视图取字节", [receiver, index32], ty_i32(), meta,
+        )
+        let result = lower_coerce(
+          self, b, raw, ty_i32(), @ir.TInt(@ir.I8, @ir.Unsigned), meta,
+        )
+        return Some((result, @ir.TInt(@ir.I8, @ir.Unsigned)))
+      }
+    }
+    @ir.TOption(ok_ty) => {
+      if name == "unwrap_or" && call.args.length() >= 1 {
+        let (fallback, fallback_ty) = self.lower_expr(b, env, call.args[0], Some(ok_ty))
+        let default_val = lower_coerce(self, b, fallback, fallback_ty, ok_ty, meta)
+        let slot = b.add_slot(self.fresh("取值结果"), ok_ty, true, false)
+        let ok_block = b.add_block(b.fresh_label("取值有"))
+        let err_block = b.add_block(b.fresh_label("取值无"))
+        let merge = b.add_block(b.fresh_label("取值合"))
+        b.emit(instr_branch_error(receiver, ok_block, err_block))
+        b.set_block(ok_block)
+        let ok_val = b.new_value(ok_ty)
+        b.emit(instr_unwrap_normal(ok_val, receiver))
+        b.emit(instr_slot_write(slot, ok_val))
+        b.emit(instr_jump(merge, []))
+        b.set_block(err_block)
+        b.emit(instr_slot_write(slot, default_val))
+        b.emit(instr_jump(merge, []))
+        b.set_block(merge)
+        let out = b.new_value(ok_ty)
+        b.emit(instr_slot_read(out, slot))
+        return Some((out, ok_ty))
       }
     }
     @ir.TErrorResult(ok_ty, _) => {

@@ -10,9 +10,12 @@ fn merge_map_get(map : Map[Int, Int], key : Int) -> Int {
 /// 重映射类型中的类型描述编号。
 fn merge_remap_ty(ty : Ty, type_map : Map[Int, Int]) -> Ty {
   match ty {
-    TRef(id) => TRef(merge_map_get(type_map, id))
+    TRefCell(inner) => TRefCell(merge_remap_ty(inner, type_map))
     TArray(element) => TArray(merge_remap_ty(element, type_map))
     TFixedArray(element, length) => TFixedArray(merge_remap_ty(element, type_map), length)
+    TArrayView(element, mutability) =>
+      TArrayView(merge_remap_ty(element, type_map), mutability)
+    TOption(inner) => TOption(merge_remap_ty(inner, type_map))
     TTable(key, value) => TTable(
       merge_remap_ty(key, type_map),
       merge_remap_ty(value, type_map),
@@ -227,12 +230,14 @@ pub fn 合并模块(base : Module, extra : Module) -> Module {
       cases.push({ ..item, payload })
     }
     ignore(
-      result.add_type({
-        ..desc,
-        id: mapped_id,
-        fields,
-        cases,
-      }),
+      result.add_type(
+        normalize_type_desc(result.layout, {
+          ..desc,
+          id: mapped_id,
+          fields,
+          cases,
+        }),
+      ),
     )
   }
   let const_map : Map[Int, Int] = Map([])

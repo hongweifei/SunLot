@@ -2,15 +2,17 @@
 
 fn build_dump_module() -> Module {
   let m = new_module("转储测试")
-  ignore(m.add_type(struct_type_desc(1, "记录", [
+  ignore(m.add_type(struct_type_desc(default_target_layout(), 1, "记录", [
     { name: "文本", ty: TText, mutable: true },
     { name: "计数", ty: ty_i32(), mutable: false },
   ], "测试模块")))
-  ignore(m.add_type(enum_type_desc(2, "选项", [
+  ignore(m.add_type(enum_type_desc(default_target_layout(), 2, "选项", [
     { name: "无", tag: 0, payload: [] },
     { name: "有", tag: 1, payload: [ty_i32(), ty_f64()] },
   ], "测试模块")))
-  ignore(m.add_type(error_type_desc(3, "我的错误", "测试模块")))
+  ignore(m.add_type(error_type_desc(
+    default_target_layout(), 3, "我的错误", [], "测试模块",
+  )))
   ignore(m.add_global({
     name: "共享文本",
     ty: TText,
@@ -186,13 +188,13 @@ test "转储：模块表、函数结构与指令完整且确定" {
     "  类型#2 选项 种类=枚举 大小=40 对齐=8 错误名=\"\" 模块来源=\"测试模块\"\n" +
     "    字段[]\n" +
     "    构造子[无#0(),有#1(整数32,双精度浮点数)]\n" +
-    "    引用位图[]\n",
+    "    引用位图[假,假]\n",
   ))
   assert_true(text.contains(
     "  类型#3 我的错误 种类=错误 大小=40 对齐=8 错误名=\"我的错误\" 模块来源=\"测试模块\"\n" +
     "    字段[]\n" +
     "    构造子[]\n" +
-    "    引用位图[真,真,假]\n",
+    "    引用位图[假,真,假]\n",
   ))
   // 全局变量：可变性、根标志、初值与位置。
   assert_true(text.contains(
@@ -293,14 +295,14 @@ test "转储：按函数名或符号筛选并保留最小模块头" {
 test "转储：单条指令携带合法字段与源位置" {
   let switch_instr = {
     ..instr_switch(3, [
-      branch_target(2, [5]),
-      branch_target(4, []),
+      switch_case(0, 2, [5]),
+      switch_case(1, 4, []),
     ]),
     pos: { line: 21, col: 22 },
   }
   assert_eq(
     dump_instr(switch_instr),
-    "多路跳转[%3] 目标[块2[%5],块4[]] 位置21:22",
+    "多路跳转[%3] 分支[判别0->块2[%5],判别1->块4[]] 位置21:22",
   )
   let cmp_instr = {
     ..instr_int_cmp(PGreaterEqual, 4, 0, 1),

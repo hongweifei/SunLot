@@ -385,6 +385,18 @@ fn LowerCtx::lower_member(
         b.emit(instr_bytes_len(r, obj))
         return (r, ty_i32())
       }
+      @ir.TStringView => {
+        let r = self.runtime_call(b, "运行库_文本视图长度", [obj], ty_i32(), meta)
+        return (r, ty_i32())
+      }
+      @ir.TBytesView => {
+        let r = self.runtime_call(b, "运行库_字节视图长度", [obj], ty_i32(), meta)
+        return (r, ty_i32())
+      }
+      @ir.TArrayView(_, _) => {
+        let r = self.runtime_call(b, "运行库_数组视图长度", [obj], ty_i32(), meta)
+        return (r, ty_i32())
+      }
       @ir.TArray(_) => {
         let r = b.new_value(ty_i32())
         b.emit(instr_array_len(r, obj))
@@ -408,23 +420,55 @@ fn LowerCtx::lower_member(
       _ => ()
     }
   }
+  let layout = self.module.layout
   if name == "start" || name == "end" {
-    let r = self.raw_field_load(b, obj, obj_ty, if name == "start" { 24 } else { 32 }, ty_i64(), meta)
+    let offset = if name == "start" {
+      layout.view_start_offset()
+    } else {
+      layout.view_end_offset()
+    }
+    let r = self.raw_field_load(b, obj, obj_ty, offset, ty_i64(), meta)
     return (r, ty_i64())
   }
   if name == "str" || name == "text" {
-    let r = self.raw_field_load(b, obj, obj_ty, 16, @ir.TRawPtr, meta)
+    let r = self.raw_field_load(
+      b, obj, obj_ty, layout.view_source_offset(), @ir.TRawPtr, meta,
+    )
     let out = b.new_value(@ir.TText)
     b.emit(instr_convert(@ir.PtrToRef, out, r))
     return (out, @ir.TText)
   }
   if name == "bytes" {
-    let r = self.raw_field_load(b, obj, obj_ty, 16, @ir.TRawPtr, meta)
+    let r = self.raw_field_load(
+      b, obj, obj_ty, layout.view_source_offset(), @ir.TRawPtr, meta,
+    )
     let out = b.new_value(@ir.TBytes)
     b.emit(instr_convert(@ir.PtrToRef, out, r))
     return (out, @ir.TBytes)
   }
+  if name == "buf" {
+    let r = self.raw_field_load(
+      b, obj, obj_ty, layout.view_source_offset(), @ir.TRawPtr, meta,
+    )
+    let source_ty = match obj_ty {
+      @ir.TArrayView(elem, _) => @ir.TArray(elem)
+      _ => @ir.TRawPtr
+    }
+    let out = b.new_value(source_ty)
+    b.emit(instr_convert(@ir.PtrToRef, out, r))
+    return (out, source_ty)
+  }
   match obj_ty {
+    @ir.TRefCell(inner) => {
+      if name == "val" {
+        let r = b.new_value(inner)
+        b.emit(instr_ref_cell_get(r, obj))
+        return (r, inner)
+      }
+      self.report(meta, "引用单元没有字段“" + name + "”。")
+      let result_ty = match self.checked_type_of(meta) { Some(t) => t; None => @ir.TRawPtr }
+      return (lower_default_value(self, b, result_ty, meta), result_ty)
+    }
     @ir.TEnum(id) => {
       if name == "枚举名" {
         return self.lower_enum_name(b, id, obj, meta)
@@ -509,6 +553,12 @@ fn LowerCtx::lower_index(
       b.emit(instr_array_get(r, obj, i))
       (r, elem)
     }
+    @ir.TArrayView(elem, _) => {
+      let i = lower_coerce(self, b, idx, idx_ty, ty_i64(), meta)
+      let raw = self.runtime_call(b, "运行库_数组视图取", [obj, i], ty_i64(), meta)
+      let r = self.ty_from_i64_bits(b, raw, elem, meta)
+      (r, elem)
+    }
     @ir.TFixedArray(elem, _) => {
       let i = lower_coerce(self, b, idx, idx_ty, ty_i64(), meta)
       let r = b.new_value(elem)
@@ -526,6 +576,26 @@ fn LowerCtx::lower_index(
       let r = b.new_value(ty_i32())
       b.emit(instr_bytes_byte_at(r, obj, i))
       (r, ty_i32())
+    }
+    @ir.TStringView => {
+      let i = lower_coerce(self, b, idx, idx_ty, ty_i32(), meta)
+      let raw = self.runtime_call(
+        b, "运行库_文本视图取码元", [obj, i], ty_i32(), meta,
+      )
+      let r = lower_coerce(
+        self, b, raw, ty_i32(), @ir.TInt(@ir.I16, @ir.Unsigned), meta,
+      )
+      (r, @ir.TInt(@ir.I16, @ir.Unsigned))
+    }
+    @ir.TBytesView => {
+      let i = lower_coerce(self, b, idx, idx_ty, ty_i32(), meta)
+      let raw = self.runtime_call(
+        b, "运行库_字节视图取字节", [obj, i], ty_i32(), meta,
+      )
+      let r = lower_coerce(
+        self, b, raw, ty_i32(), @ir.TInt(@ir.I8, @ir.Unsigned), meta,
+      )
+      (r, @ir.TInt(@ir.I8, @ir.Unsigned))
     }
     @ir.TStruct(id) => {
       let field_index = match index.index.kind {

@@ -49,41 +49,41 @@ fn emit_instruction_control(
       }
       ignore(asm.b_placeholder(block_label(func_index, else_target.block)))
     }
-    @ir.Switch(scrutinee~, targets~) => {
-      if targets.length() == 0 {
+    @ir.Switch(scrutinee~, cases~) => {
+      if cases.length() == 0 {
         abort("AArch64 后端：多路跳转缺少目标块。")
       }
       load_value(asm, value_offsets, scrutinee, 9)
-      let count = targets.length()
+      let count = cases.length()
       for i in 0..<(count - 1) {
-        asm.mov_imm64(10, i.to_int64().reinterpret_as_uint64())
+        let case_item = cases[i]
+        asm.mov_imm64(10, case_item.tag.to_int64().reinterpret_as_uint64())
         asm.cmp_reg(9, 10)
-        let next_label = block_label(func_index, targets[i].block) + "_多路下" +
+        let next_label = block_label(func_index, case_item.target.block) + "_多路下" +
           asm.pos().to_string()
         ignore(asm.bcond_placeholder(CNe, next_label))
-        let target_block = targets[i].block
-        if targets[i].args.length() > 0 {
+        let target = case_item.target
+        if target.args.length() > 0 {
           copy_block_args(
             asm,
             value_offsets,
-            targets[i].args,
-            func.blocks[target_block].params,
+            target.args,
+            func.blocks[target.block].params,
           )
         }
-        ignore(asm.b_placeholder(block_label(func_index, target_block)))
+        ignore(asm.b_placeholder(block_label(func_index, target.block)))
         asm.define_label(next_label)
       }
-      let last = count - 1
-      let target_block = targets[last].block
-      if targets[last].args.length() > 0 {
+      let last = cases[count - 1].target
+      if last.args.length() > 0 {
         copy_block_args(
           asm,
           value_offsets,
-          targets[last].args,
-          func.blocks[target_block].params,
+          last.args,
+          func.blocks[last.block].params,
         )
       }
-      ignore(asm.b_placeholder(block_label(func_index, target_block)))
+      ignore(asm.b_placeholder(block_label(func_index, last.block)))
     }
     @ir.Return(value~) => {
       emit_cleanup_actions(asm, module, value_offsets, func, cleanup_stack)
@@ -164,7 +164,7 @@ fn emit_instruction_control(
     }
     @ir.BranchError(error~, ok_block~, err_block~) => {
       load_value(asm, value_offsets, error, 9)
-      asm.add_imm(9, 9, @ir.PAYLOAD_OFFSET)
+      asm.add_imm(9, 9, module.layout.payload_offset())
       asm.ldr_u64(9, 9)
       let ok_label = block_label(func_index, ok_block)
       let err_label = block_label(func_index, err_block)
@@ -177,7 +177,12 @@ fn emit_instruction_control(
       ignore(asm.b_placeholder(err_label))
     }
     @ir.NewErrorResult(result~, ok~, error~) => {
-      emit_alloc_const(asm, module, 4UL, 16UL)
+      emit_alloc_const(
+        asm,
+        module,
+        4UL,
+        (module.layout.word_bytes() * 2).to_int64().reinterpret_as_uint64(),
+      )
       asm.mov_reg(9, 0)
       load_value(asm, value_offsets, error, 10)
       let ok_label = block_label(func_index, 0) + "_结果正常" +
@@ -186,31 +191,31 @@ fn emit_instruction_control(
         asm.pos().to_string()
       ignore(asm.cbz_placeholder(10, ok_label))
       asm.mov_imm64(11, 1UL)
-      asm.add_imm(16, 9, @ir.PAYLOAD_OFFSET)
+      asm.add_imm(16, 9, module.layout.payload_offset())
       asm.str_u64(11, 16)
-      asm.add_imm(16, 9, 24)
+      asm.add_imm(16, 9, module.layout.result_value_offset())
       asm.str_u64(10, 16)
       ignore(asm.b_placeholder(done_label))
       asm.define_label(ok_label)
       asm.mov_imm64(11, 0UL)
-      asm.add_imm(16, 9, @ir.PAYLOAD_OFFSET)
+      asm.add_imm(16, 9, module.layout.payload_offset())
       asm.str_u64(11, 16)
       load_value(asm, value_offsets, ok, 10)
-      asm.add_imm(16, 9, 24)
+      asm.add_imm(16, 9, module.layout.result_value_offset())
       asm.str_u64(10, 16)
       asm.define_label(done_label)
       store_value(asm, value_offsets, result, 9)
     }
     @ir.UnwrapNormal(result~, error_result~) => {
       load_value(asm, value_offsets, error_result, 9)
-      asm.add_imm(10, 9, @ir.PAYLOAD_OFFSET)
+      asm.add_imm(10, 9, module.layout.payload_offset())
       asm.ldr_u64(10, 10)
       let err_label = block_label(func_index, 0) + "_正常错误" +
         asm.pos().to_string()
       let done_label = block_label(func_index, 0) + "_正常完" +
         asm.pos().to_string()
       ignore(asm.cbnz_placeholder(10, err_label))
-      asm.add_imm(9, 9, 24)
+      asm.add_imm(9, 9, module.layout.result_value_offset())
       asm.ldr_u64(9, 9)
       ignore(asm.b_placeholder(done_label))
       asm.define_label(err_label)
@@ -220,7 +225,7 @@ fn emit_instruction_control(
     }
     @ir.GetError(result~, error_result~) => {
       load_value(asm, value_offsets, error_result, 9)
-      asm.add_imm(9, 9, 24)
+      asm.add_imm(9, 9, module.layout.result_value_offset())
       asm.ldr_u64(9, 9)
       store_value(asm, value_offsets, result, 9)
     }

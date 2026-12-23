@@ -10,6 +10,9 @@ pub fn Instr::result_id(self : Instr) -> Int {
     | IntBin(result~, ..) | IntNeg(result~, ..) | IntCmp(result~, ..)
     | Convert(result~, ..) | BoolNot(result~, ..) | BoolBin(result~, ..)
     | FloatBin(result~, ..) | FloatNeg(result~, ..) | FloatCmp(result~, ..)
+    | VectorMake(result~, ..) | VectorSplat(result~, ..)
+    | VectorHalfExtract(result~, ..)
+    | RefCellNew(result~, ..) | RefCellGet(result~, ..)
     | RefIsNull(result~, ..) | RefNonNull(result~, ..) | PtrOffset(result~, ..)
     | MemLoad(result~, ..) | AddrOf(result~, ..) | Deref(result~, ..)
     | Alloc(result~, ..) | ObjectTypeId(result~, ..) | StructNew(result~, ..)
@@ -58,6 +61,14 @@ pub fn Instr::uses(self : Instr) -> Array[Int] {
     }
     IntNeg(src~, ..) | Convert(src~, ..) | BoolNot(src~, ..)
     | FloatNeg(src~, ..) => push(src)
+    VectorSplat(value~, ..) | RefCellNew(value~, ..)
+    | RefCellSet(value~, ..) => push(value)
+    VectorMake(low~, high~, ..) => {
+      push(low)
+      push(high)
+    }
+    VectorHalfExtract(vector~, ..) => push(vector)
+    RefCellGet(cell~, ..) => push(cell)
     RefIsNull(value~, ..) | RefNonNull(value~, ..) | EnumTag(value~, ..)
     | EnumPayload(value~, ..) => push(value)
     PtrOffset(ptr~, offset~, ..) => {
@@ -184,10 +195,10 @@ pub fn Instr::uses(self : Instr) -> Array[Int] {
         push(value)
       }
     }
-    Switch(scrutinee~, targets~) => {
+    Switch(scrutinee~, cases~) => {
       push(scrutinee)
-      for target in targets {
-        for value in target.args {
+      for case_item in cases {
+        for value in case_item.target.args {
           push(value)
         }
       }
@@ -216,10 +227,10 @@ pub fn Instr::successors(self : Instr) -> Array[Int] {
     CondJump(then_target~, else_target~, ..) => {
       [then_target.block, else_target.block]
     }
-    Switch(targets~, ..) => {
+    Switch(cases~, ..) => {
       let out : Array[Int] = []
-      for target in targets {
-        out.push(target.block)
+      for case_item in cases {
+        out.push(case_item.target.block)
       }
       out
     }
@@ -261,12 +272,15 @@ pub fn Instr::deep_clone(self : Instr) -> Instr {
         then_target=clone_branch_target(then_target),
         else_target=clone_branch_target(else_target),
       )
-    Switch(scrutinee~, targets~) => {
-      let copied : Array[BranchTarget] = []
-      for target in targets {
-        copied.push(clone_branch_target(target))
+    Switch(scrutinee~, cases~) => {
+      let copied : Array[SwitchCase] = []
+      for case_item in cases {
+        copied.push({
+          tag: case_item.tag,
+          target: clone_branch_target(case_item.target),
+        })
       }
-      InstrKind::Switch(scrutinee~, targets=copied)
+      InstrKind::Switch(scrutinee~, cases=copied)
     }
     Safepoint(kind~, live_slots~) =>
       InstrKind::Safepoint(kind~, live_slots=live_slots.copy())

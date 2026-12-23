@@ -19,14 +19,19 @@ fn check_cond_jump(
 fn check_switch(
   func : Function,
   scrutinee : Int,
-  targets : Array[BranchTarget],
+  cases : Array[SwitchCase],
   msg : String,
 ) -> Unit raise ValidationError {
   let scrutinee_ty = value_type(func, scrutinee, msg)
   check(is_integer(scrutinee_ty), msg + "：多路跳转判别值必须为整数类型。")
-  check(targets.length() > 0, msg + "：多路跳转至少需要一个目标块。")
-  for target in targets {
-    check_block_target(func, target, msg)
+  check(cases.length() > 0, msg + "：多路跳转至少需要一个目标块。")
+  for i in 0..<cases.length() {
+    check(
+      cases[i].tag == i,
+      msg + "：多路跳转判别标签必须按 0 起连续编号，第 " + i.to_string() +
+      " 项标签为 " + cases[i].tag.to_string() + "。",
+    )
+    check_block_target(func, cases[i].target, msg)
   }
 }
 
@@ -53,10 +58,10 @@ fn check_branch_error(
   let error_ty = value_type(func, error, msg)
   check(
     match error_ty {
-      TErrorResult(_, _) => true
+      TErrorResult(_, _) | TOption(_) => true
       _ => false
     },
-    msg + "：分支错误操作数必须为错误结果类型。",
+    msg + "：分支错误操作数必须为错误结果或可选类型。",
   )
   check_plain_block_target(func, ok_block, msg)
   check_plain_block_target(func, err_block, msg)
@@ -71,10 +76,11 @@ fn check_new_error_result(
 ) -> Unit raise ValidationError {
   let result_ty = value_type(func, result, msg)
   let ok_ty = match result_ty {
-    TErrorResult(ok_ty, _) => ok_ty
+    TErrorResult(ok_ty, _) | TOption(ok_ty) => ok_ty
     _ =>
       raise ValidationError(
-        msg + "：新建错误结果结果类型必须为错误结果，实际为 " + ty_name(result_ty) + "。",
+        msg + "：新建错误结果结果类型必须为错误结果或可选类型，实际为 " +
+        ty_name(result_ty) + "。",
       )
   }
   let err_ty = value_type(func, error, msg)
@@ -83,7 +89,8 @@ fn check_new_error_result(
       TError(_) => true
       _ => false
     },
-    msg + "：新建错误结果错误操作数必须为错误类型。",
+    msg + "：新建错误结果错误操作数必须为错误类型，实际为 " +
+    ty_name(err_ty) + "。",
   )
   if !ty_equal(ok_ty, TUnit) {
     check_operand_type(func, ok, ok_ty, msg)
@@ -100,10 +107,10 @@ fn check_unwrap_normal(
 ) -> Unit raise ValidationError {
   let er_ty = value_type(func, error_result, msg)
   let ok_ty = match er_ty {
-    TErrorResult(ok, _) => ok
+    TErrorResult(ok, _) | TOption(ok) => ok
     _ =>
       raise ValidationError(
-        msg + "：拆正常结果操作数必须为错误结果类型，实际为 " + ty_name(er_ty) + "。",
+        msg + "：拆正常结果操作数必须为错误结果或可选类型，实际为 " + ty_name(er_ty) + "。",
       )
   }
   require_result(func, result, ok_ty, msg)
@@ -118,9 +125,10 @@ fn check_get_error(
   let er_ty = value_type(func, error_result, msg)
   let errors = match er_ty {
     TErrorResult(_, errors) => errors
+    TOption(_) => []
     _ =>
       raise ValidationError(
-        msg + "：取错误值操作数必须为错误结果类型，实际为 " + ty_name(er_ty) + "。",
+        msg + "：取错误值操作数必须为错误结果或可选类型，实际为 " + ty_name(er_ty) + "。",
       )
   }
   let result_ty = value_type(func, result, msg)

@@ -200,43 +200,32 @@ fn LowerCtx::lower_semantic_builtin(
       (result, @ir.TBytes)
     }
     @builtin.BuiltinFunction::V128Make => {
+      let result_ty = @ir.TVector(@ir.V128Bits)
       if args.length() != 2 {
         self.report(meta, "128 位向量构造需要两个长整数实参。")
-        return (lower_default_value(self, b, @ir.TRawPtr, meta), @ir.TRawPtr)
+        return (lower_default_value(self, b, result_ty, meta), result_ty)
       }
       let (low_raw, low_ty) = self.lower_expr(b, env, args[0], Some(ty_i64()))
       let low = lower_coerce(self, b, low_raw, low_ty, ty_i64(), meta)
       let (high_raw, high_ty) = self.lower_expr(b, env, args[1], Some(ty_i64()))
       let high = lower_coerce(self, b, high_raw, high_ty, ty_i64(), meta)
-      let size = self.int_const(b, ty_i64(), 16L)
-      let ptr = self.runtime_call(b, "运行库_分配", [size], @ir.TRawPtr, meta)
-      let zero = self.int_const(b, ty_i64(), 0L)
-      let base = b.new_value(@ir.TRawPtr)
-      b.emit(instr_ptr_offset(base, ptr, zero))
-      b.emit(instr_mem_store(base, low, @ir.W64))
-      let eight = self.int_const(b, ty_i64(), 8L)
-      let high_addr = b.new_value(@ir.TRawPtr)
-      b.emit(instr_ptr_offset(high_addr, ptr, eight))
-      b.emit(instr_mem_store(high_addr, high, @ir.W64))
-      (ptr, @ir.TRawPtr)
+      let result = b.new_value(result_ty)
+      b.emit(instr_vector_make(result, low, high))
+      (result, result_ty)
     }
     @builtin.BuiltinFunction::V128Splat => {
+      let result_ty = @ir.TVector(@ir.V128Bits)
       if args.length() != 1 {
         self.report(meta, "128 位向量广播需要一个数值实参。")
-        return (lower_default_value(self, b, @ir.TRawPtr, meta), @ir.TRawPtr)
+        return (lower_default_value(self, b, result_ty, meta), result_ty)
       }
       let (scalar, scalar_ty) = self.lower_expr(b, env, args[0], Some(ty_f64()))
       let wide = lower_coerce(self, b, scalar, scalar_ty, ty_f64(), meta)
       let bits = b.new_value(ty_i64())
       b.emit(instr_convert(@ir.Bitcast, bits, wide))
-      let size = self.int_const(b, ty_i64(), 16L)
-      let ptr = self.runtime_call(b, "运行库_分配", [size], @ir.TRawPtr, meta)
-      b.emit(instr_mem_store(ptr, bits, @ir.W64))
-      let eight = self.int_const(b, ty_i64(), 8L)
-      let high_addr = b.new_value(@ir.TRawPtr)
-      b.emit(instr_ptr_offset(high_addr, ptr, eight))
-      b.emit(instr_mem_store(high_addr, bits, @ir.W64))
-      (ptr, @ir.TRawPtr)
+      let result = b.new_value(result_ty)
+      b.emit(instr_vector_splat(result, bits, @ir.V128Bits))
+      (result, result_ty)
     }
     @builtin.BuiltinFunction::ArrayViewLength => {
       if args.length() != 1 {
@@ -245,10 +234,134 @@ fn LowerCtx::lower_semantic_builtin(
       }
       let (view, view_ty) = self.lower_expr(b, env, args[0], None)
       let result = match view_ty {
-        @ir.TArray(_) => self.runtime_call(b, "运行库_数组长度", [view], ty_i32(), meta)
-        _ => self.runtime_call(b, "运行库_数组视图长度", [view], ty_i32(), meta)
+        @ir.TArray(_) =>
+          self.runtime_call(b, "运行库_数组长度", [view], ty_i32(), meta)
+        @ir.TArrayView(_, _) =>
+          self.runtime_call(b, "运行库_数组视图长度", [view], ty_i32(), meta)
+        _ => {
+          self.report(meta, "表视图长度实参必须为表或表视图类型。")
+          self.int_const(b, ty_i32(), 0L)
+        }
       }
       (result, ty_i32())
+    }
+    @builtin.BuiltinFunction::ArrayViewGet => {
+      if args.length() != 2 {
+        self.report(meta, "表视图取需要一个视图与一个索引实参。")
+        return (lower_default_value(self, b, @ir.TRawPtr, meta), @ir.TRawPtr)
+      }
+      let (view, view_ty) = self.lower_expr(b, env, args[0], None)
+      let elem_ty = match view_ty {
+        @ir.TArrayView(elem, _) => elem
+        _ => {
+          self.report(meta, "表视图取首实参必须为表视图类型。")
+          @ir.TRawPtr
+        }
+      }
+      let (idx, idx_ty) = self.lower_expr(b, env, args[1], Some(ty_i64()))
+      let index = lower_coerce(self, b, idx, idx_ty, ty_i64(), meta)
+      let raw = self.runtime_call(
+        b, "运行库_数组视图取", [view, index], ty_i64(), meta,
+      )
+      let result = self.ty_from_i64_bits(b, raw, elem_ty, meta)
+      (result, elem_ty)
+    }
+    @builtin.BuiltinFunction::MutArrayViewSet => {
+      if args.length() != 3 {
+        self.report(meta, "可变表视图置需要视图、索引与值三个实参。")
+        return (-1, @ir.TUnit)
+      }
+      let (view, view_ty) = self.lower_expr(b, env, args[0], None)
+      let elem_ty = match view_ty {
+        @ir.TArrayView(elem, _) => elem
+        _ => {
+          self.report(meta, "可变表视图置首实参必须为表视图类型。")
+          @ir.TRawPtr
+        }
+      }
+      let (idx, idx_ty) = self.lower_expr(b, env, args[1], Some(ty_i64()))
+      let index = lower_coerce(self, b, idx, idx_ty, ty_i64(), meta)
+      let (value, value_ty) = self.lower_expr(b, env, args[2], Some(elem_ty))
+      let coerced = lower_coerce(self, b, value, value_ty, elem_ty, meta)
+      let word = self.value_to_word(b, coerced, elem_ty, meta)
+      let _ = self.runtime_call(
+        b, "运行库_数组视图置", [view, index, word], @ir.TUnit, meta,
+      )
+      (-1, @ir.TUnit)
+    }
+    @builtin.BuiltinFunction::BytesViewLength => {
+      if args.length() != 1 {
+        self.report(meta, "字节视图长度需要一个实参。")
+        return (self.int_const(b, ty_i32(), 0L), ty_i32())
+      }
+      let (view, view_ty) = self.lower_expr(b, env, args[0], None)
+      let result = match view_ty {
+        @ir.TBytesView =>
+          self.runtime_call(b, "运行库_字节视图长度", [view], ty_i32(), meta)
+        _ => {
+          self.report(meta, "字节视图长度实参必须为字节视图类型。")
+          self.int_const(b, ty_i32(), 0L)
+        }
+      }
+      (result, ty_i32())
+    }
+    @builtin.BuiltinFunction::StringViewLength => {
+      if args.length() != 1 {
+        self.report(meta, "文本视图长度需要一个实参。")
+        return (self.int_const(b, ty_i32(), 0L), ty_i32())
+      }
+      let (view, view_ty) = self.lower_expr(b, env, args[0], None)
+      let result = match view_ty {
+        @ir.TStringView =>
+          self.runtime_call(b, "运行库_文本视图长度", [view], ty_i32(), meta)
+        _ => {
+          self.report(meta, "文本视图长度实参必须为文本视图类型。")
+          self.int_const(b, ty_i32(), 0L)
+        }
+      }
+      (result, ty_i32())
+    }
+    @builtin.BuiltinFunction::RefNew => {
+      if args.length() != 1 {
+        self.report(meta, "引用单元新建需要一个实参。")
+        let result_ty = match expected {
+          Some(@ir.TRefCell(_) as found) => found
+          _ => @ir.TRefCell(@ir.TRawPtr)
+        }
+        return (lower_default_value(self, b, result_ty, meta), result_ty)
+      }
+      let expected_inner : Ty? = match expected {
+        Some(@ir.TRefCell(inner)) => Some(inner)
+        _ => None
+      }
+      let (value, value_ty) = self.lower_expr(b, env, args[0], expected_inner)
+      let inner_ty = match expected_inner {
+        Some(inner) => inner
+        None => value_ty
+      }
+      let coerced = lower_coerce(self, b, value, value_ty, inner_ty, meta)
+      let result_ty = @ir.TRefCell(inner_ty)
+      let result = b.new_value(result_ty)
+      b.emit(instr_ref_cell_new(result, coerced))
+      (result, result_ty)
+    }
+    @builtin.BuiltinFunction::RefGet => {
+      if args.length() != 1 {
+        self.report(meta, "引用单元读取需要一个实参。")
+        return (lower_default_value(self, b, @ir.TRawPtr, meta), @ir.TRawPtr)
+      }
+      let (cell, cell_ty) = self.lower_expr(b, env, args[0], None)
+      match cell_ty {
+        @ir.TRefCell(inner) => {
+          let result = b.new_value(inner)
+          b.emit(instr_ref_cell_get(result, cell))
+          (result, inner)
+        }
+        _ => {
+          self.report(meta, "引用单元读取实参必须为引用单元类型。")
+          (lower_default_value(self, b, @ir.TRawPtr, meta), @ir.TRawPtr)
+        }
+      }
     }
     @builtin.BuiltinFunction::Ignore => {
       for arg in args {
@@ -629,6 +742,12 @@ fn LowerCtx::lower_slice_expr(
     @ir.TArray(_) => self.runtime_call(b, "运行库_数组长度", [obj], ty_i32(), meta)
     @ir.TFixedArray(_, _) =>
       self.runtime_call(b, "运行库_定长数组长度", [obj], ty_i32(), meta)
+    @ir.TStringView =>
+      self.runtime_call(b, "运行库_文本视图长度", [obj], ty_i32(), meta)
+    @ir.TBytesView =>
+      self.runtime_call(b, "运行库_字节视图长度", [obj], ty_i32(), meta)
+    @ir.TArrayView(_, _) =>
+      self.runtime_call(b, "运行库_数组视图长度", [obj], ty_i32(), meta)
     _ => {
       self.report(meta, "类型“" + ty_name(obj_ty) + "”不支持切片。")
       self.int_const(b, ty_i32(), 0L)
@@ -648,27 +767,31 @@ fn LowerCtx::lower_slice_expr(
     }
     None => lower_coerce(self, b, length, ty_i32(), ty_i64(), meta)
   }
-  let diff = b.new_value(ty_i64())
-  b.emit(instr_int_bin(@ir.IntSub, diff, end, start))
   let raw = match obj_ty {
     @ir.TText =>
-      self.runtime_call(b, "运行库_文本切片", [obj, start, diff], @ir.TRawPtr, meta)
+      self.runtime_call(
+        b, "运行库_文本视图构造", [obj, start, end], @ir.TRawPtr, meta,
+      )
     @ir.TBytes =>
-      self.runtime_call(b, "运行库_字节串切片", [obj, start, end], @ir.TRawPtr, meta)
+      self.runtime_call(
+        b, "运行库_字节视图构造", [obj, start, end], @ir.TRawPtr, meta,
+      )
     @ir.TArray(_) =>
-      self.runtime_call(b, "运行库_数组切片", [obj, start, end], @ir.TRawPtr, meta)
+      self.runtime_call(
+        b, "运行库_数组视图构造", [obj, start, end], @ir.TRawPtr, meta,
+      )
     @ir.TFixedArray(_, _) => {
       let converted = self.runtime_call(
         b, "运行库_定长数组转数组", [obj], @ir.TRawPtr, meta,
       )
-      let conflict = b.new_value(@ir.TRawPtr)
-      let _ = conflict
       let arr_ty = match obj_ty {
         @ir.TFixedArray(elem, _) => @ir.TArray(elem)
         _ => obj_ty
       }
       let arr = lower_coerce(self, b, converted, @ir.TRawPtr, arr_ty, meta)
-      self.runtime_call(b, "运行库_数组切片", [arr, start, end], @ir.TRawPtr, meta)
+      self.runtime_call(
+        b, "运行库_数组视图构造", [arr, start, end], @ir.TRawPtr, meta,
+      )
     }
     _ => {
       let idx = self.module.add_constant(@ir.CText(""))
@@ -678,15 +801,16 @@ fn LowerCtx::lower_slice_expr(
     }
   }
   let result_ty = match obj_ty {
-    @ir.TText => @ir.TText
-    @ir.TBytes => @ir.TBytes
-    @ir.TArray(elem) => @ir.TArray(elem)
-    @ir.TFixedArray(elem, _) => @ir.TArray(elem)
-    _ => @ir.TText
+    @ir.TText => @ir.TStringView
+    @ir.TBytes => @ir.TBytesView
+    @ir.TArray(elem) => @ir.TArrayView(elem, @ir.ViewReadOnly)
+    @ir.TFixedArray(elem, _) => @ir.TArrayView(elem, @ir.ViewReadOnly)
+    @ir.TStringView => @ir.TStringView
+    @ir.TBytesView => @ir.TBytesView
+    @ir.TArrayView(elem, mutability) => @ir.TArrayView(elem, mutability)
+    _ => @ir.TStringView
   }
-  let result = if ty_equal(result_ty, @ir.TText) && ty_equal(obj_ty, @ir.TText) {
-    lower_coerce(self, b, raw, @ir.TRawPtr, @ir.TText, meta)
-  } else if is_managed(result_ty) {
+  let result = if is_managed(result_ty) {
     lower_coerce(self, b, raw, @ir.TRawPtr, result_ty, meta)
   } else {
     raw
@@ -820,10 +944,10 @@ fn LowerCtx::lower_expr(
     @sem.ExprKind::Var(name) => {
       if name == "None" || name == "无值" {
         let ty = match expected {
-          Some(@ir.TErrorResult(_, _) as t) => t
+          Some(@ir.TOption(_) as t) => t
           _ => match self.checked_type_of(meta) {
-            Some(@ir.TErrorResult(_, _) as t) => t
-            _ => @ir.TErrorResult(@ir.TRawPtr, [])
+            Some(@ir.TOption(_) as t) => t
+            _ => @ir.TOption(@ir.TRawPtr)
           }
         }
         return (self.lower_option_none(b, ty, meta), ty)

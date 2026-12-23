@@ -1,44 +1,6 @@
 fn validate_module_inner(module : Module) -> Unit raise ValidationError {
   check(module.name.length() > 0, "模块名称不得为空。")
-  // 类型编号唯一，类型描述内部一致。
-  for i in 0..<module.types.length() {
-    let desc = module.types[i]
-    check(desc.id >= 0, "类型编号不得为负。")
-    for j in (i + 1)..<module.types.length() {
-      check(
-        module.types[i].id != module.types[j].id,
-        "类型编号 " + module.types[i].id.to_string() + " 重复。",
-      )
-    }
-    match desc.kind {
-      KStruct => {
-        check(
-          desc.ref_bitmap.length() == desc.fields.length(),
-          "结构体类型“" + desc.name + "”引用位图长度与字段数量不一致。",
-        )
-        for f in 0..<desc.fields.length() {
-          check(
-            desc.ref_bitmap[f] == is_managed(desc.fields[f].ty),
-            "结构体类型“" + desc.name + "”字段“" + desc.fields[f].name +
-            "”的引用位图标志与类型不一致。",
-          )
-        }
-      }
-      KEnum => {
-        for a in 0..<desc.cases.length() {
-          check(desc.cases[a].tag >= 0, "枚举类型“" + desc.name + "”判别子不得为负。")
-          for b in (a + 1)..<desc.cases.length() {
-            check(
-              desc.cases[a].tag != desc.cases[b].tag,
-              "枚举类型“" + desc.name + "”判别子 " + desc.cases[a].tag.to_string() +
-              " 重复。",
-            )
-          }
-        }
-      }
-      _ => ()
-    }
-  }
+  validate_type_table(module)
   // 函数名与符号名唯一。
   for i in 0..<module.functions.length() {
     for j in (i + 1)..<module.functions.length() {

@@ -277,7 +277,7 @@ fn LowerCtx::lower_binary(
         }
       }
       @ir.TError(_) | @ir.TStruct(_) | @ir.TEnum(_) | @ir.TArray(_) | @ir.TFixedArray(_, _) | @ir.TTable(_, _)
-      | @ir.TMap(_, _) | @ir.TTuple(_) | @ir.TFunc(_, _, _) | @ir.TErrorResult(_, _) | @ir.TRef(_) => {
+      | @ir.TMap(_, _) | @ir.TTuple(_) | @ir.TFunc(_, _, _) | @ir.TErrorResult(_, _) | @ir.TRefCell(_) => {
         match bin.op {
           @sem.BinaryOp::Eq | @sem.BinaryOp::Ne => {
             let lp = lower_coerce(self, b, lv, operand_ty, @ir.TRawPtr, meta)

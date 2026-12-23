@@ -75,6 +75,13 @@ fn dump_bool_list(values : Array[Bool]) -> String {
 /// 转储类型；与 `ty_name` 一致，同时保留函数类型与错误结果中的错误类型编号。
 fn dump_ty(ty : Ty) -> String {
   match ty {
+    TVector(shape) => "向量[" + vec_shape_name(shape) + "]"
+    TRefCell(inner) => "引用单元[" + dump_ty(inner) + "]"
+    TOption(inner) => "可选[" + dump_ty(inner) + "]"
+    TArrayView(elem, ViewReadOnly) => "表视图[" + dump_ty(elem) + "]"
+    TArrayView(elem, ViewMutable) => "可变表视图[" + dump_ty(elem) + "]"
+    TStringView => "文本视图"
+    TBytesView => "字节视图"
     TArray(elem) => "数组[" + dump_ty(elem) + "]"
     TFixedArray(elem, len) =>
       "定长数组[" + dump_ty(elem) + "," + len.to_string() + "]"
@@ -171,6 +178,25 @@ fn dump_branch_targets(targets : Array[BranchTarget]) -> String {
   out + "]"
 }
 
+fn dump_switch_cases(cases : Array[SwitchCase]) -> String {
+  let mut out = " 分支["
+  for i, case_item in cases {
+    if i > 0 {
+      out = out + ","
+    }
+    out = out + "判别" + case_item.tag.to_string() + "->" +
+      dump_target(case_item.target)
+  }
+  out + "]"
+}
+
+fn vector_half_name(half : VectorHalf) -> String {
+  match half {
+    LowHalf => "低半"
+    HighHalf => "高半"
+  }
+}
+
 fn dump_pos(pos : SourcePos) -> String {
   if pos.line > 0 || pos.col > 0 {
     " 位置" + pos.line.to_string() + ":" + pos.col.to_string()
@@ -228,6 +254,12 @@ pub fn dump_instr(instr : Instr) -> String {
     FloatNeg(result~, src~) => out = out + dump_def(result, [src])
     FloatCmp(pred~, result~, lhs~, rhs~) =>
       out = out + dump_def(result, [lhs, rhs]) + " 谓词" + pred_name(pred)
+    VectorMake(result~, low~, high~) =>
+      out = out + dump_def(result, [low, high])
+    VectorSplat(result~, value~, shape~) =>
+      out = out + dump_def(result, [value]) + " 形状" + vec_shape_name(shape)
+    VectorHalfExtract(result~, vector~, half~) =>
+      out = out + dump_def(result, [vector]) + " 半" + vector_half_name(half)
     RefIsNull(result~, value~) => out = out + dump_def(result, [value])
     RefNonNull(result~, value~) => out = out + dump_def(result, [value])
     PtrOffset(result~, ptr~, offset~) =>
@@ -309,7 +341,11 @@ pub fn dump_instr(instr : Instr) -> String {
         code.to_string()
     ErrorTypeId(result~, error~) => out = out + dump_def(result, [error])
     ErrorMessage(result~, error~) => out = out + dump_def(result, [error])
-    ErrorPayload(result~, error~) => out = out + dump_def(result, [error])
+    ErrorPayload(result~, error~) =>
+      out = out + dump_def(result, [error])
+    RefCellNew(result~, value~) => out = out + dump_def(result, [value])
+    RefCellGet(result~, cell~) => out = out + dump_def(result, [cell])
+    RefCellSet(cell~, value~) => out = out + dump_uses([cell, value])
     ClosureNew(result~, func~, env~) =>
       out = out + dump_def(result, [env]) + " 函数" + func.to_string()
     ClosureEntry(result~, closure~) => out = out + dump_def(result, [closure])
@@ -338,8 +374,8 @@ pub fn dump_instr(instr : Instr) -> String {
     CondJump(cond~, then_target~, else_target~) =>
       out = out + dump_uses([cond]) +
         dump_branch_targets([then_target, else_target])
-    Switch(scrutinee~, targets~) =>
-      out = out + dump_uses([scrutinee]) + dump_branch_targets(targets)
+    Switch(scrutinee~, cases~) =>
+      out = out + dump_uses([scrutinee]) + dump_switch_cases(cases)
     Return(value~) => match value {
       Some(found) => out = out + dump_uses([found])
       None => ()

@@ -2,30 +2,6 @@
 package "sunlot/编译器/中间表示"
 
 // Values
-pub const ARRAY_BUFFER_OFFSET : Int32 = 24
-
-pub const ARRAY_ELEM_TYPE_OFFSET : Int32 = 32
-
-pub const ARRAY_LENGTH_OFFSET : Int32 = 16
-
-pub const BUFFER_CAPACITY_OFFSET : Int32 = 16
-
-pub const BUFFER_DATA_OFFSET : Int32 = 24
-
-pub const CLOSURE_ENTRY_OFFSET : Int32 = 16
-
-pub const CLOSURE_ENV_OFFSET : Int32 = 24
-
-pub const ENUM_PAYLOAD_OFFSET : Int32 = 24
-
-pub const ENUM_TAG_OFFSET : Int32 = 16
-
-pub const ERROR_MESSAGE_OFFSET : Int32 = 24
-
-pub const ERROR_PAYLOAD_OFFSET : Int32 = 32
-
-pub const ERROR_TYPE_OFFSET : Int32 = 16
-
 pub const FLAG_ATOMIC : UInt64 = 64
 
 pub const FLAG_CYCLE_CANDIDATE : UInt64 = 16
@@ -40,39 +16,7 @@ pub const FLAG_READONLY : UInt64 = 1
 
 pub const FLAG_RELEASING : UInt64 = 32
 
-pub const ITERATOR_INDEX_OFFSET : Int32 = 24
-
-pub const ITERATOR_TARGET_OFFSET : Int32 = 16
-
-pub const MAP_CAPACITY_OFFSET : Int32 = 24
-
-pub const MAP_ENTRIES_OFFSET : Int32 = 32
-
-pub const MAP_ENTRY_SIZE : Int32 = 16
-
-pub const MAP_LENGTH_OFFSET : Int32 = 16
-
-pub const OBJECT_HEADER_SIZE : Int32 = 16
-
-pub const PAYLOAD_OFFSET : Int32 = 16
-
 pub const REFCOUNT_PERMANENT : UInt64 = 0x7FFFFFFF
-
-pub const SEQUENCE_DATA_OFFSET : Int32 = 24
-
-pub const SEQUENCE_LENGTH_OFFSET : Int32 = 16
-
-pub const STRUCT_DATA_OFFSET : Int32 = 16
-
-pub const TABLE_DATA_OFFSET : Int32 = 24
-
-pub const TABLE_LENGTH_OFFSET : Int32 = 16
-
-pub const TUPLE_DATA_OFFSET : Int32 = 24
-
-pub const TUPLE_LENGTH_OFFSET : Int32 = 16
-
-pub const TYPE_DESC_PTR_OFFSET : Int32 = 8
 
 pub fn align_up(Int32, Int32) -> Int32
 
@@ -96,6 +40,8 @@ pub fn conv_name(CallConv) -> String
 
 pub fn convert_name(ConvertOp) -> String
 
+pub fn default_target_layout() -> TargetLayout
+
 pub fn dump_function(Function) -> String
 
 pub fn dump_instr(Instr) -> String
@@ -104,9 +50,13 @@ pub fn dump_module(Module) -> String
 
 pub fn dump_module_filtered(Module, String?) -> String
 
-pub fn enum_type_desc(Int32, String, Array[EnumCaseDesc], String) -> TypeDesc
+pub fn enum_layout_info(TargetLayout, Array[EnumCaseDesc]) -> TypeLayoutInfo
 
-pub fn error_type_desc(Int32, String, String) -> TypeDesc
+pub fn enum_type_desc(TargetLayout, Int32, String, Array[EnumCaseDesc], String) -> TypeDesc
+
+pub fn error_layout_info(TargetLayout, Array[EnumCaseDesc]) -> TypeLayoutInfo
+
+pub fn error_type_desc(TargetLayout, Int32, String, Array[EnumCaseDesc], String) -> TypeDesc
 
 pub fn float_bin_name(FloatBinOp) -> String
 
@@ -258,6 +208,12 @@ pub fn instr_ptr_offset(Int32, Int32, Int32) -> Instr
 
 pub fn instr_raise(Int32) -> Instr
 
+pub fn instr_ref_cell_get(Int32, Int32) -> Instr
+
+pub fn instr_ref_cell_new(Int32, Int32) -> Instr
+
+pub fn instr_ref_cell_set(Int32, Int32) -> Instr
+
 pub fn instr_ref_dec(Int32) -> Instr
 
 pub fn instr_ref_inc(Int32) -> Instr
@@ -296,7 +252,7 @@ pub fn instr_struct_new(Int32, Int32, Array[Int32]) -> Instr
 
 pub fn instr_struct_set(Int32, Int32, Int32) -> Instr
 
-pub fn instr_switch(Int32, Array[BranchTarget]) -> Instr
+pub fn instr_switch(Int32, Array[SwitchCase]) -> Instr
 
 pub fn instr_syscall(Int32, Array[Int32], Int32) -> Instr
 
@@ -326,6 +282,12 @@ pub fn instr_unreachable() -> Instr
 
 pub fn instr_unwrap_normal(Int32, Int32) -> Instr
 
+pub fn instr_vector_half_extract(Int32, Int32, VectorHalf) -> Instr
+
+pub fn instr_vector_make(Int32, Int32, Int32) -> Instr
+
+pub fn instr_vector_splat(Int32, Int32, VecShape) -> Instr
+
 pub fn int_bin_name(IntBinOp) -> String
 
 pub fn int_width_bits(IntWidth) -> Int32
@@ -348,6 +310,10 @@ pub fn is_signed(Signedness) -> Bool
 
 pub fn is_terminator(Instr) -> Bool
 
+pub fn is_vector(Ty) -> Bool
+
+pub fn is_view(Ty) -> Bool
+
 pub fn kind_name(InstrKind) -> String
 
 pub fn meta_cycle_state(UInt64) -> UInt64
@@ -364,6 +330,10 @@ pub fn new_function(String, String, CallConv) -> Function
 
 pub fn new_module(String) -> Module
 
+pub fn new_module_with_layout(String, TargetLayout) -> Module
+
+pub fn normalize_type_desc(TargetLayout, TypeDesc) -> TypeDesc
+
 pub fn object_kind_code(ObjectKind) -> UInt64
 
 pub fn object_kind_name(ObjectKind) -> String
@@ -374,15 +344,19 @@ pub fn pred_name(Pred) -> String
 
 pub fn signedness_equal(Signedness, Signedness) -> Bool
 
-pub fn struct_type_desc(Int32, String, Array[StructFieldDesc], String) -> TypeDesc
+pub fn struct_layout_info(TargetLayout, Array[StructFieldDesc]) -> TypeLayoutInfo
+
+pub fn struct_type_desc(TargetLayout, Int32, String, Array[StructFieldDesc], String) -> TypeDesc
+
+pub fn switch_case(Int32, Int32, Array[Int32]) -> SwitchCase
+
+pub fn target_layout_from_params(Int32, String, Int32) -> TargetLayout
 
 pub fn text_code_unit_count(String) -> Int32
 
 pub fn text_code_units(String) -> Array[Int32]
 
 pub fn touches_memory(Instr) -> Bool
-
-pub fn ty_align(Ty) -> Int32
 
 pub fn ty_equal(Ty, Ty) -> Bool
 
@@ -394,11 +368,17 @@ pub fn ty_i64() -> Ty
 
 pub fn ty_name(Ty) -> String
 
-pub fn ty_size(Ty) -> Int32
-
 pub fn ty_u32() -> Ty
 
 pub fn ty_u64() -> Ty
+
+pub fn type_desc_layout_info(TargetLayout, TypeDesc) -> TypeLayoutInfo
+
+pub fn vec_shape_bits(VecShape) -> Int32
+
+pub fn vec_shape_lanes(VecShape) -> Int32
+
+pub fn vec_shape_name(VecShape) -> String
 
 pub fn width_name(MemWidth) -> String
 
@@ -460,6 +440,12 @@ pub(all) enum ConvertOp {
   PtrToRef
   PtrToInt
   IntToPtr
+}
+
+#derive(Eq)
+pub(all) enum Endianness {
+  Little
+  Big
 }
 
 pub(all) struct EnumCaseDesc {
@@ -587,6 +573,9 @@ pub(all) enum InstrKind {
   FloatBin(op~ : FloatBinOp, result~ : Int32, lhs~ : Int32, rhs~ : Int32)
   FloatNeg(result~ : Int32, src~ : Int32)
   FloatCmp(pred~ : Pred, result~ : Int32, lhs~ : Int32, rhs~ : Int32)
+  VectorMake(result~ : Int32, low~ : Int32, high~ : Int32)
+  VectorSplat(result~ : Int32, value~ : Int32, shape~ : VecShape)
+  VectorHalfExtract(result~ : Int32, vector~ : Int32, half~ : VectorHalf)
   RefIsNull(result~ : Int32, value~ : Int32)
   RefNonNull(result~ : Int32, value~ : Int32)
   PtrOffset(result~ : Int32, ptr~ : Int32, offset~ : Int32)
@@ -638,6 +627,9 @@ pub(all) enum InstrKind {
   ErrorTypeId(result~ : Int32, error~ : Int32)
   ErrorMessage(result~ : Int32, error~ : Int32)
   ErrorPayload(result~ : Int32, error~ : Int32)
+  RefCellNew(result~ : Int32, value~ : Int32)
+  RefCellGet(result~ : Int32, cell~ : Int32)
+  RefCellSet(cell~ : Int32, value~ : Int32)
   ClosureNew(result~ : Int32, func~ : Int32, env~ : Int32)
   ClosureEntry(result~ : Int32, closure~ : Int32)
   ClosureEnv(result~ : Int32, closure~ : Int32)
@@ -649,7 +641,7 @@ pub(all) enum InstrKind {
   PlatformPrim(result~ : Int32?, name~ : String, args~ : Array[Int32])
   Jump(target~ : BranchTarget)
   CondJump(cond~ : Int32, then_target~ : BranchTarget, else_target~ : BranchTarget)
-  Switch(scrutinee~ : Int32, targets~ : Array[BranchTarget])
+  Switch(scrutinee~ : Int32, cases~ : Array[SwitchCase])
   Return(value~ : Int32?)
   CallFallible(result~ : Int32, func~ : Int32, args~ : Array[Int32])
   BranchError(error~ : Int32, ok_block~ : Int32, err_block~ : Int32)
@@ -704,6 +696,7 @@ pub(all) enum MemWidth {
 pub(all) struct Module {
   name : String
   source_file : String
+  layout : TargetLayout
   types : Array[TypeDesc]
   globals : Array[Global]
   constants : Array[ConstPoolEntry]
@@ -794,6 +787,62 @@ pub(all) struct StructFieldDesc {
   mutable : Bool
 }
 
+pub(all) struct SwitchCase {
+  tag : Int32
+  target : BranchTarget
+}
+
+#derive(Eq)
+pub(all) struct TargetLayout {
+  pointer_bytes : Int32
+  pointer_align : Int32
+  stack_align : Int32
+  endian : Endianness
+}
+pub fn TargetLayout::align_up(Self, Int32, Int32) -> Int32
+pub fn TargetLayout::array_buffer_offset(Self) -> Int32
+pub fn TargetLayout::array_elem_type_offset(Self) -> Int32
+pub fn TargetLayout::array_length_offset(Self) -> Int32
+pub fn TargetLayout::buffer_capacity_offset(Self) -> Int32
+pub fn TargetLayout::buffer_data_offset(Self) -> Int32
+pub fn TargetLayout::closure_entry_offset(Self) -> Int32
+pub fn TargetLayout::closure_env_offset(Self) -> Int32
+pub fn TargetLayout::enum_payload_offset(Self) -> Int32
+pub fn TargetLayout::enum_tag_offset(Self) -> Int32
+pub fn TargetLayout::error_message_offset(Self) -> Int32
+pub fn TargetLayout::error_payload_offset(Self) -> Int32
+pub fn TargetLayout::error_type_offset(Self) -> Int32
+pub fn TargetLayout::is_supported_native(Self) -> Bool
+pub fn TargetLayout::is_valid(Self) -> Bool
+pub fn TargetLayout::iterator_index_offset(Self) -> Int32
+pub fn TargetLayout::iterator_target_offset(Self) -> Int32
+pub fn TargetLayout::map_capacity_offset(Self) -> Int32
+pub fn TargetLayout::map_entries_offset(Self) -> Int32
+pub fn TargetLayout::map_entry_size(Self) -> Int32
+pub fn TargetLayout::map_length_offset(Self) -> Int32
+pub fn TargetLayout::meta_word_bytes(Self) -> Int32
+pub fn TargetLayout::object_header_size(Self) -> Int32
+pub fn TargetLayout::payload_offset(Self) -> Int32
+pub fn TargetLayout::result_value_offset(Self) -> Int32
+pub fn TargetLayout::sequence_data_offset(Self) -> Int32
+pub fn TargetLayout::sequence_length_offset(Self) -> Int32
+pub fn TargetLayout::struct_data_offset(Self) -> Int32
+pub fn TargetLayout::table_data_offset(Self) -> Int32
+pub fn TargetLayout::table_length_offset(Self) -> Int32
+pub fn TargetLayout::tuple_data_offset(Self) -> Int32
+pub fn TargetLayout::tuple_length_offset(Self) -> Int32
+pub fn TargetLayout::ty_align(Self, Ty) -> Int32
+pub fn TargetLayout::ty_size(Self, Ty) -> Int32
+pub fn TargetLayout::ty_stack_cells(Self, Ty) -> Int32
+pub fn TargetLayout::type_desc_offset(Self) -> Int32
+pub fn TargetLayout::vector_align(Self) -> Int32
+pub fn TargetLayout::vector_bytes(Self) -> Int32
+pub fn TargetLayout::view_end_offset(Self) -> Int32
+pub fn TargetLayout::view_source_offset(Self) -> Int32
+pub fn TargetLayout::view_start_offset(Self) -> Int32
+pub fn TargetLayout::word_align(Self) -> Int32
+pub fn TargetLayout::word_bytes(Self) -> Int32
+
 pub(all) enum Ty {
   TUnit
   TBool
@@ -802,8 +851,9 @@ pub(all) enum Ty {
   TChar
   TText
   TBytes
+  TVector(VecShape)
   TRawPtr
-  TRef(Int32)
+  TRefCell(Ty)
   TArray(Ty)
   TFixedArray(Ty, Int32)
   TTable(Ty, Ty)
@@ -814,6 +864,10 @@ pub(all) enum Ty {
   TError(Int32?)
   TFunc(Array[Ty], Ty, Array[Int32])
   TErrorResult(Ty, Array[Int32])
+  TOption(Ty)
+  TArrayView(Ty, ViewMutability)
+  TStringView
+  TBytesView
 }
 
 pub(all) struct TypeDesc {
@@ -827,6 +881,35 @@ pub(all) struct TypeDesc {
   ref_bitmap : Array[Bool]
   error_name : String
   module_source : String
+}
+
+pub(all) struct TypeLayoutInfo {
+  size : Int32
+  align : Int32
+  ref_bitmap : Array[Bool]
+}
+
+#derive(Eq)
+pub(all) enum VecShape {
+  V128Bits
+  I8x16
+  I16x8
+  I32x4
+  I64x2
+  F32x4
+  F64x2
+}
+
+#derive(Eq)
+pub(all) enum VectorHalf {
+  LowHalf
+  HighHalf
+}
+
+#derive(Eq)
+pub(all) enum ViewMutability {
+  ViewReadOnly
+  ViewMutable
 }
 
 // Type aliases

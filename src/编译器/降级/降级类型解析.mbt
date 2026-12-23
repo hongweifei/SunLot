@@ -128,14 +128,19 @@ fn LowerCtx::resolve_type(self : LowerCtx, te : @sem.TypeExpr) -> Ty {
         return @ir.TBytes
       }
       if name == "文本视图" || name == "StringView" {
-        return @ir.TText
+        return @ir.TStringView
       }
       if name == "字节视图" || name == "BytesView" {
-        return @ir.TBytes
+        return @ir.TBytesView
       }
       if name == "表视图" || name == "只读表视图" || name == "ArrayView" {
         let elem = if args.length() > 0 { self.resolve_type(args[0]) } else { @ir.TRawPtr }
-        return @ir.TArray(elem)
+        return @ir.TArrayView(elem, @ir.ViewReadOnly)
+      }
+      if name == "可变表视图" || name == "可变数组视图" || name == "ArrayViewMut" ||
+        name == "MutArrayView" {
+        let elem = if args.length() > 0 { self.resolve_type(args[0]) } else { @ir.TRawPtr }
+        return @ir.TArrayView(elem, @ir.ViewMutable)
       }
       if name == "地址" || name == "原始指针" || name == "RawPtr" || name == "Address" {
         return @ir.TRawPtr
@@ -155,11 +160,11 @@ fn LowerCtx::resolve_type(self : LowerCtx, te : @sem.TypeExpr) -> Ty {
       }
       if name == "Iter" || name == "Iterator" {
         let elem = if args.length() > 0 { self.resolve_type(args[0]) } else { @ir.TRawPtr }
-        return @ir.TFunc([], @ir.TErrorResult(elem, []), [])
+        return @ir.TFunc([], @ir.TOption(elem), [])
       }
       if name == "选项" || name == "Option" {
         let elem = if args.length() > 0 { self.resolve_type(args[0]) } else { @ir.TRawPtr }
-        return @ir.TErrorResult(elem, [])
+        return @ir.TOption(elem)
       }
       if name == "结果" || name == "Result" {
         let ok = if args.length() > 0 { self.resolve_type(args[0]) } else { @ir.TRawPtr }
@@ -169,7 +174,8 @@ fn LowerCtx::resolve_type(self : LowerCtx, te : @sem.TypeExpr) -> Ty {
         return @ir.TError(None)
       }
       if name == "引用" || name == "Ref" {
-        return @ir.TRef(0)
+        let inner = if args.length() > 0 { self.resolve_type(args[0]) } else { @ir.TRawPtr }
+        return @ir.TRefCell(inner)
       }
       if name == "任意" || name == "Any" {
         return @ir.TRawPtr
@@ -234,11 +240,11 @@ fn LowerCtx::resolve_type(self : LowerCtx, te : @sem.TypeExpr) -> Ty {
         }
         Some(@sem.BuiltinGeneric::ArrayViewKind) => {
           let elem = if args.length() > 0 { self.resolve_type(args[0]) } else { @ir.TRawPtr }
-          return @ir.TArray(elem)
+          return @ir.TArrayView(elem, @ir.ViewReadOnly)
         }
         Some(@sem.BuiltinGeneric::ArrayViewMutKind) => {
           let elem = if args.length() > 0 { self.resolve_type(args[0]) } else { @ir.TRawPtr }
-          return @ir.TArray(elem)
+          return @ir.TArrayView(elem, @ir.ViewMutable)
         }
         Some(@sem.BuiltinGeneric::MapKind) => {
           let key = if args.length() > 0 { self.resolve_type(args[0]) } else { @ir.TRawPtr }
@@ -247,17 +253,20 @@ fn LowerCtx::resolve_type(self : LowerCtx, te : @sem.TypeExpr) -> Ty {
         }
         Some(@sem.BuiltinGeneric::OptionKind) => {
           let elem = if args.length() > 0 { self.resolve_type(args[0]) } else { @ir.TRawPtr }
-          return @ir.TErrorResult(elem, [])
+          return @ir.TOption(elem)
         }
         Some(@sem.BuiltinGeneric::ResultKind) => {
           let ok = if args.length() > 0 { self.resolve_type(args[0]) } else { @ir.TRawPtr }
           return @ir.TErrorResult(ok, [])
         }
-        Some(@sem.BuiltinGeneric::RefKind) => return @ir.TRef(0)
+        Some(@sem.BuiltinGeneric::RefKind) => {
+          let elem = if args.length() > 0 { self.resolve_type(args[0]) } else { @ir.TRawPtr }
+          return @ir.TRefCell(elem)
+        }
         None => ()
       }
       if name == "ArrayViewMut" || name == "可变数组视图" || name == "可变表视图" {
-        return @ir.TArray(@ir.TRawPtr)
+        return @ir.TArrayView(@ir.TRawPtr, @ir.ViewMutable)
       }
       match self.specialization_types.get(name) {
         Some(ty) => return ty
@@ -335,9 +344,9 @@ fn LowerCtx::resolve_type(self : LowerCtx, te : @sem.TypeExpr) -> Ty {
     @sem.TypeKind::Array(elem) => @ir.TArray(self.resolve_type(elem))
     @sem.TypeKind::FixedArray(elem) => @ir.TFixedArray(self.resolve_type(elem), 0)
     @sem.TypeKind::Map(key, value) => @ir.TMap(self.resolve_type(key), self.resolve_type(value))
-    @sem.TypeKind::Option(elem) => @ir.TErrorResult(self.resolve_type(elem), [])
+    @sem.TypeKind::Option(elem) => @ir.TOption(self.resolve_type(elem))
     @sem.TypeKind::Result(ok, err) => @ir.TErrorResult(self.resolve_type(ok), [])
-    @sem.TypeKind::Ref(elem) => @ir.TRef(0)
+    @sem.TypeKind::Ref(elem) => @ir.TRefCell(self.resolve_type(elem))
     @sem.TypeKind::Unit => @ir.TUnit
     @sem.TypeKind::Infer | @sem.TypeKind::SelfType => @ir.TRawPtr
   }

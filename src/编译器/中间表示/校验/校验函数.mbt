@@ -3,12 +3,20 @@ fn validate_function(module : Module, func : Function) -> Unit raise ValidationE
   check(func.name.length() > 0, "函数名称不得为空。")
   check(func.symbol.length() > 0, fname + "的符号名不得为空。")
   check(func.blocks.length() > 0, fname + "至少需要一个基本块。")
-  // 槽位根标志一致性。
+  // 槽位根标志与类型引用一致性。
   for slot in func.slots {
+    validate_ty_references(module, slot.ty, fname + "槽位“" + slot.name + "”")
     check(
       slot.root == is_managed(slot.ty),
       fname + "：槽位“" + slot.name + "”的根标志与类型不一致。",
     )
+  }
+  for p in func.params {
+    validate_ty_references(module, p.ty, fname + "参数“" + p.name + "”")
+  }
+  validate_ty_references(module, func.ret_ty, fname + "返回类型")
+  for value_ty in func.values {
+    validate_ty_references(module, value_ty, fname + "值类型")
   }
   for p in func.params {
     check_slot_index(func, p.slot, fname + "参数")

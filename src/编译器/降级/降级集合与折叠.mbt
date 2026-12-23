@@ -355,7 +355,7 @@ fn LowerCtx::lower_fold_loop_expr(
 ) -> (Int, Ty) {
   let (src, src_ty) = self.lower_expr(b, env, fold.source, None)
   match src_ty {
-    @ir.TFunc([], @ir.TErrorResult(elem_ty, _), _) => {
+    @ir.TFunc([], @ir.TOption(elem_ty), _) => {
       let acc_slots : Array[Int] = []
       let acc_tys : Array[Ty] = []
       let loop_env = env.copy()
@@ -372,7 +372,7 @@ fn LowerCtx::lower_fold_loop_expr(
       let exit_block = b.add_block(b.fresh_label("迭代出"))
       b.emit(instr_jump(cond_block, []))
       b.set_block(cond_block)
-      let option_ty = @ir.TErrorResult(elem_ty, [])
+      let option_ty = @ir.TOption(elem_ty)
       let option_val = b.new_value(option_ty)
       b.emit(instr_call_indirect(src, [], option_val))
       let some_block = b.add_block(b.fresh_label("迭代有值"))
@@ -596,16 +596,16 @@ fn LowerCtx::lower_iter_literal(
   expected : Ty?,
 ) -> (Int, Ty) {
   let elem_ty = match self.checked_type_of(meta) {
-    Some(@ir.TFunc([], @ir.TErrorResult(elem, _), _)) => elem
+    Some(@ir.TFunc([], @ir.TOption(elem), _)) => elem
     _ => match expected {
-      Some(@ir.TFunc([], @ir.TErrorResult(elem, _), _)) => elem
+      Some(@ir.TFunc([], @ir.TOption(elem), _)) => elem
       _ => @ir.TRawPtr
     }
   }
   if elements.length() > 0 {
     self.report(meta, "非空迭代字面量的降级尚未实现。")
   }
-  let option_ty = @ir.TErrorResult(elem_ty, [])
+  let option_ty = @ir.TOption(elem_ty)
   let iter_ty = @ir.TFunc([], option_ty, [])
   let name = self.fresh("迭代字面量")
   let stub = {

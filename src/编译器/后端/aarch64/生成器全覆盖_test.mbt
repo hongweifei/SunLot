@@ -31,7 +31,7 @@ test "生成器：聚合、容器、字符串与内存指令全覆盖" {
   let m = @ir.new_module("测试")
   ignore(
     m.add_type(
-      @ir.struct_type_desc(0, "记录", [
+      @ir.struct_type_desc(@ir.default_target_layout(), 0, "记录", [
         { name: "甲", ty: @ir.ty_i32(), mutable: true },
         { name: "乙", ty: @ir.ty_i32(), mutable: true },
       ], ""),
@@ -39,7 +39,7 @@ test "生成器：聚合、容器、字符串与内存指令全覆盖" {
   )
   ignore(
     m.add_type(
-      @ir.enum_type_desc(1, "枚举", [
+      @ir.enum_type_desc(@ir.default_target_layout(), 1, "枚举", [
         { name: "无", tag: 0, payload: [] },
         { name: "有", tag: 1, payload: [@ir.ty_i32()] },
       ], ""),

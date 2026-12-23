@@ -14,14 +14,24 @@ fn emit_instruction_control_b(
   match instr.kind {
     @ir.StructGet(result~, object~, field~) => {
       load_value(asm, value_offsets, object)
-      asm.load_mem(RAX, RAX, @ir.STRUCT_DATA_OFFSET + field * 8, @ir.W64, true)
+      asm.load_mem(
+        RAX, RAX,
+        module.layout.struct_data_offset() + field * module.layout.word_bytes(),
+        @ir.W64,
+        true,
+      )
       store_value(asm, value_offsets, result, RAX)
     }
     @ir.StructSet(object~, field~, value~) => {
       load_value(asm, value_offsets, object)
       asm.mov_reg_reg(RDX, RAX)
       load_value(asm, value_offsets, value)
-      asm.store_mem(RDX, @ir.PAYLOAD_OFFSET + field * 8, RAX, @ir.W64)
+      asm.store_mem(
+        RDX,
+        module.layout.struct_data_offset() + field * module.layout.word_bytes(),
+        RAX,
+        @ir.W64,
+      )
     }
     @ir.EnumPayloadSet(object~, index~, value~) => {
       load_value(asm, value_offsets, object)
@@ -29,25 +39,30 @@ fn emit_instruction_control_b(
       load_value(asm, value_offsets, value)
       asm.store_mem(
         RDX,
-        @ir.ENUM_PAYLOAD_OFFSET + index * 8,
+        module.layout.enum_payload_offset() + index * module.layout.word_bytes(),
         RAX,
         @ir.W64,
       )
     }
     @ir.TupleGet(result~, tuple~, index~) => {
       load_value(asm, value_offsets, tuple)
-      asm.load_mem(RAX, RAX, @ir.TUPLE_DATA_OFFSET + index * 8, @ir.W64, true)
+      asm.load_mem(
+        RAX, RAX,
+        module.layout.tuple_data_offset() + index * module.layout.word_bytes(),
+        @ir.W64,
+        true,
+      )
       store_value(asm, value_offsets, result, RAX)
     }
     @ir.ArrayLen(result~, array~) => {
       load_value(asm, value_offsets, array)
-      asm.load_mem(RAX, RAX, @ir.ARRAY_LENGTH_OFFSET, @ir.W64, false)
+      asm.load_mem(RAX, RAX, module.layout.array_length_offset(), @ir.W64, false)
       canonicalize_ty(asm, func.values[result])
       store_value(asm, value_offsets, result, RAX)
     }
     @ir.ArrayGet(result~, array~, index~) => {
       load_value(asm, value_offsets, array)
-      asm.load_mem(RDX, RAX, @ir.ARRAY_BUFFER_OFFSET, @ir.W64, true)
+      asm.load_mem(RDX, RAX, module.layout.array_buffer_offset(), @ir.W64, true)
       load_value(asm, value_offsets, index)
       asm.mov_reg_imm64(RCX, 8UL)
       asm.imul_reg_reg(RAX, RCX)
@@ -62,7 +77,7 @@ fn emit_instruction_control_b(
     }
     @ir.ArraySet(array~, index~, value~) => {
       load_value(asm, value_offsets, array)
-      asm.load_mem(RDX, RAX, @ir.ARRAY_BUFFER_OFFSET, @ir.W64, true)
+      asm.load_mem(RDX, RAX, module.layout.array_buffer_offset(), @ir.W64, true)
       load_value(asm, value_offsets, index)
       asm.mov_reg_imm64(RCX, 8UL)
       asm.imul_reg_reg(RAX, RCX)
@@ -75,7 +90,7 @@ fn emit_instruction_control_b(
     }
     @ir.FixedArrayLen(result~, array~) => {
       load_value(asm, value_offsets, array)
-      asm.load_mem(RAX, RAX, @ir.SEQUENCE_LENGTH_OFFSET, @ir.W64, false)
+      asm.load_mem(RAX, RAX, module.layout.sequence_length_offset(), @ir.W64, false)
       canonicalize_ty(asm, func.values[result])
       store_value(asm, value_offsets, result, RAX)
     }
@@ -119,10 +134,10 @@ fn emit_instruction_control_b(
         abort("x86_64 后端：分配指令类型编号越界。")
       }
       let desc = module.types[type_id]
-      let payload = if desc.size > @ir.OBJECT_HEADER_SIZE {
-        desc.size - @ir.OBJECT_HEADER_SIZE
+      let payload = if desc.size > module.layout.object_header_size() {
+        desc.size - module.layout.object_header_size()
       } else {
-        8
+        module.layout.word_bytes()
       }
       emit_alloc_const(
         asm,
@@ -134,7 +149,7 @@ fn emit_instruction_control_b(
     }
     @ir.ObjectTypeId(result~, object~) => {
       load_value(asm, value_offsets, object)
-      asm.load_mem(RCX, RAX, @ir.TYPE_DESC_PTR_OFFSET, @ir.W64, true)
+      asm.load_mem(RCX, RAX, module.layout.type_desc_offset(), @ir.W64, true)
       asm.test_reg_reg(RCX, RCX)
       let zero_label = block_label(func_index, 0) + "_类型空" +
         asm.pos().to_string()
@@ -152,7 +167,12 @@ fn emit_instruction_control_b(
       store_value(asm, value_offsets, result, RAX)
     }
     @ir.StructNew(result~, type_id~, fields~) => {
-      let payload = if fields.length() * 8 > 8 { fields.length() * 8 } else { 8 }
+      let word = module.layout.word_bytes()
+      let payload = if fields.length() * word > word {
+        fields.length() * word
+      } else {
+        word
+      }
       emit_alloc_const(
         asm,
         module,
@@ -162,13 +182,18 @@ fn emit_instruction_control_b(
       asm.mov_reg_reg(RDX, RAX)
       for i in 0..<fields.length() {
         load_value(asm, value_offsets, fields[i])
-        asm.store_mem(RDX, @ir.STRUCT_DATA_OFFSET + i * 8, RAX, @ir.W64)
+        asm.store_mem(
+          RDX,
+          module.layout.struct_data_offset() + i * module.layout.word_bytes(),
+          RAX,
+          @ir.W64,
+        )
       }
       store_value(asm, value_offsets, result, RDX)
     }
     @ir.TupleNew(result~, elems~) => {
       let len = elems.length()
-      let payload = 8 + len * 8
+      let payload = module.layout.word_bytes() + len * module.layout.word_bytes()
       emit_alloc_const(
         asm,
         module,
@@ -177,16 +202,21 @@ fn emit_instruction_control_b(
       )
       asm.mov_reg_reg(RDX, RAX)
       asm.mov_reg_imm64(RAX, len.to_int64().reinterpret_as_uint64())
-      asm.store_mem(RDX, @ir.TUPLE_LENGTH_OFFSET, RAX, @ir.W64)
+      asm.store_mem(RDX, module.layout.tuple_length_offset(), RAX, @ir.W64)
       for i in 0..<len {
         load_value(asm, value_offsets, elems[i])
-        asm.store_mem(RDX, @ir.TUPLE_DATA_OFFSET + i * 8, RAX, @ir.W64)
+        asm.store_mem(
+          RDX,
+          module.layout.tuple_data_offset() + i * module.layout.word_bytes(),
+          RAX,
+          @ir.W64,
+        )
       }
       store_value(asm, value_offsets, result, RDX)
     }
     @ir.TupleLen(result~, tuple~) => {
       load_value(asm, value_offsets, tuple)
-      asm.load_mem(RAX, RAX, @ir.TUPLE_LENGTH_OFFSET, @ir.W64, false)
+      asm.load_mem(RAX, RAX, module.layout.tuple_length_offset(), @ir.W64, false)
       canonicalize_ty(asm, func.values[result])
       store_value(asm, value_offsets, result, RAX)
     }
@@ -245,7 +275,7 @@ fn emit_instruction_control_b(
       load_value(asm, value_offsets, index)
       asm.mov_reg_imm64(
         RCX,
-        @ir.SEQUENCE_DATA_OFFSET.to_int64().reinterpret_as_uint64(),
+        module.layout.sequence_data_offset().to_int64().reinterpret_as_uint64(),
       )
       asm.add_reg_reg(RAX, RCX)
       asm.add_reg_reg(RSI, RAX)
@@ -320,7 +350,8 @@ fn emit_instruction_control_b(
     }
     @ir.EnumNew(result~, tag~, payload~, ..) => {
       let len = payload.length()
-      let payload_size = 8 + len * 8
+      let payload_size =
+        module.layout.word_bytes() + len * module.layout.word_bytes()
       emit_alloc_const(
         asm,
         module,
@@ -329,10 +360,15 @@ fn emit_instruction_control_b(
       )
       asm.mov_reg_reg(RDX, RAX)
       asm.mov_reg_imm64(RAX, tag.to_int64().reinterpret_as_uint64())
-      asm.store_mem(RDX, @ir.ENUM_TAG_OFFSET, RAX, @ir.W64)
+      asm.store_mem(RDX, module.layout.enum_tag_offset(), RAX, @ir.W64)
       for i in 0..<len {
         load_value(asm, value_offsets, payload[i])
-        asm.store_mem(RDX, @ir.ENUM_PAYLOAD_OFFSET + i * 8, RAX, @ir.W64)
+        asm.store_mem(
+          RDX,
+          module.layout.enum_payload_offset() + i * module.layout.word_bytes(),
+          RAX,
+          @ir.W64,
+        )
       }
       store_value(asm, value_offsets, result, RDX)
     }
@@ -346,14 +382,19 @@ fn emit_instruction_control_b(
       store_value(asm, value_offsets, result, RAX)
     }
     @ir.ClosureNew(result~, func=target_func, env~) => {
-      emit_alloc_const(asm, module, 12UL, 16UL)
+      emit_alloc_const(
+        asm,
+        module,
+        12UL,
+        (module.layout.word_bytes() * 2).to_int64().reinterpret_as_uint64(),
+      )
       asm.mov_reg_reg(RDX, RAX)
       let start = asm.pos()
       asm.mov_reg_imm64(RAX, 0UL)
       asm.add_fixup(start + 2, @backend.FAbs64, @backend.FFunc(target_func), 0)
-      asm.store_mem(RDX, @ir.CLOSURE_ENTRY_OFFSET, RAX, @ir.W64)
+      asm.store_mem(RDX, module.layout.closure_entry_offset(), RAX, @ir.W64)
       load_value(asm, value_offsets, env)
-      asm.store_mem(RDX, @ir.CLOSURE_ENV_OFFSET, RAX, @ir.W64)
+      asm.store_mem(RDX, module.layout.closure_env_offset(), RAX, @ir.W64)
       store_value(asm, value_offsets, result, RDX)
     }
     @ir.CallFallible(result~, func=callee_index, args~) => {
@@ -371,7 +412,7 @@ fn emit_instruction_control_b(
     }
     @ir.BranchError(error~, ok_block~, err_block~) => {
       load_value(asm, value_offsets, error)
-      asm.load_mem(RAX, RAX, @ir.PAYLOAD_OFFSET, @ir.W64, true)
+      asm.load_mem(RAX, RAX, module.layout.payload_offset(), @ir.W64, true)
       asm.test_reg_reg(RAX, RAX)
       let ok_label = block_label(func_index, ok_block)
       let err_label = block_label(func_index, err_block)
@@ -382,7 +423,12 @@ fn emit_instruction_control_b(
       asm.add_label_fixup(jmp, err_label)
     }
     @ir.NewErrorResult(result~, ok~, error~) => {
-      emit_alloc_const(asm, module, 4UL, 16UL)
+      emit_alloc_const(
+        asm,
+        module,
+        4UL,
+        (module.layout.word_bytes() * 2).to_int64().reinterpret_as_uint64(),
+      )
       asm.mov_reg_reg(RDX, RAX)
       load_value(asm, value_offsets, error)
       asm.test_reg_reg(RAX, RAX)
@@ -393,21 +439,21 @@ fn emit_instruction_control_b(
       let jz = asm.jcc_rel32_placeholder(CEqual)
       asm.add_label_fixup(jz, ok_label)
       asm.mov_reg_imm64(RCX, 1UL)
-      asm.store_mem(RDX, @ir.PAYLOAD_OFFSET, RCX, @ir.W64)
-      asm.store_mem(RDX, 24, RAX, @ir.W64)
+      asm.store_mem(RDX, module.layout.payload_offset(), RCX, @ir.W64)
+      asm.store_mem(RDX, module.layout.result_value_offset(), RAX, @ir.W64)
       let jmp = asm.jmp_rel32_placeholder()
       asm.add_label_fixup(jmp, done_label)
       asm.define_label(ok_label)
       asm.xor_reg_reg(RCX, RCX)
-      asm.store_mem(RDX, @ir.PAYLOAD_OFFSET, RCX, @ir.W64)
+      asm.store_mem(RDX, module.layout.payload_offset(), RCX, @ir.W64)
       load_value(asm, value_offsets, ok)
-      asm.store_mem(RDX, 24, RAX, @ir.W64)
+      asm.store_mem(RDX, module.layout.result_value_offset(), RAX, @ir.W64)
       asm.define_label(done_label)
       store_value(asm, value_offsets, result, RDX)
     }
     @ir.UnwrapNormal(result~, error_result~) => {
       load_value(asm, value_offsets, error_result)
-      asm.load_mem(RCX, RAX, @ir.PAYLOAD_OFFSET, @ir.W64, true)
+      asm.load_mem(RCX, RAX, module.layout.payload_offset(), @ir.W64, true)
       asm.test_reg_reg(RCX, RCX)
       let err_label = block_label(func_index, 0) + "_正常错误" +
         asm.pos().to_string()
@@ -415,7 +461,7 @@ fn emit_instruction_control_b(
         asm.pos().to_string()
       let jnz = asm.jcc_rel32_placeholder(CNotEqual)
       asm.add_label_fixup(jnz, err_label)
-      asm.load_mem(RAX, RAX, 24, @ir.W64, true)
+      asm.load_mem(RAX, RAX, module.layout.result_value_offset(), @ir.W64, true)
       let jmp = asm.jmp_rel32_placeholder()
       asm.add_label_fixup(jmp, done_label)
       asm.define_label(err_label)
@@ -425,7 +471,7 @@ fn emit_instruction_control_b(
     }
     @ir.GetError(result~, error_result~) => {
       load_value(asm, value_offsets, error_result)
-      asm.load_mem(RAX, RAX, 24, @ir.W64, true)
+      asm.load_mem(RAX, RAX, module.layout.result_value_offset(), @ir.W64, true)
       store_value(asm, value_offsets, result, RAX)
     }
     @ir.Raise(error~) => {

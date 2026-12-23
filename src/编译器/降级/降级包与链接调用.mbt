@@ -175,6 +175,7 @@ fn LowerCtx::lower_linked_default(
 /// 取可选参数的内部类型。
 fn linked_optional_inner(ty : Ty) -> Ty {
   match ty {
+    @ir.TOption(inner) => inner
     @ir.TErrorResult(inner, _) => inner
     _ => ty
   }

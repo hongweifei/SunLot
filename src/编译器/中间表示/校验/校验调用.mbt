@@ -117,6 +117,11 @@ fn check_platform_prim(
     raise ValidationError(msg + "：平台原语“" + name + "”未在模块函数表中提供。")
   }
   let callee = module.functions[target]
+  check(
+    callee.is_platform || callee.is_runtime || callee.is_external ||
+    callee.is_syscall_bridge,
+    msg + "：平台原语“" + name + "”目标函数未标记为平台、运行库、外部或系统调用入口。",
+  )
   check_call_signature(
     func,
     args,

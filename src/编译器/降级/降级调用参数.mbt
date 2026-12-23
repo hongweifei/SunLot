@@ -2,6 +2,15 @@
 /// 降级调用参数：可选值构造、调用实参对齐与标签查找。
 
 ///|
+/// 取可选或错误结果类型的内层值类型。
+fn lower_option_inner_ty(ty : Ty) -> Ty {
+  match ty {
+    @ir.TOption(inner) => inner
+    @ir.TErrorResult(inner, _) => inner
+    _ => @ir.TRawPtr
+  }
+}
+
 /// 构造可选值的空值表示。
 fn LowerCtx::lower_option_none(
   self : LowerCtx,
@@ -9,10 +18,7 @@ fn LowerCtx::lower_option_none(
   ty : Ty,
   meta : @sem.NodeMeta,
 ) -> Int {
-  let ok_ty = match ty {
-    @ir.TErrorResult(ok, _) => ok
-    _ => @ir.TRawPtr
-  }
+  let ok_ty = lower_option_inner_ty(ty)
   let ok = lower_default_value(self, b, ok_ty, meta)
   let empty_index = self.module.add_constant(@ir.CText(""))
   let message = b.new_value(@ir.TText)
@@ -127,6 +133,7 @@ fn LowerCtx::lower_call_sig_arguments(
       match kind {
         @sem.ParamKind::Optional => {
           let inner_ty = match param_ty {
+            @ir.TOption(inner) => inner
             @ir.TErrorResult(inner, _) => inner
             _ => param_ty
           }

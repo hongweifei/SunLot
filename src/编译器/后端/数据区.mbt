@@ -20,15 +20,18 @@ fn push_u16_le(data : Array[Byte], value : Int) -> Unit {
   data.push(((value >> 8) & 0xFF).to_byte())
 }
 
-fn push_u32_le(data : Array[Byte], value : UInt64) -> Unit {
-  for i in 0..<4 {
-    data.push(((value >> (8 * i)) & 0xFFUL).to_int().to_byte())
-  }
-}
-
-fn push_u64_le(data : Array[Byte], value : UInt64) -> Unit {
-  for i in 0..<8 {
-    data.push(((value >> (8 * i)) & 0xFFUL).to_int().to_byte())
+fn push_word(
+  data : Array[Byte],
+  value : UInt64,
+  layout : @ir.TargetLayout,
+) -> Unit {
+  let bytes = layout.word_bytes()
+  for i in 0..<bytes {
+    let shift_index = match layout.endian {
+      @ir.Endianness::Little => i
+      @ir.Endianness::Big => bytes - 1 - i
+    }
+    data.push(((value >> (8 * shift_index)) & 0xFFUL).to_int().to_byte())
   }
 }
 
@@ -49,55 +52,61 @@ fn pad_to(data : Array[Byte], align : Int) -> Unit {
 
 /// 按模块常量池与全局表构造数据区。
 pub fn build_data(module : @ir.Module) -> DataLayout {
+  let layout = module.layout
   let data : Array[Byte] = []
   let const_offsets : Array[Int] = Array::make(module.constants.length(), -1)
   let global_offsets : Array[Int] = Array::make(module.globals.length(), -1)
+  let ptr_align = layout.pointer_align
   for i in 0..<module.constants.length() {
     let entry = module.constants[i]
-    pad_to(data, 8)
+    pad_to(data, ptr_align)
     const_offsets[i] = data.length()
     match entry {
       @ir.CText(text) => {
-        push_u64_le(data, @ir.constant_text_meta())
-        push_u64_le(data, 0UL)
-        push_u64_le(data, text.length().to_int64().reinterpret_as_uint64())
+        push_word(data, @ir.constant_text_meta(), layout)
+        push_word(data, 0UL, layout)
+        push_word(data, text.length().to_int64().reinterpret_as_uint64(), layout)
         for j in 0..<text.length() {
           push_u16_le(data, text.at(j).to_int())
         }
-        pad_to(data, 8)
+        pad_to(data, ptr_align)
       }
       @ir.CBytes(bytes) => {
-        push_u64_le(data, @ir.constant_bytes_meta())
-        push_u64_le(data, 0UL)
-        push_u64_le(data, bytes.length().to_int64().reinterpret_as_uint64())
+        push_word(data, @ir.constant_bytes_meta(), layout)
+        push_word(data, 0UL, layout)
+        push_word(data, bytes.length().to_int64().reinterpret_as_uint64(), layout)
         for j in 0..<bytes.length() {
           match bytes.get(j) {
             Some(b) => data.push(b)
             None => abort("数据区布局：字节串常量读取越界。")
           }
         }
-        pad_to(data, 8)
+        pad_to(data, ptr_align)
       }
       @ir.CTable(rows) => {
-        push_u64_le(data, @ir.pack_meta(@ir.REFCOUNT_PERMANENT, @ir.KTable, @ir.FLAG_READONLY, 0UL))
-        push_u64_le(data, 0UL)
-        push_u64_le(data, rows.length().to_int64().reinterpret_as_uint64())
+        push_word(
+          data,
+          @ir.pack_meta(@ir.REFCOUNT_PERMANENT, @ir.KTable, @ir.FLAG_READONLY, 0UL),
+          layout,
+        )
+        push_word(data, 0UL, layout)
+        push_word(data, rows.length().to_int64().reinterpret_as_uint64(), layout)
         for row in rows {
-          push_u64_le(data, hash_text_u64(row.0))
-          push_u64_le(data, hash_text_u64(row.1))
+          push_word(data, hash_text_u64(row.0), layout)
+          push_word(data, hash_text_u64(row.1), layout)
         }
-        pad_to(data, 8)
+        pad_to(data, ptr_align)
       }
     }
   }
   let readonly_end = data.length()
-  pad_to(data, 8)
+  pad_to(data, ptr_align)
   for i in 0..<module.globals.length() {
     let global = module.globals[i]
-    pad_to(data, 8)
+    pad_to(data, ptr_align)
     global_offsets[i] = data.length()
-    push_u64_le(data, global.init_int.reinterpret_as_uint64())
-    pad_to(data, 8)
+    push_word(data, global.init_int.reinterpret_as_uint64(), layout)
+    pad_to(data, ptr_align)
   }
   { data, const_offsets, global_offsets, readonly_end }
 }

@@ -90,9 +90,27 @@ pub(all) struct BranchTarget {
   args : Array[Int]
 }
 
+/// 多路跳转分支：判别标签与目标块、块实参。
+pub(all) struct SwitchCase {
+  tag : Int
+  target : BranchTarget
+}
+
+/// 128 位向量的高低半选择。
+#derive(Eq)
+pub(all) enum VectorHalf {
+  LowHalf
+  HighHalf
+}
+
 /// 构造控制流目标。
 pub fn branch_target(block : Int, args : Array[Int]) -> BranchTarget {
   { block, args }
+}
+
+/// 构造多路跳转分支。
+pub fn switch_case(tag : Int, block : Int, args : Array[Int]) -> SwitchCase {
+  { tag, target: { block, args } }
 }
 
 /// 源位置。
@@ -128,6 +146,9 @@ pub(all) enum InstrKind {
   FloatBin(op~ : FloatBinOp, result~ : Int, lhs~ : Int, rhs~ : Int)
   FloatNeg(result~ : Int, src~ : Int)
   FloatCmp(pred~ : Pred, result~ : Int, lhs~ : Int, rhs~ : Int)
+  VectorMake(result~ : Int, low~ : Int, high~ : Int)
+  VectorSplat(result~ : Int, value~ : Int, shape~ : VecShape)
+  VectorHalfExtract(result~ : Int, vector~ : Int, half~ : VectorHalf)
   RefIsNull(result~ : Int, value~ : Int)
   RefNonNull(result~ : Int, value~ : Int)
   PtrOffset(result~ : Int, ptr~ : Int, offset~ : Int)
@@ -182,6 +203,9 @@ pub(all) enum InstrKind {
   ErrorTypeId(result~ : Int, error~ : Int)
   ErrorMessage(result~ : Int, error~ : Int)
   ErrorPayload(result~ : Int, error~ : Int)
+  RefCellNew(result~ : Int, value~ : Int)
+  RefCellGet(result~ : Int, cell~ : Int)
+  RefCellSet(cell~ : Int, value~ : Int)
   ClosureNew(result~ : Int, func~ : Int, env~ : Int)
   ClosureEntry(result~ : Int, closure~ : Int)
   ClosureEnv(result~ : Int, closure~ : Int)
@@ -194,7 +218,7 @@ pub(all) enum InstrKind {
   // 控制流
   Jump(target~ : BranchTarget)
   CondJump(cond~ : Int, then_target~ : BranchTarget, else_target~ : BranchTarget)
-  Switch(scrutinee~ : Int, targets~ : Array[BranchTarget])
+  Switch(scrutinee~ : Int, cases~ : Array[SwitchCase])
   Return(value~ : Int?)
   CallFallible(result~ : Int, func~ : Int, args~ : Array[Int])
   BranchError(error~ : Int, ok_block~ : Int, err_block~ : Int)

@@ -112,7 +112,7 @@ test "校验：结构体构造字段数量与不可变字段写入被拒绝" {
   let m = new_module("结构负例")
   ignore(
     m.add_type(
-      struct_type_desc(0, "记录", [
+      struct_type_desc(default_target_layout(), 0, "记录", [
         { name: "文本", ty: TText, mutable: false },
       ], ""),
     ),
@@ -130,7 +130,7 @@ test "校验：结构体构造字段数量与不可变字段写入被拒绝" {
   let m2 = new_module("结构负例2")
   ignore(
     m2.add_type(
-      struct_type_desc(0, "记录", [
+      struct_type_desc(default_target_layout(), 0, "记录", [
         { name: "文本", ty: TText, mutable: false },
       ], ""),
     ),
@@ -166,7 +166,7 @@ test "校验：数组、枚举与元组聚合索引和类型被拒绝" {
   let m = new_module("枚举负例")
   ignore(
     m.add_type(
-      enum_type_desc(1, "枚举", [
+      enum_type_desc(default_target_layout(), 1, "枚举", [
         { name: "无", tag: 0, payload: [] },
       ], ""),
     ),
@@ -217,6 +217,229 @@ test "校验：平台原语、多路跳转与错误结果协议被拒绝" {
   assert_invalid(negative_module(b3), "错误操作数必须为错误类型")
 }
 
+test "校验：间接调用校验完整结果与错误效应签名" {
+  let m = new_module("间接效应")
+  ignore(
+    m.add_type(
+      error_type_desc(default_target_layout(), 0, "失败", [], ""),
+    ),
+  )
+  let b = new_func_builder("效应调用", "sunlot_效应调用", CInternal)
+  b.set_return_type(ty_i32())
+  let ft = @ir.TFunc([ty_i32()], ty_i32(), [0])
+  let p = b.add_param("被调", ft)
+  let callee = b.new_value(ft)
+  b.emit(instr_slot_read(callee, p))
+  let arg = b.new_value(ty_i32())
+  b.emit(instr_const_int(arg, 1L))
+  let r = b.new_value(ty_i32())
+  b.emit(instr_call_indirect(callee, [arg], r))
+  b.emit(instr_return(r))
+  ignore(m.add_function(b.finish()))
+  assert_invalid({ ..m, entry_func: 0 }, "结果类型")
+
+  let m2 = new_module("间接效应2")
+  ignore(m2.add_constant(CText("错")))
+  ignore(
+    m2.add_type(
+      error_type_desc(default_target_layout(), 0, "失败", [], ""),
+    ),
+  )
+  let b2 = new_func_builder("错实参调用", "sunlot_错实参调用", CInternal)
+  b2.set_return_type(ty_i32())
+  let p2 = b2.add_param("被调", ft)
+  let callee2 = b2.new_value(ft)
+  b2.emit(instr_slot_read(callee2, p2))
+  let bad = b2.new_value(TText)
+  b2.emit(instr_const_text(bad, 0))
+  let r2 = b2.new_value(TErrorResult(ty_i32(), [0]))
+  b2.emit(instr_call_indirect(callee2, [bad], r2))
+  let z = b2.new_value(ty_i32())
+  b2.emit(instr_const_int(z, 0L))
+  b2.emit(instr_return(z))
+  ignore(m2.add_function(b2.finish()))
+  assert_invalid({ ..m2, entry_func: 0 }, "第 1 个实参类型不匹配")
+
+  let ok_module = build_valid_module()
+  ignore(
+    ok_module.add_type(
+      error_type_desc(default_target_layout(), 0, "失败", [], ""),
+    ),
+  )
+  let ok_builder = new_func_builder("效应结果", "sunlot_效应结果", CInternal)
+  ok_builder.set_return_type(ty_i32())
+  let ft_ok = @ir.TFunc([ty_i32()], ty_i32(), [0])
+  let param = ok_builder.add_param("被调", ft_ok)
+  let callee_ok = ok_builder.new_value(ft_ok)
+  ok_builder.emit(instr_slot_read(callee_ok, param))
+  let arg_ok = ok_builder.new_value(ty_i32())
+  ok_builder.emit(instr_const_int(arg_ok, 1L))
+  let er = ok_builder.new_value(TErrorResult(ty_i32(), [0]))
+  ok_builder.emit(instr_call_indirect(callee_ok, [arg_ok], er))
+  let normal = ok_builder.new_value(ty_i32())
+  ok_builder.emit(instr_unwrap_normal(normal, er))
+  ok_builder.emit(instr_return(normal))
+  ignore(ok_module.add_function(ok_builder.finish()))
+  assert_true(validate_module({ ..ok_module, entry_func: 0 }).通过)
+}
+
+test "校验：聚合类型载荷、映射值类型与闭包入口签名被拒绝" {
+  let map_module = new_module("映射负例")
+  ignore(map_module.add_constant(CText("键")))
+  let b = new_func_builder("映射值类型", "sunlot_映射值类型", CInternal)
+  b.set_return_type(ty_i32())
+  let p = b.add_param("映射", TMap(TText, ty_i32()))
+  let map_val = b.new_value(TMap(TText, ty_i32()))
+  b.emit(instr_slot_read(map_val, p))
+  let key = b.new_value(TText)
+  b.emit(instr_const_text(key, 0))
+  b.emit(instr_map_set(map_val, key, key))
+  let z = b.new_value(ty_i32())
+  b.emit(instr_const_int(z, 0L))
+  b.emit(instr_return(z))
+  ignore(map_module.add_function(b.finish()))
+  assert_invalid({ ..map_module, entry_func: 0 }, "类型应兼容")
+
+  let b2 = new_func_builder("元组元素类型", "sunlot_元组元素类型", CInternal)
+  b2.set_return_type(ty_i32())
+  let c = b2.new_value(ty_i32())
+  b2.emit(instr_const_int(c, 1L))
+  let tp = b2.new_value(TTuple([ty_i32()]))
+  b2.emit(instr_tuple_new(tp, [c]))
+  let bad_tuple = b2.new_value(TTuple([TText]))
+  b2.emit(instr_tuple_new(bad_tuple, [c]))
+  b2.emit(instr_return(c))
+  assert_invalid(negative_module(b2), "类型应兼容")
+
+  let m = new_module("闭包负例")
+  let cb = new_func_builder("闭包入口", "sunlot_闭包入口", CInternal)
+  cb.set_return_type(ty_i32())
+  let cv = cb.new_value(ty_i32())
+  cb.emit(instr_const_int(cv, 0L))
+  cb.emit(instr_return(cv))
+  ignore(m.add_function(cb.finish()))
+  let b3 = new_func_builder("错闭包", "sunlot_错闭包", CInternal)
+  b3.set_return_type(TUnit)
+  let ft = @ir.TFunc([ty_i32()], TText, [])
+  let cl = b3.new_value(ft)
+  let env = b3.new_value(ty_i64())
+  b3.emit(instr_const_int(env, 0L))
+  let envp = b3.new_value(TRawPtr)
+  b3.emit(instr_convert(IntToPtr, envp, env))
+  b3.emit(instr_closure_new(cl, 0, envp))
+  b3.emit(instr_return_unit())
+  ignore(m.add_function(b3.finish()))
+  assert_invalid({ ..m, entry_func: 1 }, "闭包入口函数参数数量")
+
+  let em = new_module("错误载荷负例")
+  ignore(em.add_constant(CText("消息")))
+  ignore(em.add_type(error_type_desc(
+    default_target_layout(),
+    0,
+    "失败",
+    [{ name: "文本错误", tag: 0, payload: [TText] }],
+    "",
+  )))
+  let eb = new_func_builder("错误载荷", "sunlot_错误载荷", CInternal)
+  eb.set_return_type(ty_i32())
+  let msg = eb.new_value(TText)
+  eb.emit(instr_const_text(msg, 0))
+  let payload = eb.new_value(ty_i32())
+  eb.emit(instr_const_int(payload, 1L))
+  let err = eb.new_value(TError(Some(0)))
+  eb.emit(instr_error_new(err, 0, msg, payload))
+  let z = eb.new_value(ty_i32())
+  eb.emit(instr_const_int(z, 0L))
+  eb.emit(instr_return(z))
+  ignore(em.add_function(eb.finish()))
+  assert_invalid({ ..em, entry_func: 0 }, "错误载荷类型")
+}
+
+test "校验：类型描述布局、错误名、多路标签与平台原语契约被拒绝" {
+  let bad_layout = { ..default_target_layout(), pointer_bytes: 3 }
+  let lb = new_func_builder("坏布局", "sunlot_坏布局", CInternal)
+  lb.set_return_type(TUnit)
+  lb.emit(instr_return_unit())
+  let lm = new_module_with_layout("坏布局", bad_layout)
+  ignore(lm.add_function(lb.finish()))
+  assert_invalid({ ..lm, entry_func: 0 }, "目标布局契约无效")
+
+  let m = new_module("类型描述负例")
+  let mut desc = struct_type_desc(
+    default_target_layout(), 0, "记录",
+    [{ name: "文本", ty: TText, mutable: false }], "",
+  )
+  desc = { ..desc, size: desc.size + 8 }
+  ignore(m.add_type(desc))
+  let b = new_func_builder("类型负例", "sunlot_类型负例", CInternal)
+  b.set_return_type(TUnit)
+  b.emit(instr_return_unit())
+  ignore(m.add_function(b.finish()))
+  assert_invalid({ ..m, entry_func: 0 }, "结构体大小")
+
+  let em = new_module("错误名负例")
+  let mut err_desc = error_type_desc(
+    default_target_layout(), 0, "包::错误", [], "",
+  )
+  err_desc = { ..err_desc, error_name: "别名" }
+  ignore(em.add_type(err_desc))
+  let eb = new_func_builder("错误名", "sunlot_错误名", CInternal)
+  eb.set_return_type(TUnit)
+  eb.emit(instr_return_unit())
+  ignore(em.add_function(eb.finish()))
+  assert_invalid({ ..em, entry_func: 0 }, "未对应类型名称")
+
+  let local_m = new_module("字段负例")
+  ignore(local_m.add_type(enum_type_desc(
+    default_target_layout(), 0, "枚举",
+    [{ name: "无", tag: 0, payload: [] }], "",
+  )))
+  let b2 = new_func_builder("多路标签", "sunlot_多路标签", CInternal)
+  b2.set_return_type(ty_i32())
+  let s = b2.new_value(ty_i32())
+  b2.emit(instr_const_int(s, 0L))
+  let t = b2.add_block("目标")
+  b2.emit(instr_switch(s, [switch_case(2, t, [])]))
+  b2.set_block(t)
+  let r = b2.new_value(ty_i32())
+  b2.emit(instr_const_int(r, 0L))
+  b2.emit(instr_return(r))
+  ignore(local_m.add_function(b2.finish()))
+  assert_invalid({ ..local_m, entry_func: 0 }, "判别标签")
+
+  let b3 = new_func_builder("平台契约", "sunlot_平台契约", CInternal)
+  b3.set_return_type(ty_i32())
+  let z = b3.new_value(ty_i32())
+  b3.emit(instr_const_int(z, 0L))
+  b3.emit(instr_platform_prim(z, "普通", []))
+  b3.emit(instr_return(z))
+  let pm = new_module("平台负例")
+  let pb = new_func_builder("普通", "sunlot_普通", CInternal)
+  pb.set_return_type(ty_i32())
+  let pv = pb.new_value(ty_i32())
+  pb.emit(instr_const_int(pv, 0L))
+  pb.emit(instr_return(pv))
+  ignore(pm.add_function(pb.finish()))
+  ignore(pm.add_function(b3.finish()))
+  assert_invalid({ ..pm, entry_func: 1 }, "未标记为平台")
+
+  let ok_platform = new_module("平台正例")
+  let ok_target = new_func_builder("平台", "sunlot_平台", CInternal)
+  ok_target.set_return_type(ty_i32())
+  let tv = ok_target.new_value(ty_i32())
+  ok_target.emit(instr_const_int(tv, 0L))
+  ok_target.emit(instr_return(tv))
+  let mut ok_target_func = ok_target.finish()
+  ok_target_func = { ..ok_target_func, is_platform: true }
+  ignore(ok_platform.add_function(ok_target_func))
+  let ok_caller = new_func_builder("平台调用", "sunlot_平台调用", CInternal)
+  ok_caller.set_return_type(ty_i32())
+  let rv = ok_caller.new_value(ty_i32())
+  ok_caller.emit(instr_platform_prim(rv, "平台", []))
+  ok_caller.emit(instr_return(rv))
+  ignore(ok_platform.add_function(ok_caller.finish()))
+  assert_true(validate_module({ ..ok_platform, entry_func: 1 }).通过)
+}
 test "校验：可错调用目标与清理根协议被拒绝" {
   let m = new_module("可错负例")
   let cb = new_func_builder("普通被调", "sunlot_普通被调", CInternal)

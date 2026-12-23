@@ -6,21 +6,40 @@ fn compile_function(
   start_offset : Int,
   target : String,
 ) -> (@backend.FunctionMeta, Array[@backend.StackMapEntry]) {
+  if @ir.is_vector(func.ret_ty) {
+    abort("x86_64 后端：暂不支持向量返回值机器码传递。")
+  }
+  for p in func.params {
+    if @ir.is_vector(p.ty) {
+      abort("x86_64 后端：暂不支持向量参数机器码传递。")
+    }
+  }
+  for block in func.blocks {
+    for param in block.params {
+      if @ir.is_vector(func.values[param]) {
+        abort("x86_64 后端：暂不支持向量块参数机器码传递。")
+      }
+    }
+  }
+  let layout = module.layout
+  let word = layout.word_bytes()
   let value_offsets : Array[Int] = Array::make(func.values.length(), 0)
   let slot_offsets : Array[Int] = Array::make(func.slots.length(), 0)
   let mut cell = 0
   for i in 0..<func.values.length() {
-    value_offsets[i] = value_offset(cell)
-    cell = cell + 1
+    let cells = layout.ty_stack_cells(func.values[i])
+    value_offsets[i] = -(cell + cells) * word
+    cell = cell + cells
   }
   for i in 0..<func.slots.length() {
-    slot_offsets[i] = value_offset(cell)
-    cell = cell + 1
+    let cells = layout.ty_stack_cells(func.slots[i].ty)
+    slot_offsets[i] = -(cell + cells) * word
+    cell = cell + cells
   }
-  // 根帧节点占 24 字节：偏移0为上一帧指针，偏移8为函数描述符，偏移16为安全点标识。
-  let root_offset = value_offset(cell + 2)
+  // 根帧节点占三个机器字：上一帧指针、函数描述符与安全点标识。
+  let root_offset = -(cell + 3) * word
   cell = cell + 3
-  let frame_size = @ir.align_up(cell * 8, 16)
+  let frame_size = layout.align_up(cell * word, layout.stack_align)
   let live_at = @gen.compute_live_sets(func, value_offsets, slot_offsets)
   let cleanup_before = @ir.cleanup_instr_stacks(func)
   // 序言。
@@ -31,9 +50,9 @@ fn compile_function(
   // 维护 r15 根帧链：保存上一帧，写入函数描述符与安全点标识，设置当前根帧。
   asm.mov_mem_rbp_reg(root_offset, R15)
   asm.mov_reg_imm64(RAX, func_index.to_int64().reinterpret_as_uint64())
-  asm.mov_mem_rbp_reg(root_offset + 8, RAX)
+  asm.mov_mem_rbp_reg(root_offset + word, RAX)
   asm.xor_reg_reg(RAX, RAX)
-  asm.mov_mem_rbp_reg(root_offset + 16, RAX)
+  asm.mov_mem_rbp_reg(root_offset + word * 2, RAX)
   asm.lea_reg_rbp(R15, root_offset)
   // 保存传入参数到参数槽位。
   let mut int_index = 0

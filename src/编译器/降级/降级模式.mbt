@@ -442,8 +442,8 @@ fn LowerCtx::lower_pattern_test(
         }
       }
       match value_ty {
-        @ir.TErrorResult(ok_ty, _) =>
-          if name == "Ok" || name == "Success" || name == "成功" || name == "Some" || name == "有值" {
+        @ir.TOption(ok_ty) =>
+          if name == "Some" || name == "有值" {
             let has_error = self.lower_error_flag(b, value, pat.meta)
             let cond = b.new_value(@ir.TBool)
             b.emit(instr_bool_not(cond, has_error))
@@ -458,7 +458,27 @@ fn LowerCtx::lower_pattern_test(
               return (combined, binds)
             }
             return (cond, binds)
-          } else if name == "Err" || name == "Failure" || name == "错误" || name == "None" || name == "无值" {
+          } else if name == "None" || name == "无值" {
+            let cond = self.lower_error_flag(b, value, pat.meta)
+            return (cond, binds)
+          }
+        @ir.TErrorResult(ok_ty, _) =>
+          if name == "Ok" || name == "Success" || name == "成功" {
+            let has_error = self.lower_error_flag(b, value, pat.meta)
+            let cond = b.new_value(@ir.TBool)
+            b.emit(instr_bool_not(cond, has_error))
+            if args.length() > 0 {
+              let ok_val = b.new_value(ok_ty)
+              b.emit(instr_unwrap_normal(ok_val, value))
+              let (sub_cond, sub_binds) =
+                self.lower_pattern_test(b, ok_val, ok_ty, args[0], pat.meta)
+              let combined = b.new_value(@ir.TBool)
+              b.emit(instr_bool_bin(@ir.BoolAnd, combined, cond, sub_cond))
+              for item in sub_binds { binds.push(item) }
+              return (combined, binds)
+            }
+            return (cond, binds)
+          } else if name == "Err" || name == "Failure" || name == "错误" {
             let cond = self.lower_error_flag(b, value, pat.meta)
             if args.length() > 0 {
               let err_val = b.new_value(@ir.TError(None))

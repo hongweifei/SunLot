@@ -13,7 +13,7 @@ pub fn is_safepoint(instr : @ir.Instr) -> Bool {
     | @ir.StringNew(..) | @ir.TextConcat(..) | @ir.TextSlice(..)
     | @ir.BytesNew(..) | @ir.MapNew(..) | @ir.MapIter(..)
     | @ir.TableNew(..) | @ir.EnumNew(..) | @ir.ErrorNew(..)
-    | @ir.ClosureNew(..) | @ir.RefReplace(..) => true
+    | @ir.ClosureNew(..) | @ir.RefReplace(..) | @ir.RefCellNew(..) => true
     _ => false
   }
 }

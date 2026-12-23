@@ -62,14 +62,28 @@ fn emit_instruction(
       store_value(asm, value_offsets, result, 9)
     }
     @ir.SlotRead(result~, slot~) => {
-      emit_addr_x29(asm, slot_offsets[slot])
-      asm.ldr_u64(9, 16)
-      store_value(asm, value_offsets, result, 9)
+      if @ir.is_vector(func.values[result]) {
+        load_vector_half(asm, slot_offsets, slot, 9, 0)
+        store_vector_half(asm, value_offsets, result, 9, 0)
+        load_vector_half(asm, slot_offsets, slot, 9, 1)
+        store_vector_half(asm, value_offsets, result, 9, 1)
+      } else {
+        emit_addr_x29(asm, slot_offsets[slot])
+        asm.ldr_u64(9, 16)
+        store_value(asm, value_offsets, result, 9)
+      }
     }
     @ir.SlotWrite(slot~, value~) => {
-      load_value(asm, value_offsets, value, 9)
-      emit_addr_x29(asm, slot_offsets[slot])
-      asm.str_u64(9, 16)
+      if @ir.is_vector(func.values[value]) {
+        load_vector_half(asm, value_offsets, value, 9, 0)
+        store_vector_half(asm, slot_offsets, slot, 9, 0)
+        load_vector_half(asm, value_offsets, value, 9, 1)
+        store_vector_half(asm, slot_offsets, slot, 9, 1)
+      } else {
+        load_value(asm, value_offsets, value, 9)
+        emit_addr_x29(asm, slot_offsets[slot])
+        asm.str_u64(9, 16)
+      }
     }
     @ir.SlotAddr(result~, slot~) => {
       emit_addr_x29(asm, slot_offsets[slot])
@@ -307,6 +321,33 @@ fn emit_instruction(
         @ir.PGreaterEqual => CGe
       }
       asm.cset_reg(9, cond)
+      store_value(asm, value_offsets, result, 9)
+    }
+    @ir.VectorMake(result~, low~, high~) => {
+      load_value(asm, value_offsets, low, 9)
+      store_vector_half(asm, value_offsets, result, 9, 0)
+      load_value(asm, value_offsets, high, 9)
+      store_vector_half(asm, value_offsets, result, 9, 1)
+    }
+    @ir.VectorSplat(result~, value~, shape~) => {
+      match shape {
+        @ir.V128Bits => ()
+        _ =>
+          abort(
+            "AArch64 后端：暂不支持向量形状 " + @ir.vec_shape_name(shape) +
+            " 的广播机器码。",
+          )
+      }
+      load_value(asm, value_offsets, value, 9)
+      store_vector_half(asm, value_offsets, result, 9, 0)
+      store_vector_half(asm, value_offsets, result, 9, 1)
+    }
+    @ir.VectorHalfExtract(result~, vector~, half~) => {
+      let high = match half {
+        @ir.LowHalf => 0
+        @ir.HighHalf => 1
+      }
+      load_vector_half(asm, value_offsets, vector, 9, high)
       store_value(asm, value_offsets, result, 9)
     }
     _ => emit_instruction_memory(

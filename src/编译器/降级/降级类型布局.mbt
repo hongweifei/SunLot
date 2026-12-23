@@ -52,7 +52,9 @@ fn LowerCtx::collect_types(self : LowerCtx, items : Array[@sem.TopItem]) -> Unit
         }
         self.struct_fields[decl.name] = field_names
         self.struct_field_types[decl.name] = field_tys
-        ignore(self.module.add_type(struct_type_desc(id, decl.name, desc_fields, "")))
+        ignore(self.module.add_type(struct_type_desc(
+          self.module.layout, id, decl.name, desc_fields, "",
+        )))
       }
       @sem.TopItemKind::Enum(decl) => {
         self.enum_decls[decl.name] = decl
@@ -97,7 +99,9 @@ fn LowerCtx::collect_types(self : LowerCtx, items : Array[@sem.TopItem]) -> Unit
           self.enum_variant_fields[variant.name] = field_names
         }
         self.enum_variants[decl.name] = variant_names
-        ignore(self.module.add_type(enum_type_desc(id, decl.name, case_descs, "")))
+        ignore(self.module.add_type(enum_type_desc(
+          self.module.layout, id, decl.name, case_descs, "",
+        )))
       }
       @sem.TopItemKind::ErrorType(decl) => {
         self.generic_params = Map([])
@@ -109,6 +113,7 @@ fn LowerCtx::collect_types(self : LowerCtx, items : Array[@sem.TopItem]) -> Unit
           None => 0
         }
         let variant_names : Array[String] = []
+        let case_descs : Array[EnumCaseDesc] = []
         for i in 0..<decl.variants.length() {
           let variant = decl.variants[i]
           let payload_types : Array[Ty] = []
@@ -127,6 +132,11 @@ fn LowerCtx::collect_types(self : LowerCtx, items : Array[@sem.TopItem]) -> Unit
               }
             }
           }
+          case_descs.push({
+            name: variant.name,
+            tag: i,
+            payload: payload_types.copy(),
+          })
           self.enum_payload_types[variant.name] = payload_types
           variant_names.push(variant.name)
           self.ctor_owner[variant.name] = id
@@ -137,7 +147,9 @@ fn LowerCtx::collect_types(self : LowerCtx, items : Array[@sem.TopItem]) -> Unit
           self.enum_variant_fields[variant.name] = field_names
         }
         self.enum_variants[decl.name] = variant_names
-        ignore(self.module.add_type(error_type_desc(id, decl.name, "")))
+        ignore(self.module.add_type(error_type_desc(
+          self.module.layout, id, decl.name, case_descs, "",
+        )))
       }
       _ => ()
     }
@@ -215,7 +227,9 @@ fn LowerCtx::specialize_struct_type(
   self.specialized_structs[key] = id
   self.specialized_type_base[id] = base
   self.specialized_type_args[id] = args
-  ignore(self.module.add_type(struct_type_desc(id, spec_name, desc_fields, "")))
+  ignore(self.module.add_type(struct_type_desc(
+    self.module.layout, id, spec_name, desc_fields, "",
+  )))
   id
 }
 
@@ -274,7 +288,9 @@ fn LowerCtx::specialize_enum_type(
   self.specialized_enums[key] = id
   self.specialized_type_base[id] = base
   self.specialized_type_args[id] = args
-  ignore(self.module.add_type(enum_type_desc(id, spec_name, case_descs, "")))
+  ignore(self.module.add_type(enum_type_desc(
+    self.module.layout, id, spec_name, case_descs, "",
+  )))
   id
 }
 
@@ -348,7 +364,7 @@ fn LowerCtx::ensure_imported_layout(
       self.specialized_type_base[id] = base
       self.specialized_type_args[id] = args
       ignore(self.module.add_type(struct_type_desc(
-        id, spec_name, [], canonical_package_of(base),
+        self.module.layout, id, spec_name, [], canonical_package_of(base),
       )))
       let field_names : Array[String] = []
       let field_tys : Array[Ty] = []
@@ -364,7 +380,7 @@ fn LowerCtx::ensure_imported_layout(
       self.struct_fields[spec_name] = field_names
       self.struct_field_types[spec_name] = field_tys
       self.module.types[id] = struct_type_desc(
-        id, spec_name, desc_fields, canonical_package_of(base),
+        self.module.layout, id, spec_name, desc_fields, canonical_package_of(base),
       )
       id
     }
@@ -403,7 +419,7 @@ fn LowerCtx::ensure_imported_layout(
       self.specialized_type_base[id] = base
       self.specialized_type_args[id] = args
       ignore(self.module.add_type(enum_type_desc(
-        id, spec_name, [], canonical_package_of(base),
+        self.module.layout, id, spec_name, [], canonical_package_of(base),
       )))
       let case_descs : Array[EnumCaseDesc] = []
       let variant_names : Array[String] = []
@@ -427,7 +443,7 @@ fn LowerCtx::ensure_imported_layout(
       self.type_context_package = saved_pkg
       self.enum_variants[spec_name] = variant_names
       self.module.types[id] = enum_type_desc(
-        id, spec_name, case_descs, canonical_package_of(base),
+        self.module.layout, id, spec_name, case_descs, canonical_package_of(base),
       )
       id
     }
@@ -466,10 +482,8 @@ fn LowerCtx::ensure_imported_layout(
       self.specialized_enums[key] = id
       self.specialized_type_base[id] = base
       self.specialized_type_args[id] = args
-      ignore(self.module.add_type(
-        error_type_desc(id, spec_name, canonical_package_of(base)),
-      ))
       let variant_names : Array[String] = []
+      let error_case_descs : Array[EnumCaseDesc] = []
       for i in 0..<decl.variants.length() {
         let variant = decl.variants[i]
         let payload_types : Array[Ty] = []
@@ -482,6 +496,11 @@ fn LowerCtx::ensure_imported_layout(
             payload_types.push(self.resolve_type(field.type_expr))
           }
         }
+        error_case_descs.push({
+          name: variant.name,
+          tag: i,
+          payload: payload_types.copy(),
+        })
         variant_names.push(variant.name)
         self.specialized_enum_payload_types[spec_name + "::" + variant.name] =
           payload_types
@@ -496,6 +515,15 @@ fn LowerCtx::ensure_imported_layout(
       self.specialization_types = saved_spec
       self.type_context_package = saved_pkg
       self.enum_variants[spec_name] = variant_names
+      ignore(self.module.add_type(
+        error_type_desc(
+          self.module.layout,
+          id,
+          spec_name,
+          error_case_descs,
+          canonical_package_of(base),
+        ),
+      ))
       let short_name = match last_segment_after_slash(base) {
         Some(found) => found
         None => base
@@ -680,6 +708,12 @@ fn LowerCtx::lower_value_type_key(self : LowerCtx, ty : Ty) -> String {
     @ir.TChar => "Char"
     @ir.TText => "String"
     @ir.TBytes => "Bytes"
+    @ir.TVector(_) => "V128"
+    @ir.TStringView => "StringView"
+    @ir.TBytesView => "BytesView"
+    @ir.TArrayView(_, _) => "ArrayView"
+    @ir.TOption(_) => "Option"
+    @ir.TRefCell(_) => "Ref"
     @ir.TInt(@ir.I8, @ir.Signed) => "Int8"
     @ir.TInt(@ir.I16, @ir.Signed) => "Int16"
     @ir.TInt(@ir.I32, @ir.Signed) => "Int"

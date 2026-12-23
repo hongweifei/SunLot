@@ -412,7 +412,7 @@ fn LowerCtx::lower_option_branch(
   some_ty : Ty,
   meta : @sem.NodeMeta,
 ) -> (Int, Ty) {
-  let option_ty = @ir.TErrorResult(some_ty, [])
+  let option_ty = @ir.TOption(some_ty)
   let slot = b.add_slot(self.fresh("可选结果"), option_ty, true, false)
   let yes_block = b.add_block(b.fresh_label("可选有"))
   let no_block = b.add_block(b.fresh_label("可选无"))

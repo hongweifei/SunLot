@@ -409,17 +409,24 @@ fn LowerCtx::lower_call(
   if name == "Some" || name == "有值" {
     if call.args.length() != 1 {
       self.report(meta, "有值构造需要一个实参。")
-      let ty = match expected { Some(t) => t; None => @ir.TErrorResult(@ir.TRawPtr, []) }
+      let ty = match expected {
+        Some(@ir.TOption(_) as t) => t
+        _ => @ir.TOption(@ir.TRawPtr)
+      }
       return (lower_default_value(self, b, ty, meta), ty)
     }
     let inner_ty = match expected {
+      Some(@ir.TOption(inner)) => inner
       Some(@ir.TErrorResult(inner, _)) => inner
       Some(other) => other
-      None => @ir.TRawPtr
+      None => match self.checked_type_of(meta) {
+        Some(@ir.TOption(inner)) => inner
+        _ => @ir.TRawPtr
+      }
     }
     let (value, value_ty) = self.lower_expr(b, env, call.args[0], Some(inner_ty))
     let coerced = lower_coerce(self, b, value, value_ty, inner_ty, meta)
-    let ty = @ir.TErrorResult(inner_ty, [])
+    let ty = @ir.TOption(inner_ty)
     let result = self.lower_option_some(b, coerced, ty, meta)
     return (result, ty)
   }
@@ -428,8 +435,11 @@ fn LowerCtx::lower_call(
       self.report(meta, "无值构造不接受实参。")
     }
     let ty = match expected {
-      Some(@ir.TErrorResult(_, _) as result_ty) => result_ty
-      _ => @ir.TErrorResult(@ir.TRawPtr, [])
+      Some(@ir.TOption(_) as result_ty) => result_ty
+      _ => match self.checked_type_of(meta) {
+        Some(@ir.TOption(_) as result_ty) => result_ty
+        _ => @ir.TOption(@ir.TRawPtr)
+      }
     }
     let result = self.lower_option_none(b, ty, meta)
     return (result, ty)
@@ -453,8 +463,14 @@ fn LowerCtx::lower_call(
         let result = match rv_ty {
           @ir.TText => self.runtime_call(b, "运行库_文本长度", [rv], ty_i32(), meta)
           @ir.TBytes => self.runtime_call(b, "运行库_字节串长度", [rv], ty_i32(), meta)
+          @ir.TStringView =>
+            self.runtime_call(b, "运行库_文本视图长度", [rv], ty_i32(), meta)
+          @ir.TBytesView =>
+            self.runtime_call(b, "运行库_字节视图长度", [rv], ty_i32(), meta)
           @ir.TArray(_) => self.runtime_call(b, "运行库_数组长度", [rv], ty_i32(), meta)
           @ir.TTable(_, _) => self.runtime_call(b, "运行库_数组长度", [rv], ty_i32(), meta)
+          @ir.TArrayView(_, _) =>
+            self.runtime_call(b, "运行库_数组视图长度", [rv], ty_i32(), meta)
           @ir.TFixedArray(_, _) =>
             self.runtime_call(b, "运行库_定长数组长度", [rv], ty_i32(), meta)
           @ir.TMap(_, _) => self.runtime_call(b, "运行库_映射长度", [rv], ty_i32(), meta)

@@ -291,7 +291,11 @@ fn lower_semantic_output(
   filters : Array[String],
 ) -> Result[Module, Array[@pub.Diagnostic]] {
   let semantic_output = input.semantic
-  let _ = target_params
+  let layout = @ir.target_layout_from_params(
+    target_params.pointer_width,
+    target_params.endian,
+    target_params.stack_align,
+  )
   let _ = options
   if !semantic_output.success {
     let diags = semantic_output.diagnostics
@@ -308,7 +312,7 @@ fn lower_semantic_output(
   } else {
     "主模块"
   }
-  let module = new_module(module_name)
+  let module = new_module_with_layout(module_name, layout)
   let current_package = semantic_output.typed_syntax_tree.package_name
   let package_aliases : Map[String, String] = Map([])
   let package_member_aliases : Map[String, String] = Map([])

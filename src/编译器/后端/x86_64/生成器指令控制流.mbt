@@ -87,43 +87,43 @@ fn emit_instruction_control_a(
       let else_jump = asm.jmp_rel32_placeholder()
       asm.add_label_fixup(else_jump, block_label(func_index, else_target.block))
     }
-    @ir.Switch(scrutinee~, targets~) => {
-      if targets.length() == 0 {
+    @ir.Switch(scrutinee~, cases~) => {
+      if cases.length() == 0 {
         abort("x86_64 后端：多路跳转缺少目标块。")
       }
       load_value(asm, value_offsets, scrutinee)
-      let count = targets.length()
+      let count = cases.length()
       for i in 0..<(count - 1) {
-        asm.cmp_rax_imm32(i)
-        let next_label = block_label(func_index, targets[i].block) + "_多路下" +
+        let case_item = cases[i]
+        asm.cmp_rax_imm32(case_item.tag)
+        let next_label = block_label(func_index, case_item.target.block) + "_多路下" +
           instr_index.to_string()
         let jne = asm.jcc_rel32_placeholder(CNotEqual)
         asm.add_label_fixup(jne, next_label)
-        let target_block = targets[i].block
-        if targets[i].args.length() > 0 {
+        let target = case_item.target
+        if target.args.length() > 0 {
           copy_block_args(
             asm,
             value_offsets,
-            targets[i].args,
-            func.blocks[target_block].params,
+            target.args,
+            func.blocks[target.block].params,
           )
         }
         let jump = asm.jmp_rel32_placeholder()
-        asm.add_label_fixup(jump, block_label(func_index, target_block))
+        asm.add_label_fixup(jump, block_label(func_index, target.block))
         asm.define_label(next_label)
       }
-      let last = count - 1
-      let target_block = targets[last].block
-      if targets[last].args.length() > 0 {
+      let last = cases[count - 1].target
+      if last.args.length() > 0 {
         copy_block_args(
           asm,
           value_offsets,
-          targets[last].args,
-          func.blocks[target_block].params,
+          last.args,
+          func.blocks[last.block].params,
         )
       }
       let jump = asm.jmp_rel32_placeholder()
-      asm.add_label_fixup(jump, block_label(func_index, target_block))
+      asm.add_label_fixup(jump, block_label(func_index, last.block))
     }
     @ir.Return(value~) => {
       emit_cleanup_actions(asm, module, value_offsets, func, cleanup_stack)

@@ -83,6 +83,17 @@ fn LowerCtx::lower_assign(
           let val = lower_coerce(self, b, v, vt, elem, meta)
           b.emit(instr_fixed_array_set(obj, i, val))
         }
+        @ir.TArrayView(elem, @ir.ViewMutable) => {
+          let i = lower_coerce(self, b, idx, idx_ty, ty_i64(), meta)
+          let (v, vt) = self.lower_assign_value(
+            b, env, assign, binop, elem, meta,
+          )
+          let val = lower_coerce(self, b, v, vt, elem, meta)
+          let word = self.value_to_word(b, val, elem, meta)
+          let _ = self.runtime_call(
+            b, "运行库_数组视图置", [obj, i, word], @ir.TUnit, meta,
+          )
+        }
         @ir.TMap(key_ty, value_ty) => {
           let k = lower_coerce(self, b, idx, idx_ty, key_ty, meta)
           let (v, vt) = self.lower_assign_value(
@@ -97,6 +108,38 @@ fn LowerCtx::lower_assign(
     @sem.ExprKind::Member(member) => {
       let (obj, obj_ty) = self.lower_expr(b, env, member.object, None)
       match obj_ty {
+        @ir.TRefCell(inner) => {
+          if member.member_name != "val" {
+            self.report(meta, "引用单元没有字段“" + member.member_name + "”。")
+          } else {
+            let (v, vt) = match binop {
+              Some(op) => {
+                let current = b.new_value(inner)
+                b.emit(instr_ref_cell_get(current, obj))
+                let temp_name = self.fresh("赋值旧值")
+                let temp_slot = b.add_slot(temp_name, inner, true, false)
+                b.emit(instr_slot_write(temp_slot, current))
+                let temp_env = env.copy()
+                temp_env.push({
+                  name: temp_name,
+                  slot: temp_slot,
+                  ty: inner,
+                  mutable: true,
+                })
+                let bin : @sem.BinaryExpr = {
+                  op,
+                  left: { kind: @sem.ExprKind::Var(temp_name), meta },
+                  right: assign.value,
+                  meta,
+                }
+                self.lower_binary(b, temp_env, bin, meta, Some(inner))
+              }
+              None => self.lower_expr(b, env, assign.value, Some(inner))
+            }
+            let val = lower_coerce(self, b, v, vt, inner, meta)
+            b.emit(instr_ref_cell_set(obj, val))
+          }
+        }
         @ir.TStruct(id) => {
           let type_name = self.struct_name_of(id)
           let idx = self.field_index(type_name, member.member_name)

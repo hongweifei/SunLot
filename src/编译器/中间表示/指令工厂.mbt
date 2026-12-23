@@ -107,6 +107,34 @@ pub fn instr_convert(op : ConvertOp, result : Int, src : Int) -> Instr {
   instr_of(InstrKind::Convert(op~, result~, src~))
 }
 
+pub fn instr_vector_make(result : Int, low : Int, high : Int) -> Instr {
+  instr_of(InstrKind::VectorMake(result~, low~, high~))
+}
+
+pub fn instr_vector_splat(result : Int, value : Int, shape : VecShape) -> Instr {
+  instr_of(InstrKind::VectorSplat(result~, value~, shape~))
+}
+
+pub fn instr_vector_half_extract(
+  result : Int,
+  vector : Int,
+  half : VectorHalf,
+) -> Instr {
+  instr_of(InstrKind::VectorHalfExtract(result~, vector~, half~))
+}
+
+pub fn instr_ref_cell_new(result : Int, value : Int) -> Instr {
+  instr_of(InstrKind::RefCellNew(result~, value~))
+}
+
+pub fn instr_ref_cell_get(result : Int, cell : Int) -> Instr {
+  instr_of(InstrKind::RefCellGet(result~, cell~))
+}
+
+pub fn instr_ref_cell_set(cell : Int, value : Int) -> Instr {
+  instr_of(InstrKind::RefCellSet(cell~, value~))
+}
+
 pub fn instr_ref_is_null(result : Int, value : Int) -> Instr {
   instr_of(InstrKind::RefIsNull(result~, value~))
 }
@@ -408,9 +436,9 @@ pub fn instr_cond_jump(
 
 pub fn instr_switch(
   scrutinee : Int,
-  targets : Array[BranchTarget],
+  cases : Array[SwitchCase],
 ) -> Instr {
-  instr_of(InstrKind::Switch(scrutinee~, targets~))
+  instr_of(InstrKind::Switch(scrutinee~, cases~))
 }
 
 pub fn instr_return(value : Int) -> Instr {

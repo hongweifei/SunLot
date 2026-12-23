@@ -13,6 +13,7 @@ fn LowerCtx::ensure_hasher_layout(self : LowerCtx) -> Int {
   }
   let id = next_id
   let desc = struct_type_desc(
+    self.module.layout,
     id,
     "Hasher",
     [{ name: "状态", ty: @ir.TInt(@ir.I64, @ir.Signed), mutable: true }],
@@ -35,6 +36,7 @@ fn LowerCtx::ensure_string_builder_layout(self : LowerCtx) -> Int {
   }
   let id = next_id
   let desc = struct_type_desc(
+    self.module.layout,
     id,
     "StringBuilder",
     [{ name: "文本", ty: @ir.TText, mutable: true }],
@@ -105,18 +107,20 @@ fn LowerCtx::semantic_ty_to_ir(self : LowerCtx, ty : @sem.Type) -> Ty {
         None => @ir.TError(Some(self.semantic_named_id(id)))
       }
     }
-    @sem.Type::Ref(_) => @ir.TRef(0)
+    @sem.Type::Ref(inner) => @ir.TRefCell(self.semantic_ty_to_ir(inner))
     @sem.Type::Array(elem) => @ir.TArray(self.semantic_ty_to_ir(elem))
-    @sem.Type::ArrayView(elem) => @ir.TArray(self.semantic_ty_to_ir(elem))
-    @sem.Type::ArrayViewMut(elem) => @ir.TArray(self.semantic_ty_to_ir(elem))
-    @sem.Type::BytesView => @ir.TBytes
-    @sem.Type::StringView => @ir.TText
-    @sem.Type::V128 => @ir.TRawPtr
+    @sem.Type::ArrayView(elem) =>
+      @ir.TArrayView(self.semantic_ty_to_ir(elem), @ir.ViewReadOnly)
+    @sem.Type::ArrayViewMut(elem) =>
+      @ir.TArrayView(self.semantic_ty_to_ir(elem), @ir.ViewMutable)
+    @sem.Type::BytesView => @ir.TBytesView
+    @sem.Type::StringView => @ir.TStringView
+    @sem.Type::V128 => @ir.TVector(@ir.V128Bits)
     @sem.Type::BigInt => @ir.TRawPtr
     @sem.Type::FixedArray(elem) => @ir.TFixedArray(self.semantic_ty_to_ir(elem), 0)
     @sem.Type::Map(key, value) =>
       @ir.TMap(self.semantic_ty_to_ir(key), self.semantic_ty_to_ir(value))
-    @sem.Type::Option(elem) => @ir.TErrorResult(self.semantic_ty_to_ir(elem), [])
+    @sem.Type::Option(elem) => @ir.TOption(self.semantic_ty_to_ir(elem))
     @sem.Type::Result(ok, _err) => @ir.TErrorResult(self.semantic_ty_to_ir(ok), [])
     @sem.Type::Tuple(items) => {
       let out : Array[Ty] = []
@@ -187,7 +191,7 @@ fn LowerCtx::semantic_ty_to_ir(self : LowerCtx, ty : @sem.Type) -> Ty {
         return @ir.TText
       }
       if is_builtin_iter(id) {
-        return @ir.TFunc([], @ir.TErrorResult(@ir.TRawPtr, []), [])
+        return @ir.TFunc([], @ir.TOption(@ir.TRawPtr), [])
       }
       if is_builtin_string_builder(id) {
         return @ir.TStruct(self.ensure_string_builder_layout())
@@ -207,7 +211,7 @@ fn LowerCtx::semantic_ty_to_ir(self : LowerCtx, ty : @sem.Type) -> Ty {
         } else {
           @ir.TRawPtr
         }
-        return @ir.TFunc([], @ir.TErrorResult(elem, []), [])
+        return @ir.TFunc([], @ir.TOption(elem), [])
       }
       if is_builtin_string_builder(id) {
         return @ir.TStruct(self.ensure_string_builder_layout())

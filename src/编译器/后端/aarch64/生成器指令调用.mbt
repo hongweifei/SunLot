@@ -110,9 +110,9 @@ fn emit_instruction_calls(
         }
       }
       load_value(asm, value_offsets, callee, 9)
-      asm.add_imm(15, 9, @ir.CLOSURE_ENTRY_OFFSET)
+      asm.add_imm(15, 9, module.layout.closure_entry_offset())
       asm.ldr_u64(15, 15)
-      asm.add_imm(9, 9, @ir.CLOSURE_ENV_OFFSET)
+      asm.add_imm(9, 9, module.layout.closure_env_offset())
       asm.ldr_u64(0, 9)
       let mut int_index = 0
       let mut float_index = 0

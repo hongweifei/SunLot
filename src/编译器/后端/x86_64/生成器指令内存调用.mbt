@@ -60,7 +60,7 @@ fn emit_instruction_calls(
     }
     @ir.TextLen(result~, text~) => {
       load_value(asm, value_offsets, text)
-      asm.load_mem(RAX, RAX, @ir.SEQUENCE_LENGTH_OFFSET, @ir.W64, false)
+      asm.load_mem(RAX, RAX, module.layout.sequence_length_offset(), @ir.W64, false)
       canonicalize_ty(asm, func.values[result])
       store_value(asm, value_offsets, result, RAX)
     }
@@ -76,13 +76,13 @@ fn emit_instruction_calls(
     }
     @ir.BytesLen(result~, bytes~) => {
       load_value(asm, value_offsets, bytes)
-      asm.load_mem(RAX, RAX, @ir.SEQUENCE_LENGTH_OFFSET, @ir.W64, false)
+      asm.load_mem(RAX, RAX, module.layout.sequence_length_offset(), @ir.W64, false)
       canonicalize_ty(asm, func.values[result])
       store_value(asm, value_offsets, result, RAX)
     }
     @ir.EnumTag(result~, value~) => {
       load_value(asm, value_offsets, value)
-      asm.load_mem(RAX, RAX, @ir.ENUM_TAG_OFFSET, @ir.W64, true)
+      asm.load_mem(RAX, RAX, module.layout.enum_tag_offset(), @ir.W64, true)
       canonicalize_ty(asm, func.values[result])
       store_value(asm, value_offsets, result, RAX)
     }
@@ -91,7 +91,7 @@ fn emit_instruction_calls(
       asm.load_mem(
         RAX,
         RAX,
-        @ir.ENUM_PAYLOAD_OFFSET + index * 8,
+        module.layout.enum_payload_offset() + index * module.layout.word_bytes(),
         @ir.W64,
         true,
       )
@@ -99,28 +99,51 @@ fn emit_instruction_calls(
     }
     @ir.ErrorTypeId(result~, error~) => {
       load_value(asm, value_offsets, error)
-      asm.load_mem(RAX, RAX, @ir.ERROR_TYPE_OFFSET, @ir.W64, true)
+      asm.load_mem(RAX, RAX, module.layout.error_type_offset(), @ir.W64, true)
       canonicalize_ty(asm, func.values[result])
       store_value(asm, value_offsets, result, RAX)
     }
     @ir.ErrorMessage(result~, error~) => {
       load_value(asm, value_offsets, error)
-      asm.load_mem(RAX, RAX, @ir.ERROR_MESSAGE_OFFSET, @ir.W64, true)
+      asm.load_mem(RAX, RAX, module.layout.error_message_offset(), @ir.W64, true)
       store_value(asm, value_offsets, result, RAX)
     }
     @ir.ErrorPayload(result~, error~) => {
       load_value(asm, value_offsets, error)
-      asm.load_mem(RAX, RAX, @ir.ERROR_PAYLOAD_OFFSET, @ir.W64, true)
+      asm.load_mem(RAX, RAX, module.layout.error_payload_offset(), @ir.W64, true)
       store_value(asm, value_offsets, result, RAX)
+    }
+    @ir.RefCellNew(result~, value~) => {
+      emit_alloc_const(
+        asm,
+        module,
+        @ir.object_kind_code(@ir.KRefCell),
+        module.layout.word_bytes().to_int64().reinterpret_as_uint64(),
+      )
+      asm.mov_reg_reg(RDX, RAX)
+      load_value(asm, value_offsets, value)
+      asm.store_mem(RDX, module.layout.payload_offset(), RAX, @ir.W64)
+      store_value(asm, value_offsets, result, RDX)
+    }
+    @ir.RefCellGet(result~, cell~) => {
+      load_value(asm, value_offsets, cell)
+      asm.load_mem(RAX, RAX, module.layout.payload_offset(), @ir.W64, true)
+      store_value(asm, value_offsets, result, RAX)
+    }
+    @ir.RefCellSet(cell~, value~) => {
+      load_value(asm, value_offsets, cell)
+      asm.mov_reg_reg(RDX, RAX)
+      load_value(asm, value_offsets, value)
+      asm.store_mem(RDX, module.layout.payload_offset(), RAX, @ir.W64)
     }
     @ir.ClosureEntry(result~, closure~) => {
       load_value(asm, value_offsets, closure)
-      asm.load_mem(RAX, RAX, @ir.CLOSURE_ENTRY_OFFSET, @ir.W64, true)
+      asm.load_mem(RAX, RAX, module.layout.closure_entry_offset(), @ir.W64, true)
       store_value(asm, value_offsets, result, RAX)
     }
     @ir.ClosureEnv(result~, closure~) => {
       load_value(asm, value_offsets, closure)
-      asm.load_mem(RAX, RAX, @ir.CLOSURE_ENV_OFFSET, @ir.W64, true)
+      asm.load_mem(RAX, RAX, module.layout.closure_env_offset(), @ir.W64, true)
       store_value(asm, value_offsets, result, RAX)
     }
     @ir.Call(result~, func=callee_index, args~) => {
@@ -187,8 +210,12 @@ fn emit_instruction_calls(
       }
       load_value(asm, value_offsets, callee)
       asm.mov_reg_reg(R10, RAX)
-      asm.load_mem(R11, RAX, @ir.CLOSURE_ENTRY_OFFSET, @ir.W64, true)
-      asm.load_mem(RDI, R10, @ir.CLOSURE_ENV_OFFSET, @ir.W64, true)
+      asm.load_mem(
+        R11, RAX, module.layout.closure_entry_offset(), @ir.W64, true,
+      )
+      asm.load_mem(
+        RDI, R10, module.layout.closure_env_offset(), @ir.W64, true,
+      )
       let regs : Array[Reg] = [RSI, RDX, RCX, R8, R9]
       let mut int_index = 0
       let mut float_index = 0

@@ -7,7 +7,7 @@ test "生成器：多路跳转生成比较与分支" {
   b.emit(@ir.instr_const_int(v, 1L))
   let b1 = b.add_block("一")
   let b2 = b.add_block("二")
-  b.emit(@ir.instr_switch(v, [@ir.branch_target(b1, []), @ir.branch_target(b2, [])]))
+  b.emit(@ir.instr_switch(v, [@ir.switch_case(0, b1, []), @ir.switch_case(1, b2, [])]))
   b.set_block(b1)
   let c1 = b.new_value(@ir.ty_i32())
   b.emit(@ir.instr_const_int(c1, 11L))

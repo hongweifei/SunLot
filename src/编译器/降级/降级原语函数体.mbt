@@ -122,12 +122,13 @@ fn LowerCtx::try_lower_primitive_body(
       return true
     }
     if symbol == "%v128.lo" || symbol == "%v128.hi" {
-      let ptr = lower_coerce(self, b, first, first_ty, @ir.TRawPtr, meta)
-      let offset = self.int_const(b, ty_i64(), if symbol == "%v128.lo" { 0L } else { 8L })
-      let addr = b.new_value(@ir.TRawPtr)
-      b.emit(instr_ptr_offset(addr, ptr, offset))
+      let half = if symbol == "%v128.lo" {
+        @ir.LowHalf
+      } else {
+        @ir.HighHalf
+      }
       let loaded = b.new_value(ty_i64())
-      b.emit(instr_mem_load(loaded, addr, @ir.W64, true))
+      b.emit(instr_vector_half_extract(loaded, first, half))
       let result = lower_coerce(self, b, loaded, ty_i64(), sig.ret, meta)
       b.emit(instr_return(result))
       return true

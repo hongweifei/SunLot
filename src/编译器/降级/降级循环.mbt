@@ -118,13 +118,13 @@ fn LowerCtx::lower_loop(
       }
       let (coll, coll_ty) = self.lower_expr(b, env, coll_expr, None)
       match coll_ty {
-        @ir.TFunc([], @ir.TErrorResult(elem_ty, _), _) => {
+        @ir.TFunc([], @ir.TOption(elem_ty), _) => {
           let cond_block = b.add_block(b.fresh_label("迭代条件"))
           let step_block = b.add_block(b.fresh_label("迭代步"))
           let exit_block = b.add_block(b.fresh_label("迭代出"))
           b.emit(instr_jump(cond_block, []))
           b.set_block(cond_block)
-          let option_ty = @ir.TErrorResult(elem_ty, [])
+          let option_ty = @ir.TOption(elem_ty)
           let option_val = b.new_value(option_ty)
           b.emit(instr_call_indirect(coll, [], option_val))
           let some_block = b.add_block(b.fresh_label("迭代有值"))
@@ -181,6 +181,18 @@ fn LowerCtx::lower_loop(
           b.emit(instr_bytes_len(l, coll))
           (ty_i32(), l)
         }
+        @ir.TStringView => {
+          let l = self.runtime_call(b, "运行库_文本视图长度", [coll], ty_i32(), meta)
+          (@ir.TInt(@ir.I16, @ir.Unsigned), l)
+        }
+        @ir.TBytesView => {
+          let l = self.runtime_call(b, "运行库_字节视图长度", [coll], ty_i32(), meta)
+          (@ir.TInt(@ir.I8, @ir.Unsigned), l)
+        }
+        @ir.TArrayView(elem, _) => {
+          let l = self.runtime_call(b, "运行库_数组视图长度", [coll], ty_i32(), meta)
+          (elem, l)
+        }
         @ir.TMap(key_ty, value_ty) => {
           let l = self.runtime_call(b, "运行库_映射长度", [coll], ty_i32(), meta)
           (@ir.TTuple([key_ty, value_ty]), l)
@@ -217,6 +229,37 @@ fn LowerCtx::lower_loop(
         @ir.TBytes => {
           let i32v = lower_coerce(self, b, idx_v, ty_i64(), ty_i32(), meta)
           b.emit(instr_bytes_byte_at(elem_val, coll, i32v))
+        }
+        @ir.TStringView => {
+          let i32v = lower_coerce(self, b, idx_v, ty_i64(), ty_i32(), meta)
+          let raw = self.runtime_call(
+            b, "运行库_文本视图取码元", [coll, i32v], ty_i32(), meta,
+          )
+          let item = lower_coerce(
+            self, b, raw, ty_i32(), elem_ty, meta,
+          )
+          let slot = b.add_slot(self.fresh("视图码元值"), elem_ty, true, false)
+          b.emit(instr_slot_write(slot, item))
+          b.emit(instr_slot_read(elem_val, slot))
+        }
+        @ir.TBytesView => {
+          let i32v = lower_coerce(self, b, idx_v, ty_i64(), ty_i32(), meta)
+          let raw = self.runtime_call(
+            b, "运行库_字节视图取字节", [coll, i32v], ty_i32(), meta,
+          )
+          let item = lower_coerce(self, b, raw, ty_i32(), elem_ty, meta)
+          let slot = b.add_slot(self.fresh("视图字节值"), elem_ty, true, false)
+          b.emit(instr_slot_write(slot, item))
+          b.emit(instr_slot_read(elem_val, slot))
+        }
+        @ir.TArrayView(_, _) => {
+          let raw = self.runtime_call(
+            b, "运行库_数组视图取", [coll, idx_v], ty_i64(), meta,
+          )
+          let item = self.ty_from_i64_bits(b, raw, elem_ty, meta)
+          let slot = b.add_slot(self.fresh("视图元素值"), elem_ty, true, false)
+          b.emit(instr_slot_write(slot, item))
+          b.emit(instr_slot_read(elem_val, slot))
         }
         @ir.TMap(key_ty, value_ty) => {
           let key_bits = self.runtime_call(

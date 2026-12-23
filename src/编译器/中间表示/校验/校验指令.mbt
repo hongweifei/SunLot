@@ -43,14 +43,24 @@ fn check_instr(
     FloatNeg(result~, src~) => check_float_neg(func, result, src, msg)
     FloatCmp(result~, lhs~, rhs~, ..) =>
       check_float_compare(func, result, lhs, rhs, msg)
+    VectorMake(result~, low~, high~) =>
+      check_vector_make(func, result, low, high, msg)
+    VectorSplat(result~, value~, shape~) =>
+      check_vector_splat(func, result, value, shape, msg)
+    VectorHalfExtract(result~, vector~, half~) =>
+      check_vector_half_extract(func, result, vector, half, msg)
+    RefCellNew(result~, value~) =>
+      check_ref_cell_new(func, result, value, msg)
+    RefCellGet(result~, cell~) => check_ref_cell_get(func, result, cell, msg)
+    RefCellSet(cell~, value~) => check_ref_cell_set(func, cell, value, msg)
     RefIsNull(result~, value~) | RefNonNull(result~, value~) =>
       check_ref_null(func, result, value, msg)
     PtrOffset(result~, ptr~, offset~) =>
       check_ptr_offset(func, result, ptr, offset, msg)
     MemLoad(result~, addr~, width~, ..) =>
-      check_mem_load(func, result, addr, width, msg)
+      check_mem_load(module.layout, func, result, addr, width, msg)
     MemStore(addr~, value~, width~) =>
-      check_mem_store(func, addr, value, width, msg)
+      check_mem_store(module.layout, func, addr, value, width, msg)
     MemCopy(dst~, src~, len~) => check_mem_copy(func, dst, src, len, msg)
     MemZero(dst~, len~) => check_mem_zero(func, dst, len, msg)
     AddrOf(result~, slot~) => check_addr_of(func, result, slot, msg)
@@ -121,7 +131,7 @@ fn check_instr(
     ErrorMessage(result~, error~) =>
       check_error_message(func, result, error, msg)
     ErrorPayload(result~, error~) =>
-      check_error_payload(func, result, error, msg)
+      check_error_payload(module, func, result, error, msg)
     ClosureNew(result~, func=target, env~) =>
       check_closure_new(module, func, result, target, env, msg)
     ClosureEntry(result~, closure~) | ClosureEnv(result~, closure~) =>
@@ -141,7 +151,7 @@ fn check_instr(
     Jump(target~) => check_jump(func, target, msg)
     CondJump(cond~, then_target~, else_target~) =>
       check_cond_jump(func, cond, then_target, else_target, msg)
-    Switch(scrutinee~, targets~) => check_switch(func, scrutinee, targets, msg)
+    Switch(scrutinee~, cases~) => check_switch(func, scrutinee, cases, msg)
     Return(value~) => check_return(func, value, msg)
     CallFallible(result~, func=target, args~) =>
       check_call_fallible(module, func, result, target, args, msg)

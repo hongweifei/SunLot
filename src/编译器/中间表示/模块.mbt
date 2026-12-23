@@ -36,6 +36,8 @@ pub(all) struct Export {
 pub(all) struct Module {
   name : String
   source_file : String
+  /// 模块采用的目标布局契约。
+  layout : TargetLayout
   types : Array[TypeDesc]
   globals : Array[Global]
   constants : Array[ConstPoolEntry]
@@ -47,11 +49,17 @@ pub(all) struct Module {
   entry_func : Int
 }
 
-/// 创建空模块。
+/// 创建采用默认 64 位布局的空模块。
 pub fn new_module(name : String) -> Module {
+  new_module_with_layout(name, default_target_layout())
+}
+
+/// 创建采用指定目标布局的空模块。
+pub fn new_module_with_layout(name : String, layout : TargetLayout) -> Module {
   {
     name,
     source_file: "",
+    layout,
     types: [],
     globals: [],
     constants: [],

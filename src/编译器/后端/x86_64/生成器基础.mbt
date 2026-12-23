@@ -10,6 +10,14 @@
 
 /// 编译整个模块，返回机器码与重定位记录。
 pub fn compile_module(module : @ir.Module, target~ : String = "linux") -> @backend.CompiledCode {
+  if !module.layout.is_supported_native() {
+    abort("x86_64 后端：目标布局契约不受当前后端支持。")
+  }
+  for global_item in module.globals {
+    if @ir.is_vector(global_item.ty) {
+      abort("x86_64 后端：暂不支持向量全局变量机器码存储。")
+    }
+  }
   if module.entry_func < 0 {
     abort("x86_64 后端：模块未设置入口函数。")
   }
@@ -113,6 +121,26 @@ fn load_value(asm : Assembler, offsets : Array[Int], value : Int) -> Unit {
 
 fn store_value(asm : Assembler, offsets : Array[Int], value : Int, reg : Reg) -> Unit {
   asm.mov_mem_rbp_reg(offsets[value], reg)
+}
+
+fn load_vector_half(
+  asm : Assembler,
+  offsets : Array[Int],
+  value : Int,
+  reg : Reg,
+  high : Int,
+) -> Unit {
+  asm.mov_reg_mem_rbp(reg, offsets[value] + high * 8)
+}
+
+fn store_vector_half(
+  asm : Assembler,
+  offsets : Array[Int],
+  value : Int,
+  reg : Reg,
+  high : Int,
+) -> Unit {
+  asm.mov_mem_rbp_reg(offsets[value] + high * 8, reg)
 }
 
 fn load_float(asm : Assembler, offsets : Array[Int], value : Int, xmm : Int) -> Unit {

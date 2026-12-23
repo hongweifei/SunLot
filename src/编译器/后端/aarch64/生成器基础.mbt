@@ -6,6 +6,14 @@
 /// 系统调用约定：x8 为编号，x0 至 x5 为参数，svc #0。
 
 pub fn compile_module(module : @ir.Module, target~ : String = "linux") -> @backend.CompiledCode {
+  if !module.layout.is_supported_native() {
+    abort("AArch64 后端：目标布局契约不受当前后端支持。")
+  }
+  for global_item in module.globals {
+    if @ir.is_vector(global_item.ty) {
+      abort("AArch64 后端：暂不支持向量全局变量机器码存储。")
+    }
+  }
   if module.entry_func < 0 {
     abort("AArch64 后端：模块未设置入口函数。")
   }
@@ -128,6 +136,28 @@ fn load_value(asm : Assembler, offsets : Array[Int], value : Int, reg : Reg) -> 
 
 fn store_value(asm : Assembler, offsets : Array[Int], value : Int, reg : Reg) -> Unit {
   emit_addr_x29(asm, offsets[value])
+  asm.str_u64(reg, 16)
+}
+
+fn load_vector_half(
+  asm : Assembler,
+  offsets : Array[Int],
+  value : Int,
+  reg : Reg,
+  high : Int,
+) -> Unit {
+  emit_addr_x29(asm, offsets[value] + high * 8)
+  asm.ldr_u64(reg, 16)
+}
+
+fn store_vector_half(
+  asm : Assembler,
+  offsets : Array[Int],
+  value : Int,
+  reg : Reg,
+  high : Int,
+) -> Unit {
+  emit_addr_x29(asm, offsets[value] + high * 8)
   asm.str_u64(reg, 16)
 }
 

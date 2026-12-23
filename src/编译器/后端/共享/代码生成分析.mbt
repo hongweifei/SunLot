@@ -4,14 +4,16 @@
 /// 供 x86_64 与 AArch64 生成器共用，避免镜像实现分叉。
 
 /// 判断指令是否为安全点，用于记录栈映射。
-pub fn is_safepoint_opcode(op : @ir.Opcode) -> Bool {
-  match op {
-    @ir.Call | @ir.CallIndirect | @ir.CallFallible | @ir.CallExternal
-    | @ir.Syscall | @ir.PlatformPrim | @ir.Safepoint | @ir.Alloc
-    | @ir.StructNew | @ir.TupleNew | @ir.ArrayNew | @ir.FixedArrayNew
-    | @ir.StringNew | @ir.TextConcat | @ir.TextSlice | @ir.BytesNew
-    | @ir.MapNew | @ir.MapIter | @ir.TableNew | @ir.EnumNew | @ir.ErrorNew
-    | @ir.ClosureNew | @ir.RefReplace => true
+pub fn is_safepoint(instr : @ir.Instr) -> Bool {
+  match instr.kind {
+    @ir.Call(..) | @ir.CallIndirect(..) | @ir.CallFallible(..)
+    | @ir.CallExternal(..) | @ir.Syscall(..) | @ir.PlatformPrim(..)
+    | @ir.Safepoint(..) | @ir.Alloc(..) | @ir.StructNew(..)
+    | @ir.TupleNew(..) | @ir.ArrayNew(..) | @ir.FixedArrayNew(..)
+    | @ir.StringNew(..) | @ir.TextConcat(..) | @ir.TextSlice(..)
+    | @ir.BytesNew(..) | @ir.MapNew(..) | @ir.MapIter(..)
+    | @ir.TableNew(..) | @ir.EnumNew(..) | @ir.ErrorNew(..)
+    | @ir.ClosureNew(..) | @ir.RefReplace(..) => true
     _ => false
   }
 }
@@ -23,47 +25,44 @@ fn instruction_use_def(
 ) -> (Array[Int], Array[Int]) {
   let uses : Array[Int] = []
   let defs : Array[Int] = []
-  if instr.op == @ir.Safepoint {
-    for slot in instr.operands {
+  match instr.kind {
+    @ir.Safepoint(live_slots~, ..) => {
+      for slot in live_slots {
+        if slot >= 0 && slot < slot_count {
+          uses.push(value_count + slot)
+        }
+      }
+    }
+    _ => {
+      for value in instr.uses() {
+        if value >= 0 && value < value_count {
+          uses.push(value)
+        }
+      }
+    }
+  }
+  match instr.kind {
+    @ir.SlotRead(slot~, ..) | @ir.SlotAddr(slot~, ..) | @ir.AddrOf(slot~, ..) => {
       if slot >= 0 && slot < slot_count {
         uses.push(value_count + slot)
       }
     }
-  } else {
-    for value in instr.operands {
-      if value >= 0 && value < value_count {
-        uses.push(value)
+    @ir.SlotWrite(slot~, ..) => {
+      if slot >= 0 && slot < slot_count {
+        defs.push(value_count + slot)
       }
     }
-  }
-  for args in instr.target_args {
-    for value in args {
-      if value >= 0 && value < value_count {
-        uses.push(value)
-      }
-    }
-  }
-  match instr.op {
-    @ir.SlotRead | @ir.SlotAddr | @ir.AddrOf => {
-      if instr.slot >= 0 && instr.slot < slot_count {
-        uses.push(value_count + instr.slot)
-      }
-    }
-    @ir.SlotWrite => {
-      if instr.slot >= 0 && instr.slot < slot_count {
-        defs.push(value_count + instr.slot)
-      }
-    }
-    @ir.RefReplace => {
-      if instr.slot >= 0 && instr.slot < slot_count {
-        uses.push(value_count + instr.slot)
-        defs.push(value_count + instr.slot)
+    @ir.RefReplace(slot~, ..) => {
+      if slot >= 0 && slot < slot_count {
+        uses.push(value_count + slot)
+        defs.push(value_count + slot)
       }
     }
     _ => ()
   }
-  if instr.result >= 0 && instr.result < value_count {
-    defs.push(instr.result)
+  let result = instr.result_id()
+  if result >= 0 && result < value_count {
+    defs.push(result)
   }
   (uses, defs)
 }
@@ -98,7 +97,7 @@ pub fn compute_live_sets(
     let list : Array[Int] = []
     let instrs = func.blocks[b].instrs
     if instrs.length() > 0 {
-      for target in instrs[instrs.length() - 1].targets {
+      for target in instrs[instrs.length() - 1].successors() {
         if target >= 0 && target < blocks {
           list.push(target)
         }

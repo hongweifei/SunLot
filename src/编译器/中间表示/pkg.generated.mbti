@@ -76,6 +76,10 @@ pub const TYPE_DESC_PTR_OFFSET : Int32 = 8
 
 pub fn align_up(Int32, Int32) -> Int32
 
+pub fn bool_bin_name(BoolBinOp) -> String
+
+pub fn branch_target(Int32, Array[Int32]) -> BranchTarget
+
 pub fn bytes_values(Bytes) -> Array[Int32]
 
 pub fn cleanup_entry_stacks(Function) -> Array[Array[Int32]]
@@ -90,6 +94,8 @@ pub fn constant_text_meta() -> UInt64
 
 pub fn conv_name(CallConv) -> String
 
+pub fn convert_name(ConvertOp) -> String
+
 pub fn dump_function(Function) -> String
 
 pub fn dump_instr(Instr) -> String
@@ -102,9 +108,11 @@ pub fn enum_type_desc(Int32, String, Array[EnumCaseDesc], String) -> TypeDesc
 
 pub fn error_type_desc(Int32, String, String) -> TypeDesc
 
+pub fn float_bin_name(FloatBinOp) -> String
+
 pub fn float_width_bits(FloatWidth) -> Int32
 
-pub fn has_side_effect(Opcode) -> Bool
+pub fn has_side_effect(Instr) -> Bool
 
 pub fn instr_addr_of(Int32, Int32) -> Instr
 
@@ -120,11 +128,15 @@ pub fn instr_array_new(Int32, Int32) -> Instr
 
 pub fn instr_array_set(Int32, Int32, Int32) -> Instr
 
-pub fn instr_bin(Opcode, Int32, Int32, Int32) -> Instr
+pub fn instr_bool_bin(BoolBinOp, Int32, Int32, Int32) -> Instr
+
+pub fn instr_bool_not(Int32, Int32) -> Instr
 
 pub fn instr_branch_error(Int32, Int32, Int32) -> Instr
 
 pub fn instr_bytes_byte_at(Int32, Int32, Int32) -> Instr
+
+pub fn instr_bytes_len(Int32, Int32) -> Instr
 
 pub fn instr_bytes_new(Int32, Int32) -> Instr
 
@@ -164,7 +176,7 @@ pub fn instr_const_table(Int32, Int32) -> Instr
 
 pub fn instr_const_text(Int32, Int32) -> Instr
 
-pub fn instr_convert(Opcode, Int32, Int32, Bool) -> Instr
+pub fn instr_convert(ConvertOp, Int32, Int32) -> Instr
 
 pub fn instr_deref(Int32, Int32) -> Instr
 
@@ -192,7 +204,11 @@ pub fn instr_fixed_array_new(Int32, Int32) -> Instr
 
 pub fn instr_fixed_array_set(Int32, Int32, Int32) -> Instr
 
+pub fn instr_float_bin(FloatBinOp, Int32, Int32, Int32) -> Instr
+
 pub fn instr_float_cmp(Pred, Int32, Int32, Int32) -> Instr
+
+pub fn instr_float_neg(Int32, Int32) -> Instr
 
 pub fn instr_func_addr(Int32, Int32) -> Instr
 
@@ -202,7 +218,11 @@ pub fn instr_get_global(Int32, Int32) -> Instr
 
 pub fn instr_global_addr(Int32, Int32) -> Instr
 
+pub fn instr_int_bin(IntBinOp, Int32, Int32, Int32) -> Instr
+
 pub fn instr_int_cmp(Pred, Int32, Int32, Int32) -> Instr
+
+pub fn instr_int_neg(Int32, Int32) -> Instr
 
 pub fn instr_jump(Int32, Array[Int32]) -> Instr
 
@@ -234,11 +254,17 @@ pub fn instr_object_type_id(Int32, Int32) -> Instr
 
 pub fn instr_platform_prim(Int32, String, Array[Int32]) -> Instr
 
+pub fn instr_ptr_offset(Int32, Int32, Int32) -> Instr
+
 pub fn instr_raise(Int32) -> Instr
 
 pub fn instr_ref_dec(Int32) -> Instr
 
 pub fn instr_ref_inc(Int32) -> Instr
+
+pub fn instr_ref_is_null(Int32, Int32) -> Instr
+
+pub fn instr_ref_non_null(Int32, Int32) -> Instr
 
 pub fn instr_ref_replace(Int32, Int32) -> Instr
 
@@ -270,7 +296,7 @@ pub fn instr_struct_new(Int32, Int32, Array[Int32]) -> Instr
 
 pub fn instr_struct_set(Int32, Int32, Int32) -> Instr
 
-pub fn instr_switch(Int32, Array[Int32], Array[Array[Int32]]) -> Instr
+pub fn instr_switch(Int32, Array[BranchTarget]) -> Instr
 
 pub fn instr_syscall(Int32, Array[Int32], Int32) -> Instr
 
@@ -279,6 +305,8 @@ pub fn instr_table_contains(Int32, Int32, Int32) -> Instr
 pub fn instr_table_get(Int32, Int32, Int32) -> Instr
 
 pub fn instr_table_new(Int32, Int32) -> Instr
+
+pub fn instr_tail_call(Int32, Array[Int32]) -> Instr
 
 pub fn instr_text_code_unit_at(Int32, Int32, Int32) -> Instr
 
@@ -294,17 +322,17 @@ pub fn instr_tuple_len(Int32, Int32) -> Instr
 
 pub fn instr_tuple_new(Int32, Array[Int32]) -> Instr
 
-pub fn instr_unary(Opcode, Int32, Int32) -> Instr
-
 pub fn instr_unreachable() -> Instr
 
 pub fn instr_unwrap_normal(Int32, Int32) -> Instr
+
+pub fn int_bin_name(IntBinOp) -> String
 
 pub fn int_width_bits(IntWidth) -> Int32
 
 pub fn is_aggregate(Ty) -> Bool
 
-pub fn is_compare(Opcode) -> Bool
+pub fn is_compare(Instr) -> Bool
 
 pub fn is_float(Ty) -> Bool
 
@@ -312,13 +340,15 @@ pub fn is_integer(Ty) -> Bool
 
 pub fn is_managed(Ty) -> Bool
 
-pub fn is_pure_deletable(Opcode) -> Bool
+pub fn is_pure_deletable(Instr) -> Bool
 
 pub fn is_scalar(Ty) -> Bool
 
 pub fn is_signed(Signedness) -> Bool
 
-pub fn is_terminator(Opcode) -> Bool
+pub fn is_terminator(Instr) -> Bool
+
+pub fn kind_name(InstrKind) -> String
 
 pub fn meta_cycle_state(UInt64) -> UInt64
 
@@ -332,15 +362,11 @@ pub fn new_func_builder(String, String, CallConv) -> FuncBuilder
 
 pub fn new_function(String, String, CallConv) -> Function
 
-pub fn new_instr(Opcode) -> Instr
-
 pub fn new_module(String) -> Module
 
 pub fn object_kind_code(ObjectKind) -> UInt64
 
 pub fn object_kind_name(ObjectKind) -> String
-
-pub fn opcode_name(Opcode) -> String
 
 pub fn pack_meta(UInt64, ObjectKind, UInt64, UInt64) -> UInt64
 
@@ -354,7 +380,7 @@ pub fn text_code_unit_count(String) -> Int32
 
 pub fn text_code_units(String) -> Array[Int32]
 
-pub fn touches_memory(Opcode) -> Bool
+pub fn touches_memory(Instr) -> Bool
 
 pub fn ty_align(Ty) -> Int32
 
@@ -389,6 +415,17 @@ pub(all) struct Block {
 }
 
 #derive(Eq)
+pub(all) enum BoolBinOp {
+  BoolAnd
+  BoolOr
+}
+
+pub(all) struct BranchTarget {
+  block : Int32
+  args : Array[Int32]
+}
+
+#derive(Eq)
 pub(all) enum CallConv {
   CInternal
   CExternal
@@ -409,6 +446,22 @@ pub(all) enum ConstPoolEntry {
   CTable(Array[(String, String)])
 }
 
+#derive(Eq)
+pub(all) enum ConvertOp {
+  IntTrunc
+  IntExtend
+  IntZext
+  IntCast
+  FloatToInt
+  IntToFloat
+  FloatCast
+  Bitcast
+  RefToPtr
+  PtrToRef
+  PtrToInt
+  IntToPtr
+}
+
 pub(all) struct EnumCaseDesc {
   name : String
   tag : Int32
@@ -427,6 +480,14 @@ pub(all) struct ExternDecl {
   ret_ty : Ty
   conv : CallConv
   is_syscall : Bool
+}
+
+#derive(Eq)
+pub(all) enum FloatBinOp {
+  FloatAdd
+  FloatSub
+  FloatMul
+  FloatDiv
 }
 
 #derive(Eq)
@@ -494,28 +555,134 @@ pub(all) struct Global {
 }
 
 pub(all) struct Instr {
-  op : Opcode
-  result : Int32
-  operands : Array[Int32]
-  targets : Array[Int32]
-  target_args : Array[Array[Int32]]
-  slot : Int32
-  global : Int32
-  const_index : Int32
-  func_index : Int32
-  external_index : Int32
-  field_index : Int32
-  type_id : Int32
-  int_value : Int64
-  float_value : Double
-  bool_value : Bool
-  char_value : Int32
-  pred : Pred
-  width : MemWidth
-  signed : Bool
-  name : String
-  line : Int32
-  col : Int32
+  kind : InstrKind
+  pos : SourcePos
+}
+pub fn Instr::deep_clone(Self) -> Self
+pub fn Instr::result_id(Self) -> Int32
+pub fn Instr::successors(Self) -> Array[Int32]
+pub fn Instr::uses(Self) -> Array[Int32]
+
+pub(all) enum InstrKind {
+  ConstInt(result~ : Int32, value~ : Int64)
+  ConstFloat(result~ : Int32, value~ : Double)
+  ConstBool(result~ : Int32, value~ : Bool)
+  ConstChar(result~ : Int32, value~ : Int32)
+  ConstText(result~ : Int32, index~ : Int32)
+  ConstBytes(result~ : Int32, index~ : Int32)
+  ConstTable(result~ : Int32, index~ : Int32)
+  GetGlobal(result~ : Int32, global~ : Int32)
+  SetGlobal(global~ : Int32, value~ : Int32)
+  GlobalAddr(result~ : Int32, global~ : Int32)
+  SlotRead(result~ : Int32, slot~ : Int32)
+  SlotWrite(slot~ : Int32, value~ : Int32)
+  SlotAddr(result~ : Int32, slot~ : Int32)
+  FuncAddr(result~ : Int32, func~ : Int32)
+  IntBin(op~ : IntBinOp, result~ : Int32, lhs~ : Int32, rhs~ : Int32)
+  IntNeg(result~ : Int32, src~ : Int32)
+  IntCmp(pred~ : Pred, result~ : Int32, lhs~ : Int32, rhs~ : Int32)
+  Convert(op~ : ConvertOp, result~ : Int32, src~ : Int32)
+  BoolNot(result~ : Int32, src~ : Int32)
+  BoolBin(op~ : BoolBinOp, result~ : Int32, lhs~ : Int32, rhs~ : Int32)
+  FloatBin(op~ : FloatBinOp, result~ : Int32, lhs~ : Int32, rhs~ : Int32)
+  FloatNeg(result~ : Int32, src~ : Int32)
+  FloatCmp(pred~ : Pred, result~ : Int32, lhs~ : Int32, rhs~ : Int32)
+  RefIsNull(result~ : Int32, value~ : Int32)
+  RefNonNull(result~ : Int32, value~ : Int32)
+  PtrOffset(result~ : Int32, ptr~ : Int32, offset~ : Int32)
+  MemLoad(result~ : Int32, addr~ : Int32, width~ : MemWidth, signed~ : Bool)
+  MemStore(addr~ : Int32, value~ : Int32, width~ : MemWidth)
+  MemCopy(dst~ : Int32, src~ : Int32, len~ : Int32)
+  MemZero(dst~ : Int32, len~ : Int32)
+  AddrOf(result~ : Int32, slot~ : Int32)
+  Deref(result~ : Int32, ptr~ : Int32)
+  Alloc(result~ : Int32, type_id~ : Int32)
+  ObjectTypeId(result~ : Int32, object~ : Int32)
+  StructNew(result~ : Int32, type_id~ : Int32, fields~ : Array[Int32])
+  StructGet(result~ : Int32, object~ : Int32, field~ : Int32)
+  StructSet(object~ : Int32, field~ : Int32, value~ : Int32)
+  ArrayNew(result~ : Int32, len~ : Int32)
+  ArrayGet(result~ : Int32, array~ : Int32, index~ : Int32)
+  ArraySet(array~ : Int32, index~ : Int32, value~ : Int32)
+  ArrayLen(result~ : Int32, array~ : Int32)
+  ArrayGrow(array~ : Int32, capacity~ : Int32)
+  FixedArrayNew(result~ : Int32, len~ : Int32)
+  FixedArrayGet(result~ : Int32, array~ : Int32, index~ : Int32)
+  FixedArraySet(array~ : Int32, index~ : Int32, value~ : Int32)
+  FixedArrayLen(result~ : Int32, array~ : Int32)
+  StringNew(result~ : Int32, len~ : Int32)
+  TextLen(result~ : Int32, text~ : Int32)
+  TextCodeUnitAt(result~ : Int32, text~ : Int32, index~ : Int32)
+  TextConcat(result~ : Int32, left~ : Int32, right~ : Int32)
+  TextSlice(result~ : Int32, text~ : Int32, start~ : Int32, len~ : Int32)
+  BytesNew(result~ : Int32, len~ : Int32)
+  BytesLen(result~ : Int32, bytes~ : Int32)
+  BytesByteAt(result~ : Int32, bytes~ : Int32, index~ : Int32)
+  TableNew(result~ : Int32, len~ : Int32)
+  TableGet(result~ : Int32, table~ : Int32, key~ : Int32)
+  TableContains(result~ : Int32, table~ : Int32, key~ : Int32)
+  MapNew(result~ : Int32, capacity~ : Int32)
+  MapGet(result~ : Int32, map~ : Int32, key~ : Int32)
+  MapSet(map~ : Int32, key~ : Int32, value~ : Int32)
+  MapRemove(map~ : Int32, key~ : Int32)
+  MapLen(result~ : Int32, map~ : Int32)
+  MapIter(result~ : Int32, map~ : Int32)
+  TupleNew(result~ : Int32, elems~ : Array[Int32])
+  TupleGet(result~ : Int32, tuple~ : Int32, index~ : Int32)
+  TupleLen(result~ : Int32, tuple~ : Int32)
+  EnumNew(result~ : Int32, type_id~ : Int32, tag~ : Int32, payload~ : Array[Int32])
+  EnumTag(result~ : Int32, value~ : Int32)
+  EnumPayload(result~ : Int32, value~ : Int32, index~ : Int32)
+  EnumPayloadSet(object~ : Int32, index~ : Int32, value~ : Int32)
+  ErrorNew(result~ : Int32, code~ : Int32, message~ : Int32, payload~ : Int32)
+  ErrorTypeId(result~ : Int32, error~ : Int32)
+  ErrorMessage(result~ : Int32, error~ : Int32)
+  ErrorPayload(result~ : Int32, error~ : Int32)
+  ClosureNew(result~ : Int32, func~ : Int32, env~ : Int32)
+  ClosureEntry(result~ : Int32, closure~ : Int32)
+  ClosureEnv(result~ : Int32, closure~ : Int32)
+  Call(result~ : Int32?, func~ : Int32, args~ : Array[Int32])
+  CallIndirect(result~ : Int32?, callee~ : Int32, args~ : Array[Int32])
+  TailCall(func~ : Int32, args~ : Array[Int32])
+  CallExternal(result~ : Int32?, external~ : Int32, args~ : Array[Int32])
+  Syscall(result~ : Int32?, number~ : Int32, args~ : Array[Int32])
+  PlatformPrim(result~ : Int32?, name~ : String, args~ : Array[Int32])
+  Jump(target~ : BranchTarget)
+  CondJump(cond~ : Int32, then_target~ : BranchTarget, else_target~ : BranchTarget)
+  Switch(scrutinee~ : Int32, targets~ : Array[BranchTarget])
+  Return(value~ : Int32?)
+  CallFallible(result~ : Int32, func~ : Int32, args~ : Array[Int32])
+  BranchError(error~ : Int32, ok_block~ : Int32, err_block~ : Int32)
+  NewErrorResult(result~ : Int32, ok~ : Int32, error~ : Int32)
+  UnwrapNormal(result~ : Int32, error_result~ : Int32)
+  GetError(result~ : Int32, error_result~ : Int32)
+  Raise(error~ : Int32)
+  ReturnError(value~ : Int32)
+  Unreachable
+  RefInc(value~ : Int32)
+  RefDec(value~ : Int32)
+  RefReplace(slot~ : Int32, value~ : Int32)
+  Safepoint(kind~ : String, live_slots~ : Array[Int32])
+  RootPush(value~ : Int32)
+  RootPop(value~ : Int32)
+  MemBarrier
+  CleanupPush(action~ : Int32)
+  CleanupPop
+  CleanupExitTo(depth~ : Int32)
+}
+
+#derive(Eq)
+pub(all) enum IntBinOp {
+  IntAdd
+  IntSub
+  IntMul
+  IntDiv
+  IntRem
+  IntAnd
+  IntOr
+  IntXor
+  IntShl
+  IntShr
 }
 
 #derive(Eq)
@@ -576,139 +743,6 @@ pub(all) enum ObjectKind {
   KExternal
 }
 
-#derive(Eq)
-pub(all) enum Opcode {
-  ConstInt
-  ConstFloat
-  ConstBool
-  ConstChar
-  ConstText
-  ConstBytes
-  ConstTable
-  GetGlobal
-  SetGlobal
-  GlobalAddr
-  SlotRead
-  SlotWrite
-  SlotAddr
-  FuncAddr
-  IntAdd
-  IntSub
-  IntMul
-  IntDiv
-  IntRem
-  IntNeg
-  IntAnd
-  IntOr
-  IntXor
-  IntShl
-  IntShr
-  IntCmp
-  IntTrunc
-  IntExtend
-  IntZext
-  IntCast
-  BoolNot
-  BoolAnd
-  BoolOr
-  FloatAdd
-  FloatSub
-  FloatMul
-  FloatDiv
-  FloatNeg
-  FloatCmp
-  FloatToInt
-  IntToFloat
-  FloatCast
-  Bitcast
-  RefIsNull
-  RefNonNull
-  RefToPtr
-  PtrToRef
-  PtrOffset
-  PtrToInt
-  IntToPtr
-  MemLoad
-  MemStore
-  MemCopy
-  MemZero
-  AddrOf
-  Deref
-  Alloc
-  ObjectTypeId
-  StructNew
-  StructGet
-  StructSet
-  ArrayNew
-  ArrayGet
-  ArraySet
-  ArrayLen
-  ArrayGrow
-  FixedArrayNew
-  FixedArrayGet
-  FixedArraySet
-  FixedArrayLen
-  StringNew
-  TextLen
-  TextCodeUnitAt
-  TextConcat
-  TextSlice
-  BytesNew
-  BytesLen
-  BytesByteAt
-  TableNew
-  TableGet
-  TableContains
-  MapNew
-  MapGet
-  MapSet
-  MapRemove
-  MapLen
-  MapIter
-  TupleNew
-  TupleGet
-  TupleLen
-  EnumNew
-  EnumTag
-  EnumPayload
-  EnumPayloadSet
-  ErrorNew
-  ErrorTypeId
-  ErrorMessage
-  ErrorPayload
-  ClosureNew
-  ClosureEntry
-  ClosureEnv
-  Call
-  CallIndirect
-  TailCall
-  CallExternal
-  Syscall
-  PlatformPrim
-  Jump
-  CondJump
-  Switch
-  Return
-  CallFallible
-  BranchError
-  NewErrorResult
-  UnwrapNormal
-  GetError
-  Raise
-  ReturnError
-  Unreachable
-  RefInc
-  RefDec
-  RefReplace
-  Safepoint
-  RootPush
-  RootPop
-  MemBarrier
-  CleanupPush
-  CleanupPop
-  CleanupExitTo
-}
-
 pub(all) struct Param {
   name : String
   slot : Int32
@@ -745,6 +779,11 @@ pub(all) struct Slot {
   mutable : Bool
   root : Bool
   is_param : Bool
+  line : Int32
+  col : Int32
+}
+
+pub(all) struct SourcePos {
   line : Int32
   col : Int32
 }

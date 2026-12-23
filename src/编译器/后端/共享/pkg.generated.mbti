@@ -8,7 +8,7 @@ import {
 // Values
 pub fn compute_live_sets(@中间表示.Function, Array[Int32], Array[Int32]) -> Array[Array[Array[Int32]]]
 
-pub fn is_safepoint_opcode(@中间表示.Opcode) -> Bool
+pub fn is_safepoint(@中间表示.Instr) -> Bool
 
 // Errors
 

@@ -1,4 +1,4 @@
-/// SunLot 中间表示校验器。
+/// SunLot 中间表示校验器基础辅助。
 ///
 /// 校验规则覆盖静态单赋值、基本块终止、支配关系、槽位类型与初始化、
 /// 指令类型、调用签名、控制流目标、错误与清理标记、引用计数与根协议。
@@ -63,177 +63,294 @@ fn value_type(func : Function, value : Int, msg : String) -> Ty raise Validation
 
 fn require_result(
   func : Function,
-  instr : Instr,
+  result : Int,
   expected : Ty,
   msg : String,
 ) -> Unit raise ValidationError {
-  check(instr.result >= 0, msg + "：缺少结果值。")
-  check_value_index(func, instr.result, msg)
+  check_value_index(func, result, msg)
   check(
-    ty_equal(func.values[instr.result], expected),
+    ty_equal(func.values[result], expected),
     msg + "：结果类型应为 " + ty_name(expected) + "，实际为 " +
-    ty_name(func.values[instr.result]) + "。",
+    ty_name(func.values[result]) + "。",
   )
 }
 
-fn require_no_result(instr : Instr, msg : String) -> Unit raise ValidationError {
-  check(instr.result < 0, msg + "：不应产生结果值。")
-}
-
-fn operand(func : Function, instr : Instr, index : Int, msg : String) -> Ty raise ValidationError {
-  check(
-    index >= 0 && index < instr.operands.length(),
-    msg + "：缺少第 " + (index + 1).to_string() + " 个操作数。",
-  )
-  value_type(func, instr.operands[index], msg)
-}
-
-fn operand_count(instr : Instr, count : Int, msg : String) -> Unit raise ValidationError {
-  check(
-    instr.operands.length() == count,
-    msg + "：操作数数量应为 " + count.to_string() + "，实际为 " +
-    instr.operands.length().to_string() + "。",
-  )
-}
-
-fn check_int_binary(func : Function, instr : Instr, msg : String) -> Unit raise ValidationError {
-  operand_count(instr, 2, msg)
-  let left = operand(func, instr, 0, msg)
-  let right = operand(func, instr, 1, msg)
-  check(is_integer(left), msg + "：左操作数必须为整数类型。")
-  check(ty_equal(left, right), msg + "：两侧整数类型不一致。")
-  require_result(func, instr, left, msg)
-}
-
-fn check_float_binary(func : Function, instr : Instr, msg : String) -> Unit raise ValidationError {
-  operand_count(instr, 2, msg)
-  let left = operand(func, instr, 0, msg)
-  let right = operand(func, instr, 1, msg)
-  check(is_float(left), msg + "：左操作数必须为浮点类型。")
-  check(ty_equal(left, right), msg + "：两侧浮点类型不一致。")
-  require_result(func, instr, left, msg)
-}
-
-fn check_compare(
+fn require_result_compatible(
   func : Function,
-  instr : Instr,
-  float : Bool,
+  result : Int,
+  expected : Ty,
   msg : String,
 ) -> Unit raise ValidationError {
-  operand_count(instr, 2, msg)
-  let left = operand(func, instr, 0, msg)
-  let right = operand(func, instr, 1, msg)
-  if float {
-    check(is_float(left), msg + "：比较操作数必须为浮点类型。")
-  } else {
-    check(
-      is_integer(left) || ty_equal(left, TChar),
-      msg + "：比较操作数必须为整数或字符类型。",
-    )
-  }
-  check(ty_equal(left, right), msg + "：比较两侧类型不一致。")
-  require_result(func, instr, TBool, msg)
+  check_value_index(func, result, msg)
+  check(
+    ty_compatible(expected, func.values[result]),
+    msg + "：结果类型应兼容 " + ty_name(expected) + "，实际为 " +
+    ty_name(func.values[result]) + "。",
+  )
 }
 
-fn scalar_width_bits(ty : Ty) -> Int {
-  match ty {
-    TInt(I8, _) => 8
-    TInt(I16, _) => 16
-    TInt(I32, _) => 32
-    TInt(I64, _) => 64
-    TFloat(F32) => 32
-    TFloat(F64) => 64
-    TChar => 32
-    TRawPtr => 64
-    _ => -1
+fn require_integer_result(func : Function, result : Int, msg : String) -> Unit raise ValidationError {
+  check_value_index(func, result, msg)
+  check(
+    is_integer(func.values[result]),
+    msg + "：结果必须为整数类型，实际为 " + ty_name(func.values[result]) + "。",
+  )
+}
+
+fn check_operand_type(
+  func : Function,
+  value : Int,
+  expected : Ty,
+  msg : String,
+) -> Unit raise ValidationError {
+  let actual = value_type(func, value, msg)
+  check(
+    ty_equal(actual, expected),
+    msg + "：值 " + value.to_string() + " 的类型应为 " + ty_name(expected) +
+    "，实际为 " + ty_name(actual) + "。",
+  )
+}
+
+fn check_operand_compatible(
+  func : Function,
+  value : Int,
+  expected : Ty,
+  msg : String,
+) -> Unit raise ValidationError {
+  let actual = value_type(func, value, msg)
+  check(
+    ty_compatible(expected, actual),
+    msg + "：值 " + value.to_string() + " 的类型应兼容 " + ty_name(expected) +
+    "，实际为 " + ty_name(actual) + "。",
+  )
+}
+
+fn check_integer_operand(func : Function, value : Int, msg : String) -> Unit raise ValidationError {
+  let actual = value_type(func, value, msg)
+  check(
+    is_integer(actual) || ty_equal(actual, TChar),
+    msg + "：值 " + value.to_string() + " 必须为整数或字符类型，实际为 " +
+    ty_name(actual) + "。",
+  )
+}
+
+fn ty_list_compatible(expected : Array[Ty], actual : Array[Ty]) -> Bool {
+  if expected.length() != actual.length() {
+    return false
+  }
+  for i in 0..<expected.length() {
+    if !ty_compatible(expected[i], actual[i]) {
+      return false
+    }
+  }
+  true
+}
+
+fn ty_errors_equal(a : Array[TypeId], b : Array[TypeId]) -> Bool {
+  if a.length() != b.length() {
+    return false
+  }
+  for i in 0..<a.length() {
+    if a[i] != b[i] {
+      return false
+    }
+  }
+  true
+}
+
+/// 判断实际类型是否兼容声明类型；原始指针声明作为不透明字位置可承载任意非单元值。
+fn ty_compatible(declared : Ty, actual : Ty) -> Bool {
+  match (declared, actual) {
+    (TRawPtr, _) => !ty_equal(actual, TUnit)
+    (TArray(d), TArray(a)) => ty_compatible(d, a)
+    (TFixedArray(d, _), TFixedArray(a, _)) => ty_compatible(d, a)
+    (TTable(dk, dv), TTable(ak, av)) =>
+      ty_compatible(dk, ak) && ty_compatible(dv, av)
+    (TMap(dk, dv), TMap(ak, av)) =>
+      ty_compatible(dk, ak) && ty_compatible(dv, av)
+    (TTuple(ds), TTuple(actuals)) => ty_list_compatible(ds, actuals)
+    (TError(None), TError(_)) => true
+    (TError(Some(i)), TError(Some(j))) => i == j
+    (TFunc(dp, dr, de), TFunc(ap, ar, ae)) =>
+      ty_list_compatible(dp, ap) && ty_compatible(dr, ar) &&
+      ty_errors_equal(de, ae)
+    (TErrorResult(do_, de), TErrorResult(ao, ae)) =>
+      ty_compatible(do_, ao) && ty_errors_equal(de, ae)
+    _ => ty_equal(declared, actual)
   }
 }
 
-fn check_conversion(func : Function, instr : Instr, msg : String) -> Unit raise ValidationError {
-  operand_count(instr, 1, msg)
-  let src = operand(func, instr, 0, msg)
-  check(instr.result >= 0, msg + "：缺少结果值。")
-  let dst = value_type(func, instr.result, msg)
-  match instr.op {
-    IntTrunc | IntExtend | IntZext | IntCast => {
-      check(
-        is_integer(src) || ty_equal(src, TChar),
-        msg + "：源类型必须为整数或字符类型。",
+fn require_type_desc(module : Module, type_id : Int, msg : String) -> TypeDesc raise ValidationError {
+  check(type_id >= 0, msg + "：类型编号不得为负。")
+  match module.find_type(type_id) {
+    Some(desc) => desc
+    None =>
+      raise ValidationError(
+        msg + "：类型编号 " + type_id.to_string() + " 未在模块类型表中定义。",
       )
-      check(
-        is_integer(dst) || ty_equal(dst, TChar),
-        msg + "：目标类型必须为整数或字符类型。",
-      )
-    }
-    FloatToInt => {
-      check(is_float(src), msg + "：源类型必须为浮点类型。")
-      check(is_integer(dst), msg + "：目标类型必须为整数类型。")
-    }
-    IntToFloat => {
-      check(is_integer(src), msg + "：源类型必须为整数类型。")
-      check(is_float(dst), msg + "：目标类型必须为浮点类型。")
-    }
-    FloatCast => {
-      check(is_float(src), msg + "：源类型必须为浮点类型。")
-      check(is_float(dst), msg + "：目标类型必须为浮点类型。")
-    }
-    Bitcast => {
-      let sw = scalar_width_bits(src)
-      let dw = scalar_width_bits(dst)
-      check(sw > 0 && sw == dw, msg + "：位重解释两端必须为等宽标量类型。")
-    }
-    _ => ()
   }
+}
+
+fn require_type_kind(
+  module : Module,
+  type_id : Int,
+  kind : ObjectKind,
+  msg : String,
+) -> TypeDesc raise ValidationError {
+  let desc = require_type_desc(module, type_id, msg)
+  check(
+    desc.kind == kind,
+    msg + "：类型#" + type_id.to_string() + " 的种类为" +
+    object_kind_name(desc.kind) + "，期望" + object_kind_name(kind) + "。",
+  )
+  desc
+}
+
+fn require_struct_field(
+  desc : TypeDesc,
+  index : Int,
+  msg : String,
+) -> StructFieldDesc raise ValidationError {
+  check(
+    index >= 0 && index < desc.fields.length(),
+    msg + "：结构体“" + desc.name + "”字段索引 " + index.to_string() +
+    " 越界，共 " + desc.fields.length().to_string() + " 个字段。",
+  )
+  desc.fields[index]
+}
+
+fn find_enum_case(desc : TypeDesc, tag : Int, msg : String) -> EnumCaseDesc raise ValidationError {
+  for item in desc.cases {
+    if item.tag == tag {
+      return item
+    }
+  }
+  raise ValidationError(
+    msg + "：枚举“" + desc.name + "”不存在判别子 " + tag.to_string() + "。",
+  )
+}
+
+fn enum_max_payload(desc : TypeDesc) -> Int {
+  let mut max_len = 0
+  for item in desc.cases {
+    if item.payload.length() > max_len {
+      max_len = item.payload.length()
+    }
+  }
+  max_len
+}
+
+/// 判断枚举载荷索引是否存在兼容的构造子载荷类型。
+fn enum_payload_accepts(desc : TypeDesc, index : Int, actual : Ty) -> Bool {
+  if index < 0 {
+    return false
+  }
+  let mut found = false
+  for item in desc.cases {
+    if index < item.payload.length() && ty_compatible(item.payload[index], actual) {
+      found = true
+    }
+  }
+  found
+}
+
+fn check_branch_block(func : Function, block : Int, msg : String) -> Unit raise ValidationError {
+  check(
+    block >= 0 && block < func.blocks.length(),
+    msg + "：目标基本块 " + block.to_string() + " 越界。",
+  )
+}
+
+fn check_plain_block_target(func : Function, block : Int, msg : String) -> Unit raise ValidationError {
+  check_branch_block(func, block, msg)
+  check(
+    func.blocks[block].params.length() == 0,
+    msg + "：目标基本块 " + block.to_string() + " 不应携带块参数。",
+  )
 }
 
 fn check_block_target(
   func : Function,
-  target : Int,
-  args : Array[Int],
+  target : BranchTarget,
   msg : String,
 ) -> Unit raise ValidationError {
+  check_branch_block(func, target.block, msg)
+  let params = func.blocks[target.block].params
   check(
-    target >= 0 && target < func.blocks.length(),
-    msg + "：目标基本块 " + target.to_string() + " 越界。",
+    target.args.length() == params.length(),
+    msg + "：目标基本块 " + target.block.to_string() + " 参数数量不匹配，期望 " +
+    params.length().to_string() + "，实际 " + target.args.length().to_string() + "。",
   )
-  let params = func.blocks[target].params
-  check(
-    args.length() == params.length(),
-    msg + "：目标基本块参数数量不匹配，期望 " + params.length().to_string() +
-    "，实际 " + args.length().to_string() + "。",
-  )
-  for i in 0..<args.length() {
-    let arg_ty = value_type(func, args[i], msg)
+  for i in 0..<target.args.length() {
+    let arg_ty = value_type(func, target.args[i], msg)
     let param_ty = value_type(func, params[i], msg)
     check(
       ty_equal(arg_ty, param_ty),
-      msg + "：第 " + (i + 1).to_string() + " 个块实参类型不匹配。",
+      msg + "：目标块第 " + (i + 1).to_string() + " 个块实参类型不匹配，期望 " +
+      ty_name(param_ty) + "，实际 " + ty_name(arg_ty) + "。",
     )
   }
 }
 
-fn check_call_args(
+fn check_call_operands(
   func : Function,
-  instr : Instr,
+  args : Array[Int],
   params : Array[Ty],
-  ret : Ty,
   msg : String,
 ) -> Unit raise ValidationError {
   check(
-    instr.operands.length() == params.length(),
+    args.length() == params.length(),
     msg + "：实参数量应为 " + params.length().to_string() + "，实际为 " +
-    instr.operands.length().to_string() + "。",
+    args.length().to_string() + "。",
   )
   for i in 0..<params.length() {
-    let actual = value_type(func, instr.operands[i], msg)
+    let actual = value_type(func, args[i], msg)
     check(
       ty_equal(actual, params[i]),
       msg + "：第 " + (i + 1).to_string() + " 个实参类型不匹配，期望 " +
       ty_name(params[i]) + "，实际 " + ty_name(actual) + "。",
     )
   }
+}
+
+fn check_optional_call_result(
+  func : Function,
+  result : Int?,
+  ret : Ty,
+  msg : String,
+) -> Unit raise ValidationError {
   match ret {
-    TUnit => check(instr.result < 0, msg + "：无返回值调用不应产生结果值。")
-    _ => require_result(func, instr, ret, msg)
+    TUnit =>
+      check(
+        result is None,
+        msg + "：无返回值调用不应产生结果值。",
+      )
+    _ => match result {
+      Some(value) => require_result(func, value, ret, msg)
+      None =>
+        raise ValidationError(
+          msg + "：调用缺少结果值，期望类型 " + ty_name(ret) + "。",
+        )
+    }
   }
+}
+
+fn check_call_signature(
+  func : Function,
+  args : Array[Int],
+  result : Int?,
+  params : Array[Ty],
+  ret : Ty,
+  msg : String,
+) -> Unit raise ValidationError {
+  check_call_operands(func, args, params, msg)
+  check_optional_call_result(func, result, ret, msg)
+}
+
+fn function_param_types(callee : Function) -> Array[Ty] {
+  let params : Array[Ty] = []
+  for p in callee.params {
+    params.push(p.ty)
+  }
+  params
 }

@@ -1,4 +1,8 @@
 /// 中间表示模块合并：按名称去重并重映射类型、常量、外部声明、全局与函数编号。
+///
+/// 合并通过模块索引查找同名声明，全部重映射使用表映射一次完成，
+/// 不依赖线性名称扫描。重复声明、符号冲突、输入模块索引不一致或非法入口
+/// 返回显式诊断文本；成功结果的索引在返回前重建并核对。
 
 fn merge_map_get(map : Map[Int, Int], key : Int) -> Int {
   match map.get(key) {
@@ -7,12 +11,12 @@ fn merge_map_get(map : Map[Int, Int], key : Int) -> Int {
   }
 }
 
-/// 重映射类型中的类型描述编号。
 fn merge_remap_ty(ty : Ty, type_map : Map[Int, Int]) -> Ty {
   match ty {
     TRefCell(inner) => TRefCell(merge_remap_ty(inner, type_map))
     TArray(element) => TArray(merge_remap_ty(element, type_map))
-    TFixedArray(element, length) => TFixedArray(merge_remap_ty(element, type_map), length)
+    TFixedArray(element, length) =>
+      TFixedArray(merge_remap_ty(element, type_map), length)
     TArrayView(element, mutability) =>
       TArrayView(merge_remap_ty(element, type_map), mutability)
     TOption(inner) => TOption(merge_remap_ty(inner, type_map))
@@ -174,12 +178,109 @@ fn merge_clone_function(
   }
 }
 
+fn check_no_duplicate_functions(module : Module, label : String) -> Result[Unit, String] {
+  let names : Map[String, Bool] = Map([])
+  let symbols : Map[String, Bool] = Map([])
+  for func in module.functions {
+    if names.get(func.name) is Some(_) {
+      return Err(label + "函数名“" + func.name + "”重复。")
+    }
+    if symbols.get(func.symbol) is Some(_) {
+      return Err(label + "函数符号“" + func.symbol + "”重复。")
+    }
+    names[func.name] = true
+    symbols[func.symbol] = true
+  }
+  Ok(())
+}
+
+fn check_no_duplicate_types(module : Module, label : String) -> Result[Unit, String] {
+  let names : Map[String, Bool] = Map([])
+  let ids : Map[Int, Bool] = Map([])
+  for desc in module.types {
+    if names.get(desc.name) is Some(_) {
+      return Err(label + "类型名“" + desc.name + "”重复。")
+    }
+    if ids.get(desc.id) is Some(_) {
+      return Err(label + "类型编号“" + desc.id.to_string() + "”重复。")
+    }
+    names[desc.name] = true
+    ids[desc.id] = true
+  }
+  Ok(())
+}
+
+fn check_no_duplicate_globals(module : Module, label : String) -> Result[Unit, String] {
+  let names : Map[String, Bool] = Map([])
+  for global in module.globals {
+    if names.get(global.name) is Some(_) {
+      return Err(label + "全局名“" + global.name + "”重复。")
+    }
+    names[global.name] = true
+  }
+  Ok(())
+}
+
+fn check_no_duplicate_externals(module : Module, label : String) -> Result[Unit, String] {
+  let names : Map[String, Bool] = Map([])
+  for decl in module.externals {
+    if names.get(decl.name) is Some(_) {
+      return Err(label + "外部声明名“" + decl.name + "”重复。")
+    }
+    names[decl.name] = true
+  }
+  Ok(())
+}
+
+fn check_merge_input(module : Module, label : String) -> Result[Unit, String] {
+  let issues = module.symbol_table_issues()
+  if issues.length() > 0 {
+    return Err(label + "索引不一致：" + issues[0])
+  }
+  match check_no_duplicate_types(module, label) {
+    Err(message) => return Err(message)
+    Ok(_) => ()
+  }
+  match check_no_duplicate_functions(module, label) {
+    Err(message) => return Err(message)
+    Ok(_) => ()
+  }
+  match check_no_duplicate_globals(module, label) {
+    Err(message) => return Err(message)
+    Ok(_) => ()
+  }
+  match check_no_duplicate_externals(module, label) {
+    Err(message) => return Err(message)
+    Ok(_) => ()
+  }
+  Ok(())
+}
+
+fn merge_next_type_id(module : Module) -> TypeId {
+  let mut max_id = -1
+  for desc in module.types {
+    if desc.id > max_id {
+      max_id = desc.id
+    }
+  }
+  max_id + 1
+}
+
 /// 合并两个中间表示模块。
 ///
 /// 类型按名称去重，外部声明、全局、函数按名称去重，常量按内容去重；
 /// 第二个模块中的编号引用全部重映射到合并结果。若基础模块已有程序入口，
 /// 附加模块中同名“程序入口”映射到基础模块入口，基础入口函数体保持原样。
-pub fn 合并模块(base : Module, extra : Module) -> Module {
+/// 输入索引不一致、同模块重名、函数符号冲突或标签入口越界返回错误文本。
+pub fn 合并模块(base : Module, extra : Module) -> Result[Module, String] {
+  match check_merge_input(base, "基础模块：") {
+    Err(message) => return Err(message)
+    Ok(_) => ()
+  }
+  match check_merge_input(extra, "附加模块：") {
+    Err(message) => return Err(message)
+    Ok(_) => ()
+  }
   let result : Module = {
     ..base,
     types: base.types.copy(),
@@ -189,27 +290,19 @@ pub fn 合并模块(base : Module, extra : Module) -> Module {
     externals: base.externals.copy(),
     initializers: base.initializers.copy(),
     exports: base.exports.copy(),
+    symbols: empty_module_symbols(),
   }
+  result.rebuild_symbols()
   // 类型编号先统一分配，确保字段与载荷可以引用任意顺序的附加类型。
   let type_map : Map[Int, Int] = Map([])
-  let mut max_type_id = -1
-  for desc in result.types {
-    if desc.id > max_type_id {
-      max_type_id = desc.id
-    }
-  }
+  let mut next_type_id = merge_next_type_id(result)
   for desc in extra.types {
-    let mut existing = -1
-    for item in result.types {
-      if item.name == desc.name {
-        existing = item.id
+    match result.find_type_by_name(desc.name) {
+      existing if existing >= 0 => type_map[desc.id] = existing
+      _ => {
+        type_map[desc.id] = next_type_id
+        next_type_id = next_type_id + 1
       }
-    }
-    if existing >= 0 {
-      type_map[desc.id] = existing
-    } else {
-      max_type_id = max_type_id + 1
-      type_map[desc.id] = max_type_id
     }
   }
   for desc in extra.types {
@@ -265,6 +358,13 @@ pub fn 合并模块(base : Module, extra : Module) -> Module {
   for i, global_item in extra.globals {
     let existing = result.find_global(global_item.name)
     if existing >= 0 {
+      let remapped_ty = merge_remap_ty(global_item.ty, type_map)
+      let existing_global = result.globals[existing]
+      if !ty_equal(remapped_ty, existing_global.ty) ||
+        global_item.mutable != existing_global.mutable ||
+        global_item.root != existing_global.root {
+        return Err("全局声明冲突：“" + global_item.name + "”的类型或可变性不一致。")
+      }
       global_map[i] = existing
     } else {
       global_map[i] = result.add_global({
@@ -278,10 +378,23 @@ pub fn 合并模块(base : Module, extra : Module) -> Module {
   for i, func in extra.functions {
     let existing = result.find_function(func.name)
     if existing >= 0 {
+      if result.functions[existing].symbol != func.symbol {
+        return Err(
+          "函数符号冲突：函数“" + func.name + "”的符号“" + func.symbol +
+          "”与基础模块符号“" + result.functions[existing].symbol + "”不一致。",
+        )
+      }
       func_map[i] = existing
     } else if func.name == "程序入口" && result.entry_func >= 0 {
       func_map[i] = result.entry_func
     } else {
+      let same_symbol = result.find_function_by_symbol(func.symbol)
+      if same_symbol >= 0 && result.functions[same_symbol].name != func.name {
+        return Err(
+          "函数符号冲突：附加函数“" + func.name + "”的符号“" + func.symbol +
+          "”已被函数“" + result.functions[same_symbol].name + "”使用。",
+        )
+      }
       let new_index = result.functions.length() + pending.length()
       func_map[i] = new_index
       pending.push(i)
@@ -300,20 +413,41 @@ pub fn 合并模块(base : Module, extra : Module) -> Module {
     ignore(result.add_function(cloned))
   }
   for init in extra.initializers {
-    result.initializers.push(merge_map_get(func_map, init))
+    let mapped = merge_map_get(func_map, init)
+    if mapped < 0 || mapped >= result.functions.length() {
+      return Err("初始化函数编号 " + init.to_string() + " 越界。")
+    }
+    result.initializers.push(mapped)
   }
   for export_item in extra.exports {
+    let mapped = merge_map_get(func_map, export_item.func)
+    if mapped < 0 || mapped >= result.functions.length() {
+      return Err("导出项“" + export_item.name + "”指向的函数编号越界。")
+    }
     result.exports.push({
       ..export_item,
-      func: merge_map_get(func_map, export_item.func),
+      func: mapped,
     })
   }
   let entry = if result.entry_func >= 0 {
+    if result.entry_func >= result.functions.length() {
+      return Err("基础模块入口函数编号越界。")
+    }
     result.entry_func
   } else if extra.entry_func >= 0 {
-    merge_map_get(func_map, extra.entry_func)
+    let mapped = merge_map_get(func_map, extra.entry_func)
+    if mapped < 0 || mapped >= result.functions.length() {
+      return Err("附加模块入口函数编号越界。")
+    }
+    mapped
   } else {
     -1
   }
-  { ..result, entry_func: entry }
+  let merged = { ..result, entry_func: entry }
+  merged.rebuild_symbols()
+  let issues = merged.symbol_table_issues()
+  if issues.length() > 0 {
+    return Err("合并结果索引不一致：" + issues[0])
+  }
+  Ok(merged)
 }

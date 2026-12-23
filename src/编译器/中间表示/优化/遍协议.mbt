@@ -11,6 +11,7 @@ pub(all) enum PassKind {
   LocalCse
   DeadCodeElimination
   CfgSimplification
+  ReferenceOptimization
   Inlining
 }
 
@@ -22,6 +23,7 @@ pub fn pass_kind_name(kind : PassKind) -> String {
     LocalCse => "局部公共子表达式"
     DeadCodeElimination => "死代码删除"
     CfgSimplification => "控制流化简"
+    ReferenceOptimization => "引用计数、根与槽位写入优化"
     Inlining => "小函数内联"
   }
 }
@@ -45,6 +47,7 @@ pub fn pass_effects_for(kind : PassKind) -> PassEffects {
     CfgSimplification => pass_effects(
       cfg=true, instructions=true, calls=true,
     )
+    ReferenceOptimization => pass_effects(instructions=true, slots=true)
     Inlining => pass_effects(
       cfg=true, instructions=true, slots=true, calls=true,
     )
@@ -126,6 +129,7 @@ pub fn pipeline_descriptors(config : OptimizationConfig) -> Array[PassDescriptor
   }
   out.push(pass_descriptor(DeadCodeElimination))
   out.push(pass_descriptor(CfgSimplification))
+  out.push(pass_descriptor(ReferenceOptimization))
   if config.enable_inlining {
     out.push(pass_descriptor(Inlining))
   }

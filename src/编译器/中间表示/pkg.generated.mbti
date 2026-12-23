@@ -34,6 +34,8 @@ pub fn const_pool_kind_name(ConstPoolEntry) -> String
 
 pub fn constant_bytes_meta() -> UInt64
 
+pub fn constant_content_key(ConstPoolEntry) -> String
+
 pub fn constant_text_meta() -> UInt64
 
 pub fn conv_name(CallConv) -> String
@@ -49,6 +51,8 @@ pub fn dump_instr(Instr) -> String
 pub fn dump_module(Module) -> String
 
 pub fn dump_module_filtered(Module, String?) -> String
+
+pub fn empty_module_symbols() -> ModuleSymbols
 
 pub fn enum_layout_info(TargetLayout, Array[EnumCaseDesc]) -> TypeLayoutInfo
 
@@ -382,7 +386,7 @@ pub fn vec_shape_name(VecShape) -> String
 
 pub fn width_name(MemWidth) -> String
 
-pub fn 合并模块(Module, Module) -> Module
+pub fn 合并模块(Module, Module) -> Result[Module, String]
 
 // Errors
 
@@ -705,16 +709,32 @@ pub(all) struct Module {
   initializers : Array[Int32]
   exports : Array[Export]
   entry_func : Int32
+  mut symbols : ModuleSymbols
 }
 pub fn Module::add_constant(Self, ConstPoolEntry) -> Int32
 pub fn Module::add_external(Self, ExternDecl) -> Int32
 pub fn Module::add_function(Self, Function) -> Int32
 pub fn Module::add_global(Self, Global) -> Int32
 pub fn Module::add_type(Self, TypeDesc) -> Int32
+pub fn Module::find_constant(Self, ConstPoolEntry) -> Int32
 pub fn Module::find_external(Self, String) -> Int32
 pub fn Module::find_function(Self, String) -> Int32
+pub fn Module::find_function_by_symbol(Self, String) -> Int32
 pub fn Module::find_global(Self, String) -> Int32
 pub fn Module::find_type(Self, Int32) -> TypeDesc?
+pub fn Module::find_type_by_name(Self, String) -> Int32
+pub fn Module::rebuild_symbols(Self) -> Unit
+pub fn Module::symbol_table_issues(Self) -> Array[String]
+
+pub(all) struct ModuleSymbols {
+  function_by_name : Map[String, Int32]
+  function_by_symbol : Map[String, Int32]
+  type_by_name : Map[String, Int32]
+  type_by_id : Map[Int32, Int32]
+  global_by_name : Map[String, Int32]
+  external_by_name : Map[String, Int32]
+  constant_by_content : Map[String, Int32]
+}
 
 #derive(Eq)
 pub(all) enum ObjectKind {

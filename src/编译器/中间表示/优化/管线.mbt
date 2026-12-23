@@ -15,6 +15,7 @@ pub fn execute_optimization_pass(
     LocalCse => eliminate_cse_module(module)
     DeadCodeElimination => eliminate_dead_module(module)
     CfgSimplification => simplify_cfg_module(module)
+    ReferenceOptimization => eliminate_references_module(module)
     Inlining => {
       let graph = cache.call_graph(module)
       inline_module_with_graph(module, graph)

@@ -30,6 +30,8 @@ pub fn eliminate_dead_function(@中间表示.Function) -> Bool
 
 pub fn eliminate_dead_module(@中间表示.Module) -> Bool
 
+pub fn eliminate_references_module(@中间表示.Module) -> Bool
+
 pub fn execute_optimization_pass(@中间表示.Module, PassKind, AnalysisCache) -> Bool
 
 pub fn fold_function(@中间表示.Function) -> Bool
@@ -51,6 +53,8 @@ pub fn optimization_config_for_level(Int32) -> OptimizationConfig
 pub fn optimize_module(@中间表示.Module) -> Unit
 
 pub fn optimize_module_with_config(@中间表示.Module, OptimizationConfig) -> Result[OptimizationReport, String]
+
+pub fn optimize_references_function(@中间表示.Function) -> Bool
 
 pub fn pass_descriptor(PassKind) -> PassDescriptor
 
@@ -224,6 +228,7 @@ pub(all) enum PassKind {
   LocalCse
   DeadCodeElimination
   CfgSimplification
+  ReferenceOptimization
   Inlining
 }
 

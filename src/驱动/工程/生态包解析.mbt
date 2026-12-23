@@ -614,7 +614,7 @@ fn MbtiCtx::resolve_type(
     }
     @mbti_syntax.Type::Arrow(args~, res~, err~, is_async~, ..) => {
       if is_async is Some(_) {
-        raise MbtiFailure("接口摘要包含异步函数类型")
+        return @sem.Type::Any
       }
       let params : Array[@sem.Type] = []
       for item in args.to_array() {
@@ -838,11 +838,27 @@ fn MbtiCtx::resolve_variants(
             }
             @sem.InterfacePayloadSummary::PayloadRecord(fields)
           } else {
-            let types : Array[@sem.Type] = []
+            let fields : Array[@sem.InterfaceFieldSummary] = []
+            let mut positional_index = 0
             for param in list {
-              types.push(self.resolve_type(param.ty, generics, None))
+              let name = match param.label {
+                Some(found) => found.name
+                None => {
+                  let name = positional_index.to_string()
+                  positional_index = positional_index + 1
+                  name
+                }
+              }
+              let ty = self.resolve_type(param.ty, generics, None)
+              fields.push({
+                name,
+                ty,
+                mutable: param.mut_,
+                visibility: @ast.Visibility::Public,
+                type_text: @sem.type_text(ty),
+              })
             }
-            @sem.InterfacePayloadSummary::PayloadTuple(types)
+            @sem.InterfacePayloadSummary::PayloadRecord(fields)
           }
         }
       }
@@ -971,7 +987,7 @@ fn mbti_to_summary(
         let type_params = mbti_constraint_param_names(func.type_params)
         let generics = mbti_generic_set(type_params)
         if func.is_async is Some(_) {
-          raise MbtiFailure("接口摘要包含异步函数：" + func.name.name)
+          continue
         }
         match func.type_name {
           None => {
@@ -1437,6 +1453,7 @@ pub(all) struct EcosystemSourcePackage {
   directory : String
   files : Array[String]
   dependencies : Array[String]
+  imports : Array[SunPkgImport]
 }
 
 ///|
@@ -1613,42 +1630,69 @@ pub fn ecosystem_source_package(
     }
     Err(_) => ()
   }
+  let mut imports : Array[SunPkgImport] = []
   match pkg_text {
     Some(text) => {
+      let cleaned = strip_manifest_comments(text)
       let mut collecting = false
-      let mut block_paths : Array[String] = []
-      let normal_imports : Map[String, Bool] = Map([])
-      for line in @pub.text_split_char(text, '\n') {
+      let mut block_parts : Array[String] = []
+      let parsed_imports : Array[SunPkgImport] = []
+      for line in @pub.text_split_char(cleaned, '\n') {
         let trimmed = line.trim().to_string()
-        if trimmed == "import {" || trimmed == "import{" {
+        if !collecting && (trimmed == "import {" || trimmed == "import{") {
           collecting = true
-          block_paths = []
+          block_parts = []
           continue
         }
         if collecting {
-          let parts = @pub.text_split_char(trimmed, '"')
-          for i in 0..<parts.length() {
-            if i % 2 == 1 && parts[i].length() > 0 {
-              block_paths.push(parts[i])
+          let chars = trimmed.to_array()
+          let mut close_index = -1
+          for i in 0..<chars.length() {
+            if chars[i] == '}' && close_index < 0 {
+              close_index = i
             }
           }
-          if trimmed.contains("}") {
-            let is_test = trimmed.contains("for \"test\"") ||
-              trimmed.contains("for \"wbtest\"")
+          let content : String = if close_index >= 0 {
+            String::from_array(chars[0:close_index])
+          } else {
+            trimmed
+          }
+          if content.trim().length() > 0 {
+            block_parts.push(content)
+          }
+          if close_index >= 0 {
+            let trailer = String::from_array(chars[close_index + 1:chars.length()])
+            let is_test = trailer.contains("\"test\"") ||
+              trailer.contains("\"wbtest\"")
             if !is_test {
-              for path in block_paths {
-                normal_imports[path] = true
+              let mut block_text = ""
+              for part in block_parts {
+                if block_text.length() > 0 {
+                  block_text = block_text + "\n"
+                }
+                block_text = block_text + part
+              }
+              for item_text in split_top_level(block_text, ',') {
+                let item_trimmed = item_text.trim().to_owned()
+                if item_trimmed.length() == 0 {
+                  continue
+                }
+                match parse_import_item(item_trimmed, 1) {
+                  Ok(item) => parsed_imports.push(item)
+                  Err(_) => ()
+                }
               }
             }
             collecting = false
           }
         }
       }
-      if normal_imports.keys().length() > 0 {
+      if parsed_imports.length() > 0 {
         dependencies.clear()
         has_builtin = false
-        for path in normal_imports.keys() {
-          add_dependency(path)
+        imports = parsed_imports
+        for item in imports {
+          add_dependency(item.path)
         }
       }
     }
@@ -1656,6 +1700,32 @@ pub fn ecosystem_source_package(
   }
   if !has_builtin {
     add_dependency("moonbitlang/core/builtin")
+    if imports.length() > 0 {
+      let mut has_import = false
+      for item in imports {
+        if item.path == "moonbitlang/core/builtin" {
+          has_import = true
+        }
+      }
+      if !has_import {
+        imports.push({
+          path: "moonbitlang/core/builtin",
+          package_alias: "builtin",
+          members: [],
+          line: 1,
+        })
+      }
+    }
   }
-  Ok({ import_path, directory, files, dependencies })
+  if imports.length() == 0 {
+    for dependency in dependencies {
+      imports.push({
+        path: dependency,
+        package_alias: @pub.path_last_segment(dependency),
+        members: [],
+        line: 1,
+      })
+    }
+  }
+  Ok({ import_path, directory, files, dependencies, imports })
 }

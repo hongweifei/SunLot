@@ -969,9 +969,18 @@ fn LowerCtx::lower_fold_loop_expr(
         acc_tys,
         continue_block: step_block,
         cleanup_depth: 0,
+        label: None,
       })
-      self.lower_stmts_inner(b, body_env, fold.body.stmts, [], 0)
-      self.lower_loop_tail(b, body_env, fold.body.tail, [], 0)
+      let inner_loops : Array[LowerLoop] = [{
+        break_block: exit_block,
+        continue_block: step_block,
+        cleanup_depth: 0,
+        result_slot: -1,
+        result_ty: @ir.TUnit,
+        label: None,
+      }]
+      self.lower_stmts_inner(b, body_env, fold.body.stmts, inner_loops, 0)
+      self.lower_loop_tail(b, body_env, fold.body.tail, inner_loops, 0)
       ignore(self.fold_contexts.pop())
       if !b.current_terminated() { b.emit(instr_jump(step_block, [])) }
       b.set_block(step_block)
@@ -1097,6 +1106,7 @@ fn LowerCtx::lower_fold_loop_expr(
     acc_tys,
     continue_block: step_block,
     cleanup_depth: 0,
+    label: None,
   })
   let inner_loops : Array[LowerLoop] = [{
     break_block: break_block,
@@ -1104,6 +1114,7 @@ fn LowerCtx::lower_fold_loop_expr(
     cleanup_depth: 0,
     result_slot: result_slot,
     result_ty: result_ty,
+    label: None,
   }]
   let _ = self.lower_block_value(b, body_env, fold.body, None, inner_loops, 0)
   ignore(self.fold_contexts.pop())

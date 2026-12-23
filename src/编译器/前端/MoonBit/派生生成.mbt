@@ -287,6 +287,51 @@ fn derive_other_field_method(
 }
 
 ///|
+/// 构造元组下标访问表达式。
+fn derive_tuple_item(
+  tuple_expr : @ast.Expr,
+  index : Int,
+  meta : @ast.NodeMeta,
+) -> @ast.Expr {
+  derive_expr(@ast.ExprKind::Index({
+    object: tuple_expr,
+    index: derive_int(index, meta),
+    meta,
+  }), meta)
+}
+
+///|
+/// 构造值的 Show 字符串表达式。
+fn derive_show_value(
+  value : @ast.Expr,
+  type_expr : @ast.TypeExpr,
+  meta : @ast.NodeMeta,
+) -> @ast.Expr {
+  match type_expr.kind {
+    @ast.TypeKind::Tuple(items) => {
+      let mut result = derive_text("(", meta)
+      for i in 0..<items.length() {
+        if i > 0 {
+          result = derive_binary(
+            @ast.BinaryOp::Add, result, derive_text(", ", meta), meta,
+          )
+        }
+        result = derive_binary(
+          @ast.BinaryOp::Add,
+          result,
+          derive_show_value(
+            derive_tuple_item(value, i, meta), items[i], meta,
+          ),
+          meta,
+        )
+      }
+      derive_binary(@ast.BinaryOp::Add, result, derive_text(")", meta), meta)
+    }
+    _ => derive_method_call(value, "to_string", [], meta)
+  }
+}
+
+///|
 /// 构造字段相等表达式。
 fn derive_field_equal(
   field : String,
@@ -295,13 +340,7 @@ fn derive_field_equal(
 ) -> @ast.Expr {
   let self_value = derive_member(derive_self(meta), field, meta)
   let other_value = derive_member(derive_other(meta), field, meta)
-  if derive_scalar_type(derive_type_name(type_expr)) {
-    derive_binary(@ast.BinaryOp::Eq, self_value, other_value, meta)
-  } else {
-    derive_method_call(
-      self_value, "equal", [other_value], meta,
-    )
-  }
+  derive_payload_equal(self_value, other_value, type_expr, meta)
 }
 
 ///|
@@ -314,28 +353,7 @@ fn derive_field_compare(
 ) -> @ast.Expr {
   let self_value = derive_member(derive_self(meta), field, meta)
   let other_value = derive_member(derive_other(meta), field, meta)
-  if derive_scalar_type(derive_type_name(type_expr)) {
-    let less = derive_binary(@ast.BinaryOp::Lt, self_value, other_value, meta)
-    let greater = derive_binary(@ast.BinaryOp::Gt, self_value, other_value, meta)
-    derive_if(
-      less, derive_int(-1, meta),
-      derive_if(greater, derive_int(1, meta), rest, meta),
-      meta,
-    )
-  } else {
-    let compared = derive_method_call(
-      derive_member(derive_self(meta), field, meta),
-      "compare",
-      [derive_member(derive_other(meta), field, meta)],
-      meta,
-    )
-    derive_if(
-      derive_binary(@ast.BinaryOp::Ne, compared, derive_int(0, meta), meta),
-      compared,
-      rest,
-      meta,
-    )
-  }
+  derive_payload_compare(self_value, other_value, type_expr, rest, meta)
 }
 
 ///|
@@ -371,7 +389,10 @@ fn derive_struct_show_parts(
     }
     parts.push(@ast.StringPart::Text(fields[i].name + ": "))
     parts.push(@ast.StringPart::Expr(
-      derive_field_method(fields[i].name, "to_string", meta),
+      derive_show_value(
+        derive_member(derive_self(meta), fields[i].name, meta),
+        fields[i].type_expr, meta,
+      ),
     ))
   }
   parts.push(@ast.StringPart::Text(" }"))
@@ -452,11 +473,10 @@ fn derive_variant_show(
           parts.push(@ast.StringPart::Text(", "))
         }
         parts.push(@ast.StringPart::Expr(
-          derive_method_call(bindings[i].0, "to_string", [], meta),
+          derive_show_value(bindings[i].0, types[i], meta),
         ))
       }
       parts.push(@ast.StringPart::Text(")"))
-      let _ = types
       derive_interp(parts, meta)
     }
     @ast.EnumPayload::Record(fields) => {
@@ -469,7 +489,9 @@ fn derive_variant_show(
         }
         parts.push(@ast.StringPart::Text(fields[i].name + ": "))
         parts.push(@ast.StringPart::Expr(
-          derive_method_call(derive_var(fields[i].name, meta), "to_string", [], meta),
+          derive_show_value(
+            derive_var(fields[i].name, meta), fields[i].type_expr, meta,
+          ),
         ))
       }
       parts.push(@ast.StringPart::Text(" }"))
@@ -648,6 +670,22 @@ fn derive_one(
   derive_name : String,
   meta : @ast.NodeMeta,
 ) -> @ast.TopItem raise @pub.CompileError {
+  let raw_derive_name = derive_name
+  let mut derive_package : String? = None
+  let mut derive_name = raw_derive_name
+  let raw_chars = raw_derive_name.to_array()
+  let mut cut = -1
+  let mut i = 0
+  while i + 1 < raw_chars.length() {
+    if raw_chars[i] == ':' && raw_chars[i + 1] == ':' {
+      cut = i
+    }
+    i = i + 1
+  }
+  if cut >= 0 {
+    derive_package = Some(String::from_array(raw_chars[0:cut]))
+    derive_name = String::from_array(raw_chars[(cut + 2):raw_chars.length()])
+  }
   let methods : Array[@ast.FunctionDecl] = []
   let string_ty = derive_named_type("String", meta)
   let bool_ty = derive_named_type("Bool", meta)
@@ -740,6 +778,17 @@ fn derive_one(
         "hash", derive_self_params(false, meta), int_ty, body, meta,
       ))
     }
+    "ToJson" => {
+      let json_ty = derive_type(
+        @ast.TypeKind::Named("Json", derive_package, []), meta,
+      )
+      let body = derive_to_json_body(
+        type_name, fields, variants, derive_package, meta,
+      )
+      methods.push(derive_method(
+        "to_json", derive_self_params(false, meta), json_ty, body, meta,
+      ))
+    }
     "Default" => {
       if variants.length() > 0 {
         let mut chosen : @ast.EnumVariantDecl? = None
@@ -783,6 +832,7 @@ fn derive_one(
     "Compare" => Some("Compare")
     "Hash" => Some("Hash")
     "Default" => Some("Default")
+    "ToJson" => Some("ToJson")
     _ => None
   }
   let constrained_params : Array[@ast.TypeParam] = []
@@ -814,8 +864,13 @@ fn derive_one(
     }
     match constraint_name {
       Some(trait_name) => if used {
+        let constraint_alias : String? = if derive_name == "ToJson" {
+          derive_package
+        } else {
+          None
+        }
         constraints.push(derive_type(
-          @ast.TypeKind::Named(trait_name, None, []), meta,
+          @ast.TypeKind::Named(trait_name, constraint_alias, []), meta,
         ))
       }
       None => ()
@@ -835,9 +890,15 @@ fn derive_one(
   let for_type = derive_type(
     @ast.TypeKind::Named(type_name, None, self_args), meta,
   )
+  let trait_type : @ast.TypeExpr? = match derive_name {
+    "ToJson" => Some(derive_type(
+      @ast.TypeKind::Named("ToJson", derive_package, []), meta,
+    ))
+    _ => None
+  }
   let impl_decl : @ast.ImplDecl = {
     type_params: constrained_params,
-    trait_type: None,
+    trait_type,
     for_type,
     methods,
     meta,
@@ -874,10 +935,28 @@ fn derive_payload_equal(
   type_expr : @ast.TypeExpr,
   meta : @ast.NodeMeta,
 ) -> @ast.Expr {
-  if derive_scalar_type(derive_type_name(type_expr)) {
-    derive_binary(@ast.BinaryOp::Eq, left, right, meta)
-  } else {
-    derive_method_call(left, "equal", [right], meta)
+  match type_expr.kind {
+    @ast.TypeKind::Tuple(items) => {
+      let mut condition = derive_bool(true, meta)
+      for i in 0..<items.length() {
+        condition = derive_binary(
+          @ast.BinaryOp::And,
+          condition,
+          derive_payload_equal(
+            derive_tuple_item(left, i, meta),
+            derive_tuple_item(right, i, meta),
+            items[i], meta,
+          ),
+          meta,
+        )
+      }
+      condition
+    }
+    _ => if derive_scalar_type(derive_type_name(type_expr)) {
+      derive_binary(@ast.BinaryOp::Eq, left, right, meta)
+    } else {
+      derive_method_call(left, "equal", [right], meta)
+    }
   }
 }
 
@@ -890,22 +969,36 @@ fn derive_payload_compare(
   rest : @ast.Expr,
   meta : @ast.NodeMeta,
 ) -> @ast.Expr {
-  if derive_scalar_type(derive_type_name(type_expr)) {
-    let less = derive_binary(@ast.BinaryOp::Lt, left, right, meta)
-    let greater = derive_binary(@ast.BinaryOp::Gt, left, right, meta)
-    derive_if(
-      less, derive_int(-1, meta),
-      derive_if(greater, derive_int(1, meta), rest, meta),
-      meta,
-    )
-  } else {
-    let compared = derive_method_call(left, "compare", [right], meta)
-    derive_if(
-      derive_binary(@ast.BinaryOp::Ne, compared, derive_int(0, meta), meta),
-      compared,
-      rest,
-      meta,
-    )
+  match type_expr.kind {
+    @ast.TypeKind::Tuple(items) => {
+      let mut result = rest
+      for k in 0..<items.length() {
+        let i = items.length() - 1 - k
+        result = derive_payload_compare(
+          derive_tuple_item(left, i, meta),
+          derive_tuple_item(right, i, meta),
+          items[i], result, meta,
+        )
+      }
+      result
+    }
+    _ => if derive_scalar_type(derive_type_name(type_expr)) {
+      let less = derive_binary(@ast.BinaryOp::Lt, left, right, meta)
+      let greater = derive_binary(@ast.BinaryOp::Gt, left, right, meta)
+      derive_if(
+        less, derive_int(-1, meta),
+        derive_if(greater, derive_int(1, meta), rest, meta),
+        meta,
+      )
+    } else {
+      let compared = derive_method_call(left, "compare", [right], meta)
+      derive_if(
+        derive_binary(@ast.BinaryOp::Ne, compared, derive_int(0, meta), meta),
+        compared,
+        rest,
+        meta,
+      )
+    }
   }
 }
 
@@ -1051,4 +1144,220 @@ pub fn derive_items_for_decl(
     ))
   }
   result
+}
+
+///|
+/// 判断字段名是否为位置载荷的合成编号。
+fn derive_is_index_field_name(name : String) -> Bool {
+  let chars = name.to_array()
+  if chars.length() == 0 {
+    return false
+  }
+  for ch in chars {
+    if ch < '0' || ch > '9' {
+      return false
+    }
+  }
+  true
+}
+
+///|
+/// 构造即零表达式。
+fn derive_package_ref(package_alias : String, meta : @ast.NodeMeta) -> @ast.Expr {
+  derive_expr(@ast.ExprKind::PackageRef(package_alias), meta)
+}
+
+///|
+/// 构造 Json 类型名表达式。
+fn derive_json_type_expr(
+  package_alias : String?,
+  meta : @ast.NodeMeta,
+) -> @ast.Expr {
+  match package_alias {
+    Some(alias) => derive_member(
+      derive_package_ref(alias, meta), "Json", meta,
+    )
+    None => derive_var("Json", meta)
+  }
+}
+
+///|
+/// 构造 Json 命名空间调用。
+fn derive_json_call(
+  method : String,
+  args : Array[@ast.Expr],
+  package_alias : String?,
+  meta : @ast.NodeMeta,
+) -> @ast.Expr {
+  derive_method_call(derive_json_type_expr(package_alias, meta), method, args, meta)
+}
+
+///|
+/// 构造 Json 文本节点。
+fn derive_json_string(
+  text : String,
+  package_alias : String?,
+  meta : @ast.NodeMeta,
+) -> @ast.Expr {
+  derive_json_call("string", [derive_text(text, meta)], package_alias, meta)
+}
+
+///|
+/// 构造 Json 数组节点。
+fn derive_json_array(
+  elements : Array[@ast.Expr],
+  package_alias : String?,
+  meta : @ast.NodeMeta,
+) -> @ast.Expr {
+  let array_expr : @ast.Expr = {
+    kind: @ast.ExprKind::ArrayLiteral({
+      elements,
+      is_fixed: false,
+      meta,
+    }),
+    meta,
+  }
+  derive_json_call("array", [array_expr], package_alias, meta)
+}
+
+///|
+/// 构造 Json 对象节点。
+fn derive_json_object(
+  entries : Array[(String, @ast.Expr)],
+  package_alias : String?,
+  meta : @ast.NodeMeta,
+) -> @ast.Expr {
+  let map_entries : Array[@ast.MapEntry] = []
+  for entry in entries {
+    map_entries.push({
+      key: derive_text(entry.0, meta),
+      value: entry.1,
+      meta,
+    })
+  }
+  let map_expr : @ast.Expr = {
+    kind: @ast.ExprKind::MapLiteral({
+      entries: map_entries,
+      meta,
+    }),
+    meta,
+  }
+  derive_json_call("object", [map_expr], package_alias, meta)
+}
+
+///|
+/// 构造 ToJson::to_json 调用。
+fn derive_to_json_call(
+  value : @ast.Expr,
+  package_alias : String?,
+  meta : @ast.NodeMeta,
+) -> @ast.Expr {
+  let callee : @ast.Expr = match package_alias {
+    Some(alias) => {
+      let trait_ref = derive_member(
+        derive_package_ref(alias, meta), "ToJson", meta,
+      )
+      derive_member(trait_ref, "to_json", meta)
+    }
+    None => derive_member(derive_var("ToJson", meta), "to_json", meta)
+  }
+  derive_call(callee, [value], meta)
+}
+
+///|
+/// 生成 ToJson 实现方法体。
+fn derive_to_json_body(
+  type_name : String,
+  fields : Array[@ast.FieldDecl],
+  variants : Array[@ast.EnumVariantDecl],
+  package_alias : String?,
+  meta : @ast.NodeMeta,
+) -> @ast.Expr {
+  let _ = type_name
+  if variants.length() == 0 {
+    let entries : Array[(String, @ast.Expr)] = []
+    for field in fields {
+      let value = derive_member(derive_self(meta), field.name, meta)
+      entries.push((field.name, derive_to_json_call(value, package_alias, meta)))
+    }
+    return derive_json_object(entries, package_alias, meta)
+  }
+  let arms : Array[@ast.MatchArm] = []
+  for variant in variants {
+    match variant.payload {
+      @ast.EnumPayload::Unit => {
+        arms.push(derive_arm(
+          derive_pattern(
+            @ast.PatternKind::Constructor(variant.name, None, []), meta,
+          ),
+          derive_json_string(variant.name, package_alias, meta),
+          meta,
+        ))
+      }
+      @ast.EnumPayload::Tuple(types) => {
+        let patterns : Array[@ast.Pattern] = []
+        let elements : Array[@ast.Expr] = [
+          derive_json_string(variant.name, package_alias, meta),
+        ]
+        for i in 0..<types.length() {
+          let bound = "字段" + i.to_string()
+          patterns.push(derive_pattern(
+            @ast.PatternKind::Var(bound), meta,
+          ))
+          elements.push(derive_to_json_call(
+            derive_var(bound, meta), package_alias, meta,
+          ))
+        }
+        arms.push(derive_arm(
+          derive_pattern(
+            @ast.PatternKind::Constructor(variant.name, None, patterns), meta,
+          ),
+          derive_json_array(elements, package_alias, meta),
+          meta,
+        ))
+      }
+      @ast.EnumPayload::Record(record_fields) => {
+        let field_patterns : Array[@ast.FieldPattern] = []
+        let elements : Array[@ast.Expr] = [
+          derive_json_string(variant.name, package_alias, meta),
+        ]
+        let labeled_entries : Array[(String, @ast.Expr)] = []
+        for field in record_fields {
+          let bound = "字段" + field.name
+          field_patterns.push({
+            name: field.name,
+            pattern: Some(derive_pattern(
+              @ast.PatternKind::Var(bound), meta,
+            )),
+            is_pun: false,
+            meta,
+          })
+          let value = derive_to_json_call(
+            derive_var(bound, meta), package_alias, meta,
+          )
+          if derive_is_index_field_name(field.name) {
+            elements.push(value)
+          } else {
+            labeled_entries.push((field.name, value))
+          }
+        }
+        if labeled_entries.length() > 0 {
+          elements.push(derive_json_object(
+            labeled_entries, package_alias, meta,
+          ))
+        }
+        arms.push(derive_arm(
+          derive_pattern(
+            @ast.PatternKind::ConstructorFields(
+              variant.name, None, field_patterns,
+            ),
+            meta,
+          ),
+          derive_json_array(elements, package_alias, meta),
+          meta,
+        ))
+      }
+    }
+  }
+  derive_match(derive_self(meta), arms, meta)
 }

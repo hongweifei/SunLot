@@ -359,25 +359,40 @@ fn Checker::resolve_type_expr(
             )
           }
           None => if args.length() == 0 {
-            match resolve_builtin_scalar_type(name) {
-              Some(builtin_ty) => builtin_ty
-              None => {
-                let resolution = self.table.resolve_type(
-                  self.current_pkg, name, None,
-                )
-                match resolution {
-                  NotFound => {
-                    let mapped_param = map_type_param_name(name)
-                    match self.current_type_params.get(mapped_param) {
-                      Some(_) => GenericParam(mapped_param)
-                      None => self.type_from_resolution(
-                        resolution, name, type_expr.meta,
-                      )
-                    }
-                  }
-                  _ => self.type_from_resolution(
-                    resolution, name, type_expr.meta,
+            let prefer_symbol = if name == "Json" {
+              match self.table.resolve_type(self.current_pkg, name, None) {
+                Found(_) | Invisible(_) => true
+                _ => false
+              }
+            } else {
+              false
+            }
+            if prefer_symbol {
+              let resolution = self.table.resolve_type(
+                self.current_pkg, name, None,
+              )
+              self.type_from_resolution(resolution, name, type_expr.meta)
+            } else {
+              match resolve_builtin_scalar_type(name) {
+                Some(builtin_ty) => builtin_ty
+                None => {
+                  let resolution = self.table.resolve_type(
+                    self.current_pkg, name, None,
                   )
+                  match resolution {
+                    NotFound => {
+                      let mapped_param = map_type_param_name(name)
+                      match self.current_type_params.get(mapped_param) {
+                        Some(_) => GenericParam(mapped_param)
+                        None => self.type_from_resolution(
+                          resolution, name, type_expr.meta,
+                        )
+                      }
+                    }
+                    _ => self.type_from_resolution(
+                      resolution, name, type_expr.meta,
+                    )
+                  }
                 }
               }
             }

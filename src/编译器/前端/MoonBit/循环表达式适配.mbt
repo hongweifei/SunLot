@@ -8,8 +8,8 @@ fn mb_collect_loop_expr(
 ) -> @ast.Expr? raise @pub.CompileError {
   match expr {
     @mb_ast.Expr::While(loop_cond~, loop_body~, while_else~, label~, loc~) => {
-      if while_else is Some(_) || label is Some(_) {
-        unsupported_node(file, source, loc, "带否则分支或标签的当型循环")
+      if while_else is Some(_) {
+        unsupported_node(file, source, loc, "带否则分支的当型循环")
       }
       let meta = mb_meta(file, source, loc)
       let loop_stmt : @ast.LoopStmt = {
@@ -17,6 +17,10 @@ fn mb_collect_loop_expr(
           mb_expr(file, source, loop_cond),
           mb_block_of_expr(file, source, loop_body),
         ),
+        label: match label {
+          Some(found) => Some(found.name)
+          None => None
+        },
         meta: meta,
       }
       stmts.push({
@@ -40,7 +44,6 @@ fn mb_collect_loop_expr(
         continue_block.length() != 0 ||
         else_block is Some(_) ||
         where_clause is Some(_) ||
-        label is Some(_) ||
         patterns.length() < 1 ||
         patterns.length() > 2 {
         unsupported_node(
@@ -60,6 +63,10 @@ fn mb_collect_loop_expr(
       }
       let iterable = mb_expr(file, source, expr)
       let body_block = mb_block_of_expr(file, source, body)
+      let loop_label : String? = match label {
+        Some(found) => Some(found.name)
+        None => None
+      }
       let loop_stmt : @ast.LoopStmt = match iterable.kind {
         @ast.ExprKind::Range(range) => {
           if second_pattern is Some(_) {
@@ -81,6 +88,7 @@ fn mb_collect_loop_expr(
               range.kind,
               body_block,
             ),
+            label: loop_label,
             meta: meta,
           }
         }
@@ -92,13 +100,20 @@ fn mb_collect_loop_expr(
               iterable,
               body_block,
             ),
+            label: loop_label,
             meta: meta,
           }
           None => {
             kind: @ast.LoopStmtKind::ForIn(pattern, iterable, body_block),
+            label: loop_label,
             meta: meta,
           }
         }
+      }
+      let loop_stmt : @ast.LoopStmt = {
+        kind: loop_stmt.kind,
+        label: loop_label,
+        meta: loop_stmt.meta,
       }
       stmts.push({
         kind: @ast.StmtKind::Loop(loop_stmt),
@@ -116,8 +131,8 @@ fn mb_collect_loop_expr(
       label~,
       loc~,
     ) => {
-      if where_clause is Some(_) || label is Some(_) {
-        unsupported_node(file, source, loc, "带条件或标签的计数循环")
+      if where_clause is Some(_) {
+        unsupported_node(file, source, loc, "带条件的计数循环")
       }
       let meta = mb_meta(file, source, loc)
       let bindings : Array[@ast.LoopBinding] = []
@@ -153,6 +168,10 @@ fn mb_collect_loop_expr(
           steps: steps,
           body: mb_block_of_expr(file, source, body),
           else_block: else_block,
+          label: match label {
+            Some(found) => Some(found.name)
+            None => None
+          },
           meta: meta,
         }),
         meta: meta,

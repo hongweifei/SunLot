@@ -86,6 +86,12 @@ fn check_instr_cleanup_and_root(
       check(instr.field_index >= 0, msg + "：载荷索引不得为负。")
       check(instr.result >= 0, msg + "：缺少结果值。")
     }
+    EnumPayloadSet => {
+      operand_count(instr, 2, msg)
+      check(is_managed(operand(func, instr, 0, msg)), msg + "：操作数必须为受管理引用。")
+      check(instr.field_index >= 0, msg + "：载荷索引不得为负。")
+      require_no_result(instr, msg)
+    }
     ErrorNew => {
       operand_count(instr, 2, msg)
       check(ty_equal(operand(func, instr, 0, msg), TText), msg + "：错误消息必须为文本类型。")

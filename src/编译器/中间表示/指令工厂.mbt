@@ -168,6 +168,10 @@ pub fn instr_enum_payload(result : Int, value : Int, index : Int) -> Instr {
   { ..new_instr(EnumPayload), result, operands: [value], field_index: index }
 }
 
+pub fn instr_enum_payload_set(obj : Int, index : Int, value : Int) -> Instr {
+  { ..new_instr(EnumPayloadSet), operands: [obj, value], field_index: index }
+}
+
 pub fn instr_error_new(
   result : Int,
   type_id : Int,

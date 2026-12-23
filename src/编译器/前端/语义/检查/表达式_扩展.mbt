@@ -205,16 +205,24 @@ fn Checker::check_lex_match(
   lm : @ast.LexMatchExpr,
   expected : Type?,
 ) -> ExprInfo raise SemanticError {
-  let subject_info = self.check_expr(lm.subject, Some(Text))
+  let subject_info = if lm.streaming {
+    self.check_expr(lm.subject, None)
+  } else {
+    self.check_expr(lm.subject, Some(Text))
+  }
   let subject_ty = self.subst.apply(subject_info.ty)
-  let binding_ty = match subject_ty {
-    Text | StringView | TypeVar(_) => subject_ty
-    other => raise SemanticError(
-      meta_diagnostic(
-        lm.subject.meta, SE_TYPE_MISMATCH,
-        "词法扫描对象必须为文本类型，实际为“" + type_text(other) + "”",
-      ),
-    )
+  let binding_ty = if lm.streaming {
+    @sem.Type::StringView
+  } else {
+    match subject_ty {
+      Text | StringView | TypeVar(_) => subject_ty
+      other => raise SemanticError(
+        meta_diagnostic(
+          lm.subject.meta, SE_TYPE_MISMATCH,
+          "词法扫描对象必须为文本类型，实际为“" + type_text(other) + "”",
+        ),
+      )
+    }
   }
   if lm.cases.length() == 0 {
     raise SemanticError(
@@ -239,6 +247,19 @@ fn Checker::check_lex_match(
         }
       }
       None => ()
+    }
+    for capture in case.captures {
+      let symbol = self.make_pattern_symbol(
+        capture.name, binding_ty, capture.meta,
+      )
+      if !self.scopes.define(symbol) {
+        raise SemanticError(
+          meta_diagnostic(
+            capture.meta, SE_DUPLICATE_DEFINITION,
+            "词法扫描绑定“" + capture.name + "”重复定义",
+          ),
+        )
+      }
     }
     let body_expected : Type? = match expected {
       Some(exp) => Some(exp)
@@ -338,11 +359,17 @@ fn Checker::check_fold_loop(
   }
   self.loop_result_types.push(result_target)
   self.break_value_flags.push(false)
+  self.active_loop_labels.push(None)
+  self.active_loop_result_indices.push(self.loop_result_types.length() - 1)
   self.loop_depth = self.loop_depth + 1
   let body_info = self.check_block(fold.body, Some(Unit))
   self.loop_depth = self.loop_depth - 1
   effects = merge_effects(effects, body_info.effects)
   let mut result_ty = self.subst.apply(result_target)
+  let saw_break = match self.break_value_flags.pop() {
+    Some(flag) => flag
+    None => false
+  }
   match fold.else_block {
     Some(block) => {
       let result_info = self.check_block(block, Some(result_target))
@@ -357,10 +384,6 @@ fn Checker::check_fold_loop(
       result_ty = self.subst.apply(result_target)
     }
     None => {
-      let saw_break = match self.break_value_flags.pop() {
-        Some(flag) => flag
-        None => false
-      }
       if !saw_break {
         let target = self.subst.apply(result_target)
         if !self.subst.unify(target, Unit) {
@@ -369,16 +392,12 @@ fn Checker::check_fold_loop(
           )
         }
         result_ty = self.subst.apply(result_target)
-      } else {
-        ignore(self.break_value_flags.pop())
-        result_ty = self.subst.apply(result_target)
       }
     }
   }
-  if fold.else_block is Some(_) {
-    ignore(self.break_value_flags.pop())
-  }
   ignore(self.loop_result_types.pop())
+  ignore(self.active_loop_labels.pop())
+  ignore(self.active_loop_result_indices.pop())
   self.scopes.pop()
   { ty: result_ty, effects }
 }
@@ -433,6 +452,8 @@ fn Checker::check_for_loop(
   }
   self.loop_result_types.push(result_ty)
   self.break_value_flags.push(false)
+  self.active_loop_labels.push(state_loop.label)
+  self.active_loop_result_indices.push(self.loop_result_types.length() - 1)
   self.loop_depth = self.loop_depth + 1
   let body_info = self.check_block(state_loop.body, Some(Unit))
   self.loop_depth = self.loop_depth - 1
@@ -464,6 +485,8 @@ fn Checker::check_for_loop(
     }
   }
   let final_ty = self.subst.apply(result_ty)
+  ignore(self.active_loop_labels.pop())
+  ignore(self.active_loop_result_indices.pop())
   self.scopes.pop()
   { ty: final_ty, effects }
 }

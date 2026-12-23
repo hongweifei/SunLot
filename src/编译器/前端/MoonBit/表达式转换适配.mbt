@@ -94,6 +94,171 @@ fn mb_regex_pattern_text(
 }
 
 ///|
+/// 构造调用表达式，支持管道表达式重用实参适配逻辑。
+fn mb_call_expr(
+  file : String,
+  source : String,
+  callee : @ast.Expr,
+  style : @ast.CallStyle,
+  args : Array[@ast.Expr],
+  labels : Array[String?],
+  meta : @ast.NodeMeta,
+) -> @ast.Expr {
+  {
+    kind: @ast.ExprKind::Call({
+      callee,
+      args,
+      arg_labels: labels,
+      style,
+      type_args: [],
+      meta,
+    }),
+    meta,
+  }
+}
+
+///|
+/// 把管道左值作为首个实参并入右侧表达式。
+fn mb_pipe_rhs(
+  file : String,
+  source : String,
+  left : @ast.Expr,
+  rhs : @mb_ast.Expr,
+  loc : @mb_basic.Location,
+) -> @ast.Expr raise @pub.CompileError {
+  let meta = mb_meta(file, source, loc)
+  match rhs {
+    @mb_ast.Expr::Apply(func~, args~, ..) => {
+      let (values, labels) = mb_arguments(file, source, loc, args)
+      let all_values : Array[@ast.Expr] = [left]
+      for value in values { all_values.push(value) }
+      let all_labels : Array[String?] = [None]
+      for label in labels { all_labels.push(label) }
+      match func {
+        @mb_ast.Expr::Constr(constr~, ..) => {
+          let callee = mb_constr_callee(file, source, constr, loc)
+          mb_call_expr(
+            file, source, callee, @ast.CallStyle::Constructor,
+            all_values, all_labels, meta,
+          )
+        }
+        @mb_ast.Expr::DotApply(self~, method_name~, args~, ..) => {
+          match self {
+            @mb_ast.Expr::Hole(..) => {
+              let callee : @ast.Expr = {
+                kind: @ast.ExprKind::Member({
+                  object: left,
+                  member_name: method_name.name,
+                  meta,
+                }),
+                meta,
+              }
+              let (dot_values, dot_labels) = mb_arguments(file, source, loc, args)
+              mb_call_expr(
+                file, source, callee, @ast.CallStyle::Method,
+                dot_values, dot_labels, meta,
+              )
+            }
+            _ => {
+              let callee = mb_expr(file, source, func)
+              mb_call_expr(
+                file, source, callee, @ast.CallStyle::Direct,
+                all_values, all_labels, meta,
+              )
+            }
+          }
+        }
+        _ => {
+          let callee = mb_expr(file, source, func)
+          mb_call_expr(
+            file, source, callee, @ast.CallStyle::Direct,
+            all_values, all_labels, meta,
+          )
+        }
+      }
+    }
+    @mb_ast.Expr::Constr(constr~, ..) => {
+      let callee = mb_constr_callee(file, source, constr, loc)
+      mb_call_expr(
+        file, source, callee, @ast.CallStyle::Constructor,
+        [left], [None], meta,
+      )
+    }
+    @mb_ast.Expr::DotApply(self~, method_name~, args~, ..) => {
+      match self {
+        @mb_ast.Expr::Hole(..) => {
+          let callee : @ast.Expr = {
+            kind: @ast.ExprKind::Member({
+              object: left,
+              member_name: method_name.name,
+              meta,
+            }),
+            meta,
+          }
+          let (values, labels) = mb_arguments(file, source, loc, args)
+          mb_call_expr(
+            file, source, callee, @ast.CallStyle::Method,
+            values, labels, meta,
+          )
+        }
+        _ => {
+          let callee = mb_expr(file, source, rhs)
+          mb_call_expr(
+            file, source, callee, @ast.CallStyle::Direct,
+            [left], [None], meta,
+          )
+        }
+      }
+    }
+    _ => {
+      let callee = mb_expr(file, source, rhs)
+      mb_call_expr(
+        file, source, callee, @ast.CallStyle::Direct,
+        [left], [None], meta,
+      )
+    }
+  }
+}
+
+
+///|
+/// 收集正则模式中的别名捕获并返回去除别名后的模式文本。
+fn mb_regex_pattern_with_captures(
+  file : String,
+  source : String,
+  pat : @mb_ast.RegexPattern,
+  captures : Array[@ast.RegexCaptureBinding],
+) -> String raise @pub.CompileError {
+  match pat {
+    @mb_ast.RegexPattern::Alias(pat~, binder~, loc~) => {
+      let inner = mb_regex_pattern_with_captures(
+        file, source, pat, captures,
+      )
+      captures.push({
+        name: binder.name,
+        pattern: inner,
+        meta: mb_meta(file, source, loc),
+      })
+      inner
+    }
+    @mb_ast.RegexPattern::Literal(lit~, ..) => lit
+    @mb_ast.RegexPattern::Sequence(pat1~, pat2~, ..) =>
+      mb_regex_pattern_with_captures(file, source, pat1, captures) +
+      mb_regex_pattern_with_captures(file, source, pat2, captures)
+    @mb_ast.RegexPattern::Alternation(pat1~, pat2~, ..) =>
+      "(" +
+      mb_regex_pattern_with_captures(file, source, pat1, captures) +
+      "|" +
+      mb_regex_pattern_with_captures(file, source, pat2, captures) +
+      ")"
+    @mb_ast.RegexPattern::BytesLiteral(..) =>
+      unsupported_node(file, source, @mb_ast.no_location, "字节正则匹配")
+    @mb_ast.RegexPattern::Reference(..) =>
+      unsupported_node(file, source, @mb_ast.no_location, "命名正则引用")
+  }
+}
+
+///|
 fn mb_expr(
   file : String,
   source : String,
@@ -599,12 +764,18 @@ fn mb_expr(
           meta: mb_meta(file, source, arm_loc),
         })
       }
+      let mut no_error_name_value : String? = None
       let no_error_expr : @ast.Expr? = match try_else {
         None => None
         Some(cases) => {
           let list = cases.to_array()
           if list.length() != 1 {
             unsupported_node(file, source, loc, "多分支无错误回调")
+          }
+          no_error_name_value = match list[0].pattern {
+            @mb_ast.Pattern::Var(binder) => Some(binder.name)
+            @mb_ast.Pattern::Any(..) => None
+            _ => unsupported_node(file, source, loc, "非名称模式的无错误绑定")
           }
           Some(mb_block_context_value_expr(file, source, list[0].body))
         }
@@ -613,6 +784,7 @@ fn mb_expr(
         kind: @ast.ExprKind::TryExpr({
           body: mb_block_context_value_expr(file, source, body),
           catches: catches,
+          no_error_name: no_error_name_value,
           no_error_expr: no_error_expr,
           meta: meta,
         }),
@@ -839,9 +1011,6 @@ fn mb_expr(
       loc~,
       ..
     ) => {
-      if streaming {
-        unsupported_node(file, source, loc, "流式词法扫描匹配")
-      }
       match strategy {
         Some(label) =>
           if label.name != "longest" {
@@ -866,9 +1035,14 @@ fn mb_expr(
             None => unsupported_node(file, source, item.arrow_loc, "缺少词法扫描绑定名称")
           }
         }
+        let captures : Array[@ast.RegexCaptureBinding] = []
         let pattern : String? = match item.pat {
-          @mb_ast.LexScanCasePattern::Pattern(pat) =>
-            Some(mb_regex_pattern_text(file, source, pat))
+          @mb_ast.LexScanCasePattern::Pattern(pat) => {
+            let text = mb_regex_pattern_with_captures(
+              file, source, pat, captures,
+            )
+            Some(text)
+          }
           @mb_ast.LexScanCasePattern::Wildcard(..) => {
             if after_name is Some(_) {
               unsupported_node(file, source, item.arrow_loc, "通配词法分支的 after 绑定")
@@ -881,6 +1055,7 @@ fn mb_expr(
         converted_cases.push({
           pattern: pattern,
           after_name: after_name,
+          captures,
           body: mb_expr(file, source, item.body),
           meta: case_meta,
         })
@@ -889,14 +1064,26 @@ fn mb_expr(
         kind: @ast.ExprKind::LexMatch({
           subject: mb_expr(file, source, expr),
           cases: converted_cases,
+          streaming,
           meta: meta,
         }),
         meta: meta,
       }
       result
     }
-    @mb_ast.Expr::Pipe(loc~, ..) => unsupported_node(file, source, loc, "管道表达式")
-    @mb_ast.Expr::RevPipe(loc~, ..) => unsupported_node(file, source, loc, "反向管道表达式")
+    @mb_ast.Expr::Pipe(lhs~, rhs~, loc~) => {
+      let left = mb_expr(file, source, lhs)
+      mb_pipe_rhs(file, source, left, rhs, loc)
+    }
+    @mb_ast.Expr::RevPipe(lhs~, rhs~, loc~) => {
+      let meta = mb_meta(file, source, loc)
+      let callee = mb_expr(file, source, lhs)
+      let argument = mb_expr(file, source, rhs)
+      mb_call_expr(
+        file, source, callee, @ast.CallStyle::Direct,
+        [argument], [None], meta,
+      )
+    }
     @mb_ast.Expr::Hole(loc~, ..) => unsupported_node(file, source, loc, "空缺表达式")
     @mb_ast.Expr::Quantifier(loc~, ..) =>
       unsupported_node(file, source, loc, "量词表达式")

@@ -19,7 +19,7 @@ fn LowerCtx::lower_loop(
       b.emit(instr_cond_jump(cond, body_block, [], exit_block, []))
       b.set_block(body_block)
       let inner_loops = loops.copy()
-      inner_loops.push({ break_block: exit_block, continue_block: cond_block, cleanup_depth: depth, result_slot: -1, result_ty: @ir.TUnit })
+      inner_loops.push({ break_block: exit_block, continue_block: cond_block, cleanup_depth: depth, result_slot: -1, result_ty: @ir.TUnit, label: loop_stmt.label })
       let body_env = env.copy()
       self.lower_stmts_inner(b, body_env, body.stmts, inner_loops, depth)
       self.lower_loop_tail(b, body_env, body.tail, inner_loops, depth)
@@ -32,7 +32,7 @@ fn LowerCtx::lower_loop(
       b.emit(instr_jump(body_block, []))
       b.set_block(body_block)
       let inner_loops = loops.copy()
-      inner_loops.push({ break_block: exit_block, continue_block: body_block, cleanup_depth: depth, result_slot: -1, result_ty: @ir.TUnit })
+      inner_loops.push({ break_block: exit_block, continue_block: body_block, cleanup_depth: depth, result_slot: -1, result_ty: @ir.TUnit, label: loop_stmt.label })
       let body_env = env.copy()
       self.lower_stmts_inner(b, body_env, body.stmts, inner_loops, depth)
       self.lower_loop_tail(b, body_env, body.tail, inner_loops, depth)
@@ -90,7 +90,7 @@ fn LowerCtx::lower_loop(
       let body_env = env.copy()
       body_env.push({ name: var_name, slot: var_slot, ty: loop_ty, mutable: true })
       let inner_loops = loops.copy()
-      inner_loops.push({ break_block: exit_block, continue_block: step_block, cleanup_depth: depth, result_slot: -1, result_ty: @ir.TUnit })
+      inner_loops.push({ break_block: exit_block, continue_block: step_block, cleanup_depth: depth, result_slot: -1, result_ty: @ir.TUnit, label: loop_stmt.label })
       self.lower_stmts_inner(b, body_env, body.stmts, inner_loops, depth)
       self.lower_loop_tail(b, body_env, body.tail, inner_loops, depth)
       if !b.current_terminated() { b.emit(instr_jump(step_block, [])) }
@@ -144,7 +144,7 @@ fn LowerCtx::lower_loop(
           b.emit(instr_cond_jump(pat_test.0, body_ok, [], step_block, []))
           b.set_block(body_ok)
           let inner_loops = loops.copy()
-          inner_loops.push({ break_block: exit_block, continue_block: step_block, cleanup_depth: depth, result_slot: -1, result_ty: @ir.TUnit })
+          inner_loops.push({ break_block: exit_block, continue_block: step_block, cleanup_depth: depth, result_slot: -1, result_ty: @ir.TUnit, label: loop_stmt.label })
           self.lower_stmts_inner(b, body_env, body.stmts, inner_loops, depth)
           self.lower_loop_tail(b, body_env, body.tail, inner_loops, depth)
           if !b.current_terminated() { b.emit(instr_jump(step_block, [])) }
@@ -177,6 +177,10 @@ fn LowerCtx::lower_loop(
           let l = b.new_value(ty_i32())
           b.emit({ ..new_instr(@ir.BytesLen), result: l, operands: [coll] })
           (ty_i32(), l)
+        }
+        @ir.TMap(key_ty, value_ty) => {
+          let l = self.runtime_call(b, "运行库_映射长度", [coll], ty_i32(), meta)
+          (@ir.TTuple([key_ty, value_ty]), l)
         }
         _ => {
           self.report(meta, "遍历循环暂不支持该集合类型。")
@@ -211,6 +215,17 @@ fn LowerCtx::lower_loop(
           let i32v = lower_coerce(self, b, idx_v, ty_i64(), ty_i32(), meta)
           b.emit(instr_bytes_byte_at(elem_val, coll, i32v))
         }
+        @ir.TMap(key_ty, value_ty) => {
+          let key_bits = self.runtime_call(
+            b, "运行库_映射据索引键", [coll, idx_v], ty_i64(), meta,
+          )
+          let key_val = self.ty_from_i64_bits(b, key_bits, key_ty, meta)
+          let val_bits = self.runtime_call(
+            b, "运行库_映射据索引值", [coll, idx_v], ty_i64(), meta,
+          )
+          let val_val = self.ty_from_i64_bits(b, val_bits, value_ty, meta)
+          b.emit(instr_tuple_new(elem_val, [key_val, val_val]))
+        }
         _ => ()
       }
       let var_slot = b.add_slot(var_name, elem_ty, true, false)
@@ -218,7 +233,7 @@ fn LowerCtx::lower_loop(
       let body_env = env.copy()
       body_env.push({ name: var_name, slot: var_slot, ty: elem_ty, mutable: true })
       let inner_loops = loops.copy()
-      inner_loops.push({ break_block: exit_block, continue_block: step_block, cleanup_depth: depth, result_slot: -1, result_ty: @ir.TUnit })
+      inner_loops.push({ break_block: exit_block, continue_block: step_block, cleanup_depth: depth, result_slot: -1, result_ty: @ir.TUnit, label: loop_stmt.label })
       self.lower_stmts_inner(b, body_env, body.stmts, inner_loops, depth)
       self.lower_loop_tail(b, body_env, body.tail, inner_loops, depth)
       if !b.current_terminated() { b.emit(instr_jump(step_block, [])) }
@@ -255,6 +270,10 @@ fn LowerCtx::lower_loop(
           b.emit({ ..new_instr(@ir.BytesLen), result: l, operands: [coll] })
           (ty_i32(), l)
         }
+        @ir.TMap(_, value_ty) => {
+          let l = self.runtime_call(b, "运行库_映射长度", [coll], ty_i32(), meta)
+          (value_ty, l)
+        }
         _ => {
           self.report(meta, "带索引遍历循环暂不支持该集合类型。")
           (@ir.TRawPtr, self.int_const(b, ty_i32(), 0L))
@@ -276,23 +295,50 @@ fn LowerCtx::lower_loop(
       b.emit(instr_int_cmp(@ir.PLess, cmp, idx_v, len64))
       b.emit(instr_cond_jump(cmp, body_block, [], exit_block, []))
       b.set_block(body_block)
-      let elem_val = b.new_value(elem_ty)
-      match coll_ty {
-        @ir.TArray(_) => b.emit(instr_array_get(elem_val, coll, idx_v))
-        @ir.TFixedArray(_, _) => b.emit(instr_fixed_array_get(elem_val, coll, idx_v))
+      let (elem_val, index_match_val, index_match_ty) = match coll_ty {
+        @ir.TArray(_) => {
+          let elem = b.new_value(elem_ty)
+          b.emit(instr_array_get(elem, coll, idx_v))
+          let index_val = lower_coerce(self, b, idx_v, ty_i64(), ty_i32(), meta)
+          (elem, index_val, ty_i32())
+        }
+        @ir.TFixedArray(_, _) => {
+          let elem = b.new_value(elem_ty)
+          b.emit(instr_fixed_array_get(elem, coll, idx_v))
+          let index_val = lower_coerce(self, b, idx_v, ty_i64(), ty_i32(), meta)
+          (elem, index_val, ty_i32())
+        }
         @ir.TText => {
+          let elem = b.new_value(elem_ty)
           let i32v = lower_coerce(self, b, idx_v, ty_i64(), ty_i32(), meta)
-          b.emit(instr_text_code_unit_at(elem_val, coll, i32v))
+          b.emit(instr_text_code_unit_at(elem, coll, i32v))
+          (elem, i32v, ty_i32())
         }
         @ir.TBytes => {
+          let elem = b.new_value(elem_ty)
           let i32v = lower_coerce(self, b, idx_v, ty_i64(), ty_i32(), meta)
-          b.emit(instr_bytes_byte_at(elem_val, coll, i32v))
+          b.emit(instr_bytes_byte_at(elem, coll, i32v))
+          (elem, i32v, ty_i32())
         }
-        _ => ()
+        @ir.TMap(key_ty, value_ty) => {
+          let key_bits = self.runtime_call(
+            b, "运行库_映射据索引键", [coll, idx_v], ty_i64(), meta,
+          )
+          let key_val = self.ty_from_i64_bits(b, key_bits, key_ty, meta)
+          let val_bits = self.runtime_call(
+            b, "运行库_映射据索引值", [coll, idx_v], ty_i64(), meta,
+          )
+          let val_val = self.ty_from_i64_bits(b, val_bits, value_ty, meta)
+          (val_val, key_val, key_ty)
+        }
+        _ => {
+          let elem = b.new_value(elem_ty)
+          let index_val = lower_coerce(self, b, idx_v, ty_i64(), ty_i32(), meta)
+          (elem, index_val, ty_i32())
+        }
       }
-      let idx_i32 = lower_coerce(self, b, idx_v, ty_i64(), ty_i32(), meta)
       let idx_test = self.lower_pattern_test(
-        b, idx_i32, ty_i32(), index_pattern, meta,
+        b, index_match_val, index_match_ty, index_pattern, meta,
       )
       let value_test_block = b.add_block(b.fresh_label("遍历匹配"))
       b.emit(instr_cond_jump(idx_test.0, value_test_block, [], step_block, []))
@@ -321,7 +367,7 @@ fn LowerCtx::lower_loop(
         })
       }
       let inner_loops = loops.copy()
-      inner_loops.push({ break_block: exit_block, continue_block: step_block, cleanup_depth: depth, result_slot: -1, result_ty: @ir.TUnit })
+      inner_loops.push({ break_block: exit_block, continue_block: step_block, cleanup_depth: depth, result_slot: -1, result_ty: @ir.TUnit, label: loop_stmt.label })
       self.lower_stmts_inner(b, body_env, body.stmts, inner_loops, depth)
       self.lower_loop_tail(b, body_env, body.tail, inner_loops, depth)
       if !b.current_terminated() { b.emit(instr_jump(step_block, [])) }
@@ -1428,7 +1474,22 @@ fn LowerCtx::collect_functions(
             self.impl_methods.get(method_key) is None {
             self.impl_methods[method_key] = symbol
           }
-          let bound = lower_bind_impl_self(method, impl_decl.for_type)
+          let mut bound = lower_bind_impl_self(method, impl_decl.for_type)
+          match impl_decl.trait_type {
+            Some(trait_te) => match trait_te.kind {
+              @ast.TypeKind::Named(trait_name, _, _) =>
+                match self.trait_methods.get(trait_name + "::" + method.name) {
+                  Some(tm) => {
+                    if bound.effect is None && tm.effect is Some(_) {
+                      bound = { ..bound, effect: tm.effect }
+                    }
+                  }
+                  None => ()
+                }
+              _ => ()
+            }
+            None => ()
+          }
           decls.push({ ..bound, name: symbol, type_params: [] })
         }
       }

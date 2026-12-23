@@ -138,6 +138,7 @@ pub(all) enum Opcode {
   EnumNew
   EnumTag
   EnumPayload
+  EnumPayloadSet
   ErrorNew
   ErrorTypeId
   ErrorMessage

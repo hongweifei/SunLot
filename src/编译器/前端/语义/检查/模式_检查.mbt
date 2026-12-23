@@ -214,7 +214,48 @@ fn Checker::check_literal_pattern(
 ) -> Unit raise SemanticError {
   match lit {
     @ast.Literal::Unit => self.expect_pattern_type(expected, Unit, meta, "空值模式")
-    @ast.Literal::Bool(_) => self.expect_pattern_type(expected, Bool, meta, "真伪模式")
+    @ast.Literal::Bool(value) => {
+      let e = self.subst.apply(expected)
+      match e {
+        Bool => ()
+        TypeVar(_) => {
+          let _ = self.subst.unify(e, Bool)
+        }
+        Enum(id) | EnumInst(id, _) => {
+          let variant_name = if value { "True" } else { "False" }
+          let mut accepted = false
+          if id.display_name == "Json" || id.name == "Json" {
+            match self.enums.get(id.key()) {
+              Some(info) => match find_variant(info, variant_name) {
+                Some(variant) => match variant.payload {
+                  UnitPayload => accepted = true
+                  _ => ()
+                }
+                None => ()
+              }
+              None => ()
+            }
+          }
+          if !accepted {
+            raise SemanticError(
+              meta_diagnostic(
+                meta, SE_PATTERN_TYPE,
+                "模式类型不匹配：真伪模式需要匹配类型“真伪”，实际匹配对象类型为“" +
+                type_text(e) + "”",
+              ),
+            )
+          }
+        }
+        _ =>
+          raise SemanticError(
+            meta_diagnostic(
+              meta, SE_PATTERN_TYPE,
+              "模式类型不匹配：真伪模式需要匹配类型“真伪”，实际匹配对象类型为“" +
+              type_text(e) + "”",
+            ),
+          )
+      }
+    }
     @ast.Literal::Char(_) => self.expect_pattern_type(expected, Char, meta, "字符模式")
     @ast.Literal::String(_) => self.expect_pattern_type(expected, Text, meta, "文本模式")
     @ast.Literal::Bytes(_) => self.expect_pattern_type(expected, Bytes, meta, "字节串模式")
@@ -487,9 +528,60 @@ fn Checker::check_pattern(
       )
       merge_pattern_bindings(bindings, field_bindings)
     }
+    @ast.PatternKind::Map(elems, is_open) => {
+      let _ = is_open
+      let subject = self.subst.apply(expected)
+      let (key_ty, value_ty) : (Type, Type) = match subject {
+        Map(key_ty, value_ty) => (key_ty, value_ty)
+        TypeVar(_) => {
+          let key_ty = self.fresh_var()
+          let value_ty = self.fresh_var()
+          let _ = self.subst.unify(expected, Map(key_ty, value_ty))
+          match self.subst.apply(expected) {
+            Map(resolved_key, resolved_value) => (resolved_key, resolved_value)
+            _ => (key_ty, value_ty)
+          }
+        }
+        other => raise SemanticError(
+          meta_diagnostic(
+            pattern.meta, SE_PATTERN_TYPE,
+            "模式类型不匹配：映射模式需要映射类型，实际为“" +
+            type_text(other) + "”",
+          ),
+        )
+      }
+      for elem in elems {
+        let key_expr : @ast.Expr = {
+          kind: @ast.ExprKind::Literal(elem.key),
+          meta: elem.meta,
+        }
+        let key_info = self.check_expr(
+          key_expr, Some(self.subst.apply(key_ty)),
+        )
+        if !self.subst.unify(key_ty, key_info.ty) {
+          raise SemanticError(
+            meta_diagnostic(
+              elem.meta, SE_PATTERN_TYPE,
+              "映射模式键类型不匹配：键为“" + type_text(key_info.ty) +
+              "”，映射键类型为“" + type_text(self.subst.apply(key_ty)) + "”",
+            ),
+          )
+        }
+        let sub = self.check_pattern(
+          elem.pattern, self.subst.apply(value_ty),
+        )
+        merge_pattern_bindings(bindings, sub)
+      }
+    }
     @ast.PatternKind::ConstructorFields(name, surface_alias, field_patterns) =>
       self.check_constructor_fields_pattern(
         name, surface_alias, field_patterns, pattern, expected, bindings,
+        false,
+      )
+    @ast.PatternKind::ConstructorFieldsOpen(name, surface_alias, field_patterns) =>
+      self.check_constructor_fields_pattern(
+        name, surface_alias, field_patterns, pattern, expected, bindings,
+        true,
       )
     @ast.PatternKind::Or(left, right) => {
       let left_bindings = self.check_pattern(left, expected)
@@ -551,6 +643,16 @@ fn Checker::check_pattern(
         name, self.subst.apply(expected), pattern.meta,
       )
       add_pattern_binding(bindings, symbol)
+    }
+    @ast.PatternKind::With(inner, binding_specs) => {
+      let inner_bindings = self.check_pattern(inner, expected)
+      merge_pattern_bindings(bindings, inner_bindings)
+      for binding in binding_specs {
+        let info = self.check_expr(binding.value, None)
+        let ty = self.subst.apply(info.ty)
+        let symbol = self.make_pattern_symbol(binding.name, ty, binding.meta)
+        add_pattern_binding(bindings, symbol)
+      }
     }
     @ast.PatternKind::Typed(inner, type_expr) => {
       let annotated = self.resolve_type_expr(type_expr, false)
@@ -904,7 +1006,10 @@ fn Checker::check_constructor_pattern(
               field_types
             }
           }
-          if subpatterns.length() != payload_types.length() {
+          let wildcard_payload = subpatterns.length() == 1 &&
+            subpatterns[0].kind is @ast.PatternKind::Wildcard &&
+            payload_types.length() > 1
+          if subpatterns.length() != payload_types.length() && !wildcard_payload {
             raise SemanticError(
               meta_diagnostic(
                 pattern.meta, SE_ARGUMENT_COUNT,
@@ -938,10 +1043,12 @@ fn Checker::check_constructor_pattern(
             discriminant: Some(enum_variant_discriminant(info, variant.name)),
             payload_fields: pattern_mappings,
           })
-          for i in 0..<subpatterns.length() {
-            let payload_ty = self.subst.apply(payload_types[i])
-            let sub_bindings = self.check_pattern(subpatterns[i], payload_ty)
-            merge_pattern_bindings(bindings, sub_bindings)
+          if !wildcard_payload {
+            for i in 0..<subpatterns.length() {
+              let payload_ty = self.subst.apply(payload_types[i])
+              let sub_bindings = self.check_pattern(subpatterns[i], payload_ty)
+              merge_pattern_bindings(bindings, sub_bindings)
+            }
           }
         }
         PreludeCtor(ctor) => match ctor {
@@ -1097,6 +1204,7 @@ fn Checker::check_constructor_fields_pattern(
   pattern : @ast.Pattern,
   expected : Type,
   bindings : Array[Symbol],
+  is_open : Bool,
 ) -> Unit raise SemanticError {
       let entity = self.resolve_pattern_ctor_entity(
         name, surface_alias, expected, pattern.meta,
@@ -1204,16 +1312,18 @@ fn Checker::check_constructor_fields_pattern(
                 }
                 specified[field_pattern.name] = true
               }
-              for field in fields {
-                match specified.get(field.name) {
-                  Some(_) => ()
-                  None => raise SemanticError(
-                    meta_diagnostic(
-                      pattern.meta, SE_PATTERN_TYPE,
-                      "枚举案例“" + ctor.display_name + "”的字段“" + field.name +
-                      "”未在模式中绑定",
-                    ),
-                  )
+              if !is_open {
+                for field in fields {
+                  match specified.get(field.name) {
+                    Some(_) => ()
+                    None => raise SemanticError(
+                      meta_diagnostic(
+                        pattern.meta, SE_PATTERN_TYPE,
+                        "枚举案例“" + ctor.display_name + "”的字段“" + field.name +
+                        "”未在模式中绑定",
+                      ),
+                    )
+                  }
                 }
               }
             }

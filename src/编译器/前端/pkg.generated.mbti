@@ -330,6 +330,7 @@ pub(all) struct ForLoopExpr {
   steps : Array[LoopStep]
   body : Block
   else_block : Block?
+  label : String?
   meta : NodeMeta
 }
 
@@ -416,6 +417,7 @@ pub(all) struct IsExpr {
 pub(all) struct LexMatchCase {
   pattern : String?
   after_name : String?
+  captures : Array[RegexCaptureBinding]
   body : Expr
   meta : NodeMeta
 }
@@ -424,6 +426,7 @@ pub(all) struct LexMatchCase {
 pub(all) struct LexMatchExpr {
   subject : Expr
   cases : Array[LexMatchCase]
+  streaming : Bool
   meta : NodeMeta
 }
 
@@ -476,6 +479,7 @@ pub(all) struct LoopStep {
 #derive(Eq, @debug.Debug)
 pub(all) struct LoopStmt {
   kind : LoopStmtKind
+  label : String?
   meta : NodeMeta
 }
 
@@ -498,6 +502,13 @@ pub(all) struct MapEntry {
 #derive(Eq, @debug.Debug)
 pub(all) struct MapLiteral {
   entries : Array[MapEntry]
+  meta : NodeMeta
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct MapPatternElem {
+  key : Literal
+  pattern : Pattern
   meta : NodeMeta
 }
 
@@ -609,15 +620,25 @@ pub(all) enum PatternKind {
   Literal(Literal)
   Constructor(String, String?, Array[Pattern])
   ConstructorFields(String, String?, Array[FieldPattern])
+  ConstructorFieldsOpen(String, String?, Array[FieldPattern])
   RecordTyped(String, Array[FieldPattern])
   Tuple(Array[Pattern])
   Array(Array[Pattern], Bool)
   ArrayRest(Array[Pattern], Array[Pattern], String?)
   Record(Array[FieldPattern], Bool)
+  Map(Array[MapPatternElem], Bool)
   Range(Expr?, Expr?, RangeKind)
   Or(Pattern, Pattern)
   As(Pattern, String)
   Typed(Pattern, TypeExpr)
+  With(Pattern, Array[PatternWithBinding])
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct PatternWithBinding {
+  name : String
+  value : Expr
+  meta : NodeMeta
 }
 
 #derive(Eq, @debug.Debug)
@@ -664,6 +685,13 @@ pub(all) struct RefinedTypeDecl {
 pub(all) struct RegexBinding {
   label : String
   binder : String?
+  meta : NodeMeta
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct RegexCaptureBinding {
+  name : String
+  pattern : String
   meta : NodeMeta
 }
 
@@ -715,6 +743,8 @@ pub(all) enum StmtKind {
   BreakValue(Expr)
   Continue
   ContinueValue(Array[Expr])
+  LabeledBreak(String, Expr?)
+  LabeledContinue(String, Array[Expr])
   ErrorPropagate(Expr)
   Raise(Expr)
   TryCatch(TryCatchStmt)
@@ -816,6 +846,7 @@ pub(all) struct TryCatchStmt {
 pub(all) struct TryExpr {
   body : Expr
   catches : Array[CatchExprArm]
+  no_error_name : String?
   no_error_expr : Expr?
   meta : NodeMeta
 }

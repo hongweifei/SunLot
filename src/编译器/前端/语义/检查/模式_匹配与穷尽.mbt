@@ -233,21 +233,15 @@ fn array_pattern_coverage(
 ) -> (Bool, Int, Array[Int]) {
   match pattern.kind {
     @ast.PatternKind::Array(subpatterns, has_rest) =>
-      if patterns_all_irrefutable(subpatterns) {
-        if has_rest {
-          (true, subpatterns.length(), [])
-        } else {
-          (false, 0, [subpatterns.length()])
-        }
+      if has_rest {
+        (true, subpatterns.length(), [])
+      } else if patterns_all_irrefutable(subpatterns) {
+        (false, 0, [subpatterns.length()])
       } else {
         (false, 0, [])
       }
     @ast.PatternKind::ArrayRest(before, after, _) =>
-      if patterns_all_irrefutable(before) && patterns_all_irrefutable(after) {
-        (true, before.length() + after.length(), [])
-      } else {
-        (false, 0, [])
-      }
+      (true, before.length() + after.length(), [])
     @ast.PatternKind::Or(left, right) => {
       let (lo, lm, le) = array_pattern_coverage(left)
       let (ro, rm, re) = array_pattern_coverage(right)

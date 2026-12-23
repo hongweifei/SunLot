@@ -125,6 +125,7 @@ pub(all) struct EcosystemSourcePackage {
   directory : String
   files : Array[String]
   dependencies : Array[String]
+  imports : Array[SunPkgImport]
 }
 
 pub(all) struct LocalDependency {

@@ -143,8 +143,11 @@ fn mb_deriving_names(
 ) -> Array[String] {
   let names : Array[String] = []
   for directive in directives.to_array() {
-    let (_, name) = mb_type_name_parts(directive.type_name)
-    names.push(name)
+    let (package_alias, name) = mb_type_name_parts(directive.type_name)
+    match package_alias {
+      Some(alias) => names.push(alias + "::" + name)
+      None => names.push(name)
+    }
   }
   names
 }
@@ -220,15 +223,17 @@ fn mb_constr_variant(
           None => has_unlabelled = true
         }
       }
-      if has_label && has_unlabelled {
-        unsupported_node(file, source, constr.loc, "混合标签与位置载荷的枚举构造子")
-      }
       if has_label {
         let fields : Array[@ast.FieldDecl] = []
+        let mut positional_index = 0
         for param in list {
           let label_name = match param.label {
             Some(label) => label.name
-            None => "_"
+            None => {
+              let name = positional_index.to_string()
+              positional_index = positional_index + 1
+              name
+            }
           }
           let field_meta = match param.label {
             Some(label) => mb_meta(file, source, label.loc)

@@ -966,7 +966,13 @@ fn LowerCtx::lower_expr(
       let (v, ty) = self.lower_try_body(b, env, try_expr.body, meta, [], 0)
       match ty {
         @ir.TErrorResult(ok_ty, _) => {
-          let slot = b.add_slot(self.fresh("尝试值"), ok_ty, true, false)
+          let result_ty = match self.checked_type_of(meta) {
+            Some(found) => found
+            None => match expected {
+              Some(found) => found
+              None => ok_ty
+            }
+          }
           let ok_block = b.add_block(b.fresh_label("尝试正常"))
           let err_block = b.add_block(b.fresh_label("尝试错误"))
           let arm_blocks : Array[Int] = []
@@ -976,12 +982,52 @@ fn LowerCtx::lower_expr(
             next_blocks.push(b.add_block(b.fresh_label("捕获下")))
           }
           let merge = b.add_block(b.fresh_label("尝试合"))
+          let unit_result = ty_equal(result_ty, @ir.TUnit)
+          let slot = if unit_result {
+            -1
+          } else {
+            b.add_slot(self.fresh("尝试值"), result_ty, true, false)
+          }
           b.emit(instr_branch_error(v, ok_block, err_block))
           b.set_block(ok_block)
           let ok_val = b.new_value(ok_ty)
           b.emit(instr_unwrap_normal(ok_val, v))
-          b.emit(instr_slot_write(slot, ok_val))
-          b.emit(instr_jump(merge, []))
+          let ok_result = match try_expr.no_error_expr {
+            Some(no_err) => {
+              let ok_env = env.copy()
+              match try_expr.no_error_name {
+                Some(name) => {
+                  let bind_slot = b.add_slot(
+                    self.fresh("无错误值"), ok_ty, true, false,
+                  )
+                  b.emit(instr_slot_write(bind_slot, ok_val))
+                  ok_env.push({
+                    name, slot: bind_slot, ty: ok_ty, mutable: false,
+                  })
+                }
+                None => ()
+              }
+              let (nv, nvt) = self.lower_expr(
+                b, ok_env, no_err, Some(result_ty),
+              )
+              if unit_result {
+                -1
+              } else {
+                lower_coerce(self, b, nv, nvt, result_ty, meta)
+              }
+            }
+            None => if unit_result {
+              -1
+            } else {
+              lower_coerce(self, b, ok_val, ok_ty, result_ty, meta)
+            }
+          }
+          if unit_result {
+            b.emit(instr_jump(merge, []))
+          } else {
+            b.emit(instr_slot_write(slot, ok_result))
+            b.emit(instr_jump(merge, []))
+          }
           b.set_block(err_block)
           let err_val = b.new_value(@ir.TError(None))
           b.emit(instr_get_error(err_val, v))
@@ -993,17 +1039,25 @@ fn LowerCtx::lower_expr(
             b.set_block(arm_blocks[arm_index])
             let arm_env = env.copy()
             self.bind_pattern_values(b, arm_env, binds)
-            let (cv, _) = self.lower_expr(b, arm_env, arm.body, Some(ok_ty))
-            let coerced = lower_coerce(self, b, cv, b.value_ty(cv), ok_ty, meta)
-            b.emit(instr_slot_write(slot, coerced))
-            b.emit(instr_jump(merge, []))
+            let (cv, _) = self.lower_expr(b, arm_env, arm.body, Some(result_ty))
+            if unit_result {
+              b.emit(instr_jump(merge, []))
+            } else {
+              let coerced = lower_coerce(self, b, cv, b.value_ty(cv), result_ty, meta)
+              b.emit(instr_slot_write(slot, coerced))
+              b.emit(instr_jump(merge, []))
+            }
             b.set_block(next_blocks[arm_index])
           }
           self.emit_error_escape(b, err_val, meta)
           b.set_block(merge)
-          let result = b.new_value(ok_ty)
-          b.emit(instr_slot_read(result, slot))
-          (result, ok_ty)
+          if unit_result {
+            (-1, @ir.TUnit)
+          } else {
+            let result = b.new_value(result_ty)
+            b.emit(instr_slot_read(result, slot))
+            (result, result_ty)
+          }
         }
         _ => {
           if try_expr.no_error_expr is Some(no_err) {

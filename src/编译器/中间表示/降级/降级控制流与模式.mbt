@@ -394,6 +394,88 @@ fn LowerCtx::lower_array_pattern_test(
   (cond, binds)
 }
 
+fn LowerCtx::lower_constructor_fields_pattern_test(
+  self : LowerCtx,
+  b : FuncBuilder,
+  value : Int,
+  value_ty : Ty,
+  name : String,
+  fields : Array[@ast.FieldPattern],
+  meta : @ast.NodeMeta,
+) -> (Int, Array[PatternBind]) {
+  let binds : Array[PatternBind] = []
+  let mut owner = self.enum_case_owner(name)
+  let mut tag = self.enum_case_tag(name)
+  let mut variant_name = name
+  match self.resolve_pattern_variant(value_ty, name) {
+    Some((resolved_tag, resolved_name)) => {
+      tag = resolved_tag
+      variant_name = resolved_name
+      owner = 0
+    }
+    None => ()
+  }
+  if owner < 0 || tag < 0 {
+    return (self.bool_const(b, true), binds)
+  }
+  let actual = b.new_value(ty_i32())
+  b.emit(instr_enum_tag(actual, value))
+  let expected = self.int_const(b, ty_i32(), tag.to_int64())
+  let mut cond = b.new_value(@ir.TBool)
+  b.emit(instr_int_cmp(@ir.PEqual, cond, actual, expected))
+  let payload_types = match value_ty {
+    @ir.TEnum(enum_id) => self.enum_payload_types_for(enum_id, variant_name)
+    _ => match self.enum_payload_types.get(variant_name) {
+      Some(types) => types
+      None => []
+    }
+  }
+  let field_names = match self.ctor_fields.get(variant_name) {
+    Some(names) => names
+    None => []
+  }
+  for i in 0..<fields.length() {
+    let field_pattern = fields[i]
+    let mut payload_index = -1
+    for k in 0..<field_names.length() {
+      if field_names[k] == field_pattern.name {
+        payload_index = k
+      }
+    }
+    if payload_index < 0 && i < payload_types.length() {
+      payload_index = i
+    }
+    if payload_index < 0 || payload_index >= payload_types.length() {
+      self.report(
+        field_pattern.meta,
+        "枚举案例“" + variant_name + "”不存在字段“" +
+        field_pattern.name + "”。",
+      )
+      continue
+    }
+    let payload_ty = payload_types[payload_index]
+    let payload = b.new_value(payload_ty)
+    b.emit(instr_enum_payload(payload, value, payload_index))
+    let sub = match field_pattern.pattern {
+      Some(p) => self.lower_pattern_test(
+        b, payload, payload_ty, p, meta,
+      )
+      None => (self.bool_const(b, true), [{
+        name: field_pattern.name,
+        value: payload,
+        ty: payload_ty,
+      }])
+    }
+    let combined = b.new_value(@ir.TBool)
+    b.emit(instr_bin(@ir.BoolAnd, combined, cond, sub.0))
+    cond = combined
+    for item in sub.1 {
+      binds.push(item)
+    }
+  }
+  (cond, binds)
+}
+
 fn LowerCtx::lower_pattern_test(
   self : LowerCtx,
   b : FuncBuilder,
@@ -410,6 +492,26 @@ fn LowerCtx::lower_pattern_test(
       (self.bool_const(b, true), binds)
     }
     @ast.PatternKind::Literal(lit) => {
+      match lit {
+        @ast.Literal::Bool(bool_value) => match value_ty {
+          @ir.TEnum(_) => {
+            let variant_name = if bool_value { "True" } else { "False" }
+            match self.resolve_pattern_variant(value_ty, variant_name) {
+              Some((tag, _)) => {
+                let actual_ty = b.new_value(ty_i32())
+                b.emit(instr_enum_tag(actual_ty, value))
+                let expected_ty = self.int_const(b, ty_i32(), tag.to_int64())
+                let cond = b.new_value(@ir.TBool)
+                b.emit(instr_int_cmp(@ir.PEqual, cond, actual_ty, expected_ty))
+                return (cond, binds)
+              }
+              None => ()
+            }
+          }
+          _ => ()
+        }
+        _ => ()
+      }
       let lit_expr : @ast.Expr = { kind: @ast.ExprKind::Literal(lit), meta: pat.meta }
       let (lv, lt) = self.lower_expr(b, [], lit_expr, Some(value_ty))
       let coerced = lower_coerce(self, b, lv, lt, value_ty, meta)
@@ -436,6 +538,23 @@ fn LowerCtx::lower_pattern_test(
       (cond, binds)
     }
     @ast.PatternKind::Typed(inner, _) => self.lower_pattern_test(b, value, value_ty, inner, meta)
+    @ast.PatternKind::With(inner, binding_specs) => {
+      let (cond, inner_binds) = self.lower_pattern_test(
+        b, value, value_ty, inner, meta,
+      )
+      for item in inner_binds {
+        binds.push(item)
+      }
+      for binding in binding_specs {
+        let (bv, bty) = self.lower_expr(b, [], binding.value, None)
+        binds.push({
+          name: binding.name,
+          value: bv,
+          ty: bty,
+        })
+      }
+      (cond, binds)
+    }
     @ast.PatternKind::Or(left, right) => {
       let cond_slot = b.add_slot(self.fresh("或条件"), @ir.TBool, true, false)
       let (c1, b1) = self.lower_pattern_test(b, value, value_ty, left, meta)
@@ -726,48 +845,11 @@ fn LowerCtx::lower_pattern_test(
       }
       (cond, binds)
     }
-    @ast.PatternKind::ConstructorFields(name, _, fields) => {
-      let mut owner = self.enum_case_owner(name)
-      let mut tag = self.enum_case_tag(name)
-      let mut variant_name = name
-      match self.resolve_pattern_variant(value_ty, name) {
-        Some((resolved_tag, resolved_name)) => {
-          tag = resolved_tag
-          variant_name = resolved_name
-          owner = 0
-        }
-        None => ()
-      }
-      if owner < 0 || tag < 0 {
-        return (self.bool_const(b, true), binds)
-      }
-      let actual = b.new_value(ty_i32())
-      b.emit(instr_enum_tag(actual, value))
-      let expected = self.int_const(b, ty_i32(), tag.to_int64())
-      let mut cond = b.new_value(@ir.TBool)
-      b.emit(instr_int_cmp(@ir.PEqual, cond, actual, expected))
-      let payload_types = match value_ty {
-        @ir.TEnum(enum_id) => self.enum_payload_types_for(enum_id, variant_name)
-        _ => match self.enum_payload_types.get(variant_name) {
-          Some(types) => types
-          None => []
-        }
-      }
-      for i in 0..<fields.length() {
-        let payload_ty = if i < payload_types.length() { payload_types[i] } else { @ir.TRawPtr }
-        let payload = b.new_value(payload_ty)
-        b.emit(instr_enum_payload(payload, value, i))
-        let sub = match fields[i].pattern {
-          Some(p) => self.lower_pattern_test(b, payload, payload_ty, p, meta)
-          None => (self.bool_const(b, true), [{ name: fields[i].name, value: payload, ty: payload_ty }])
-        }
-        let combined = b.new_value(@ir.TBool)
-        b.emit(instr_bin(@ir.BoolAnd, combined, cond, sub.0))
-        cond = combined
-        for item in sub.1 { binds.push(item) }
-      }
-      (cond, binds)
-    }
+    @ast.PatternKind::ConstructorFields(name, _, fields) |
+    @ast.PatternKind::ConstructorFieldsOpen(name, _, fields) =>
+      self.lower_constructor_fields_pattern_test(
+        b, value, value_ty, name, fields, pat.meta,
+      )
     @ast.PatternKind::RecordTyped(_, fields) | @ast.PatternKind::Record(fields, _) => {
       let mut cond = self.bool_const(b, true)
       let struct_owner = match value_ty {
@@ -786,6 +868,60 @@ fn LowerCtx::lower_pattern_test(
         b.emit(instr_bin(@ir.BoolAnd, combined, cond, sub.0))
         cond = combined
         for item in sub.1 { binds.push(item) }
+      }
+      (cond, binds)
+    }
+    @ast.PatternKind::Map(elems, is_open) => {
+      let (key_ty, value_ty_elem) = match value_ty {
+        @ir.TMap(key_ty, value_ty) => (key_ty, value_ty)
+        _ => {
+          self.report(meta, "映射模式需要映射类型。")
+          (@ir.TRawPtr, @ir.TRawPtr)
+        }
+      }
+      let mut cond = self.bool_const(b, true)
+      if !is_open {
+        let len_i32 = self.runtime_call(
+          b, "运行库_映射长度", [value], ty_i32(), meta,
+        )
+        let expected_len = self.int_const(
+          b, ty_i32(), elems.length().to_int64(),
+        )
+        let len_ok = b.new_value(@ir.TBool)
+        b.emit(instr_int_cmp(@ir.PEqual, len_ok, len_i32, expected_len))
+        let combined = b.new_value(@ir.TBool)
+        b.emit(instr_bin(@ir.BoolAnd, combined, cond, len_ok))
+        cond = combined
+      }
+      for elem in elems {
+        let key_expr : @ast.Expr = {
+          kind: @ast.ExprKind::Literal(elem.key),
+          meta: elem.meta,
+        }
+        let (key_raw, key_raw_ty) = self.lower_expr(
+          b, [], key_expr, Some(key_ty),
+        )
+        let key_val = lower_coerce(
+          self, b, key_raw, key_raw_ty, key_ty, elem.meta,
+        )
+        let key_word = self.value_to_word(b, key_val, key_ty, elem.meta)
+        let present = self.runtime_call(
+          b, "运行库_映射含键", [value, key_word], @ir.TBool, elem.meta,
+        )
+        let combined = b.new_value(@ir.TBool)
+        b.emit(instr_bin(@ir.BoolAnd, combined, cond, present))
+        cond = combined
+        let mapped = b.new_value(value_ty_elem)
+        b.emit(instr_map_get(mapped, value, key_val))
+        let (sub_cond, sub_binds) = self.lower_pattern_test(
+          b, mapped, value_ty_elem, elem.pattern, elem.meta,
+        )
+        let combined_sub = b.new_value(@ir.TBool)
+        b.emit(instr_bin(@ir.BoolAnd, combined_sub, cond, sub_cond))
+        cond = combined_sub
+        for item in sub_binds {
+          binds.push(item)
+        }
       }
       (cond, binds)
     }
@@ -934,6 +1070,7 @@ fn LowerCtx::lower_for_loop_expr(
     acc_tys: binding_tys,
     continue_block: step_block,
     cleanup_depth: 0,
+    label: state_loop.label,
   })
   let inner_loops : Array[LowerLoop] = [{
     break_block: exit_block,
@@ -941,6 +1078,7 @@ fn LowerCtx::lower_for_loop_expr(
     cleanup_depth: 0,
     result_slot,
     result_ty,
+    label: state_loop.label,
   }]
   let body_env = loop_env.copy()
   self.lower_stmts_inner(b, body_env, state_loop.body.stmts, inner_loops, 0)

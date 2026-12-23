@@ -575,6 +575,7 @@ test "降级：状态循环尾表达式的跳出语句保留循环上下文" {
       steps: [],
       body: loop_body,
       else_block: None,
+      label: None,
       meta,
     }),
     meta,

@@ -682,6 +682,143 @@ fn scalar_conversion_target(name : String) -> Ty? {
   }
 }
 
+///|
+/// 按标签查找调用实参。
+fn call_optional_arg_label(
+  call : @ast.CallExpr,
+  label_name : String,
+) -> @ast.Expr? {
+  for i in 0..<call.args.length() {
+    if i < call.arg_labels.length() {
+      match call.arg_labels[i] {
+        Some(label) => if label == label_name {
+          return Some(call.args[i])
+        }
+        None => ()
+      }
+    }
+  }
+  None
+}
+
+///|
+/// 降低内建数组与映射的类型构造调用。
+fn LowerCtx::lower_builtin_container_constructor(
+  self : LowerCtx,
+  b : FuncBuilder,
+  env : Array[LowerVar],
+  callee_name : String,
+  call : @ast.CallExpr,
+  meta : @ast.NodeMeta,
+  expected : Ty?,
+) -> (Int, Ty)? {
+  let resolution = match self.checked_calls.get(checked_meta_key(meta)) {
+    Some(found) => found
+    None => return None
+  }
+  if resolution.impl_target is None {
+    return None
+  }
+  let result_ty = match self.checked_type_of(meta) {
+    Some(found) => found
+    None => match expected {
+      Some(found) => found
+      None => @ir.TRawPtr
+    }
+  }
+  if callee_name == "Array" {
+    let cap_expr = match call_optional_arg_label(call, "capacity") {
+      Some(found) => Some(found)
+      None => None
+    }
+    let cap = match cap_expr {
+      Some(expr) => {
+        let (v, vt) = self.lower_expr(b, env, expr, Some(ty_i32()))
+        lower_coerce(self, b, v, vt, ty_i64(), meta)
+      }
+      None => self.int_const(b, ty_i64(), 0L)
+    }
+    let raw = self.runtime_call(
+      b, "运行库_数组按容量新建", [cap], @ir.TRawPtr, meta,
+    )
+    if result_ty is @ir.TArray(_) {
+      let result = lower_coerce(self, b, raw, @ir.TRawPtr, result_ty, meta)
+      return Some((result, result_ty))
+    }
+    return Some((raw, @ir.TRawPtr))
+  }
+  if callee_name == "Map" {
+    let (key_ty, value_ty) = match result_ty {
+      @ir.TMap(k, v) => (k, v)
+      _ => match expected {
+        Some(@ir.TMap(k, v)) => (k, v)
+        _ => (@ir.TRawPtr, @ir.TRawPtr)
+      }
+    }
+    let map_ty = @ir.TMap(key_ty, value_ty)
+    let mut view_expr : @ast.Expr? = None
+    for i in 0..<call.args.length() {
+      let is_positional = if i < call.arg_labels.length() {
+        match call.arg_labels[i] {
+          None => true
+          Some(_) => false
+        }
+      } else {
+        true
+      }
+      if is_positional && view_expr is None {
+        view_expr = Some(call.args[i])
+      }
+    }
+    let entries : Array[@ast.Expr] = []
+    match view_expr {
+      Some(expr) => match expr.kind {
+        @ast.ExprKind::ArrayLiteral(arr) => {
+          for item in arr.elements {
+            entries.push(item)
+          }
+        }
+        _ => {
+          self.report(meta, "映射构造仅支持空表或表字面量实参。")
+        }
+      }
+      None => ()
+    }
+    let cap = match call_optional_arg_label(call, "capacity") {
+      Some(expr) => {
+        let (v, vt) = self.lower_expr(b, env, expr, Some(ty_i32()))
+        lower_coerce(self, b, v, vt, ty_i64(), meta)
+      }
+      None => {
+        let count = if entries.length() > 0 {
+          entries.length().to_int64()
+        } else {
+          0L
+        }
+        self.int_const(b, ty_i64(), count)
+      }
+    }
+    let result = b.new_value(map_ty)
+    b.emit(instr_map_new(result, cap))
+    for item in entries {
+      match item.kind {
+        @ast.ExprKind::Tuple(items) if items.length() == 2 => {
+          let (k, kt) = self.lower_expr(b, env, items[0], Some(key_ty))
+          let key_val = lower_coerce(self, b, k, kt, key_ty, meta)
+          let (v, vt) = self.lower_expr(b, env, items[1], Some(value_ty))
+          let val_val = lower_coerce(self, b, v, vt, value_ty, meta)
+          b.emit(instr_map_set(result, key_val, val_val))
+        }
+        _ => {
+          self.report(meta, "映射构造条目必须为键值二元组。")
+        }
+      }
+    }
+    return Some((result, map_ty))
+  }
+  None
+}
+
 fn LowerCtx::lower_call(
   self : LowerCtx,
   b : FuncBuilder,
@@ -698,6 +835,12 @@ fn LowerCtx::lower_call(
             return self.lower_function_value_call(b, env, call, meta, item.ty)
           _ => ()
         }
+        None => ()
+      }
+      match self.lower_builtin_container_constructor(
+        b, env, callee_name, call, meta, expected,
+      ) {
+        Some(found) => return found
         None => ()
       }
       match self.lower_generic_associated_call(
@@ -906,6 +1049,25 @@ fn LowerCtx::lower_call(
   match receiver {
     Some(rv) => {
       let rv_ty = b.value_ty(rv)
+      match rv_ty {
+        @ir.TStruct(id) => {
+          let idx = self.field_index(self.struct_name_of(id), name)
+          if idx >= 0 {
+            let fty = self.struct_field_ty(id, idx)
+            match fty {
+              @ir.TFunc(_, _, _) => {
+                let callee_val = b.new_value(fty)
+                b.emit(instr_struct_get(callee_val, rv, idx))
+                return self.lower_indirect_value_call(
+                  b, env, call, meta, callee_val, fty,
+                )
+              }
+              _ => ()
+            }
+          }
+        }
+        _ => ()
+      }
       match self.generic_type_origin(rv_ty) {
         Some((base, type_args)) => {
           let generic_key = self.current_package_path + "::" + base + "::" + name
@@ -1418,17 +1580,52 @@ fn LowerCtx::lower_call(
       }
       None => ()
     }
-    let vals : Array[Int] = []
+    let ordered_args : Array[@ast.Expr?] = []
+    let used_args : Array[Bool] = []
+    for _ in payload_types {
+      ordered_args.push(None)
+      used_args.push(false)
+    }
     for i in 0..<call.args.length() {
-      let expected = if i < payload_types.length() {
-        Some(payload_types[i])
+      let label = if i < call.arg_labels.length() {
+        call.arg_labels[i]
       } else {
         None
       }
-      let (v, vt) = self.lower_expr(b, env, call.args[i], expected)
-      let coerced = match expected {
-        Some(pty) => lower_coerce(self, b, v, vt, pty, meta)
-        None => v
+      let mut target = -1
+      match label {
+        Some(name) => {
+          for k in 0..<fields.length() {
+            if fields[k] == name {
+              target = k
+            }
+          }
+        }
+        None => {
+          for k in 0..<used_args.length() {
+            if target < 0 && !used_args[k] {
+              target = k
+            }
+          }
+        }
+      }
+      if target >= 0 && target < used_args.length() && !used_args[target] {
+        used_args[target] = true
+        ordered_args[target] = Some(call.args[i])
+      } else if i < ordered_args.length() && ordered_args[i] is None {
+        used_args[i] = true
+        ordered_args[i] = Some(call.args[i])
+      }
+    }
+    let vals : Array[Int] = []
+    for j in 0..<payload_types.length() {
+      let pty = payload_types[j]
+      let coerced = match ordered_args[j] {
+        Some(arg_expr) => {
+          let (v, vt) = self.lower_expr(b, env, arg_expr, Some(pty))
+          lower_coerce(self, b, v, vt, pty, meta)
+        }
+        None => lower_default_value(self, b, pty, meta)
       }
       vals.push(coerced)
     }
@@ -1963,14 +2160,23 @@ fn LowerCtx::lower_array_literal(
       None => ()
     }
   }
+  let expected_fixed = if arr.elements.length() == 0 {
+    match expected {
+      Some(@ir.TFixedArray(_, _)) => true
+      _ => false
+    }
+  } else {
+    false
+  }
+  let use_fixed = arr.is_fixed || expected_fixed
   let len = self.int_const(b, ty_i64(), arr.elements.length().to_int64())
-  let rty = if arr.is_fixed {
+  let rty = if use_fixed {
     @ir.TFixedArray(elem_ty, arr.elements.length())
   } else {
     @ir.TArray(elem_ty)
   }
   let result = b.new_value(rty)
-  if arr.is_fixed {
+  if use_fixed {
     b.emit(instr_fixed_array_new(result, len))
   } else {
     b.emit(instr_array_new(result, len))
@@ -1979,7 +2185,7 @@ fn LowerCtx::lower_array_literal(
     let (v, vt) = self.lower_expr(b, env, arr.elements[i], Some(elem_ty))
     let val = lower_coerce(self, b, v, vt, elem_ty, meta)
     let idx = self.int_const(b, ty_i64(), i.to_int64())
-    if arr.is_fixed {
+    if use_fixed {
       b.emit(instr_fixed_array_set(result, idx, val))
     } else {
       b.emit(instr_array_set(result, idx, val))

@@ -62,6 +62,7 @@ fn Checker::check_user_constructor_call(
   self : Checker,
   ctor : ConstructorRef,
   args : Array[@ast.Expr],
+  labels : Array[String?],
   meta : @ast.NodeMeta,
 ) -> ExprInfo raise SemanticError {
   self.ensure_ctor_usable(ctor, meta)
@@ -112,10 +113,87 @@ fn Checker::check_user_constructor_call(
       ),
     )
   }
-  let mut effects : Array[ErrorEffect] = []
+  let field_names : Array[String] = match payload {
+    RecordPayload(fields) => {
+      let names : Array[String] = []
+      for field in fields {
+        names.push(field.name)
+      }
+      names
+    }
+    _ => []
+  }
+  let ordered_args : Array[@ast.Expr?] = []
+  let used : Array[Bool] = []
+  for _ in payload_types {
+    ordered_args.push(None)
+    used.push(false)
+  }
   for i in 0..<args.length() {
+    let label = if i < labels.length() { labels[i] } else { None }
+    let mut target = -1
+    match label {
+      Some(name) => {
+        for k in 0..<field_names.length() {
+          if field_names[k] == name {
+            target = k
+          }
+        }
+        if target < 0 {
+          raise SemanticError(
+            meta_diagnostic(
+              args[i].meta, SE_MEMBER_ERROR,
+              "构造子“" + ctor.display_name + "”没有标签参数“" + name + "”",
+            ),
+          )
+        }
+      }
+      None => {
+        for k in 0..<used.length() {
+          if target < 0 && !used[k] {
+            target = k
+          }
+        }
+        if target < 0 {
+          raise SemanticError(
+            meta_diagnostic(
+              args[i].meta, SE_ARGUMENT_COUNT,
+              "构造子“" + ctor.display_name + "”收到了多余的位置参数",
+            ),
+          )
+        }
+      }
+    }
+    if used[target] {
+      raise SemanticError(
+        meta_diagnostic(
+          args[i].meta, SE_ARGUMENT_COUNT,
+          "构造子“" + ctor.display_name + "”的参数“" +
+          (if target < field_names.length() { field_names[target] } else {
+            target.to_string()
+          }) + "”重复提供",
+        ),
+      )
+    }
+    used[target] = true
+    ordered_args[target] = Some(args[i])
+  }
+  let mut effects : Array[ErrorEffect] = []
+  for i in 0..<payload_types.length() {
     let expected_ty = self.subst.apply(payload_types[i])
-    let arg_info = self.check_expr(args[i], Some(expected_ty))
+    let arg = match ordered_args[i] {
+      Some(found) => found
+      None => raise SemanticError(
+        meta_diagnostic(
+          meta, SE_ARGUMENT_COUNT,
+          "构造子“" + ctor.display_name + "”缺少参数“" +
+          (if i < field_names.length() { field_names[i] } else {
+            i.to_string()
+          }) + "”",
+        ),
+      )
+    }
+    let arg_info = self.check_expr(arg, Some(expected_ty))
     effects = merge_effects(effects, arg_info.effects)
   }
   let final_type_args : Array[Type] = []

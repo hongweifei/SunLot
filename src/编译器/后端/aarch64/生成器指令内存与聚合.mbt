@@ -111,6 +111,12 @@ fn emit_instruction_memory(
       load_value(asm, value_offsets, instr.operands[1], 10)
       asm.str_u64(10, 9)
     }
+    @ir.EnumPayloadSet => {
+      load_value(asm, value_offsets, instr.operands[0], 9)
+      asm.add_imm(9, 9, @ir.ENUM_PAYLOAD_OFFSET + instr.field_index * 8)
+      load_value(asm, value_offsets, instr.operands[1], 10)
+      asm.str_u64(10, 9)
+    }
     @ir.TupleGet => {
       load_value(asm, value_offsets, instr.operands[0], 9)
       asm.add_imm(9, 9, @ir.TUPLE_DATA_OFFSET + instr.field_index * 8)

@@ -61,6 +61,8 @@ fn stmt_kind_name(stmt : @ast.Stmt) -> String {
     @ast.StmtKind::BreakValue(_) => "带值跳出语句"
     @ast.StmtKind::Continue => "继续语句"
     @ast.StmtKind::ContinueValue(_) => "带值继续语句"
+    @ast.StmtKind::LabeledBreak(_, _) => "带标签的跳出语句"
+    @ast.StmtKind::LabeledContinue(_, _) => "带标签的继续语句"
     @ast.StmtKind::ErrorPropagate(_) => "错误传播语句"
     @ast.StmtKind::Raise(_) => "报错语句"
     @ast.StmtKind::TryCatch(_) => "错误捕获语句"
@@ -142,6 +144,100 @@ fn Checker::check_block_inner(
 
 ///|
 /// 检查单条语句并记录语句类型化节点。
+fn Checker::find_active_loop(
+  self : Checker,
+  label : String?,
+) -> Int? {
+  let mut index = self.active_loop_labels.length() - 1
+  while index >= 0 {
+    let matched = match label {
+      Some(name) => match self.active_loop_labels[index] {
+        Some(found) => found == name
+        None => false
+      }
+      None => true
+    }
+    if matched {
+      return Some(index)
+    }
+    index = index - 1
+  }
+  None
+}
+
+fn Checker::check_loop_break(
+  self : Checker,
+  label : String?,
+  value : @ast.Expr?,
+  meta : @ast.NodeMeta,
+) -> ExprInfo raise SemanticError {
+  let loop_index = match self.find_active_loop(label) {
+    Some(found) => found
+    None => raise SemanticError(
+      meta_diagnostic(
+        meta, SE_LOOP_CONTROL,
+        "跳出语句只能出现在匹配的循环内部",
+      ),
+    )
+  }
+  let result_index = self.active_loop_result_indices[loop_index]
+  match value {
+    None => if result_index >= 0 {
+      let target = self.subst.apply(self.loop_result_types[result_index])
+      if !self.subst.unify(target, Unit) {
+        raise SemanticError(
+          type_mismatch_diag(meta, self.subst.apply(target), Unit, ""),
+        )
+      }
+      self.break_value_flags[result_index] = true
+    }
+    Some(expr) => {
+      if result_index < 0 {
+        raise SemanticError(
+          meta_diagnostic(
+            meta, SE_LOOP_CONTROL,
+            "带值跳出语句只能出现在支持结果值的循环内部",
+          ),
+        )
+      }
+      let target = self.loop_result_types[result_index]
+      let info = self.check_expr(expr, Some(target))
+      let actual = self.subst.apply(info.ty)
+      let expected_ty = self.subst.apply(target)
+      if !self.subst.unify(actual, expected_ty) {
+        raise SemanticError(
+          type_mismatch_diag(expr.meta, expected_ty, actual, ""),
+        )
+      }
+      self.break_value_flags[result_index] = true
+    }
+  }
+  { ty: Bottom, effects: [] }
+}
+
+fn Checker::check_loop_continue(
+  self : Checker,
+  label : String?,
+  values : Array[@ast.Expr],
+  meta : @ast.NodeMeta,
+) -> ExprInfo raise SemanticError {
+  match self.find_active_loop(label) {
+    Some(_) => ()
+    None => raise SemanticError(
+      meta_diagnostic(
+        meta, SE_LOOP_CONTROL,
+        "继续语句只能出现在匹配的循环内部",
+      ),
+    )
+  }
+  let mut effects : Array[ErrorEffect] = []
+  for value in values {
+    let info = self.check_expr(value, None)
+    effects = merge_effects(effects, info.effects)
+  }
+  { ty: Bottom, effects: effects }
+}
+
 fn Checker::check_stmt(
   self : Checker,
   stmt : @ast.Stmt,
@@ -233,72 +329,16 @@ fn Checker::check_stmt_inner(
       { ty: if terminated { Bottom } else { Unit }, effects: effects }
     }
     @ast.StmtKind::Return(expr) => self.check_return_stmt(expr, stmt.meta)
-    @ast.StmtKind::Break => {
-      if self.loop_depth == 0 {
-        raise SemanticError(
-          meta_diagnostic(
-            stmt.meta, SE_LOOP_CONTROL,
-            "跳出语句只能出现在循环内部",
-          ),
-        )
-      }
-      if self.loop_result_types.length() > 0 {
-        let index = self.loop_result_types.length() - 1
-        let target = self.subst.apply(self.loop_result_types[index])
-        if !self.subst.unify(target, Unit) {
-          raise SemanticError(type_mismatch_diag(stmt.meta, target, Unit, ""))
-        }
-        self.break_value_flags[index] = true
-      }
-      { ty: Bottom, effects: [] }
-    }
-    @ast.StmtKind::BreakValue(value) => {
-      if self.loop_depth == 0 || self.loop_result_types.length() == 0 {
-        raise SemanticError(
-          meta_diagnostic(
-            stmt.meta, SE_LOOP_CONTROL,
-            "带值跳出语句只能出现在支持结果值的循环内部",
-          ),
-        )
-      }
-      let index = self.loop_result_types.length() - 1
-      let target = self.loop_result_types[index]
-      let info = self.check_expr(value, Some(target))
-      let actual = self.subst.apply(info.ty)
-      let expected_ty = self.subst.apply(target)
-      if !self.subst.unify(actual, expected_ty) {
-        raise SemanticError(
-          type_mismatch_diag(value.meta, expected_ty, actual, ""),
-        )
-      }
-      self.break_value_flags[index] = true
-      { ty: Bottom, effects: info.effects }
-    }
-    @ast.StmtKind::Continue => {
-      if self.loop_depth == 0 {
-        raise SemanticError(
-          meta_diagnostic(
-            stmt.meta, SE_LOOP_CONTROL,
-            "继续语句只能出现在循环内部",
-          ),
-        )
-      }
-      { ty: Bottom, effects: [] }
-    }
-    @ast.StmtKind::ContinueValue(values) => {
-      if self.loop_depth == 0 {
-        raise SemanticError(
-          meta_diagnostic(
-            stmt.meta, SE_LOOP_CONTROL,
-            "带值继续语句只能出现在循环内部",
-          ),
-        )
-      }
-      for value in values {
-        ignore(self.check_expr(value, None))
-      }
-      { ty: Bottom, effects: [] }
-    }
+    @ast.StmtKind::Break => self.check_loop_break(None, None, stmt.meta)
+    @ast.StmtKind::BreakValue(value) =>
+      self.check_loop_break(None, Some(value), stmt.meta)
+    @ast.StmtKind::LabeledBreak(label, value) =>
+      self.check_loop_break(Some(label), value, stmt.meta)
+    @ast.StmtKind::Continue => self.check_loop_continue(None, [], stmt.meta)
+    @ast.StmtKind::ContinueValue(values) =>
+      self.check_loop_continue(None, values, stmt.meta)
+    @ast.StmtKind::LabeledContinue(label, values) =>
+      self.check_loop_continue(Some(label), values, stmt.meta)
     @ast.StmtKind::ErrorPropagate(expr) => {
       let info = self.check_expr(expr, None)
       self.record_error_flow_resolution(
@@ -535,12 +575,51 @@ fn Checker::check_assign_target(
             "错误值的字段不可改写",
           ),
         )
-        Enum(id) | EnumInst(id, _) => raise SemanticError(
-          meta_diagnostic(
-            member.meta, SE_IMMUTABLE_BINDING,
-            "枚举“" + id.display_name + "”的载荷字段不可改写",
-          ),
-        )
+        Enum(id) | EnumInst(id, _) => {
+          let info = match self.enums.get(id.key()) {
+            Some(found) => found
+            None => abort("内部错误：枚举信息缺失")
+          }
+          let type_args : Array[Type] = match object_ty {
+            EnumInst(_, args) => args
+            _ => []
+          }
+          let mut found_ty : Type? = None
+          let mut found_immutable = false
+          for variant in info.variants {
+            match self.instantiate_variant_payload(info, variant, type_args) {
+              RecordPayload(fields) => for field in fields {
+                if field.name == member.member_name {
+                  if field.mutable {
+                    found_ty = Some(self.subst.apply(field.ty))
+                  } else {
+                    found_immutable = true
+                  }
+                }
+              }
+              _ => ()
+            }
+          }
+          match found_ty {
+            Some(ty) => (ty, object_info.effects)
+            None => if found_immutable {
+              raise SemanticError(
+                meta_diagnostic(
+                  member.meta, SE_IMMUTABLE_BINDING,
+                  "枚举“" + id.display_name + "”的字段“" + member.member_name +
+                  "”不可改写",
+                ),
+              )
+            } else {
+              raise SemanticError(
+                meta_diagnostic(
+                  member.meta, SE_MEMBER_ERROR,
+                  "枚举“" + id.display_name + "”没有字段“" + member.member_name + "”",
+                ),
+              )
+            }
+          }
+        }
         Ref(inner) => if member.member_name == "val" {
           (inner, object_info.effects)
         } else {

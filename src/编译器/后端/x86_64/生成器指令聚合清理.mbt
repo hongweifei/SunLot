@@ -24,6 +24,17 @@ fn emit_instruction_control_b(
       load_value(asm, value_offsets, instr.operands[1])
       asm.store_mem(RDX, @ir.PAYLOAD_OFFSET + instr.field_index * 8, RAX, @ir.W64)
     }
+    @ir.EnumPayloadSet => {
+      load_value(asm, value_offsets, instr.operands[0])
+      asm.mov_reg_reg(RDX, RAX)
+      load_value(asm, value_offsets, instr.operands[1])
+      asm.store_mem(
+        RDX,
+        @ir.ENUM_PAYLOAD_OFFSET + instr.field_index * 8,
+        RAX,
+        @ir.W64,
+      )
+    }
     @ir.TupleGet => {
       load_value(asm, value_offsets, instr.operands[0])
       asm.load_mem(RAX, RAX, @ir.TUPLE_DATA_OFFSET + instr.field_index * 8, @ir.W64, true)

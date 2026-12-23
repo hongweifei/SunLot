@@ -185,6 +185,7 @@ pub fn opcode_name(op : Opcode) -> String {
     EnumNew => "新建枚举"
     EnumTag => "枚举判别子"
     EnumPayload => "枚举载荷"
+    EnumPayloadSet => "枚举置载荷"
     ErrorNew => "新建错误"
     ErrorTypeId => "错误类型标识"
     ErrorMessage => "错误消息"

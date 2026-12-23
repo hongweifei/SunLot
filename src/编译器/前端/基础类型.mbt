@@ -211,15 +211,27 @@ pub(all) enum PatternKind {
   Literal(Literal)
   Constructor(String, String?, Array[Pattern])
   ConstructorFields(String, String?, Array[FieldPattern])
+  ConstructorFieldsOpen(String, String?, Array[FieldPattern])
   RecordTyped(String, Array[FieldPattern])
   Tuple(Array[Pattern])
   Array(Array[Pattern], Bool)
   ArrayRest(Array[Pattern], Array[Pattern], String?)
   Record(Array[FieldPattern], Bool)
+  Map(Array[MapPatternElem], Bool)
   Range(Expr?, Expr?, RangeKind)
   Or(Pattern, Pattern)
   As(Pattern, String)
   Typed(Pattern, TypeExpr)
+  With(Pattern, Array[PatternWithBinding])
+}
+
+///|
+/// 模式附带绑定：在模式匹配成功时计算表达式并绑定名称。
+#derive(Debug, Eq)
+pub(all) struct PatternWithBinding {
+  name : String
+  value : Expr
+  meta : NodeMeta
 }
 
 ///|
@@ -229,6 +241,15 @@ pub(all) struct FieldPattern {
   name : String
   pattern : Pattern?
   is_pun : Bool
+  meta : NodeMeta
+}
+
+///|
+/// 映射模式中的键值模式。
+#derive(Debug, Eq)
+pub(all) struct MapPatternElem {
+  key : Literal
+  pattern : Pattern
   meta : NodeMeta
 }
 

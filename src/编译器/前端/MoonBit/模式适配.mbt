@@ -44,7 +44,7 @@ fn mb_pattern(
       }
       result
     }
-    @mb_ast.Pattern::Constr(constr~, args~, loc~, ..) => {
+    @mb_ast.Pattern::Constr(constr~, args~, is_open~, loc~) => {
       let package_alias = match constr.extra_info {
         @mb_ast.ConstructorExtraInfo::Package(pkg) => Some(pkg)
         @mb_ast.ConstructorExtraInfo::TypeName(type_name) => {
@@ -55,17 +55,66 @@ fn mb_pattern(
         @mb_ast.ConstructorExtraInfo::NoExtraInfo => None
       }
       let patterns : Array[@ast.Pattern] = []
+      let fields : Array[@ast.FieldPattern] = []
+      let mut has_label = false
+      let mut positional_index = 0
       match args {
         None => ()
         Some(list) =>
           for arg in list.to_array() {
-            patterns.push(mb_pattern(file, source, arg.pat))
+            let sub = mb_pattern(file, source, arg.pat)
+            let label : String? = match arg.kind {
+              @mb_ast.ArgumentKind::Positional => None
+              @mb_ast.ArgumentKind::Labelled(found) => Some(found.name)
+              @mb_ast.ArgumentKind::LabelledPun(found) => Some(found.name)
+              @mb_ast.ArgumentKind::LabelledOption(label~, ..) => Some(label.name)
+              @mb_ast.ArgumentKind::LabelledOptionPun(label~, ..) => Some(label.name)
+            }
+            match label {
+              Some(name) => {
+                has_label = true
+                let is_pun = match arg.kind {
+                  @mb_ast.ArgumentKind::LabelledPun(_) |
+                  @mb_ast.ArgumentKind::LabelledOptionPun(..) => true
+                  _ => false
+                }
+                fields.push({
+                  name,
+                  pattern: Some(sub),
+                  is_pun,
+                  meta: sub.meta,
+                })
+              }
+              None => {
+                patterns.push(sub)
+                fields.push({
+                  name: positional_index.to_string(),
+                  pattern: Some(sub),
+                  is_pun: false,
+                  meta: sub.meta,
+                })
+                positional_index = positional_index + 1
+              }
+            }
           }
       }
-      let result : @ast.Pattern = {
-        kind: @ast.PatternKind::Constructor(constr.name.name, package_alias, patterns),
-        meta: mb_meta(file, source, loc),
+      let meta = mb_meta(file, source, loc)
+      let kind : @ast.PatternKind = if has_label || is_open {
+        if is_open {
+          @ast.PatternKind::ConstructorFieldsOpen(
+            constr.name.name, package_alias, fields,
+          )
+        } else {
+          @ast.PatternKind::ConstructorFields(
+            constr.name.name, package_alias, fields,
+          )
+        }
+      } else {
+        @ast.PatternKind::Constructor(
+          constr.name.name, package_alias, patterns,
+        )
       }
+      let result : @ast.Pattern = { kind, meta }
       result
     }
     @mb_ast.Pattern::Tuple(pats~, loc~) => {
@@ -175,10 +224,41 @@ fn mb_pattern(
       }
       result
     }
-    @mb_ast.Pattern::Map(loc~, ..) =>
-      unsupported_node(file, source, loc, "映射模式")
-    @mb_ast.Pattern::With(loc~, ..) =>
-      unsupported_node(file, source, loc, "带更新的模式")
+    @mb_ast.Pattern::Map(elems~, is_closed~, loc~) => {
+      let converted : Array[@ast.MapPatternElem] = []
+      for elem in elems.to_array() {
+        if elem.match_absent {
+          unsupported_node(file, source, elem.loc, "缺失键映射模式")
+        }
+        converted.push({
+          key: mb_constant_literal(file, source, elem.key, elem.key_loc),
+          pattern: mb_pattern(file, source, elem.pat),
+          meta: mb_meta(file, source, elem.loc),
+        })
+      }
+      let result : @ast.Pattern = {
+        kind: @ast.PatternKind::Map(converted, !is_closed),
+        meta: mb_meta(file, source, loc),
+      }
+      result
+    }
+    @mb_ast.Pattern::With(pat~, bindings~, loc~) => {
+      let inner = mb_pattern(file, source, pat)
+      let converted : Array[@ast.PatternWithBinding] = []
+      for binding in bindings.to_array() {
+        let (binder, value_expr) = binding
+        converted.push({
+          name: binder.name,
+          value: mb_expr(file, source, value_expr),
+          meta: mb_meta(file, source, binder.loc),
+        })
+      }
+      let result : @ast.Pattern = {
+        kind: @ast.PatternKind::With(inner, converted),
+        meta: mb_meta(file, source, loc),
+      }
+      result
+    }
     @mb_ast.Pattern::ConstrAny(loc~, ..) =>
       unsupported_node(file, source, loc, "构造子通配模式")
     @mb_ast.Pattern::ConstrUnknown(loc~, ..) =>
@@ -257,6 +337,38 @@ fn mb_pattern_bound_expr(
       kind: @ast.ExprKind::Var(binder.name),
       meta: mb_meta(file, source, binder.loc),
     })
+    @mb_ast.Pattern::Constr(constr~, args~, is_open~, loc~) => {
+      if args is Some(_) || is_open {
+        unsupported_node(file, source, loc, "范围模式边界")
+      }
+      let meta = mb_meta(file, source, loc)
+      let package_alias = match constr.extra_info {
+        @mb_ast.ConstructorExtraInfo::Package(pkg) => Some(pkg)
+        @mb_ast.ConstructorExtraInfo::TypeName(type_name) => {
+          let (pkg, _) = mb_type_name_parts(type_name)
+          pkg
+        }
+        @mb_ast.ConstructorExtraInfo::TypeNameWithConstrPackage(pkg~, ..) => Some(pkg)
+        @mb_ast.ConstructorExtraInfo::NoExtraInfo => None
+      }
+      match package_alias {
+        None => Some({
+          kind: @ast.ExprKind::Var(constr.name.name),
+          meta,
+        })
+        Some(pkg) => {
+          let member : @ast.Expr = {
+            kind: @ast.ExprKind::Member({
+              object: { kind: @ast.ExprKind::PackageRef(pkg), meta },
+              member_name: constr.name.name,
+              meta,
+            }),
+            meta,
+          }
+          Some(member)
+        }
+      }
+    }
     _ => unsupported_node(file, source, @mb_ast.no_location, "范围模式边界")
   }
 }

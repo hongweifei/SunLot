@@ -460,6 +460,25 @@ fn LowerCtx::lower_builtin_receiver_method(
         b.emit(instr_int_cmp(@ir.PEqual, out, len, zero))
         return Some((out, @ir.TBool))
       }
+      if (name == "unsafe_get" || name == "get") && call.args.length() >= 1 {
+        let (index, index_ty) = self.lower_expr(b, env, call.args[0], Some(ty_i32()))
+        let index64 = lower_coerce(self, b, index, index_ty, ty_i64(), meta)
+        let raw = self.runtime_call(
+          b, "运行库_数组取", [receiver, index64], ty_i64(), meta,
+        )
+        let result = self.ty_from_i64_bits(b, raw, elem_ty, meta)
+        return Some((result, elem_ty))
+      }
+      if (name == "unsafe_set" || name == "set") && call.args.length() >= 2 {
+        let (index, index_ty) = self.lower_expr(b, env, call.args[0], Some(ty_i32()))
+        let index64 = lower_coerce(self, b, index, index_ty, ty_i64(), meta)
+        let (value, value_ty) = self.lower_expr(b, env, call.args[1], Some(elem_ty))
+        let word = self.value_to_word(b, value, value_ty, meta)
+        let _ = self.runtime_call(
+          b, "运行库_数组置", [receiver, index64, word], @ir.TUnit, meta,
+        )
+        return Some((-1, @ir.TUnit))
+      }
       if name == "push" && call.args.length() >= 1 {
         let (value, value_ty) = self.lower_expr(b, env, call.args[0], Some(elem_ty))
         let coerced = lower_coerce(self, b, value, value_ty, elem_ty, meta)
@@ -504,6 +523,17 @@ fn LowerCtx::lower_builtin_receiver_method(
       }
     }
     @ir.TText => {
+      if (name == "unsafe_get" || name == "at") && call.args.length() >= 1 {
+        let (index, index_ty) = self.lower_expr(b, env, call.args[0], Some(ty_i32()))
+        let index32 = lower_coerce(self, b, index, index_ty, ty_i32(), meta)
+        let raw = self.runtime_call(
+          b, "运行库_文本取码元", [receiver, index32], ty_i32(), meta,
+        )
+        let result = lower_coerce(
+          self, b, raw, ty_i32(), @ir.TInt(@ir.I16, @ir.Unsigned), meta,
+        )
+        return Some((result, @ir.TInt(@ir.I16, @ir.Unsigned)))
+      }
       if name == "is_empty" {
         let len = self.runtime_call(b, "运行库_文本长度", [receiver], ty_i32(), meta)
         let zero = self.int_const(b, ty_i32(), 0L)
@@ -610,6 +640,17 @@ fn LowerCtx::lower_builtin_receiver_method(
       }
     }
     @ir.TBytes => {
+      if name == "unsafe_get" && call.args.length() >= 1 {
+        let (index, index_ty) = self.lower_expr(b, env, call.args[0], Some(ty_i32()))
+        let index32 = lower_coerce(self, b, index, index_ty, ty_i32(), meta)
+        let raw = self.runtime_call(
+          b, "运行库_字节串取字节", [receiver, index32], ty_i32(), meta,
+        )
+        let result = lower_coerce(
+          self, b, raw, ty_i32(), @ir.TInt(@ir.I8, @ir.Unsigned), meta,
+        )
+        return Some((result, @ir.TInt(@ir.I8, @ir.Unsigned)))
+      }
       if name == "map" {
         return Some(self.lower_sequence_map(b, env, receiver, rv_ty, call, meta, expected))
       }

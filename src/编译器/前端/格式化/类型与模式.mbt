@@ -343,6 +343,29 @@ fn pattern_text(
         }
       }
     }
+    @ast.PatternKind::ConstructorFieldsOpen(name, package_alias, fields) => {
+      let head = qualified_type_name_text(name, package_alias)
+      let rendered : Array[String] = []
+      for field in fields {
+        rendered.push(field_pattern_text(ctx, field, indent))
+      }
+      if rendered.length() == 0 {
+        head + "、其余"
+      } else {
+        head + "、" + rendered.join("、") + "、其余"
+      }
+    }
+    @ast.PatternKind::With(inner, bindings) => {
+      let parts : Array[String] = [
+        pattern_text(ctx, inner, indent),
+      ]
+      for binding in bindings {
+        parts.push(
+          binding.name + "等于" + expr_text(ctx, binding.value, indent),
+        )
+      }
+      parts.join("、")
+    }
     @ast.PatternKind::RecordTyped(name, fields) => {
       let rendered : Array[String] = []
       for field in fields {
@@ -380,6 +403,18 @@ fn pattern_text(
         rendered.push(pattern_text(ctx, item, indent))
       }
       "表：" + rendered.join("、")
+    }
+    @ast.PatternKind::Map(elems, has_rest) => {
+      let rendered : Array[String] = []
+      for elem in elems {
+        rendered.push(
+          literal_text(elem.key) + "：" + pattern_text(ctx, elem.pattern, indent),
+        )
+      }
+      if has_rest {
+        rendered.push("其余")
+      }
+      "映射：" + rendered.join("、")
     }
     @ast.PatternKind::Record(fields, has_rest) => {
       let rendered : Array[String] = []

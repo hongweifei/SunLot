@@ -170,6 +170,8 @@ pub fn instr_enum_new(Int32, Int32, Int32, Array[Int32]) -> Instr
 
 pub fn instr_enum_payload(Int32, Int32, Int32) -> Instr
 
+pub fn instr_enum_payload_set(Int32, Int32, Int32) -> Instr
+
 pub fn instr_enum_tag(Int32, Int32) -> Instr
 
 pub fn instr_error_message(Int32, Int32) -> Instr
@@ -667,6 +669,7 @@ pub(all) enum Opcode {
   EnumNew
   EnumTag
   EnumPayload
+  EnumPayloadSet
   ErrorNew
   ErrorTypeId
   ErrorMessage

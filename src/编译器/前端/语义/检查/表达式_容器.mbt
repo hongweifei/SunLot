@@ -195,9 +195,13 @@ fn Checker::check_array_literal(
     Some(exp) => self.subst.apply(exp) is Bytes
     None => false
   }
+  let expected_fixed = match expected {
+    Some(exp) => self.subst.apply(exp) is FixedArray(_)
+    None => false
+  }
   let result_ty = if expected_is_bytes {
     Type::Bytes
-  } else if array_lit.is_fixed {
+  } else if array_lit.is_fixed || (array_lit.elements.length() == 0 && expected_fixed) {
     Type::FixedArray(elem_ty)
   } else {
     Type::Array(elem_ty)

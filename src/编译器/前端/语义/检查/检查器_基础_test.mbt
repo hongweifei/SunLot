@@ -685,6 +685,7 @@ test "当型循环与条件分支与累加改写" {
   let meta = sun_meta(1)
   let while_loop = @ast.stmt(
     @ast.StmtKind::Loop(@ast.LoopStmt::{
+      label: None,
       kind: @ast.LoopStmtKind::While(
         expr_binary(
           @ast.BinaryOp::Le,
@@ -1153,16 +1154,19 @@ test "模式守卫、元组下标、标量转换与词法扫描语义" {
         @ast.LexMatchCase::{
           pattern: Some("^0[xX]"),
           after_name: Some("余下"),
+          captures: [],
           body: expr_text("前缀", meta),
           meta: meta,
         },
         @ast.LexMatchCase::{
           pattern: None,
           after_name: None,
+          captures: [],
           body: expr_text("无", meta),
           meta: meta,
         },
       ],
+      streaming: false,
       meta: meta,
     }),
     meta,

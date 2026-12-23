@@ -547,6 +547,7 @@ pub(all) struct PackageScope {
   member_aliases : Map[String, String]
   symbols : Map[String, Symbol]
   constructors : Map[String, ConstructorRef]
+  constructor_groups : Map[String, Array[ConstructorRef]]
   enum_variants : Map[String, Array[ConstructorRef]]
   traits : Map[String, TraitInfo]
 }

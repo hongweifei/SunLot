@@ -187,6 +187,8 @@ struct Checker {
   mut loop_depth : Int
   loop_result_types : Array[Type]
   break_value_flags : Array[Bool]
+  active_loop_labels : Array[String?]
+  active_loop_result_indices : Array[Int]
   mut scopes : ScopeStack
   typed_nodes : Array[CheckedTypedNode]
   mut current_parent : Int?
@@ -235,6 +237,8 @@ fn Checker::make(
     loop_depth: 0,
     loop_result_types: [],
     break_value_flags: [],
+    active_loop_labels: [],
+    active_loop_result_indices: [],
     scopes: ScopeStack::new(),
     typed_nodes: [],
     current_parent: None,

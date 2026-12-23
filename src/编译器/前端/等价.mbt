@@ -143,6 +143,8 @@ fn eq_pattern(left : Pattern, right : Pattern) -> Bool {
       ln == rn && la == ra && eq_pattern_array(lp, rp)
     (PatternKind::ConstructorFields(ln, la, lf), PatternKind::ConstructorFields(rn, ra, rf)) =>
       ln == rn && la == ra && eq_field_patterns(lf, rf)
+    (PatternKind::ConstructorFieldsOpen(ln, la, lf), PatternKind::ConstructorFieldsOpen(rn, ra, rf)) =>
+      ln == rn && la == ra && eq_field_patterns(lf, rf)
     (PatternKind::RecordTyped(ln, lf), PatternKind::RecordTyped(rn, rf)) =>
       ln == rn && eq_field_patterns(lf, rf)
     (PatternKind::Tuple(li), PatternKind::Tuple(ri)) =>
@@ -151,6 +153,17 @@ fn eq_pattern(left : Pattern, right : Pattern) -> Bool {
       lr == rr && eq_pattern_array(li, ri)
     (PatternKind::Record(lf, lr), PatternKind::Record(rf, rr)) =>
       lr == rr && eq_field_patterns(lf, rf)
+    (PatternKind::Map(le, lo), PatternKind::Map(re, ro)) => {
+      if lo != ro || le.length() != re.length() {
+        return false
+      }
+      for i in 0..<le.length() {
+        if le[i].key != re[i].key || !eq_pattern(le[i].pattern, re[i].pattern) {
+          return false
+        }
+      }
+      true
+    }
     (PatternKind::Range(ls, le, lk), PatternKind::Range(rs, re, rk)) =>
       lk == rk && eq_opt_expr(ls, rs) && eq_opt_expr(le, re)
     (PatternKind::Or(ll, lr), PatternKind::Or(rl, rr)) =>
@@ -159,6 +172,17 @@ fn eq_pattern(left : Pattern, right : Pattern) -> Bool {
       ln == rn && eq_pattern(lp, rp)
     (PatternKind::Typed(lp, lt), PatternKind::Typed(rp, rt)) =>
       eq_pattern(lp, rp) && eq_type_expr(lt, rt)
+    (PatternKind::With(lp, lb), PatternKind::With(rp, rb)) => {
+      if !eq_pattern(lp, rp) || lb.length() != rb.length() {
+        return false
+      }
+      for i in 0..<lb.length() {
+        if lb[i].name != rb[i].name || !eq_expr(lb[i].value, rb[i].value) {
+          return false
+        }
+      }
+      true
+    }
     _ => false
   }
 }
@@ -399,6 +423,7 @@ fn eq_expr(left : Expr, right : Expr) -> Bool {
     (ExprKind::TryExpr(lt), ExprKind::TryExpr(rt)) =>
       eq_expr(lt.body, rt.body) &&
       eq_catch_expr_arms(lt.catches, rt.catches) &&
+      lt.no_error_name == rt.no_error_name &&
       eq_opt_expr(lt.no_error_expr, rt.no_error_expr)
     (ExprKind::IsExpr(li), ExprKind::IsExpr(ri)) =>
       eq_expr(li.expr, ri.expr) && eq_pattern(li.pattern, ri.pattern)

@@ -40,7 +40,9 @@ fn Checker::check_loop_stmt(
   self : Checker,
   loop_stmt : @ast.LoopStmt,
 ) -> ExprInfo raise SemanticError {
-  match loop_stmt.kind {
+  self.active_loop_labels.push(loop_stmt.label)
+  self.active_loop_result_indices.push(-1)
+  let result = match loop_stmt.kind {
     @ast.LoopStmtKind::While(condition, body) => {
       let cond_effects = self.check_condition(condition)
       self.loop_depth = self.loop_depth + 1
@@ -90,22 +92,27 @@ fn Checker::check_loop_stmt(
     @ast.LoopStmtKind::ForInPair(index_pattern, pattern, iterable, body) => {
       let iter_info = self.check_expr(iterable, None)
       let iter_ty = self.subst.apply(iter_info.ty)
+      let mut index_ty = signed_int(Bits32)
       let elem_ty = match iter_ty {
         Array(elem) | FixedArray(elem) | ArrayView(elem) |
         ArrayViewMut(elem) => elem
+        Map(key, value) => {
+          index_ty = self.subst.apply(key)
+          value
+        }
         Text | StringView => Char
         Bytes | BytesView => Byte
         _ => raise SemanticError(
           meta_diagnostic(
             iterable.meta, SE_TYPE_MISMATCH,
-            "带索引遍历表达式类型必须为数组、定长数组、视图、文本或字节串，实际为“" +
+            "带索引遍历表达式类型必须为数组、定长数组、视图、映射、文本或字节串，实际为“" +
             type_text(iter_ty) + "”",
           ),
         )
       }
       self.loop_depth = self.loop_depth + 1
       self.scopes.push()
-      let index_bindings = self.check_pattern(index_pattern, signed_int(Bits32))
+      let index_bindings = self.check_pattern(index_pattern, index_ty)
       self.define_pattern_bindings(index_bindings)
       let bindings = self.check_pattern(pattern, elem_ty)
       self.define_pattern_bindings(bindings)
@@ -154,6 +161,9 @@ fn Checker::check_loop_stmt(
       { ty: if may_break { Unit } else { Bottom }, effects: body_info.effects }
     }
   }
+  ignore(self.active_loop_labels.pop())
+  ignore(self.active_loop_result_indices.pop())
+  result
 }
 
 ///|

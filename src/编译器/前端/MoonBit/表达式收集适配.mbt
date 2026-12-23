@@ -175,32 +175,42 @@ fn mb_collect_expr(
       None
     }
     @mb_ast.Expr::Break(arg~, label~, loc~) => {
-      if label is Some(_) {
-        unsupported_node(file, source, loc, "带标签的跳出语句")
-      }
       let meta = mb_meta(file, source, loc)
-      match arg {
-        None => stmts.push({ kind: @ast.StmtKind::Break, meta: meta })
-        Some(value) => stmts.push({
-          kind: @ast.StmtKind::BreakValue(mb_expr(file, source, value)),
+      let value = match arg {
+        None => None
+        Some(item) => Some(mb_expr(file, source, item))
+      }
+      match label {
+        Some(found) => stmts.push({
+          kind: @ast.StmtKind::LabeledBreak(found.name, value),
           meta: meta,
         })
+        None => match value {
+          None => stmts.push({ kind: @ast.StmtKind::Break, meta: meta })
+          Some(item) => stmts.push({
+            kind: @ast.StmtKind::BreakValue(item),
+            meta: meta,
+          })
+        }
       }
       None
     }
     @mb_ast.Expr::Continue(args~, label~, loc~) => {
-      if label is Some(_) {
-        unsupported_node(file, source, loc, "带标签的继续语句")
-      }
       let meta = mb_meta(file, source, loc)
-      if args.length() == 0 {
-        stmts.push({ kind: @ast.StmtKind::Continue, meta: meta })
-      } else {
-        let values : Array[@ast.Expr] = []
-        for arg in args.to_array() {
-          values.push(mb_expr(file, source, arg))
+      let values : Array[@ast.Expr] = []
+      for arg in args.to_array() {
+        values.push(mb_expr(file, source, arg))
+      }
+      match label {
+        Some(found) => stmts.push({
+          kind: @ast.StmtKind::LabeledContinue(found.name, values),
+          meta: meta,
+        })
+        None => if values.length() == 0 {
+          stmts.push({ kind: @ast.StmtKind::Continue, meta: meta })
+        } else {
+          stmts.push({ kind: @ast.StmtKind::ContinueValue(values), meta: meta })
         }
-        stmts.push({ kind: @ast.StmtKind::ContinueValue(values), meta: meta })
       }
       None
     }
@@ -455,6 +465,9 @@ fn mb_collect_expr(
       None
     }
     @mb_ast.Expr::Try(body~, catch_~, try_else~, loc~, ..) => {
+      if allow_tail {
+        return Some(mb_expr(file, source, expr))
+      }
       let meta = mb_meta(file, source, loc)
       let catches : Array[@ast.CatchArm] = []
       for case in catch_.to_array() {

@@ -168,6 +168,10 @@ fn register_enum_like(
       meta: variant.meta,
     }
     scope.constructors[mapped_variant] = constructor_ref
+    match scope.constructor_groups.get(mapped_variant) {
+      Some(group) => group.push(constructor_ref)
+      None => scope.constructor_groups[mapped_variant] = [constructor_ref]
+    }
     variants.push(constructor_ref)
   }
   scope.enum_variants[enum_id.key()] = variants
@@ -238,6 +242,7 @@ pub fn load_symbol_table(
         member_aliases: Map([]),
         symbols: Map([]),
         constructors: Map([]),
+        constructor_groups: Map([]),
         enum_variants: Map([]),
         traits: Map([]),
       }

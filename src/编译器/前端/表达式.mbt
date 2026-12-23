@@ -74,6 +74,7 @@ pub(all) struct ForLoopExpr {
   steps : Array[LoopStep]
   body : Block
   else_block : Block?
+  label : String?
   meta : NodeMeta
 }
 
@@ -120,11 +121,21 @@ pub(all) struct RegexMatchExpr {
 }
 
 ///|
+/// 词法扫描中的正则捕获绑定。
+#derive(Debug, Eq)
+pub(all) struct RegexCaptureBinding {
+  name : String
+  pattern : String
+  meta : NodeMeta
+}
+
+///|
 /// 词法扫描匹配分支。
 #derive(Debug, Eq)
 pub(all) struct LexMatchCase {
   pattern : String?
   after_name : String?
+  captures : Array[RegexCaptureBinding]
   body : Expr
   meta : NodeMeta
 }
@@ -135,6 +146,7 @@ pub(all) struct LexMatchCase {
 pub(all) struct LexMatchExpr {
   subject : Expr
   cases : Array[LexMatchCase]
+  streaming : Bool
   meta : NodeMeta
 }
 
@@ -363,6 +375,7 @@ pub(all) struct PropagateExpr {
 pub(all) struct TryExpr {
   body : Expr
   catches : Array[CatchExprArm]
+  no_error_name : String?
   no_error_expr : Expr?
   meta : NodeMeta
 }

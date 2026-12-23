@@ -19,12 +19,24 @@ fn collect_pattern_vars(pattern : @ast.Pattern, names : Map[String, Bool]) -> Un
     @ast.PatternKind::Constructor(_, _, items) => {
       for item in items { collect_pattern_vars(item, names) }
     }
-    @ast.PatternKind::ConstructorFields(_, _, fields) => {
+    @ast.PatternKind::ConstructorFields(_, _, fields) |
+    @ast.PatternKind::ConstructorFieldsOpen(_, _, fields) => {
       for field in fields {
         match field.pattern {
           Some(inner) => collect_pattern_vars(inner, names)
           None => ()
         }
+      }
+    }
+    @ast.PatternKind::Map(elems, _) => {
+      for elem in elems {
+        collect_pattern_vars(elem.pattern, names)
+      }
+    }
+    @ast.PatternKind::With(inner, bindings) => {
+      collect_pattern_vars(inner, names)
+      for binding in bindings {
+        collect_expr_vars(binding.value, names)
       }
     }
     @ast.PatternKind::RecordTyped(_, fields) |

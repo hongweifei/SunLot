@@ -118,6 +118,7 @@ struct LowerLoop {
   cleanup_depth : Int
   result_slot : Int
   result_ty : Ty
+  label : String?
 }
 
 struct ErrorCapture {
@@ -130,6 +131,7 @@ struct FoldContext {
   acc_tys : Array[Ty]
   continue_block : Int
   cleanup_depth : Int
+  label : String?
 }
 
 ///|

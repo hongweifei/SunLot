@@ -105,13 +105,8 @@ fn ecosystem_package_spec(
   source : @proj.EcosystemSourcePackage,
 ) -> @proj.PackageSpec {
   let imports : Array[@proj.SunPkgImport] = []
-  for dependency in source.dependencies {
-    imports.push({
-      path: dependency,
-      package_alias: @pub.path_last_segment(dependency),
-      members: [],
-      line: 1,
-    })
+  for import_item in source.imports {
+    imports.push(import_item)
   }
   let (module_name, _) = @driver.split_package_name(source.import_path)
   {

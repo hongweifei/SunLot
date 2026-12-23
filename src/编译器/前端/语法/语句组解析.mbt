@@ -138,6 +138,7 @@ fn Parser::parse_while_stmt(self : Parser) -> @ast.Stmt raise @pub.CompileError 
   let meta = self.meta_from(start)
   let loop_stmt : @ast.LoopStmt = {
     kind: @ast.LoopStmtKind::While(condition, body),
+    label: None,
     meta: meta,
   }
   let stmt : @ast.Stmt = {
@@ -187,6 +188,7 @@ fn Parser::parse_for_stmt(self : Parser) -> @ast.Stmt raise @pub.CompileError {
         @ast.RangeKind::Inclusive,
         body,
       ),
+      label: None,
       meta: meta,
     }
     let stmt : @ast.Stmt = {
@@ -216,6 +218,7 @@ fn Parser::parse_for_stmt(self : Parser) -> @ast.Stmt raise @pub.CompileError {
   }
   let loop_stmt : @ast.LoopStmt = {
     kind: @ast.LoopStmtKind::ForIn(pattern, iterable, body),
+    label: None,
     meta: meta,
   }
   let stmt : @ast.Stmt = {

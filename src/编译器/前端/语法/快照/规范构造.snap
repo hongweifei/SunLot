@@ -1824,6 +1824,7 @@
                   },
                 },
               ),
+              label: None,
               meta: {
                 file: "快照.sun",
                 span: { start: { line: 25, column: 1 }, end: { line: 26, column: 11 } },
@@ -1901,6 +1902,7 @@
                   },
                 },
               ),
+              label: None,
               meta: {
                 file: "快照.sun",
                 span: { start: { line: 27, column: 1 }, end: { line: 28, column: 9 } },
@@ -1969,6 +1971,7 @@
                   },
                 },
               ),
+              label: None,
               meta: {
                 file: "快照.sun",
                 span: { start: { line: 29, column: 1 }, end: { line: 30, column: 10 } },

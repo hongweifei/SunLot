@@ -356,6 +356,147 @@ fn Checker::check_tuple_struct_call(
 }
 
 ///|
+/// 判断具体类型是否匹配泛型实现的类型模式。
+fn type_matches_generic_impl(
+  pattern : Type,
+  concrete : Type,
+  type_params : Array[String],
+  bindings : Map[String, Type],
+) -> Bool {
+  match pattern {
+    GenericParam(name) => {
+      let mut is_param = false
+      for param in type_params {
+        if param == name {
+          is_param = true
+        }
+      }
+      if is_param {
+        match bindings.get(name) {
+          Some(existing) => type_equal(existing, concrete)
+          None => {
+            bindings[name] = concrete
+            true
+          }
+        }
+      } else {
+        false
+      }
+    }
+    Tuple(items) => match concrete {
+      Tuple(actual) => {
+        if items.length() != actual.length() {
+          false
+        } else {
+          let mut ok = true
+          for i in 0..<items.length() {
+            if ok && !type_matches_generic_impl(
+              items[i], actual[i], type_params, bindings,
+            ) {
+              ok = false
+            }
+          }
+          ok
+        }
+      }
+      _ => false
+    }
+    Array(elem) => match concrete {
+      Array(actual) =>
+        type_matches_generic_impl(elem, actual, type_params, bindings)
+      _ => false
+    }
+    FixedArray(elem) => match concrete {
+      FixedArray(actual) =>
+        type_matches_generic_impl(elem, actual, type_params, bindings)
+      _ => false
+    }
+    ArrayView(elem) => match concrete {
+      ArrayView(actual) =>
+        type_matches_generic_impl(elem, actual, type_params, bindings)
+      _ => false
+    }
+    ArrayViewMut(elem) => match concrete {
+      ArrayViewMut(actual) =>
+        type_matches_generic_impl(elem, actual, type_params, bindings)
+      _ => false
+    }
+    Map(key, value) => match concrete {
+      Map(actual_key, actual_value) =>
+        type_matches_generic_impl(
+          key, actual_key, type_params, bindings,
+        ) && type_matches_generic_impl(
+          value, actual_value, type_params, bindings,
+        )
+      _ => false
+    }
+    Option(elem) => match concrete {
+      Option(actual) =>
+        type_matches_generic_impl(elem, actual, type_params, bindings)
+      _ => false
+    }
+    Result(ok, err) => match concrete {
+      Result(actual_ok, actual_err) =>
+        type_matches_generic_impl(
+          ok, actual_ok, type_params, bindings,
+        ) && type_matches_generic_impl(
+          err, actual_err, type_params, bindings,
+        )
+      _ => false
+    }
+    Ref(elem) => match concrete {
+      Ref(actual) =>
+        type_matches_generic_impl(elem, actual, type_params, bindings)
+      _ => false
+    }
+    StructInst(id, args) => match concrete {
+      StructInst(actual_id, actual_args) =>
+        id.key() == actual_id.key() && args_match(
+          args, actual_args, type_params, bindings,
+        )
+      _ => false
+    }
+    EnumInst(id, args) => match concrete {
+      EnumInst(actual_id, actual_args) =>
+        id.key() == actual_id.key() && args_match(
+          args, actual_args, type_params, bindings,
+        )
+      _ => false
+    }
+    NamedErrorInst(id, args) => match concrete {
+      NamedErrorInst(actual_id, actual_args) =>
+        id.key() == actual_id.key() && args_match(
+          args, actual_args, type_params, bindings,
+        )
+      _ => false
+    }
+    _ => type_equal(pattern, concrete)
+  }
+}
+
+///|
+/// 判断类型实参数组是否匹配泛型实现的类型模式。
+fn args_match(
+  patterns : Array[Type],
+  actuals : Array[Type],
+  type_params : Array[String],
+  bindings : Map[String, Type],
+) -> Bool {
+  if patterns.length() != actuals.length() {
+    return false
+  }
+  let mut ok = true
+  for i in 0..<patterns.length() {
+    if ok && !type_matches_generic_impl(
+      patterns[i], actuals[i], type_params, bindings,
+    ) {
+      ok = false
+    }
+  }
+  ok
+}
+
+///|
 /// 判断具体类型或当前泛型参数是否满足指定特质约束。
 fn Checker::trait_constraint_satisfied(
   self : Checker,
@@ -381,9 +522,296 @@ fn Checker::trait_constraint_satisfied(
     }
     _ => {
       let impl_key = trait_id.key() + "::" + type_identity_key(concrete)
-      self.trait_impls.get(impl_key) is Some(_)
+      if self.trait_impls.get(impl_key) is Some(_) {
+        return true
+      }
+      for impl_info in self.checked_impls {
+        match impl_info.trait_id {
+          Some(found) => if found.key() == trait_id.key() &&
+            impl_info.type_params.length() > 0 {
+            let bindings : Map[String, Type] = Map([])
+            if type_matches_generic_impl(
+              impl_info.for_type, concrete, impl_info.type_params, bindings,
+            ) {
+              return true
+            }
+          }
+          None => ()
+        }
+      }
+      false
     }
   }
+}
+
+///|
+/// 根据期望类型与参数形状从同名枚举构造子中选择可调用的候选。
+fn Checker::select_user_constructor_call(
+  self : Checker,
+  name : String,
+  surface_alias : String?,
+  call : @ast.CallExpr,
+  expected : Type?,
+) -> ExprInfo? raise SemanticError {
+  let mapped = map_constructor_name(name)
+  let candidates : Array[ConstructorRef] = []
+  let mut found_group = false
+  if surface_alias is None {
+    match self.table.packages.get(self.current_pkg) {
+      Some(scope) => match scope.constructor_groups.get(mapped) {
+        Some(group) => {
+          found_group = true
+          for ctor in group {
+            candidates.push(ctor)
+          }
+        }
+        None => ()
+      }
+      None => ()
+    }
+    if !found_group && self.current_pkg != "moonbitlang/core/builtin" {
+      match self.table.packages.get("moonbitlang/core/builtin") {
+        Some(scope) => match scope.constructor_groups.get(mapped) {
+          Some(group) => for ctor in group {
+            candidates.push(ctor)
+          }
+          None => ()
+        }
+        None => ()
+      }
+    }
+  } else {
+    let alias = match surface_alias {
+      Some(value) => value
+      None => ""
+    }
+    match self.table.resolve_package_alias(self.current_pkg, alias) {
+      Some(target) => match self.table.packages.get(target) {
+        Some(scope) => match scope.constructor_groups.get(mapped) {
+          Some(group) => for ctor in group {
+            candidates.push(ctor)
+          }
+          None => ()
+        }
+        None => ()
+      }
+      None => ()
+    }
+  }
+  if candidates.length() == 0 {
+    return None
+  }
+  let expected_ty = match expected {
+    Some(ty) => Some(self.subst.apply(ty))
+    None => None
+  }
+  let compatible : Array[ConstructorRef] = []
+  for ctor in candidates {
+    let info = match self.enums.get(ctor.enum_id.key()) {
+      Some(found) => found
+      None => continue
+    }
+    let variant = match find_variant(info, ctor.name) {
+      Some(found) => found
+      None => continue
+    }
+    let (arity, field_names) = match variant.payload {
+      UnitPayload => (0, ([] : Array[String]))
+      TuplePayload(types) => {
+        let names : Array[String] = []
+        for i in 0..<types.length() {
+          names.push(i.to_string())
+        }
+        (types.length(), names)
+      }
+      RecordPayload(fields) => {
+        let names : Array[String] = []
+        for field in fields {
+          names.push(field.name)
+        }
+        (fields.length(), names)
+      }
+    }
+    if call.args.length() != arity {
+      continue
+    }
+    let mut label_ok = true
+    for label in call.arg_labels {
+      match label {
+        Some(label_name) => {
+          let mut known = false
+          for field_name in field_names {
+            if field_name == label_name {
+              known = true
+            }
+          }
+          if !known {
+            label_ok = false
+          }
+        }
+        None => ()
+      }
+    }
+    if !label_ok {
+      continue
+    }
+    match expected_ty {
+      Some(actual) => match actual {
+        Enum(id) | EnumInst(id, _) => if id.key() == ctor.enum_id.key() {
+          return Some(
+            self.check_user_constructor_call(
+              ctor, call.args, call.arg_labels, call.meta,
+            ),
+          )
+        }
+        _ => ()
+      }
+      None => ()
+    }
+    compatible.push(ctor)
+  }
+  if compatible.length() > 0 {
+    return Some(
+      self.check_user_constructor_call(
+        compatible[0], call.args, call.arg_labels, call.meta,
+      ),
+    )
+  }
+  None
+}
+
+///|
+/// 检查内建泛型类型构造调用，例如 `Array(capacity=...)` 与 `Map(entries)`。
+fn Checker::check_builtin_generic_constructor_call(
+  self : Checker,
+  name : String,
+  call : @ast.CallExpr,
+  expected : Type?,
+  force : Bool,
+) -> ExprInfo? raise SemanticError {
+  let type_name = match name {
+    "Array" => if resolve_builtin_generic(name) is Some(ArrayKind) {
+      "Array"
+    } else {
+      return None
+    }
+    "Map" => if resolve_builtin_generic(name) is Some(MapKind) {
+      "Map"
+    } else {
+      return None
+    }
+    _ => return None
+  }
+  let mut prefer = force
+  for label in call.arg_labels {
+    match label {
+      Some("capacity") | Some("len") => prefer = true
+      _ => ()
+    }
+  }
+  match expected {
+    Some(ty) => match self.subst.apply(ty) {
+      Array(_) | FixedArray(_) | ArrayView(_) | ArrayViewMut(_) =>
+        if type_name == "Array" {
+          prefer = true
+        }
+      Map(_, _) => if type_name == "Map" {
+        prefer = true
+      }
+      _ => ()
+    }
+    None => ()
+  }
+  if !prefer {
+    return None
+  }
+  let method_key = "moonbitlang/core/builtin::" + type_name + "::" +
+    type_name
+  let impl_info = match self.impl_methods.get(method_key) {
+    Some(found) => found
+    None => if type_name == "Array" {
+      let elem = self.fresh_var()
+      {
+        trait_id: None,
+        trait_arguments: [],
+        symbol_key: method_key,
+        func_type: FuncType::{
+          params: [signed_int(Bits32)],
+          ret: Array(elem),
+          errors: [],
+        },
+        param_specs: [{
+          label: Some("capacity"),
+          kind: @ast.ParamKind::Optional,
+          default_value: None,
+        }],
+        type_params: [],
+      }
+    } else {
+      let key = self.fresh_var()
+      let value = self.fresh_var()
+      {
+        trait_id: None,
+        trait_arguments: [],
+        symbol_key: method_key,
+        func_type: FuncType::{
+          params: [ArrayView(Tuple([key, value])), signed_int(Bits32)],
+          ret: Map(key, value),
+          errors: [],
+        },
+        param_specs: [
+          {
+            label: None,
+            kind: @ast.ParamKind::Positional,
+            default_value: None,
+          },
+          {
+            label: Some("capacity"),
+            kind: @ast.ParamKind::Optional,
+            default_value: None,
+          },
+        ],
+        type_params: [],
+      }
+    }
+  }
+  let mut func_type = impl_info.func_type
+  let call_type_arguments = impl_info.trait_arguments
+  if impl_info.type_params.length() > 0 {
+    let type_args = self.fresh_type_args(impl_info.type_params.length())
+    let mapping = build_type_mapping(impl_info.type_params, type_args)
+    let mapped_params : Array[Type] = []
+    for param_ty in func_type.params {
+      mapped_params.push(self.instantiate_generic_type(param_ty, mapping))
+    }
+    func_type = FuncType::{
+      params: mapped_params,
+      ret: self.instantiate_generic_type(func_type.ret, mapping),
+      errors: instantiate_type_array(self, func_type.errors, mapping),
+    }
+    for ty in type_args {
+      call_type_arguments.push(self.subst.apply(ty))
+    }
+  }
+  let final_type_arguments : Array[Type] = []
+  for argument in call_type_arguments {
+    final_type_arguments.push(self.subst.apply(argument))
+  }
+  let result = self.check_function_call(
+    func_type, call.args, call.arg_labels,
+    Some(impl_info.param_specs), [], call.meta,
+  )
+  self.record_call_resolution({
+    callee_symbol_key: impl_info.symbol_key,
+    callee_display_name: type_name + "·" + type_name,
+    is_builtin: false,
+    type_arguments: final_type_arguments,
+    trait_dispatch: false,
+    trait_id: None,
+    trait_method_name: Some(type_name),
+    impl_target: Some(impl_info.symbol_key),
+  })
+  Some(result)
 }
 
 ///|
@@ -422,7 +850,7 @@ fn Checker::check_call_var(
       }
     }
     match self.table.resolve_constructor(self.current_pkg, raw_last, Some(qualifier)) {
-      Found(ctor) => self.check_user_constructor_call(ctor, call.args, call.meta)
+      Found(ctor) => self.check_user_constructor_call(ctor, call.args, call.arg_labels, call.meta)
       Invisible(ctor) => raise SemanticError(
         meta_diagnostic(
           call.meta, SE_MEMBER_ERROR,
@@ -540,6 +968,10 @@ fn Checker::check_call_var(
       }
     }
   } else {
+    match self.check_builtin_generic_constructor_call(name, call, expected, false) {
+      Some(result) => return result
+      None => ()
+    }
     match self.lookup_local_symbol(name) {
       Some(symbol) => match symbol.ty {
         Some(ty) => match self.subst.apply(ty) {
@@ -576,25 +1008,37 @@ fn Checker::check_call_var(
       None => ()
     }
     match self.table.resolve_value(self.current_pkg, name, None) {
-      Found(symbol) => if symbol.pkg == "moonbitlang/core/builtin" &&
-        symbol.kind == Function &&
-        self.current_pkg != "moonbitlang/core/builtin" {
-        match resolve_builtin_function(name) {
-          Some(func) => {
-            let callee_key = match lookup_builtin_type_rule(name) {
-              Some(_) => name
-              None => builtin_function_rule_name(func)
-            }
-            self.check_builtin_call(
-              func, callee_key, call.args, call.meta, expected,
-            )
-          }
+      Found(symbol) => match symbol.kind {
+        Constructor(_) => match self.select_user_constructor_call(
+          name, None, call, expected,
+        ) {
+          Some(result) => result
           None => self.dispatch_symbol_call(
             symbol, call.args, call.arg_labels, call.meta,
           )
         }
-      } else {
-        self.dispatch_symbol_call(
+        Function => if symbol.pkg == "moonbitlang/core/builtin" &&
+          self.current_pkg != "moonbitlang/core/builtin" {
+          match resolve_builtin_function(name) {
+            Some(func) => {
+              let callee_key = match lookup_builtin_type_rule(name) {
+                Some(_) => name
+                None => builtin_function_rule_name(func)
+              }
+              self.check_builtin_call(
+                func, callee_key, call.args, call.meta, expected,
+              )
+            }
+            None => self.dispatch_symbol_call(
+              symbol, call.args, call.arg_labels, call.meta,
+            )
+          }
+        } else {
+          self.dispatch_symbol_call(
+            symbol, call.args, call.arg_labels, call.meta,
+          )
+        }
+        _ => self.dispatch_symbol_call(
           symbol, call.args, call.arg_labels, call.meta,
         )
       }
@@ -612,7 +1056,11 @@ fn Checker::check_call_var(
           symbol, call.args, call.arg_labels, call.meta,
         )
       }
-      NotFound => match resolve_builtin_scalar_type(name) {
+      NotFound => match self.check_builtin_generic_constructor_call(
+        name, call, expected, true,
+      ) {
+        Some(result) => result
+        None => match resolve_builtin_scalar_type(name) {
         Some(target_ty) if call.args.length() == 1 &&
           scalar_conversion_allowed(target_ty) => {
           let info = self.check_expr(call.args[0], None)
@@ -653,6 +1101,7 @@ fn Checker::check_call_var(
             )
           }
         }
+      }
       }
     }
   }
@@ -794,6 +1243,73 @@ fn Checker::check_trait_qualified_method_call(
 }
 
 ///|
+/// 检查包限定类型上的关联方法调用，例如 `@float.Float::from_double`。
+fn Checker::check_package_type_method_call(
+  self : Checker,
+  member_expr : @ast.MemberExpr,
+  call : @ast.CallExpr,
+) -> ExprInfo? raise SemanticError {
+  let inner_member = match member_expr.object.kind {
+    @ast.ExprKind::Member(inner) => inner
+    _ => return None
+  }
+  let surface_alias = match inner_member.object.kind {
+    @ast.ExprKind::PackageRef(alias) => alias
+    _ => return None
+  }
+  let target = match self.table.resolve_package_alias(
+    self.current_pkg, surface_alias,
+  ) {
+    Some(found) => found
+    None => raise SemanticError(
+      meta_diagnostic(
+        call.meta, SE_UNDEFINED_NAME,
+        "未定义的包别名：" + surface_alias + "",
+      ),
+    )
+  }
+  let _ = target
+  let receiver_type = self.resolve_type_expr(
+    @ast.TypeExpr::{
+      kind: @ast.TypeKind::Named(
+        inner_member.member_name, Some(surface_alias), [],
+      ),
+      meta: inner_member.meta,
+    },
+    false,
+  )
+  let receiver_key = type_identity_key(receiver_type)
+  let impl_key = receiver_key + "::" + member_expr.member_name
+  match self.impl_methods.get(impl_key) {
+    Some(impl_info) => {
+      let result = self.check_function_call(
+        impl_info.func_type, call.args, call.arg_labels,
+        Some(impl_info.param_specs), [], call.meta,
+      )
+      self.record_call_resolution({
+        callee_symbol_key: impl_info.symbol_key,
+        callee_display_name: inner_member.member_name + "·" +
+          member_expr.member_name,
+        is_builtin: false,
+        type_arguments: impl_info.trait_arguments,
+        trait_dispatch: impl_info.trait_id is Some(_),
+        trait_id: impl_info.trait_id,
+        trait_method_name: Some(member_expr.member_name),
+        impl_target: Some(impl_info.symbol_key),
+      })
+      Some(result)
+    }
+    None => raise SemanticError(
+      meta_diagnostic(
+        call.meta, SE_UNDEFINED_NAME,
+        "类型“" + type_text(self.subst.apply(receiver_type)) +
+        "”未定义方法“" + member_expr.member_name + "”",
+      ),
+    )
+  }
+}
+
+///|
 /// 按包别名或类型限定名分派调用。
 fn Checker::check_call_member(
   self : Checker,
@@ -809,6 +1325,10 @@ fn Checker::check_call_member(
         )
       }
     _ => ()
+  }
+  match self.check_package_type_method_call(member_expr, call) {
+    Some(result) => return result
+    None => ()
   }
   match member_expr.object.kind {
     @ast.ExprKind::PackageRef(surface_alias) => {
@@ -837,18 +1357,28 @@ fn Checker::check_call_member(
         NotAType(symbol) => self.dispatch_symbol_call(
           symbol, call.args, call.arg_labels, call.meta,
         )
-        NotFound => match resolve_builtin_scalar_type(member_expr.member_name) {
-          Some(scalar_ty) if scalar_constructor_package_matches(
-            target, member_expr.member_name,
-          ) => self.check_scalar_constructor_call(
-            scalar_ty, call, call.meta,
-          )
-          _ => raise SemanticError(
+        NotFound => if target == "moonbitlang/core/simd" {
+          raise SemanticError(
             meta_diagnostic(
-              call.meta, SE_UNDEFINED_NAME,
-              "包“" + surface_alias + "”中未定义函数或构造子“" + member_expr.member_name + "”",
+              call.meta, SE_UNSUPPORTED,
+              "当前版本尚未支持 SIMD 包调用“@simd." +
+              member_expr.member_name + "”",
             ),
           )
+        } else {
+          match resolve_builtin_scalar_type(member_expr.member_name) {
+            Some(scalar_ty) if scalar_constructor_package_matches(
+              target, member_expr.member_name,
+            ) => self.check_scalar_constructor_call(
+              scalar_ty, call, call.meta,
+            )
+            _ => raise SemanticError(
+              meta_diagnostic(
+                call.meta, SE_UNDEFINED_NAME,
+                "包“" + surface_alias + "”中未定义函数或构造子“" + member_expr.member_name + "”",
+              ),
+            )
+          }
         }
       }
     }
@@ -920,7 +1450,7 @@ fn Checker::check_call_member(
               self.current_pkg, member_expr.member_name, Some(qualifier),
             ) {
               Found(ctor) => self.check_user_constructor_call(
-                ctor, call.args, call.meta,
+                ctor, call.args, call.arg_labels, call.meta,
               )
               Invisible(ctor) => raise SemanticError(
                 meta_diagnostic(
@@ -1192,7 +1722,7 @@ fn Checker::dispatch_symbol_call(
         visibility: symbol.visibility,
         meta: symbol.meta,
       }
-      self.check_user_constructor_call(ctor, args, meta)
+      self.check_user_constructor_call(ctor, args, labels, meta)
     }
     EnumType | StructType | ErrorType => {
       match self.table.resolve_constructor(

@@ -353,21 +353,23 @@ test "MoonBit 控制流、模式与错误捕获转换" {
       match decl.body {
         Some(body) => {
           let mut saw_try = false
-          for stmt in body.stmts {
-            match stmt.kind {
-              @ast.StmtKind::TryCatch(try_stmt) => {
+          match body.tail {
+            Some(tail) => match tail.kind {
+              @ast.ExprKind::TryExpr(try_expr) => {
                 saw_try = true
-                assert_eq(try_stmt.catches.length(), 1)
-                match try_stmt.catches[0].pattern.kind {
+                assert_eq(try_expr.catches.length(), 1)
+                match try_expr.catches[0].pattern.kind {
                   @ast.PatternKind::Constructor(name, _, args) => {
                     assert_eq(name, "Failure")
                     assert_eq(args.length(), 1)
                   }
                   _ => assert_true(false)
                 }
+                assert_eq(try_expr.no_error_expr is Some(_), true)
               }
               _ => ()
             }
+            None => ()
           }
           assert_eq(saw_try, true)
         }

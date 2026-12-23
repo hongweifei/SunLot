@@ -163,6 +163,7 @@ using @ir {
   instr_enum_new,
   instr_enum_tag,
   instr_enum_payload,
+  instr_enum_payload_set,
   instr_error_new,
   instr_call,
   instr_call_indirect,

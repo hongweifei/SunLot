@@ -755,6 +755,7 @@ test "降级对接：错误传播目标与尝试执行捕获类型" {
           meta: meta,
         },
       ],
+      no_error_name: None,
       no_error_expr: Some(expr_int(1, meta)),
       meta: meta,
     }),

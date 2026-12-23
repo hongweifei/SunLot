@@ -578,6 +578,7 @@
                           },
                         },
                       ),
+                      label: None,
                       meta: {
                         file: "快照.mbt",
                         span: { start: { line: 3, column: 3 }, end: { line: 5, column: 4 } },
@@ -625,6 +626,7 @@
                           },
                         },
                       ),
+                      label: None,
                       meta: {
                         file: "快照.mbt",
                         span: { start: { line: 6, column: 3 }, end: { line: 8, column: 4 } },
@@ -908,9 +910,10 @@
           ),
           body: Some(
             {
-              stmts: [
+              stmts: [],
+              tail: Some(
                 {
-                  kind: TryCatch(
+                  kind: TryExpr(
                     {
                       body: {
                         kind: Call(
@@ -939,8 +942,7 @@
                             meta: { file: "快照.mbt", span: { start: ..., end: ... }, lang: MoonBit },
                           },
                           body: {
-                            stmts: [],
-                            tail: Some({ kind: ..., meta: ... }),
+                            kind: Literal(Int(0)),
                             meta: { file: "快照.mbt", span: { start: ..., end: ... }, lang: MoonBit },
                           },
                           meta: {
@@ -951,15 +953,9 @@
                         },
                       ],
                       no_error_name: Some("result"),
-                      no_error_block: Some(
+                      no_error_expr: Some(
                         {
-                          stmts: [],
-                          tail: Some(
-                            {
-                              kind: Var("result"),
-                              meta: { file: "快照.mbt", span: ..., lang: MoonBit },
-                            },
-                          ),
+                          kind: Var("result"),
                           meta: {
                             file: "快照.mbt",
                             span: { start: { line: 25, column: 15 }, end: { line: 25, column: 21 } },
@@ -980,8 +976,7 @@
                     lang: MoonBit,
                   },
                 },
-              ],
-              tail: None,
+              ),
               meta: {
                 file: "快照.mbt",
                 span: { start: { line: 22, column: 3 }, end: { line: 26, column: 4 } },

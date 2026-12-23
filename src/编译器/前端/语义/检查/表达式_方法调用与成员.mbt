@@ -1,6 +1,75 @@
 // SunLot 语义层 · 职责：方法调用分派、成员访问与字段可见性检查。
 
 ///|
+/// 检查特质默认方法在具体类型上的调用。
+fn Checker::check_trait_default_method_call(
+  self : Checker,
+  receiver : @ast.Expr,
+  receiver_info : ExprInfo,
+  method_name : String,
+  args : Array[@ast.Expr],
+  labels : Array[String?],
+  meta : @ast.NodeMeta,
+) -> ExprInfo? raise SemanticError {
+  let receiver_ty = self.subst.apply(receiver_info.ty)
+  let receiver_key = type_identity_key(receiver_ty)
+  for trait_key in self.traits.keys() {
+    let info = match self.traits.get(trait_key) {
+      Some(found) => found
+      None => continue
+    }
+    let impl_key = info.id.key() + "::" + receiver_key
+    if self.trait_impls.get(impl_key) is None {
+      continue
+    }
+    let mut found : TraitMethodInfo? = None
+    for method in info.methods {
+      if method.name == method_name {
+        found = Some(method)
+      }
+    }
+    let method = match found {
+      Some(found) => found
+      None => continue
+    }
+    let all_args : Array[@ast.Expr] = [receiver]
+    for arg in args {
+      all_args.push(arg)
+    }
+    let all_labels : Array[String?] = [None]
+    for label in labels {
+      all_labels.push(label)
+    }
+    let param_types : Array[Type] = []
+    for param_ty in method.func_type.params {
+      param_types.push(substitute_self_type(param_ty, receiver_ty))
+    }
+    let instantiated = FuncType::{
+      params: param_types,
+      ret: substitute_self_type(method.func_type.ret, receiver_ty),
+      errors: method.func_type.errors,
+    }
+    let result = self.check_function_call(
+      instantiated, all_args, all_labels, None, [], meta,
+    )
+    let trait_method_key = info.id.key() + "::" + method_name
+    self.record_call_resolution({
+      callee_symbol_key: trait_method_key,
+      callee_display_name: info.id.display_name + "·" + method_name,
+      is_builtin: false,
+      type_arguments: [],
+      trait_dispatch: true,
+      trait_id: Some(info.id),
+      trait_method_name: Some(method_name),
+      impl_target: None,
+    })
+    let combined_effects = merge_effects(receiver_info.effects, result.effects)
+    return Some({ ty: result.ty, effects: combined_effects })
+  }
+  None
+}
+
+///|
 /// 检查方法调用：先查实现方法表，再查内建类型的方法与特质对象方法。
 fn Checker::check_method_call(
   self : Checker,
@@ -82,6 +151,55 @@ fn Checker::check_method_call(
       return result
     }
     None => ()
+  }
+  match receiver_ty {
+    Struct(id) | StructInst(id, _) => {
+      let info = match self.structs.get(id.key()) {
+        Some(found) => found
+        None => abort("内部错误：记录信息缺失")
+      }
+      let type_args : Array[Type] = match receiver_ty {
+        StructInst(_, actual) => actual
+        _ => []
+      }
+      let fields = self.instantiate_struct_fields(info, type_args)
+      match find_field_info(fields, method_name) {
+        Some(field) => {
+          self.check_field_access_visibility(info, field, meta)
+          let field_ty = self.subst.apply(field.ty)
+          match field_ty {
+            Func(func_type) => {
+              let result = self.check_function_call(
+                func_type, args, labels, None, [], meta,
+              )
+              self.record_call_resolution({
+                callee_symbol_key: "",
+                callee_display_name: id.display_name + "·" + method_name,
+                is_builtin: false,
+                type_arguments: [],
+                trait_dispatch: false,
+                trait_id: None,
+                trait_method_name: Some(method_name),
+                impl_target: None,
+              })
+              self.record_field_resolution({
+                owner_type_id: Some(id),
+                owner_kind: FieldOwnerRecord,
+                field_name: method_name,
+                field_type: Some(field_ty),
+                mutable: field.mutable,
+                method_target: None,
+              })
+              let effects = merge_effects(receiver_info.effects, result.effects)
+              return { ty: result.ty, effects: effects }
+            }
+            _ => ()
+          }
+        }
+        None => ()
+      }
+    }
+    _ => ()
   }
   match receiver_ty {
     GenericParam(param_name) => {
@@ -324,13 +442,18 @@ fn Checker::check_method_call(
           "当前版本尚未支持 trait 方法调用“" + method_name + "”",
         ),
       )
-      _ => raise SemanticError(
-        meta_diagnostic(
-          meta, SE_UNSUPPORTED,
-          "当前版本尚未支持方法调用“" + type_text(receiver_ty) + "·" +
-          method_name + "”（trait 方法尚未支持）",
-        ),
-      )
+      _ => match self.check_trait_default_method_call(
+        receiver, receiver_info, method_name, args, labels, meta,
+      ) {
+        Some(result) => return result
+        None => raise SemanticError(
+          meta_diagnostic(
+            meta, SE_UNSUPPORTED,
+            "当前版本尚未支持方法调用“" + type_text(receiver_ty) + "·" +
+            method_name + "”（trait 方法尚未支持）",
+          ),
+        )
+      }
     }
   }
 }

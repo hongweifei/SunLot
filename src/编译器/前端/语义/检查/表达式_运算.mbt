@@ -305,6 +305,7 @@ fn Checker::binary_result_type(
           ),
         )
       }
+      (Char, Int(_)) | (Int(_), Char) => Bool
       _ => if !self.subst.unify(left, right) {
         raise SemanticError(
           meta_diagnostic(
@@ -342,6 +343,7 @@ fn Checker::binary_result_type(
         )
       }
       (Char, Char) => Bool
+      (Char, Int(_)) | (Int(_), Char) => Bool
       (Struct(id), Struct(other_id)) => if id == other_id {
         Bool
       } else {

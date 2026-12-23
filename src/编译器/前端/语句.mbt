@@ -37,6 +37,8 @@ pub(all) enum StmtKind {
   BreakValue(Expr)
   Continue
   ContinueValue(Array[Expr])
+  LabeledBreak(String, Expr?)
+  LabeledContinue(String, Array[Expr])
   ErrorPropagate(Expr)
   Raise(Expr)
   TryCatch(TryCatchStmt)
@@ -108,6 +110,7 @@ pub(all) struct IfStmt {
 #derive(Debug, Eq)
 pub(all) struct LoopStmt {
   kind : LoopStmtKind
+  label : String?
   meta : NodeMeta
 }
 

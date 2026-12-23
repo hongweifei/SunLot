@@ -753,7 +753,13 @@ fn Checker::register_impl_decl(
         None => self.fresh_var()
       }
     }
-    let errors = self.resolve_effect_spec(method.effect, method.meta)
+    let errors = match method.effect {
+      Some(_) => self.resolve_effect_spec(method.effect, method.meta)
+      None => match expected_opt {
+        Some(expected) => expected.errors
+        None => []
+      }
+    }
     let func_type = FuncType::{
       params: param_types,
       ret: ret_type,

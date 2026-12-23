@@ -486,12 +486,13 @@ fn LowerCtx::lower_function_value(
   (result, func_ty)
 }
 
-fn LowerCtx::lower_function_value_call(
+fn LowerCtx::lower_indirect_value_call(
   self : LowerCtx,
   b : FuncBuilder,
   env : Array[LowerVar],
   call : @ast.CallExpr,
   meta : @ast.NodeMeta,
+  callee_val : Int,
   callee_ty : Ty,
 ) -> (Int, Ty) {
   let (ps, ret, errors) = match callee_ty {
@@ -502,22 +503,6 @@ fn LowerCtx::lower_function_value_call(
     self.report(meta, "带错误效应的函数值暂不支持间接调用。")
     return (lower_default_value(self, b, ret, meta), ret)
   }
-  let callee_name = match call.callee.kind {
-    @ast.ExprKind::Var(name) => name
-    _ => ""
-  }
-  let callee_item = match find_lower_var(env, callee_name) {
-    Some((_, item)) => Some(item)
-    None => None
-  }
-  let item = match callee_item {
-    Some(found) => found
-    None => {
-      self.report(meta, "函数值“" + callee_name + "”不在当前作用域。")
-      return (lower_default_value(self, b, ret, meta), ret)
-    }
-  }
-  let (callee_val, _) = self.read_lower_var(b, item, meta)
   let values : Array[Int] = []
   for i in 0..<call.args.length() {
     let expected_ty = if i < ps.length() { Some(ps[i]) } else { None }
@@ -540,6 +525,37 @@ fn LowerCtx::lower_function_value_call(
   } else {
     (result, ret)
   }
+}
+
+fn LowerCtx::lower_function_value_call(
+  self : LowerCtx,
+  b : FuncBuilder,
+  env : Array[LowerVar],
+  call : @ast.CallExpr,
+  meta : @ast.NodeMeta,
+  callee_ty : Ty,
+) -> (Int, Ty) {
+  let callee_name = match call.callee.kind {
+    @ast.ExprKind::Var(name) => name
+    _ => ""
+  }
+  let callee_item = match find_lower_var(env, callee_name) {
+    Some((_, item)) => Some(item)
+    None => None
+  }
+  let item = match callee_item {
+    Some(found) => found
+    None => {
+      let ret = match callee_ty {
+        @ir.TFunc(_, ret_ty, _) => ret_ty
+        _ => @ir.TRawPtr
+      }
+      self.report(meta, "函数值“" + callee_name + "”不在当前作用域。")
+      return (lower_default_value(self, b, ret, meta), ret)
+    }
+  }
+  let (callee_val, _) = self.read_lower_var(b, item, meta)
+  self.lower_indirect_value_call(b, env, call, meta, callee_val, callee_ty)
 }
 
 fn LowerCtx::lower_binary_user_compare(
@@ -991,6 +1007,13 @@ fn LowerCtx::specialize_generic_method(
       _ => None
     }
     None => None
+  }
+  let mut bound = bound
+  match trait_method {
+    Some(tm) => if bound.effect is None && tm.effect is Some(_) {
+      bound = { ..bound, effect: tm.effect }
+    }
+    None => ()
   }
   let params : Array[Ty] = []
   for index in 0..<bound.params.length() {

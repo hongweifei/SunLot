@@ -111,6 +111,146 @@ fn LowerCtx::lower_try_body(
   }
 }
 
+fn LowerCtx::find_lower_loop(
+  self : LowerCtx,
+  loops : Array[LowerLoop],
+  label : String?,
+) -> LowerLoop? {
+  let _ = self
+  let mut index = loops.length() - 1
+  while index >= 0 {
+    let matched = match label {
+      Some(name) => match loops[index].label {
+        Some(found) => found == name
+        None => false
+      }
+      None => true
+    }
+    if matched {
+      return Some(loops[index])
+    }
+    index = index - 1
+  }
+  None
+}
+
+fn LowerCtx::find_fold_context_for(
+  self : LowerCtx,
+  label : String?,
+) -> FoldContext? {
+  let mut index = self.fold_contexts.length() - 1
+  while index >= 0 {
+    let matched = match label {
+      Some(name) => match self.fold_contexts[index].label {
+        Some(found) => found == name
+        None => false
+      }
+      None => true
+    }
+    if matched {
+      return Some(self.fold_contexts[index])
+    }
+    index = index - 1
+  }
+  None
+}
+
+fn LowerCtx::lower_loop_break(
+  self : LowerCtx,
+  b : FuncBuilder,
+  env : Array[LowerVar],
+  loops : Array[LowerLoop],
+  label : String?,
+  value : @ast.Expr?,
+  depth : Int,
+  meta : @ast.NodeMeta,
+) -> Unit {
+  let loop_info = match self.find_lower_loop(loops, label) {
+    Some(found) => found
+    None => {
+      self.report(meta, "跳出语句不在匹配的循环内。")
+      b.emit(instr_unreachable())
+      return
+    }
+  }
+  match value {
+    Some(expr) => {
+      let (v, vt) = self.lower_expr(b, env, expr, Some(loop_info.result_ty))
+      if loop_info.result_slot >= 0 {
+        let coerced = lower_coerce(
+          self, b, v, vt, loop_info.result_ty, meta,
+        )
+        b.emit(instr_slot_write(loop_info.result_slot, coerced))
+      }
+    }
+    None => ()
+  }
+  if depth > loop_info.cleanup_depth {
+    b.emit(instr_cleanup_exit_to(loop_info.cleanup_depth))
+  }
+  b.emit(instr_jump(loop_info.break_block, []))
+}
+
+fn LowerCtx::lower_loop_continue(
+  self : LowerCtx,
+  b : FuncBuilder,
+  env : Array[LowerVar],
+  loops : Array[LowerLoop],
+  label : String?,
+  values : Array[@ast.Expr],
+  depth : Int,
+  meta : @ast.NodeMeta,
+) -> Unit {
+  let loop_info = match self.find_lower_loop(loops, label) {
+    Some(found) => found
+    None => {
+      self.report(meta, "继续语句不在匹配的循环内。")
+      b.emit(instr_unreachable())
+      return
+    }
+  }
+  if values.length() > 0 {
+    let fold_ctx = match self.find_fold_context_for(label) {
+      Some(found) => found
+      None => {
+        self.report(meta, "带值继续语句不在匹配的折叠循环内。")
+        b.emit(instr_unreachable())
+        return
+      }
+    }
+    if values.length() != fold_ctx.acc_slots.length() {
+      self.report(
+        meta,
+        "折叠循环需要 " + fold_ctx.acc_slots.length().to_string() +
+        " 个累加值，实际为 " + values.length().to_string() + " 个。",
+      )
+    }
+    for i in 0..<values.length() {
+      if i < fold_ctx.acc_slots.length() {
+        let (v, vt) = self.lower_expr(
+          b, env, values[i], Some(fold_ctx.acc_tys[i]),
+        )
+        let coerced = lower_coerce(
+          self, b, v, vt, fold_ctx.acc_tys[i], meta,
+        )
+        b.emit(instr_slot_write(fold_ctx.acc_slots[i], coerced))
+      }
+    }
+  }
+  if depth > loop_info.cleanup_depth {
+    b.emit(instr_cleanup_exit_to(loop_info.cleanup_depth))
+  }
+  let target = if values.length() > 0 {
+    match self.find_fold_context_for(label) {
+      Some(fold_ctx) => fold_ctx.continue_block
+      None => loop_info.continue_block
+    }
+  } else {
+    loop_info.continue_block
+  }
+  b.emit(instr_jump(target, []))
+}
+
 fn LowerCtx::lower_loop_tail(
   self : LowerCtx,
   b : FuncBuilder,
@@ -333,75 +473,31 @@ fn LowerCtx::lower_stmts_inner(
         }
       }
       @ast.StmtKind::Break => {
-        if loops.length() == 0 {
-          self.report(meta, "跳出语句不在循环内。")
-          b.emit(instr_unreachable())
-        } else {
-          let loop_info = loops[loops.length() - 1]
-          if depth > loop_info.cleanup_depth {
-            b.emit(instr_cleanup_exit_to(loop_info.cleanup_depth))
-          }
-          b.emit(instr_jump(loop_info.break_block, []))
-        }
+        self.lower_loop_break(b, env, loops, None, None, depth, meta)
       }
       @ast.StmtKind::BreakValue(value) => {
-        if loops.length() == 0 {
-          self.report(meta, "带值跳出语句不在循环内。")
-          b.emit(instr_unreachable())
-        } else {
-          let loop_info = loops[loops.length() - 1]
-          let (v, vt) = self.lower_expr(b, env, value, Some(loop_info.result_ty))
-          if loop_info.result_slot >= 0 {
-            let coerced = lower_coerce(
-              self, b, v, vt, loop_info.result_ty, meta,
-            )
-            b.emit(instr_slot_write(loop_info.result_slot, coerced))
-          }
-          if depth > loop_info.cleanup_depth {
-            b.emit(instr_cleanup_exit_to(loop_info.cleanup_depth))
-          }
-          b.emit(instr_jump(loop_info.break_block, []))
+        self.lower_loop_break(b, env, loops, None, Some(value), depth, meta)
+      }
+      @ast.StmtKind::LabeledBreak(label, value) => {
+        match value {
+          Some(expr) => self.lower_loop_break(
+            b, env, loops, Some(label), Some(expr), depth, meta,
+          )
+          None => self.lower_loop_break(
+            b, env, loops, Some(label), None, depth, meta,
+          )
         }
       }
       @ast.StmtKind::Continue => {
-        if loops.length() == 0 {
-          self.report(meta, "继续语句不在循环内。")
-          b.emit(instr_unreachable())
-        } else {
-          let loop_info = loops[loops.length() - 1]
-          if depth > loop_info.cleanup_depth {
-            b.emit(instr_cleanup_exit_to(loop_info.cleanup_depth))
-          }
-          b.emit(instr_jump(loop_info.continue_block, []))
-        }
+        self.lower_loop_continue(b, env, loops, None, [], depth, meta)
       }
       @ast.StmtKind::ContinueValue(values) => {
-        if self.fold_contexts.length() == 0 {
-          self.report(meta, "带值继续语句不在折叠循环内。")
-          b.emit(instr_unreachable())
-        } else {
-          let fold_ctx = self.fold_contexts[self.fold_contexts.length() - 1]
-          if values.length() != fold_ctx.acc_slots.length() {
-            self.report(
-              meta,
-              "折叠循环需要 " + fold_ctx.acc_slots.length().to_string() +
-              " 个累加值，实际为 " + values.length().to_string() + " 个。",
-            )
-          }
-          for i in 0..<values.length() {
-            if i < fold_ctx.acc_slots.length() {
-              let (v, vt) = self.lower_expr(b, env, values[i], Some(fold_ctx.acc_tys[i]))
-              let coerced = lower_coerce(
-                self, b, v, vt, fold_ctx.acc_tys[i], meta,
-              )
-              b.emit(instr_slot_write(fold_ctx.acc_slots[i], coerced))
-            }
-          }
-          if depth > fold_ctx.cleanup_depth {
-            b.emit(instr_cleanup_exit_to(fold_ctx.cleanup_depth))
-          }
-          b.emit(instr_jump(fold_ctx.continue_block, []))
-        }
+        self.lower_loop_continue(b, env, loops, None, values, depth, meta)
+      }
+      @ast.StmtKind::LabeledContinue(label, values) => {
+        self.lower_loop_continue(
+          b, env, loops, Some(label), values, depth, meta,
+        )
       }
       @ast.StmtKind::Raise(expr) => {
         let (v, vt) = self.lower_expr(b, env, expr, None)
@@ -713,6 +809,39 @@ fn LowerCtx::lower_assign(
             }
             let val = lower_coerce(self, b, v, vt, fty, meta)
             b.emit(instr_struct_set(obj, idx, val))
+          }
+        }
+        @ir.TEnum(id) => {
+          let (idx, fty) = self.enum_payload_field(id, member.member_name)
+          if idx < 0 {
+            self.report(meta, "枚举没有字段“" + member.member_name + "”。")
+          } else {
+            let (v, vt) = match binop {
+              Some(op) => {
+                let current = b.new_value(fty)
+                b.emit(instr_enum_payload(current, obj, idx))
+                let temp_name = self.fresh("赋值旧值")
+                let temp_slot = b.add_slot(temp_name, fty, true, false)
+                b.emit(instr_slot_write(temp_slot, current))
+                let temp_env = env.copy()
+                temp_env.push({
+                  name: temp_name,
+                  slot: temp_slot,
+                  ty: fty,
+                  mutable: true,
+                })
+                let bin : @ast.BinaryExpr = {
+                  op,
+                  left: { kind: @ast.ExprKind::Var(temp_name), meta },
+                  right: assign.value,
+                  meta,
+                }
+                self.lower_binary(b, temp_env, bin, meta, Some(fty))
+              }
+              None => self.lower_expr(b, env, assign.value, Some(fty))
+            }
+            let val = lower_coerce(self, b, v, vt, fty, meta)
+            b.emit(instr_enum_payload_set(obj, idx, val))
           }
         }
         _ => self.report(meta, "该成员赋值目标类型不受支持。")

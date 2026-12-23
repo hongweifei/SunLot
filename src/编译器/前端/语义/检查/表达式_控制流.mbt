@@ -364,7 +364,28 @@ fn Checker::check_try_expr(
   }
   let error_ty = self.subst.apply(body_errors[0].ty)
   let no_error_info : ExprInfo? = match try_expr.no_error_expr {
-    Some(expr) => Some(self.check_expr(expr, expected))
+    Some(expr) => {
+      self.scopes.push()
+      match try_expr.no_error_name {
+        Some(name) => {
+          let symbol = self.make_pattern_symbol(
+            name, self.subst.apply(body_info.ty), expr.meta,
+          )
+          if !self.scopes.define(symbol) {
+            raise SemanticError(
+              meta_diagnostic(
+                expr.meta, SE_DUPLICATE_DEFINITION,
+                "无错误绑定名称“" + name + "”重复定义",
+              ),
+            )
+          }
+        }
+        None => ()
+      }
+      let info = self.check_expr(expr, expected)
+      self.scopes.pop()
+      Some(info)
+    }
     None => None
   }
   let base_ty : Type = match expected {

@@ -269,22 +269,25 @@ test "转储：模块表、函数结构与指令完整且确定" {
   assert_true(text.contains("\n}\n"))
 }
 
-test "转储：按函数名或符号筛选并保留模块表" {
+test "转储：按函数名或符号筛选并保留最小模块头" {
   let m = build_dump_module()
   let all = dump_module(m)
   assert_eq(dump_module_filtered(m, None), all)
   let filtered = dump_module_filtered(m, Some("辅助"))
+  assert_true(filtered.contains("模块 转储测试{\n"))
   assert_true(filtered.contains("函数 辅助()->单元"))
   assert_true(!filtered.contains("函数 核心("))
-  assert_true(filtered.contains("  导出[对外->函数0]\n"))
+  assert_true(!filtered.contains("  导出["))
+  assert_true(!filtered.contains("  类型#"))
+  assert_true(!filtered.contains("  全局#"))
+  assert_true(!filtered.contains("  常量#"))
+  assert_true(!filtered.contains("  外部#"))
   assert_eq(dump_module_filtered(m, Some("辅助")), filtered)
   let by_symbol = dump_module_filtered(m, Some("sunlot_核心"))
   assert_true(by_symbol.contains("函数 核心("))
   assert_true(!by_symbol.contains("函数 辅助("))
   let missing = dump_module_filtered(m, Some("不存在"))
-  assert_true(!missing.contains("函数 核心("))
-  assert_true(!missing.contains("函数 辅助("))
-  assert_true(missing.contains("模块 转储测试{\n"))
+  assert_eq(missing, "模块 转储测试{\n}\n")
 }
 
 test "转储：单条指令携带全部立即数与源位置" {

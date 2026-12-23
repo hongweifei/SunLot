@@ -418,13 +418,13 @@ pub fn dump_module(md : Module) -> String {
   out + "}\n"
 }
 
-/// 按函数名或符号名筛选后转储模块；`None` 转储全部函数。
-/// 模块表与过滤条件不匹配时仍输出模块头与表，便于比较结构。
+/// 按函数名或符号名筛选后转储模块；`None` 转储全部内容。
+/// 指定过滤条件时仅输出最小模块头与匹配函数，避免合并模块的运行库表淹没目标函数。
 pub fn dump_module_filtered(md : Module, function_name : String?) -> String {
   match function_name {
     None => dump_module(md)
     Some(target) => {
-      let mut out = dump_module_header(md)
+      let mut out = "模块 " + md.name + "{\n"
       for func in md.functions {
         if func.name == target || func.symbol == target {
           out = out + dump_function(func)

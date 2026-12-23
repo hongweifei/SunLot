@@ -2,18 +2,6 @@
 /// 运行库与平台适配层编译清单管理：按目标选择平台目录，收集核心、内建与平台原语源码。
 
 ///|
-/// 目标对应的平台适配层目录名。
-pub fn platform_directory(target : @pub.Target) -> String {
-  match target {
-    @pub.Target::WindowsX86_64 | @pub.Target::WindowsAarch64 => "Windows"
-    @pub.Target::LinuxX86_64 | @pub.Target::LinuxAarch64 => "Linux"
-    @pub.Target::MacosX86_64 | @pub.Target::MacosArm64 => "MacOS"
-    @pub.Target::BareMetalX86_64 | @pub.Target::BareMetalAarch64 => "BareMetal"
-    @pub.Target::Wasm32 => "Wasm"
-  }
-}
-
-///|
 /// 后端驱动当前支持的原生目标三元组集合。
 pub fn backend_target_supported(target : @pub.Target) -> Bool {
   match target {
@@ -204,35 +192,20 @@ fn collect_sunlot_flat(directory : String) -> Array[String] {
 }
 
 ///|
-/// 目标对应的平台适配层源文件目录（相对运行库根）。
-pub fn platform_source_directory_name(target : @pub.Target) -> String? {
-  match target {
-    @pub.Target::WindowsX86_64 | @pub.Target::WindowsAarch64 => Some("平台/Windows")
-    @pub.Target::LinuxX86_64 => Some("平台/Linux/x86_64")
-    @pub.Target::LinuxAarch64 => Some("平台/Linux/aarch64")
-    @pub.Target::MacosX86_64 => Some("平台/MacOS/x86_64")
-    @pub.Target::MacosArm64 => Some("平台/MacOS/aarch64")
-    @pub.Target::BareMetalX86_64 => Some("平台/BareMetal/x86_64")
-    @pub.Target::BareMetalAarch64 => Some("平台/BareMetal/aarch64")
-    @pub.Target::Wasm32 => None
-  }
-}
-
-///|
 /// 按目标生成运行库核心与平台适配层源文件清单。
 pub fn runtime_source_lists(
   runtime_root : String,
   target : @pub.Target,
 ) -> Result[(Array[String], Array[String]), @pub.Diagnostic] {
-  let platform_relative = match platform_source_directory_name(target) {
+  let platform_relatives = match @pub.target_platform_source_directories(target) {
     Some(value) => value
     None =>
       return Err(
         @driver.backend_diagnostic(
           @driver.SB_UNKNOWN_TARGET,
-           "当前后端不支持目标「" +
+          "当前后端不支持目标「" +
           @pub.target_text(target) +
-           "」：请选择受支持的原生目标。",
+          "」：请选择受支持的原生目标。",
         ),
       )
   }
@@ -247,7 +220,7 @@ pub fn runtime_source_lists(
   }
   let core_dir = @pub.path_join(runtime_root, "核心")
   let builtin_dir = @pub.path_join(runtime_root, "内建")
-  let platform_dir = @pub.path_join(runtime_root, platform_relative)
+  let platform_root = @pub.path_join(runtime_root, "平台")
   if !@fs.path_exists(core_dir) {
     return Err(
       @driver.input_error(
@@ -266,24 +239,34 @@ pub fn runtime_source_lists(
       ),
     )
   }
-  if !@fs.path_exists(platform_dir) {
-    return Err(
-      @driver.input_error(
-        platform_dir,
-        @driver.SF_READ_SOURCE,
-        "无法读取目标「" +
-        @pub.target_text(target) +
-        "」的平台适配层目录「" +
-        platform_dir +
-        "」：路径不存在。",
-      ),
-    )
+  let platform_dirs : Array[String] = []
+  for relative in platform_relatives {
+    let platform_dir = @pub.path_join(platform_root, relative)
+    if !@fs.path_exists(platform_dir) {
+      return Err(
+        @driver.input_error(
+          platform_dir,
+          @driver.SF_READ_SOURCE,
+          "无法读取目标「" +
+          @pub.target_text(target) +
+          "」的平台适配层目录「" +
+          platform_dir +
+          "」：路径不存在。",
+        ),
+      )
+    }
+    platform_dirs.push(platform_dir)
   }
   let core_files = collect_sunlot_directory(core_dir)
   for path in collect_sunlot_directory(builtin_dir) {
     core_files.push(path)
   }
-  let platform_files = collect_sunlot_flat(platform_dir)
+  let platform_files : Array[String] = []
+  for platform_dir in platform_dirs {
+    for path in collect_sunlot_flat(platform_dir) {
+      platform_files.push(path)
+    }
+  }
   if core_files.length() == 0 {
     return Err(
       @driver.input_error(
@@ -294,6 +277,7 @@ pub fn runtime_source_lists(
     )
   }
   if platform_files.length() == 0 {
+    let platform_dir = platform_dirs[0]
     return Err(
       @driver.input_error(
         platform_dir,

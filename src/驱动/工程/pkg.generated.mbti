@@ -70,10 +70,6 @@ pub fn parse_package_type(String) -> PackageType?
 
 pub fn parse_sun_pkg_text(String) -> Result[SunPkgData, String]
 
-pub fn platform_directory(@公共.Target) -> String
-
-pub fn platform_source_directory_name(@公共.Target) -> String?
-
 pub fn read_manifest_field(String, String) -> String?
 
 pub fn remove_dependency_block(String, String) -> String

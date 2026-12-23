@@ -105,6 +105,21 @@ pub fn target_operating_system(target : Target) -> String {
 }
 
 ///|
+/// 目标对应的平台适配层源码目录列表（相对运行库/平台目录）。
+/// 列表先列共享目录，再列目标专属目录；不支持的目标返回 None。
+pub fn target_platform_source_directories(target : Target) -> Array[String]? {
+  match target {
+    Target::WindowsX86_64 | Target::WindowsAarch64 => Some(["windows"])
+    Target::LinuxX86_64 => Some(["unix", "linux/x86_64"])
+    Target::LinuxAarch64 => Some(["unix", "linux/aarch64"])
+    Target::MacosX86_64 | Target::MacosArm64 => Some(["unix", "macos"])
+    Target::BareMetalX86_64 => Some(["baremetal/x86_64"])
+    Target::BareMetalAarch64 => Some(["baremetal/aarch64"])
+    Target::Wasm32 => None
+  }
+}
+
+///|
 /// 目标输出格式名称。
 pub fn target_format(target : Target) -> String {
   match target {

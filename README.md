@@ -136,6 +136,13 @@ sun check --profile debug 示例/你好.sun
 sun build --profile release --target linux-x86_64
 ```
 
+调试中间表示时，`build` 与 `check` 支持 `--dump-ir <阶段>`，阶段取 `lowered`、`merged`、`linked`、`optimized`、`final` 或 `all`；`--dump-ir-function <名称>` 按函数名或符号精确筛选；`--ir-out <路径>` 将同一 UTF-8 转储写入文件，标准输出保持为空。`check --dump-ir` 与 `build --check --dump-ir` 执行真实降级与校验；其他命令拒绝这些选项：
+
+```bash
+sun build --profile release --dump-ir all --dump-ir-function 计算
+sun check --dump-ir lowered --ir-out ir.txt
+```
+
 在 Linux 或 WSL 中运行工程产物：
 
 ```bash
@@ -180,7 +187,7 @@ sun clean
 - `sun.pkg` 位于每个包目录，包含 `[包]`（`类型 = "可执行" | "库"`）与 `[导入]`（完整包路径到导入名）；后端不写在 `sun.pkg` 中。
 - `sun.work` 位于工作区根，可无自身 `sun.mod`；包含 `[工作区]` 成员、共享 `[依赖.<名称>]` 与共享 `[配置.<名称>]`。
 - `sun.lock` 位于工程或工作区根，由构建自动生成/更新，记录确定性排序的模块、依赖、必需包与源码摘要；`sun lock` 与 `--locked` 控制生成和一致性校验。
-- `[配置.<名称>]` 定义配置档，默认包含 `debug`（优化 0、调试信息真）与 `release`（优化 2、调试信息假），支持 `继承` 合并；命令行 `--profile`、`--target`、`--backend`、`-O0..-O2`、`--package/-p/--包`、`--all/--全部`、`--locked`、`-o`、`--error-format` 与 `sun new [--库]`、`sun add`、`sun remove`、`sun lock`、`sun tree`、`sun metadata` 均由 `sun` 内置。
+- `[配置.<名称>]` 定义配置档，默认包含 `debug`（优化 0、调试信息真）与 `release`（优化 2、调试信息假），支持 `继承` 合并；命令行 `--profile`、`--target`、`--backend`、`-O0..-O2`、`--package/-p/--包`、`--all/--全部`、`--locked`、`-o`、`--error-format`、`--dump-ir`、`--dump-ir-function`、`--ir-out` 与 `sun new [--库]`、`sun add`、`sun remove`、`sun lock`、`sun tree`、`sun metadata` 均由 `sun` 内置。
 
 依赖使用 `sun.mod` 的本地路径声明，MoonBit 生态包以本地目录方式提供 `moon.mod`、`moon.pkg`、接口摘要与按需 `.mbt` 源码。构建产物位于 `_build/<目标>/<配置档>/bin/<完整包路径><扩展名>`，对象文件与缓存位于 `_build/<目标>/<配置档>/obj/<完整包路径>/`。命令集、清单 schema、配置档、锁文件、工程配置诊断（`SJ1xxx`–`SJ4xxx`）、JSON 元数据与测试清单见 [`docs/工具链.md`](docs/工具链.md)。
 

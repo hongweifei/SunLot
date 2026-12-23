@@ -670,12 +670,17 @@ fn LowerCtx::lower_array_spread_literal(
       b.emit(instr_int_cmp(@ir.PLess, cmp, jv, len64))
       b.emit(instr_cond_jump(cmp, body, [], exit, []))
       b.set_block(body)
-      let item = b.new_value(elem_ty)
+      let spread_elem = match slot_ty {
+        @ir.TArray(t) | @ir.TFixedArray(t, _) => t
+        _ => elem_ty
+      }
+      let raw_item = b.new_value(spread_elem)
       match slot_ty {
-        @ir.TArray(_) => b.emit(instr_array_get(item, value, jv))
-        @ir.TFixedArray(_, _) => b.emit(instr_fixed_array_get(item, value, jv))
+        @ir.TArray(_) => b.emit(instr_array_get(raw_item, value, jv))
+        @ir.TFixedArray(_, _) => b.emit(instr_fixed_array_get(raw_item, value, jv))
         _ => ()
       }
+      let item = lower_coerce(self, b, raw_item, spread_elem, elem_ty, meta)
       let off = b.new_value(ty_i64())
       b.emit(instr_slot_read(off, offset_slot))
       b.emit(instr_array_set(out, off, item))
@@ -773,6 +778,7 @@ fn LowerCtx::lower_list_comprehension(
   env : Array[LowerVar],
   comp : @ast.ListComprehensionExpr,
   meta : @ast.NodeMeta,
+  expected : Ty?,
 ) -> (Int, Ty) {
   let (src, src_ty) = self.lower_expr(b, env, comp.source, None)
   let (elem_ty, bind_key_value) = match src_ty {
@@ -791,11 +797,14 @@ fn LowerCtx::lower_list_comprehension(
       (@ir.TRawPtr, false)
     }
   }
-  let body_ty = match self.checked_type_of(meta) {
+  let body_ty = match expected {
     Some(@ir.TArray(elem)) => elem
-    _ => match self.checked_type_of(comp.body.meta) {
-      Some(found) => found
-      None => @ir.TRawPtr
+    _ => match self.checked_type_of(meta) {
+      Some(@ir.TArray(elem)) => elem
+      _ => match self.checked_type_of(comp.body.meta) {
+        Some(found) => found
+        None => @ir.TRawPtr
+      }
     }
   }
   let len64 = self.collection_len_i64(b, src, src_ty, meta)
@@ -962,12 +971,7 @@ fn LowerCtx::lower_fold_loop_expr(
         cleanup_depth: 0,
       })
       self.lower_stmts_inner(b, body_env, fold.body.stmts, [], 0)
-      match fold.body.tail {
-        Some(tail) => {
-          let _ = self.lower_expr(b, body_env, tail, None)
-        }
-        None => ()
-      }
+      self.lower_loop_tail(b, body_env, fold.body.tail, [], 0)
       ignore(self.fold_contexts.pop())
       if !b.current_terminated() { b.emit(instr_jump(step_block, [])) }
       b.set_block(step_block)

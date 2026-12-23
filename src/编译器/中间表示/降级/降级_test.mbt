@@ -529,3 +529,93 @@ test "降级：MoonBit 主函数接入程序入口" {
 }
 
 /// 降级测试共用辅助函数。
+
+test "降级：状态循环尾表达式的跳出语句保留循环上下文" {
+  let meta = lower_test_meta()
+  let unit_ty = lower_test_type("空")
+  let int_ty = lower_test_type("整数")
+  let binding_init : @ast.Expr = {
+    kind: @ast.ExprKind::Literal(@ast.Literal::Int(1)),
+    meta,
+  }
+  let binding : @ast.LoopBinding = {
+    name: "计数",
+    type_expr: Some(int_ty),
+    init: binding_init,
+    meta,
+  }
+  let condition : @ast.Expr = {
+    kind: @ast.ExprKind::Literal(@ast.Literal::Bool(true)),
+    meta,
+  }
+  let break_stmt : @ast.Stmt = { kind: @ast.StmtKind::Break, meta }
+  let then_block : @ast.Block = {
+    stmts: [break_stmt],
+    tail: None,
+    meta,
+  }
+  let if_expr : @ast.Expr = {
+    kind: @ast.ExprKind::IfExpr({
+      condition,
+      then_block,
+      else_block: None,
+      meta,
+    }),
+    meta,
+  }
+  let loop_body : @ast.Block = {
+    stmts: [],
+    tail: Some(if_expr),
+    meta,
+  }
+  let loop_expr : @ast.Expr = {
+    kind: @ast.ExprKind::ForLoop({
+      bindings: [binding],
+      condition: None,
+      steps: [],
+      body: loop_body,
+      else_block: None,
+      meta,
+    }),
+    meta,
+  }
+  let loop_stmt : @ast.Stmt = {
+    kind: @ast.StmtKind::ExprStmt(loop_expr),
+    meta,
+  }
+  let body : @ast.Block = { stmts: [loop_stmt], tail: None, meta }
+  let func = lower_test_function(
+    "状态循环测试",
+    @ast.FunctionKind::Normal,
+    [],
+    Some(unit_ty),
+    Some(body),
+    @ast.Visibility::Public,
+    meta,
+  )
+  let item : @ast.TopItem = {
+    kind: @ast.TopItemKind::Function(func),
+    meta,
+  }
+  let package_node : @ast.PackageNode = {
+    name: Some("测试"),
+    items: [item],
+    meta,
+  }
+  let output = match @check.analyze_package_parts(
+    package_node, "模块", "测试", [], @builtin.builtin_type_rules(),
+  ) {
+    Ok(o) => o
+    Err(_) => {
+      assert_true(false)
+      return
+    }
+  }
+  match 降级(output, default_target_params(), default_lower_options()) {
+    Ok(module) => {
+      assert_true(module.find_function("状态循环测试") >= 0)
+      assert_true(@verify.校验(module).通过)
+    }
+    Err(diags) => assert_eq(diags.length(), 0)
+  }
+}

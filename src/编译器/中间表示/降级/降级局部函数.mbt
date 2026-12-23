@@ -406,6 +406,23 @@ fn LowerCtx::build_capture_env(
   let field_tys : Array[Ty] = []
   let values : Array[Int] = []
   for capture in captures {
+    if capture.name == "__直接环境" {
+      let value = match find_lower_var(env, "__直接环境") {
+        Some((_, item)) => {
+          let v = b.new_value(@ir.TRawPtr)
+          b.emit(instr_slot_read(v, item.slot))
+          v
+        }
+        None => if self.current_hidden_env >= 0 {
+          self.current_hidden_env
+        } else {
+          lower_default_value(self, b, capture.field_ty, meta)
+        }
+      }
+      values.push(value)
+      field_tys.push(capture.field_ty)
+      continue
+    }
     match find_lower_var(env, capture.name) {
       Some((_, item)) => {
         let value = b.new_value(capture.field_ty)
@@ -619,10 +636,13 @@ fn LowerCtx::lower_local_direct_call(
   )
   let all_values : Array[Int] = []
   let all_tys : Array[Ty] = []
-  let env_val = if self.current_hidden_env >= 0 {
-    self.current_hidden_env
-  } else {
-    lower_default_value(self, b, @ir.TRawPtr, meta)
+  let env_val = match find_lower_var(env, "__直接环境") {
+    Some((_, item)) => self.read_lower_var(b, item, meta).0
+    None => if self.current_hidden_env >= 0 {
+      self.current_hidden_env
+    } else {
+      lower_default_value(self, b, @ir.TRawPtr, meta)
+    }
   }
   all_values.push(env_val)
   all_tys.push(@ir.TRawPtr)
@@ -705,23 +725,54 @@ fn LowerCtx::lower_closure_with_captures(
   env : Array[LowerVar],
   cl : @ast.ClosureExpr,
   meta : @ast.NodeMeta,
+  expected : Ty?,
 ) -> (Int, Ty) {
   let used : Map[String, Bool] = Map([])
   collect_block_vars(cl.body, used)
   let excluded : Map[String, Bool] = Map([])
   for param in cl.params { excluded[param.name] = true }
   let captures = self.collect_captures(b, env, used, excluded, meta)
+  let inherited_targets : Map[String, String] = if self.local_call_targets.length() > 0 {
+    self.local_call_targets[self.local_call_targets.length() - 1]
+  } else {
+    Map([])
+  }
+  if self.local_call_targets.length() > 0 {
+    captures.push({
+      name: "__直接环境",
+      ty: @ir.TRawPtr,
+      field_ty: @ir.TRawPtr,
+      boxed: false,
+      mutable: false,
+    })
+  }
+  let expected_func = match expected {
+    Some(@ir.TFunc(_, _, _) as found) => Some(found)
+    _ => match self.checked_type_of(meta) {
+      Some(@ir.TFunc(_, _, _) as found) => Some(found)
+      _ => None
+    }
+  }
+  let expected_params = match expected_func {
+    Some(@ir.TFunc(params, _, _)) => params
+    _ => []
+  }
   let param_tys : Array[Ty] = []
-  for param in cl.params {
+  for i in 0..<cl.params.length() {
+    let param = cl.params[i]
     let ty = match param.type_expr {
       Some(te) => self.resolve_type(te)
-      None => @ir.TRawPtr
+      None => if i < expected_params.length() {
+        expected_params[i]
+      } else {
+        @ir.TRawPtr
+      }
     }
     param_tys.push(ty)
   }
   let ret_ty = match cl.return_type {
     Some(te) => self.resolve_type(te)
-    None => match self.checked_type_of(meta) {
+    None => match expected_func {
       Some(@ir.TFunc(_, ret, _)) => ret
       _ => @ir.TUnit
     }
@@ -733,7 +784,7 @@ fn LowerCtx::lower_closure_with_captures(
   )
   self.compile_closure_body(
     sig, cl.params, param_tys, cl.body, ret_ty, fallible, errors,
-    captures, Map([]), meta,
+    captures, inherited_targets, meta,
   )
   let env_ptr = self.build_capture_env(b, env, captures, meta)
   let closure_ty = @ir.TFunc(param_tys, ret_ty, errors)

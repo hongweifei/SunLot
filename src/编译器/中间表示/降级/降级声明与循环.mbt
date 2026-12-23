@@ -22,12 +22,7 @@ fn LowerCtx::lower_loop(
       inner_loops.push({ break_block: exit_block, continue_block: cond_block, cleanup_depth: depth, result_slot: -1, result_ty: @ir.TUnit })
       let body_env = env.copy()
       self.lower_stmts_inner(b, body_env, body.stmts, inner_loops, depth)
-      match body.tail {
-        Some(tail) => if !b.current_terminated() {
-          let _ = self.lower_expr(b, body_env, tail, None)
-        }
-        None => ()
-      }
+      self.lower_loop_tail(b, body_env, body.tail, inner_loops, depth)
       if !b.current_terminated() { b.emit(instr_jump(cond_block, [])) }
       b.set_block(exit_block)
     }
@@ -40,12 +35,7 @@ fn LowerCtx::lower_loop(
       inner_loops.push({ break_block: exit_block, continue_block: body_block, cleanup_depth: depth, result_slot: -1, result_ty: @ir.TUnit })
       let body_env = env.copy()
       self.lower_stmts_inner(b, body_env, body.stmts, inner_loops, depth)
-      match body.tail {
-        Some(tail) => if !b.current_terminated() {
-          let _ = self.lower_expr(b, body_env, tail, None)
-        }
-        None => ()
-      }
+      self.lower_loop_tail(b, body_env, body.tail, inner_loops, depth)
       if !b.current_terminated() { b.emit(instr_jump(body_block, [])) }
       b.set_block(exit_block)
     }
@@ -102,12 +92,7 @@ fn LowerCtx::lower_loop(
       let inner_loops = loops.copy()
       inner_loops.push({ break_block: exit_block, continue_block: step_block, cleanup_depth: depth, result_slot: -1, result_ty: @ir.TUnit })
       self.lower_stmts_inner(b, body_env, body.stmts, inner_loops, depth)
-      match body.tail {
-        Some(tail) => if !b.current_terminated() {
-          let _ = self.lower_expr(b, body_env, tail, None)
-        }
-        None => ()
-      }
+      self.lower_loop_tail(b, body_env, body.tail, inner_loops, depth)
       if !b.current_terminated() { b.emit(instr_jump(step_block, [])) }
       b.set_block(step_block)
       let cur2 = b.new_value(loop_ty)
@@ -161,12 +146,7 @@ fn LowerCtx::lower_loop(
           let inner_loops = loops.copy()
           inner_loops.push({ break_block: exit_block, continue_block: step_block, cleanup_depth: depth, result_slot: -1, result_ty: @ir.TUnit })
           self.lower_stmts_inner(b, body_env, body.stmts, inner_loops, depth)
-          match body.tail {
-            Some(tail) => if !b.current_terminated() {
-              let _ = self.lower_expr(b, body_env, tail, None)
-            }
-            None => ()
-          }
+          self.lower_loop_tail(b, body_env, body.tail, inner_loops, depth)
           if !b.current_terminated() { b.emit(instr_jump(step_block, [])) }
           b.set_block(step_block)
           b.emit(instr_jump(cond_block, []))
@@ -240,12 +220,7 @@ fn LowerCtx::lower_loop(
       let inner_loops = loops.copy()
       inner_loops.push({ break_block: exit_block, continue_block: step_block, cleanup_depth: depth, result_slot: -1, result_ty: @ir.TUnit })
       self.lower_stmts_inner(b, body_env, body.stmts, inner_loops, depth)
-      match body.tail {
-        Some(tail) => if !b.current_terminated() {
-          let _ = self.lower_expr(b, body_env, tail, None)
-        }
-        None => ()
-      }
+      self.lower_loop_tail(b, body_env, body.tail, inner_loops, depth)
       if !b.current_terminated() { b.emit(instr_jump(step_block, [])) }
       b.set_block(step_block)
       let idx2 = b.new_value(ty_i64())
@@ -348,12 +323,7 @@ fn LowerCtx::lower_loop(
       let inner_loops = loops.copy()
       inner_loops.push({ break_block: exit_block, continue_block: step_block, cleanup_depth: depth, result_slot: -1, result_ty: @ir.TUnit })
       self.lower_stmts_inner(b, body_env, body.stmts, inner_loops, depth)
-      match body.tail {
-        Some(tail) => if !b.current_terminated() {
-          let _ = self.lower_expr(b, body_env, tail, None)
-        }
-        None => ()
-      }
+      self.lower_loop_tail(b, body_env, body.tail, inner_loops, depth)
       if !b.current_terminated() { b.emit(instr_jump(step_block, [])) }
       b.set_block(step_block)
       let idx2 = b.new_value(ty_i64())
@@ -403,6 +373,7 @@ fn new_lower_ctx(
     specialized_type_args: Map([]),
     specialized_enum_payload_types: Map([]),
     checked_semantic_types: Map([]),
+    checked_function_types: Map([]),
     checked_enum_constructs: Map([]),
     checked_struct_constructs: Map([]),
     generic_sources: Map([]),
@@ -430,6 +401,7 @@ fn new_lower_ctx(
     local_call_targets: [],
     trait_names: Map([]),
     trait_function_decls: Map([]),
+    trait_methods: Map([]),
     trait_specialized: Map([]),
     string_builder_layout: -1,
     hasher_layout: -1,
@@ -448,6 +420,53 @@ fn LowerCtx::is_error_owner(self : LowerCtx, id : Int) -> Bool {
     }
   }
   false
+}
+
+fn stable_error_name_hash(name : String) -> Int {
+  let chars = name.to_array()
+  let mut hash = 5381
+  for i in 0..<chars.length() {
+    let code = chars[i].to_int()
+    hash = ((hash * 33) % 999983 + (code % 251) + 1) % 999983
+  }
+  if hash < 0 {
+    hash = 0 - hash
+  }
+  if hash == 0 {
+    1
+  } else {
+    hash
+  }
+}
+
+fn LowerCtx::error_owner_name(self : LowerCtx, id : Int) -> String {
+  let mut short = ""
+  let mut canonical = ""
+  for name in self.error_ids.keys() {
+    if self.error_ids.get(name) is Some(found) && found == id {
+      if name.contains("::") {
+        canonical = name
+      } else {
+        short = name
+      }
+    }
+  }
+  if canonical.length() > 0 {
+    return canonical
+  }
+  if short.length() > 0 {
+    if self.current_package_path.length() > 0 {
+      return self.current_package_path + "::" + short
+    }
+    return short
+  }
+  ""
+}
+
+fn LowerCtx::error_variant_code(self : LowerCtx, owner : Int, tag : Int) -> Int {
+  let name = self.error_owner_name(owner)
+  let base = stable_error_name_hash(name)
+  base * 64 + tag
 }
 
 fn LowerCtx::lower_function_impl(
@@ -1048,13 +1067,45 @@ fn LowerCtx::ensure_imported_layout(
         variant_names.push(variant.name)
         self.specialized_enum_payload_types[spec_name + "::" + variant.name] =
           payload_types
+        self.enum_payload_types[variant.name] = payload_types
+        self.ctor_owner[variant.name] = id
+        self.ctor_tag[variant.name] = i
+        self.ctor_fields[variant.name] = []
+        self.enum_variant_owner[variant.name] = id
+        self.enum_variant_tags[variant.name] = i
+        self.enum_variant_fields[variant.name] = []
       }
       self.specialization_types = saved_spec
       self.type_context_package = saved_pkg
       self.enum_variants[spec_name] = variant_names
+      let short_name = match last_segment_after_slash(base) {
+        Some(found) => found
+        None => base
+      }
+      if self.enum_ids.get(short_name) is None && self.error_ids.get(short_name) is None {
+        self.enum_ids[short_name] = id
+        self.error_ids[short_name] = id
+      }
       id
     }
     _ => 0
+  }
+}
+
+fn last_segment_after_slash(name : String) -> String? {
+  let chars = name.to_array()
+  let mut cut = -1
+  let mut i = 0
+  while i + 1 < chars.length() {
+    if chars[i] == ':' && chars[i + 1] == ':' {
+      cut = i
+    }
+    i = i + 1
+  }
+  if cut >= 0 {
+    Some(String::from_array(chars[(cut + 2):chars.length()]))
+  } else {
+    None
   }
 }
 
@@ -1339,6 +1390,11 @@ fn LowerCtx::collect_functions(
   let decls : Array[@ast.FunctionDecl] = []
   for item in items {
     match item.kind {
+      @ast.TopItemKind::Trait(decl) => {
+        for method in decl.methods {
+          self.trait_methods[decl.name + "::" + method.name] = method
+        }
+      }
       @ast.TopItemKind::Function(decl) => if decl.type_params.length() == 0 {
         decls.push(decl)
       }

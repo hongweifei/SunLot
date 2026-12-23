@@ -700,6 +700,18 @@ fn LowerCtx::lower_call(
         }
         None => ()
       }
+      match self.lower_generic_associated_call(
+        b, env, callee_name, call, meta, expected,
+      ) {
+        Some(found) => return found
+        None => ()
+      }
+      match self.lower_qualified_scalar_call(
+        b, env, callee_name, call, meta,
+      ) {
+        Some(found) => return found
+        None => ()
+      }
       match scalar_conversion_target(callee_name) {
         Some(target_ty) if call.args.length() == 1 &&
           find_lower_var(env, callee_name) is None &&
@@ -769,6 +781,22 @@ fn LowerCtx::lower_call(
   match call.callee.kind {
     @ast.ExprKind::Var(n) => name = n
     @ast.ExprKind::Member(member) => {
+      match member.object.kind {
+        @ast.ExprKind::Var(type_name) => {
+          let is_trait = self.trait_names.get(type_name) is Some(_) ||
+            type_name == "Debug" || type_name == "Show"
+          if is_trait && call.args.length() > 0 {
+            let (rv, rv_ty) = self.lower_expr(b, env, call.args[0], None)
+            match self.lower_trait_method_dispatch(
+              b, env, rv, rv_ty, member.member_name, call, meta, expected,
+            ) {
+              Some(found) => return found
+              None => ()
+            }
+          }
+        }
+        _ => ()
+      }
       match member.object.kind {
         @ast.ExprKind::PackageRef(alias) =>
           return self.lower_package_call(
@@ -915,6 +943,12 @@ fn LowerCtx::lower_call(
   }
   match receiver {
     Some(rv) => {
+      match self.lower_builtin_receiver_method(
+        b, env, rv, name, call, meta, expected,
+      ) {
+        Some(found) => return found
+        None => ()
+      }
       match self.lower_string_builder_method(b, env, rv, name, call, meta) {
         Some(result) => return result
         None => ()
@@ -1397,6 +1431,34 @@ fn LowerCtx::lower_call(
         None => v
       }
       vals.push(coerced)
+    }
+    if self.is_error_owner(owner) {
+      let msg_index = self.module.add_constant(@ir.CText(name))
+      let message = b.new_value(@ir.TText)
+      b.emit(instr_const_text(message, msg_index))
+      let payload = if vals.length() == 0 {
+        self.int_const(b, ty_i64(), 0L)
+      } else if vals.length() == 1 {
+        let value_ty = b.value_ty(vals[0])
+        if ty_equal(value_ty, @ir.TUnit) {
+          self.int_const(b, ty_i64(), 0L)
+        } else {
+          vals[0]
+        }
+      } else {
+        let tuple_ty = @ir.TTuple(payload_types)
+        let tuple_val = b.new_value(tuple_ty)
+        b.emit(instr_tuple_new(tuple_val, vals))
+        tuple_val
+      }
+      let code = self.error_variant_code(owner, tag)
+      let rty = match self.checked_type_of(meta) {
+        Some(@ir.TError(_) as found) => found
+        _ => @ir.TError(Some(owner))
+      }
+      let r = b.new_value(rty)
+      b.emit(instr_error_new(r, code, message, payload))
+      return (r, rty)
     }
     let rty = @ir.TEnum(owner)
     let r = b.new_value(rty)

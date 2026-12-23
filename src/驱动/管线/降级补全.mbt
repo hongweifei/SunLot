@@ -363,12 +363,30 @@ fn summary_impl_method_signature(
 
 ///|
 /// 按语义签名补全单个函数声明的返回类型与参数类型。
+fn checked_signature_at_meta(
+  semantic : @sem.SemanticOutput,
+  decl : @ast.FunctionDecl,
+) -> @sem.FuncType? {
+  for item in semantic.checked_declarations.functions {
+    if item.name == decl.name && item.meta.file == decl.meta.file &&
+      item.meta.span.start.line == decl.meta.span.start.line &&
+      item.meta.span.start.column == decl.meta.span.start.column &&
+      item.meta.span.end.line == decl.meta.span.end.line &&
+      item.meta.span.end.column == decl.meta.span.end.column {
+      return Some(item.signature)
+    }
+  }
+  None
+}
+
 fn patch_function_decl(
   semantic : @sem.SemanticOutput,
   decl : @ast.FunctionDecl,
   impl_type : String?,
 ) -> @ast.FunctionDecl {
-  let signature = match impl_type {
+  let signature = match checked_signature_at_meta(semantic, decl) {
+    Some(value) => Some(value)
+    None => match impl_type {
     Some(type_name) => match checked_impl_method_signature(
       semantic, type_name, decl.name,
     ) {
@@ -381,6 +399,7 @@ fn patch_function_decl(
       }
     }
     None => checked_function_signature(semantic, decl.name)
+  }
   }
   let signature = match signature {
     Some(value) => value

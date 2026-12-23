@@ -181,16 +181,43 @@ fn LowerCtx::lower_semantic_builtin(
       (result, @ir.TBytes)
     }
     @builtin.BuiltinFunction::V128Make => {
-      for arg in args {
-        let _ = self.lower_expr(b, env, arg, None)
+      if args.length() != 2 {
+        self.report(meta, "128 位向量构造需要两个长整数实参。")
+        return (lower_default_value(self, b, @ir.TRawPtr, meta), @ir.TRawPtr)
       }
-      (lower_default_value(self, b, @ir.TRawPtr, meta), @ir.TRawPtr)
+      let (low_raw, low_ty) = self.lower_expr(b, env, args[0], Some(ty_i64()))
+      let low = lower_coerce(self, b, low_raw, low_ty, ty_i64(), meta)
+      let (high_raw, high_ty) = self.lower_expr(b, env, args[1], Some(ty_i64()))
+      let high = lower_coerce(self, b, high_raw, high_ty, ty_i64(), meta)
+      let size = self.int_const(b, ty_i64(), 16L)
+      let ptr = self.runtime_call(b, "运行库_分配", [size], @ir.TRawPtr, meta)
+      let zero = self.int_const(b, ty_i64(), 0L)
+      let base = b.new_value(@ir.TRawPtr)
+      b.emit(instr_bin(@ir.PtrOffset, base, ptr, zero))
+      b.emit(instr_mem_store(base, low, @ir.W64))
+      let eight = self.int_const(b, ty_i64(), 8L)
+      let high_addr = b.new_value(@ir.TRawPtr)
+      b.emit(instr_bin(@ir.PtrOffset, high_addr, ptr, eight))
+      b.emit(instr_mem_store(high_addr, high, @ir.W64))
+      (ptr, @ir.TRawPtr)
     }
     @builtin.BuiltinFunction::V128Splat => {
-      for arg in args {
-        let _ = self.lower_expr(b, env, arg, None)
+      if args.length() != 1 {
+        self.report(meta, "128 位向量广播需要一个数值实参。")
+        return (lower_default_value(self, b, @ir.TRawPtr, meta), @ir.TRawPtr)
       }
-      (lower_default_value(self, b, @ir.TRawPtr, meta), @ir.TRawPtr)
+      let (scalar, scalar_ty) = self.lower_expr(b, env, args[0], Some(ty_f64()))
+      let wide = lower_coerce(self, b, scalar, scalar_ty, ty_f64(), meta)
+      let bits = b.new_value(ty_i64())
+      b.emit(instr_convert(@ir.Bitcast, bits, wide, false))
+      let size = self.int_const(b, ty_i64(), 16L)
+      let ptr = self.runtime_call(b, "运行库_分配", [size], @ir.TRawPtr, meta)
+      b.emit(instr_mem_store(ptr, bits, @ir.W64))
+      let eight = self.int_const(b, ty_i64(), 8L)
+      let high_addr = b.new_value(@ir.TRawPtr)
+      b.emit(instr_bin(@ir.PtrOffset, high_addr, ptr, eight))
+      b.emit(instr_mem_store(high_addr, bits, @ir.W64))
+      (ptr, @ir.TRawPtr)
     }
     @builtin.BuiltinFunction::ArrayViewLength => {
       if args.length() != 1 {
@@ -782,6 +809,14 @@ fn LowerCtx::lower_expr(
         b.emit(instr_enum_new(r, owner, tag, []))
         return (r, rty)
       }
+      match expected {
+        Some(@ir.TFunc(_, _, _) as func_ty) =>
+          if @builtin.resolve_builtin_function(name) is None &&
+            self.find_sig(name) is Some(_) {
+            return self.lower_function_value(b, name, func_ty, meta)
+          }
+        _ => ()
+      }
       if name.contains("::") {
         match @builtin.resolve_builtin_function(name) {
           Some(_) => {
@@ -836,10 +871,22 @@ fn LowerCtx::lower_expr(
     @ast.ExprKind::StructLiteral(lit) => self.lower_struct_literal(b, env, lit, meta, expected)
     @ast.ExprKind::EnumLiteral(lit) => self.lower_enum_literal(b, env, lit, meta, expected)
     @ast.ExprKind::Tuple(items) => {
+      let expected_tys : Array[Ty] = match expected {
+        Some(@ir.TTuple(found)) => found
+        _ => match self.checked_type_of(meta) {
+          Some(@ir.TTuple(found)) => found
+          _ => []
+        }
+      }
       let vals : Array[Int] = []
       let tys : Array[Ty] = []
-      for item in items {
-        let (v, ty) = self.lower_expr(b, env, item, None)
+      for i in 0..<items.length() {
+        let expected_item = if i < expected_tys.length() {
+          Some(expected_tys[i])
+        } else {
+          None
+        }
+        let (v, ty) = self.lower_expr(b, env, items[i], expected_item)
         vals.push(v)
         tys.push(ty)
       }
@@ -854,7 +901,7 @@ fn LowerCtx::lower_expr(
         b, env, block, expected, self.active_loops, self.active_cleanup_depth,
       )
     @ast.ExprKind::MatchExpr(match_expr) => self.lower_match_expr(b, env, match_expr, meta, expected)
-    @ast.ExprKind::Closure(cl) => self.lower_closure_with_captures(b, env, cl, meta)
+    @ast.ExprKind::Closure(cl) => self.lower_closure_with_captures(b, env, cl, meta, expected)
     @ast.ExprKind::Conversion(conv) => {
       let (v, from) = self.lower_expr(b, env, conv.expr, None)
       let fake : @ast.TypeExpr = {
@@ -989,7 +1036,7 @@ fn LowerCtx::lower_expr(
       (lower_default_value(self, b, @ir.TRawPtr, meta), @ir.TRawPtr)
     }
     @ast.ExprKind::ListComprehension(comp) =>
-      self.lower_list_comprehension(b, env, comp, meta)
+      self.lower_list_comprehension(b, env, comp, meta, expected)
     @ast.ExprKind::ArraySpreadLiteral(lit) =>
       self.lower_array_spread_literal(b, env, lit, meta, expected)
     @ast.ExprKind::RegexLiteral(pattern) =>

@@ -515,17 +515,77 @@ fn LowerCtx::lower_pattern_test(
         }
         _ => ()
       }
-      if name == "Failure" && ty_equal(value_ty, @ir.TError(None)) {
-        let mut cond = self.bool_const(b, true)
+      if name == "Failure" && (value_ty is @ir.TError(_)) {
+        let id_val = b.new_value(ty_i64())
+        b.emit(instr_error_type_id(id_val, value))
+        let zero_id = self.int_const(b, ty_i64(), 0L)
+        let mut cond = b.new_value(@ir.TBool)
+        b.emit(instr_int_cmp(@ir.PEqual, cond, id_val, zero_id))
         if args.length() > 0 {
           let msg = b.new_value(@ir.TText)
           b.emit(instr_error_message(msg, value))
           let (sub_cond, sub_binds) =
             self.lower_pattern_test(b, msg, @ir.TText, args[0], pat.meta)
-          cond = sub_cond
+          let combined = b.new_value(@ir.TBool)
+          b.emit(instr_bin(@ir.BoolAnd, combined, cond, sub_cond))
+          cond = combined
           for item in sub_binds { binds.push(item) }
         }
         return (cond, binds)
+      }
+      if value_ty is @ir.TError(_) {
+        let error_owner = self.enum_case_owner(name)
+        if error_owner >= 0 && self.is_error_owner(error_owner) {
+          let error_tag = self.enum_case_tag(name)
+          let code = self.error_variant_code(error_owner, error_tag)
+          let id_val = b.new_value(ty_i64())
+          b.emit(instr_error_type_id(id_val, value))
+          let expected_id = self.int_const(b, ty_i64(), code.to_int64())
+          let mut cond = b.new_value(@ir.TBool)
+          b.emit(instr_int_cmp(@ir.PEqual, cond, id_val, expected_id))
+          let payload_types = self.enum_payload_types_for(error_owner, name)
+          if args.length() > 0 {
+            if payload_types.length() == 1 {
+              let payload_ty = payload_types[0]
+              let payload = b.new_value(payload_ty)
+              b.emit(instr_error_payload(payload, value))
+              let (sub_cond, sub_binds) =
+                self.lower_pattern_test(b, payload, payload_ty, args[0], meta)
+              let combined = b.new_value(@ir.TBool)
+              b.emit(instr_bin(@ir.BoolAnd, combined, cond, sub_cond))
+              cond = combined
+              for item in sub_binds { binds.push(item) }
+            } else if payload_types.length() > 1 {
+              let tuple_ty = @ir.TTuple(payload_types)
+              let payload = b.new_value(tuple_ty)
+              b.emit(instr_error_payload(payload, value))
+              for i in 0..<args.length() {
+                if i < payload_types.length() {
+                  let field_ty = payload_types[i]
+                  let field = b.new_value(field_ty)
+                  b.emit(instr_tuple_get(field, payload, i))
+                  let (sub_cond, sub_binds) =
+                    self.lower_pattern_test(b, field, field_ty, args[i], meta)
+                  let combined = b.new_value(@ir.TBool)
+                  b.emit(instr_bin(@ir.BoolAnd, combined, cond, sub_cond))
+                  cond = combined
+                  for item in sub_binds { binds.push(item) }
+                }
+              }
+            } else {
+              let payload_ty = @ir.TRawPtr
+              let payload = b.new_value(payload_ty)
+              b.emit(instr_error_payload(payload, value))
+              let (sub_cond, sub_binds) =
+                self.lower_pattern_test(b, payload, payload_ty, args[0], meta)
+              let combined = b.new_value(@ir.TBool)
+              b.emit(instr_bin(@ir.BoolAnd, combined, cond, sub_cond))
+              cond = combined
+              for item in sub_binds { binds.push(item) }
+            }
+          }
+          return (cond, binds)
+        }
       }
       match value_ty {
         @ir.TErrorResult(ok_ty, _) =>
@@ -884,12 +944,7 @@ fn LowerCtx::lower_for_loop_expr(
   }]
   let body_env = loop_env.copy()
   self.lower_stmts_inner(b, body_env, state_loop.body.stmts, inner_loops, 0)
-  match state_loop.body.tail {
-    Some(tail) => if !b.current_terminated() {
-      let _ = self.lower_expr(b, body_env, tail, None)
-    }
-    None => ()
-  }
+  self.lower_loop_tail(b, body_env, state_loop.body.tail, inner_loops, 0)
   if !b.current_terminated() {
     b.emit(instr_jump(step_block, []))
   }

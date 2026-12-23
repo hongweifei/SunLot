@@ -190,6 +190,7 @@ struct LowerCtx {
   specialized_type_args : Map[Int, Array[Ty]]
   specialized_enum_payload_types : Map[String, Array[Ty]]
   checked_semantic_types : Map[String, @sem.Type]
+  checked_function_types : Map[String, @sem.FuncType]
   checked_enum_constructs : Map[String, @sem.EnumConstructResolution]
   checked_struct_constructs : Map[String, @sem.StructConstructResolution]
   generic_sources : Map[String, @ast.TopItem]
@@ -217,6 +218,7 @@ struct LowerCtx {
   local_call_targets : Array[Map[String, String]]
   trait_names : Map[String, Bool]
   trait_function_decls : Map[String, @ast.FunctionDecl]
+  trait_methods : Map[String, @ast.MethodSig]
   trait_specialized : Map[String, String]
   mut string_builder_layout : Int
   mut hasher_layout : Int
@@ -277,6 +279,16 @@ fn LowerCtx::imported_type_candidate(
   name : String,
   surface_alias : String?,
 ) -> String? {
+  let local_visible = self.type_context_package.length() == 0 ||
+    (self.current_package_path.length() > 0 &&
+      self.type_context_package == self.current_package_path)
+  if local_visible &&
+    (self.struct_ids.get(name) is Some(_) ||
+      self.enum_ids.get(name) is Some(_) ||
+      self.error_ids.get(name) is Some(_) ||
+      self.aliases.get(name) is Some(_)) {
+    return None
+  }
   match surface_alias {
     Some(alias) => match self.package_aliases.get(alias) {
       Some(target) => {
@@ -441,6 +453,17 @@ fn LowerCtx::resolve_type(self : LowerCtx, te : @ast.TypeExpr) -> Ty {
       }
       if self.generic_params.get(name) is Some(_) {
         return @ir.TRawPtr
+      }
+      if args.length() == 0 {
+        if name == "StringBuilder" {
+          return @ir.TStruct(self.ensure_string_builder_layout())
+        }
+        if name == "Hasher" {
+          return @ir.TStruct(self.ensure_hasher_layout())
+        }
+        if name == "SourceLoc" {
+          return @ir.TText
+        }
       }
       match self.imported_type_candidate(name, surface_alias) {
         Some(base) => match self.imported_types.get(base) {
@@ -772,8 +795,24 @@ fn LowerCtx::semantic_ty_to_ir(self : LowerCtx, ty : @sem.Type) -> Ty {
     @sem.Type::Bytes => @ir.TBytes
     @sem.Type::Address => @ir.TRawPtr
     @sem.Type::ErrorType => @ir.TError(None)
-    @sem.Type::NamedError(id) | @sem.Type::NamedErrorInst(id, _) =>
-      @ir.TError(Some(self.semantic_named_id(id)))
+    @sem.Type::NamedError(id) => {
+      match self.imported_base_for_semantic(id) {
+        Some(base) => @ir.TError(Some(self.ensure_imported_layout(base, [])))
+        None => @ir.TError(Some(self.semantic_named_id(id)))
+      }
+    }
+    @sem.Type::NamedErrorInst(id, args) => {
+      match self.imported_base_for_semantic(id) {
+        Some(base) => {
+          let ir_args : Array[Ty] = []
+          for arg in args {
+            ir_args.push(self.semantic_ty_to_ir(arg))
+          }
+          @ir.TError(Some(self.ensure_imported_layout(base, ir_args)))
+        }
+        None => @ir.TError(Some(self.semantic_named_id(id)))
+      }
+    }
     @sem.Type::Ref(_) => @ir.TRef(0)
     @sem.Type::Array(elem) => @ir.TArray(self.semantic_ty_to_ir(elem))
     @sem.Type::ArrayView(elem) => @ir.TArray(self.semantic_ty_to_ir(elem))
@@ -846,6 +885,15 @@ fn LowerCtx::semantic_ty_to_ir(self : LowerCtx, ty : @sem.Type) -> Ty {
       }
     }
     @sem.Type::Enum(id) => {
+      if id.name == "StringBuilder" || id.display_name == "StringBuilder" {
+        return @ir.TStruct(self.ensure_string_builder_layout())
+      }
+      if id.name == "Hasher" || id.display_name == "Hasher" {
+        return @ir.TStruct(self.ensure_hasher_layout())
+      }
+      if id.name == "SourceLoc" || id.display_name == "SourceLoc" {
+        return @ir.TText
+      }
       if is_builtin_iter(id) {
         return @ir.TFunc([], @ir.TErrorResult(@ir.TRawPtr, []), [])
       }
@@ -935,6 +983,9 @@ fn LowerCtx::populate_checked_types(
       None => ()
     }
   }
+  for body in semantic_output.checked_declarations.functions {
+    self.checked_function_types[checked_meta_key(body.meta)] = body.signature
+  }
 }
 
 fn LowerCtx::decl_effect_info(
@@ -963,18 +1014,31 @@ fn LowerCtx::decl_effect_info(
 }
 
 fn LowerCtx::resolve_decl_type(self : LowerCtx, decl : @ast.FunctionDecl) -> (Ty, Array[Ty]) {
+  let semantic = if self.ignore_checked_metadata {
+    None
+  } else {
+    self.checked_function_types.get(checked_meta_key(decl.meta))
+  }
   let params : Array[Ty] = []
-  for p in decl.params {
+  for i in 0..<decl.params.length() {
+    let p = decl.params[i]
     let ty = match p.type_expr {
       Some(te) => self.resolve_type(te)
-      None => @ir.TRawPtr
+      None => match semantic {
+        Some(sig) if i < sig.params.length() => self.semantic_ty_to_ir(sig.params[i])
+        _ => @ir.TRawPtr
+      }
     }
     params.push(ty)
   }
   let ret = match decl.return_type {
     Some(te) => self.resolve_type(te)
-    None => @ir.TUnit
+    None => match semantic {
+      Some(sig) => self.semantic_ty_to_ir(sig.ret)
+      None => @ir.TUnit
+    }
   }
+
   (ret, params)
 }
 

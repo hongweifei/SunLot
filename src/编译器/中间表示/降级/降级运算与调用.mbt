@@ -134,6 +134,21 @@ fn LowerCtx::lower_binary(
   }
   let (l, lt) = self.lower_expr(b, env, bin.left, Some(operand_ty))
   let (r, rt) = self.lower_expr(b, env, bin.right, Some(operand_ty))
+  if !ty_equal(lt, operand_ty) && ty_equal(lt, rt) {
+    let coerced_ok = match (lt, operand_ty) {
+      (@ir.TInt(_, _), @ir.TInt(_, _)) => true
+      (@ir.TInt(_, _), @ir.TFloat(_)) => true
+      (@ir.TFloat(_), @ir.TInt(_, _)) => true
+      (@ir.TFloat(_), @ir.TFloat(_)) => true
+      (@ir.TChar, @ir.TInt(_, _)) => true
+      (@ir.TInt(_, _), @ir.TChar) => true
+      (@ir.TBool, @ir.TInt(_, _)) => true
+      _ => false
+    }
+    if !coerced_ok {
+      operand_ty = lt
+    }
+  }
   let lv = lower_coerce(self, b, l, lt, operand_ty, meta)
   let rv = lower_coerce(self, b, r, rt, operand_ty, meta)
   match self.lower_binary_user_compare(
@@ -280,6 +295,11 @@ fn LowerCtx::lower_binary(
       }
     }
     return (out, @ir.TBool)
+  }
+  if operand_ty is @ir.TArray(_) && bin.op == @ast.BinaryOp::Add {
+    let raw = self.runtime_call(b, "运行库_数组汇合", [lv, rv], @ir.TRawPtr, meta)
+    let out = lower_coerce(self, b, raw, @ir.TRawPtr, operand_ty, meta)
+    return (out, operand_ty)
   }
   match operand_ty {
     @ir.TFloat(_) => {
@@ -930,11 +950,16 @@ fn LowerCtx::specialize_generic_method(
     Some(found) => found
     None => return None
   }
-  if impl_decl.type_params.length() != type_args.length() {
+  let impl_type_params = if impl_decl.type_params.length() > 0 {
+    impl_decl.type_params
+  } else {
+    method.type_params
+  }
+  if impl_type_params.length() != type_args.length() {
     self.report(
       meta,
       "泛型实现方法“" + method_name + "”需要 " +
-      impl_decl.type_params.length().to_string() + " 个类型实参，实际为 " +
+      impl_type_params.length().to_string() + " 个类型实参，实际为 " +
       type_args.length().to_string() + " 个。",
     )
     return None
@@ -952,33 +977,62 @@ fn LowerCtx::specialize_generic_method(
   let saved_generic = self.generic_params
   let saved_current = self.current_function_name
   let next_spec : Map[String, Ty] = Map([])
-  for i in 0..<impl_decl.type_params.length() {
-    next_spec[impl_decl.type_params[i].name] = type_args[i]
+  for i in 0..<impl_type_params.length() {
+    next_spec[impl_type_params[i].name] = type_args[i]
   }
   self.specialization_types = next_spec
   self.generic_params = Map([])
   self.type_context_package = canonical_package_of(base_of_method_key(key))
   let bound = lower_bind_impl_self(method, impl_decl.for_type)
+  let trait_method : @ast.MethodSig? = match impl_decl.trait_type {
+    Some(trait_te) => match trait_te.kind {
+      @ast.TypeKind::Named(trait_name, _, _) =>
+        self.trait_methods.get(trait_name + "::" + method_name)
+      _ => None
+    }
+    None => None
+  }
   let params : Array[Ty] = []
   for index in 0..<bound.params.length() {
     let param = bound.params[index]
     let ty = match param.type_expr {
       Some(te) => self.resolve_type(te)
-      None => if index == 0 { receiver_ty } else { receiver_ty }
+      None => match trait_method {
+        Some(tm) if index < tm.params.length() => match tm.params[index].type_expr {
+          Some(te) => self.resolve_type(lower_subst_self_type(te, impl_decl.for_type))
+          None => if index == 0 { receiver_ty } else { @ir.TRawPtr }
+        }
+        _ => if index == 0 { receiver_ty } else { @ir.TRawPtr }
+      }
     }
     params.push(ty)
   }
   let ret = match bound.return_type {
     Some(te) => self.resolve_type(te)
-    None => {
-      self.report(
-        meta,
-        "泛型实现方法“" + method_name + "”缺少显式返回类型，无法完成单态化。",
-      )
-      self.specialization_types = saved_spec
-      self.generic_params = saved_generic
-      self.current_function_name = saved_current
-      return None
+    None => match trait_method {
+      Some(tm) => match tm.return_type {
+        Some(te) => self.resolve_type(lower_subst_self_type(te, impl_decl.for_type))
+        None => {
+          self.report(
+            meta,
+            "泛型实现方法“" + method_name + "”缺少显式返回类型，无法完成单态化。",
+          )
+          self.specialization_types = saved_spec
+          self.generic_params = saved_generic
+          self.current_function_name = saved_current
+          return None
+        }
+      }
+      None => {
+        self.report(
+          meta,
+          "泛型实现方法“" + method_name + "”缺少显式返回类型，无法完成单态化。",
+        )
+        self.specialization_types = saved_spec
+        self.generic_params = saved_generic
+        self.current_function_name = saved_current
+        return None
+      }
     }
   }
   let (fallible, errors) = self.decl_effect_info(bound)
@@ -1557,6 +1611,22 @@ fn LowerCtx::try_lower_primitive_body(
     }
   }
   if env.length() == 1 {
+    if symbol == "%error.to_repr" {
+      let (value, _) = self.lower_error_to_repr(b, first, meta)
+      b.emit(instr_return(value))
+      return true
+    }
+    if symbol == "%v128.lo" || symbol == "%v128.hi" {
+      let ptr = lower_coerce(self, b, first, first_ty, @ir.TRawPtr, meta)
+      let offset = self.int_const(b, ty_i64(), if symbol == "%v128.lo" { 0L } else { 8L })
+      let addr = b.new_value(@ir.TRawPtr)
+      b.emit(instr_bin(@ir.PtrOffset, addr, ptr, offset))
+      let loaded = b.new_value(ty_i64())
+      b.emit(instr_mem_load(loaded, addr, @ir.W64, true))
+      let result = lower_coerce(self, b, loaded, ty_i64(), sig.ret, meta)
+      b.emit(instr_return(result))
+      return true
+    }
     if symbol == "%identity" {
       let result = lower_coerce(self, b, first, first_ty, sig.ret, meta)
       b.emit(instr_return(result))

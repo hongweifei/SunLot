@@ -111,6 +111,28 @@ fn LowerCtx::lower_try_body(
   }
 }
 
+fn LowerCtx::lower_loop_tail(
+  self : LowerCtx,
+  b : FuncBuilder,
+  env : Array[LowerVar],
+  tail : @ast.Expr?,
+  loops : Array[LowerLoop],
+  depth : Int,
+) -> Unit {
+  let saved_loops = self.active_loops
+  let saved_depth = self.active_cleanup_depth
+  self.active_loops = loops
+  self.active_cleanup_depth = depth
+  match tail {
+    Some(expr) => if !b.current_terminated() {
+      let _ = self.lower_expr(b, env, expr, None)
+    }
+    None => ()
+  }
+  self.active_loops = saved_loops
+  self.active_cleanup_depth = saved_depth
+}
+
 fn LowerCtx::lower_stmts_inner(
   self : LowerCtx,
   b : FuncBuilder,
@@ -167,11 +189,30 @@ fn LowerCtx::lower_stmts_inner(
             }
           _ => ()
         }
-        ty = refine_decl_type(ty, vty)
+        if decl.type_expr is None {
+          ty = vty
+        } else {
+          ty = refine_decl_type(ty, vty)
+        }
         let coerced = lower_coerce(self, b, value, vty, ty, meta)
-        let slot = b.add_slot(name, ty, true, false)
-        b.emit(instr_slot_write(slot, coerced))
-        env.push({ name, slot, ty, mutable: decl.is_mut })
+        let destructure = match decl.pattern {
+          Some(pat) => match pat.kind {
+            @ast.PatternKind::Var(_) => None
+            _ => Some(pat)
+          }
+          None => None
+        }
+        match destructure {
+          Some(pat) => {
+            let (_, binds) = self.lower_pattern_test(b, coerced, ty, pat, meta)
+            self.bind_pattern_values(b, env, binds)
+          }
+          None => {
+            let slot = b.add_slot(name, ty, true, false)
+            b.emit(instr_slot_write(slot, coerced))
+            env.push({ name, slot, ty, mutable: decl.is_mut })
+          }
+        }
       }
       @ast.StmtKind::ConstDecl(decl) => {
         let mut ty = match decl.type_expr {
@@ -192,7 +233,11 @@ fn LowerCtx::lower_stmts_inner(
             }
           _ => ()
         }
-        ty = refine_decl_type(ty, vty)
+        if decl.type_expr is None {
+          ty = vty
+        } else {
+          ty = refine_decl_type(ty, vty)
+        }
         let coerced = lower_coerce(self, b, value, vty, ty, meta)
         let slot = b.add_slot(decl.name, ty, false, false)
         b.emit(instr_slot_write(slot, coerced))
@@ -205,7 +250,8 @@ fn LowerCtx::lower_stmts_inner(
         match target_ty {
           @ir.TArray(elem) => {
             let v = lower_coerce(self, b, value, value_ty, elem, meta)
-            let _ = self.runtime_call(b, "运行库_数组追加", [target, v], @ir.TRawPtr, meta)
+            let word = self.value_to_word(b, v, elem, meta)
+            let _ = self.runtime_call(b, "运行库_数组压入", [target, word], @ir.TRawPtr, meta)
           }
           _ => self.report(meta, "追加语句仅支持动态数组。")
         }

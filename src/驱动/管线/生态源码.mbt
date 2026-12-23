@@ -247,9 +247,26 @@ pub fn collect_generic_sources(
       @ast.TopItemKind::Function(decl) => if decl.type_params.length() > 0 {
         generic_sources[package_path + "::" + decl.name] = item
       }
-      @ast.TopItemKind::Impl(impl_decl) => if impl_decl.type_params.length() > 0 {
+      @ast.TopItemKind::Impl(impl_decl) => {
+        let mut has_generic = impl_decl.type_params.length() > 0
+        for candidate in impl_decl.methods {
+          if candidate.type_params.length() > 0 {
+            has_generic = true
+          }
+        }
+        if !has_generic {
+          continue
+        }
         let base = match impl_decl.for_type.kind {
           @ast.TypeKind::Named(name, _, _) => name
+          @ast.TypeKind::Array(_) => "Array"
+          @ast.TypeKind::FixedArray(_) => "FixedArray"
+          @ast.TypeKind::Map(_, _) => "Map"
+          @ast.TypeKind::Option(_) => "Option"
+          @ast.TypeKind::Result(_, _) => "Result"
+          @ast.TypeKind::Ref(_) => "Ref"
+          @ast.TypeKind::Function(_, _) => "Function"
+          @ast.TypeKind::Tuple(items) => "Tuple" + items.length().to_string()
           _ => ""
         }
         if base.length() > 0 {
@@ -304,7 +321,9 @@ pub fn collect_generic_sources(
             meta: item.meta,
           }
           for method in updated_methods {
-            generic_sources[package_path + "::" + base + "::" + method.name] = updated_item
+            if impl_decl.type_params.length() > 0 || method.type_params.length() > 0 {
+              generic_sources[package_path + "::" + base + "::" + method.name] = updated_item
+            }
           }
         }
       }

@@ -1,5 +1,5 @@
 fn main {
-  match @result.ok(5) {
+  match Ok(5) {
     Ok(value) => println(value)
     Err(_) => println(0)
   }

@@ -238,7 +238,24 @@ fn clone_module_for_optimization(md : @ir.Module) -> @ir.Module {
       }
       blocks.push({ ..block, params: block.params.copy(), instrs })
     }
-    functions.push({ ..func, blocks })
+    let safepoints : Array[@ir.Safepoint] = []
+    for sp in func.safepoints {
+      safepoints.push({ ..sp, live_slots: sp.live_slots.copy() })
+    }
+    let cleanups : Array[@ir.CleanupAction] = []
+    for action in func.cleanups {
+      cleanups.push({ ..action, args: action.args.copy() })
+    }
+    functions.push({
+      ..func,
+      params: func.params.copy(),
+      error_types: func.error_types.copy(),
+      blocks,
+      slots: func.slots.copy(),
+      values: func.values.copy(),
+      safepoints,
+      cleanups,
+    })
   }
   { ..md, functions }
 }
@@ -256,13 +273,11 @@ pub fn optimization_stage(
   }
   if opt_level > 0 {
     let optimized = clone_module_for_optimization(ir_module)
-    let _ = @opt.fold_module(optimized)
-    let _ = @opt.eliminate_dead_module(optimized)
-    let final_check = @verify.校验(optimized)
-    if !final_check.通过 {
-      return Err(final_check.诊断列表)
+    let config = @opt.optimization_config_for_level(opt_level)
+    match @opt.run_optimization_pipeline(optimized, config) {
+      Ok(_) => Ok(optimized)
+      Err(message) => Err([@verify.内部诊断(message)])
     }
-    Ok(optimized)
   } else {
     Ok(ir_module)
   }

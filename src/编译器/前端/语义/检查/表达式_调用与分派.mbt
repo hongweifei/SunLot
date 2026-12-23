@@ -272,6 +272,90 @@ fn Checker::check_call(
 }
 
 ///|
+/// 检查元组结构体的位置构造调用；非位置字段记录返回空。
+fn Checker::check_tuple_struct_call(
+  self : Checker,
+  symbol : Symbol,
+  args : Array[@ast.Expr],
+  meta : @ast.NodeMeta,
+) -> ExprInfo? raise SemanticError {
+  match symbol.kind {
+    StructType => ()
+    _ => return None
+  }
+  let id = NamedTypeId::{
+    pkg: symbol.pkg,
+    name: symbol.name,
+    display_name: symbol.display_name,
+  }
+  let info = match self.structs.get(id.key()) {
+    Some(found) => found
+    None => return None
+  }
+  let mut positional = info.fields.length() > 0
+  for index, field in info.fields {
+    if field.name != index.to_string() {
+      positional = false
+    }
+  }
+  if !positional {
+    return None
+  }
+  if args.length() != info.fields.length() {
+    raise SemanticError(
+      meta_diagnostic(
+        meta, SE_ARGUMENT_COUNT,
+        "元组结构体“" + symbol.display_name + "”需要 " +
+        info.fields.length().to_string() + " 个实参，实际为 " +
+        args.length().to_string() + " 个",
+      ),
+    )
+  }
+  let type_args : Array[Type] = if info.type_params.length() > 0 {
+    self.fresh_type_args(info.type_params.length())
+  } else {
+    []
+  }
+  let mapping = build_type_mapping(info.type_params, type_args)
+  let mut effects : Array[ErrorEffect] = []
+  let field_mappings : Array[PayloadFieldMapping] = []
+  for index, field in info.fields {
+    let field_ty = self.instantiate_generic_type(field.ty, mapping)
+    let arg_info = self.check_expr(args[index], Some(field_ty))
+    let actual = self.subst.apply(arg_info.ty)
+    if !self.subst.unify(field_ty, actual) {
+      raise SemanticError(
+        meta_diagnostic(
+          args[index].meta, SE_TYPE_MISMATCH,
+          "元组结构体“" + symbol.display_name + "”第 " +
+          (index + 1).to_string() + " 个字段期望类型“" +
+          type_text(self.subst.apply(field_ty)) + "”，实际为“" +
+          type_text(actual) + "”",
+        ),
+      )
+    }
+    effects = merge_effects(effects, arg_info.effects)
+    field_mappings.push({
+      field_name: field.name,
+      payload_index: index,
+      ty: self.subst.apply(field_ty),
+      binding_name: None,
+    })
+  }
+  let final_args : Array[Type] = []
+  for type_arg in type_args {
+    final_args.push(self.subst.apply(type_arg))
+  }
+  let result_ty = make_struct_type(id, final_args)
+  self.record_struct_construct_resolution({
+    struct_type_id: id,
+    type_arguments: final_args,
+    fields: field_mappings,
+  })
+  Some({ ty: self.subst.apply(result_ty), effects })
+}
+
+///|
 /// 检查以限定名称为被调对象的调用。
 fn Checker::check_call_var(
   self : Checker,
@@ -378,9 +462,14 @@ fn Checker::check_call_var(
           "名称“" + symbol.display_name + "”在当前包不可见",
         ),
       )
-      NotAType(symbol) => self.dispatch_symbol_call(
-        symbol, call.args, call.arg_labels, call.meta,
-      )
+      NotAType(symbol) => match self.check_tuple_struct_call(
+        symbol, call.args, call.meta,
+      ) {
+        Some(info) => info
+        None => self.dispatch_symbol_call(
+          symbol, call.args, call.arg_labels, call.meta,
+        )
+      }
       NotFound => match resolve_builtin_constructor(name) {
         Some(ctor) => self.check_prelude_constructor_call(
           ctor, call.args, call.meta, expected,
@@ -583,6 +672,9 @@ fn Checker::dispatch_symbol_call(
   labels : Array[String?],
   meta : @ast.NodeMeta,
 ) -> ExprInfo raise SemanticError {
+  if self.check_tuple_struct_call(symbol, args, meta) is Some(result) {
+    return result
+  }
   match symbol.kind {
     Function => {
       let info = self.function_info_of_symbol(symbol)

@@ -359,6 +359,10 @@ fn LowerCtx::collect_types(self : LowerCtx, items : Array[@ast.TopItem]) -> Unit
   for item in items {
     match item.kind {
       @ast.TopItemKind::Struct(decl) => {
+        self.generic_params = Map([])
+        for param in decl.type_params {
+          self.generic_params[param.name] = true
+        }
         let id = match self.struct_ids.get(decl.name) {
           Some(v) => v
           None => 0
@@ -377,6 +381,10 @@ fn LowerCtx::collect_types(self : LowerCtx, items : Array[@ast.TopItem]) -> Unit
         ignore(self.module.add_type(struct_type_desc(id, decl.name, desc_fields, "")))
       }
       @ast.TopItemKind::Enum(decl) => {
+        self.generic_params = Map([])
+        for param in decl.type_params {
+          self.generic_params[param.name] = true
+        }
         let id = match self.enum_ids.get(decl.name) {
           Some(v) => v
           None => 0
@@ -417,6 +425,10 @@ fn LowerCtx::collect_types(self : LowerCtx, items : Array[@ast.TopItem]) -> Unit
         ignore(self.module.add_type(enum_type_desc(id, decl.name, case_descs, "")))
       }
       @ast.TopItemKind::ErrorType(decl) => {
+        self.generic_params = Map([])
+        for param in decl.type_params {
+          self.generic_params[param.name] = true
+        }
         let id = match self.error_ids.get(decl.name) {
           Some(v) => v
           None => 0

@@ -234,6 +234,62 @@ fn LowerCtx::lower_bool_int(
   out
 }
 
+///|
+/// 尝试按位置构造元组结构体；字段名须为连续数字字符串。
+fn LowerCtx::try_lower_tuple_struct_ctor(
+  self : LowerCtx,
+  b : FuncBuilder,
+  env : Array[LowerVar],
+  name : String,
+  call : @ast.CallExpr,
+  meta : @ast.NodeMeta,
+) -> (Int, Ty)? {
+  let type_id = match self.struct_ids.get(name) {
+    Some(id) => id
+    None => return None
+  }
+  let fields = match self.struct_fields.get(name) {
+    Some(found) => found
+    None => return None
+  }
+  let field_types = match self.struct_field_types.get(name) {
+    Some(found) => found
+    None => []
+  }
+  let mut positional = fields.length() > 0
+  for index, field in fields {
+    if field != index.to_string() {
+      positional = false
+    }
+  }
+  if !positional {
+    return None
+  }
+  if call.args.length() != fields.length() {
+    self.report(
+      meta,
+      "元组结构体“" + name + "”需要 " + fields.length().to_string() +
+      " 个实参，实际为 " + call.args.length().to_string() + " 个。",
+    )
+    let rty = @ir.TStruct(type_id)
+    return Some((lower_default_value(self, b, rty, meta), rty))
+  }
+  let vals : Array[Int] = []
+  for index, arg in call.args {
+    let fty = if index < field_types.length() {
+      field_types[index]
+    } else {
+      @ir.TRawPtr
+    }
+    let (value, actual) = self.lower_expr(b, env, arg, Some(fty))
+    vals.push(lower_coerce(self, b, value, actual, fty, meta))
+  }
+  let rty = @ir.TStruct(type_id)
+  let result = b.new_value(rty)
+  b.emit(instr_struct_new(result, type_id, vals))
+  Some((result, rty))
+}
+
 fn LowerCtx::lower_call(
   self : LowerCtx,
   b : FuncBuilder,
@@ -404,6 +460,9 @@ fn LowerCtx::lower_call(
     }
     let result = self.lower_option_none(b, ty, meta)
     return (result, ty)
+  }
+  if self.try_lower_tuple_struct_ctor(b, env, name, call, meta) is Some(result) {
+    return result
   }
   if name == "设置退出码" {
     if call.args.length() == 1 {
@@ -907,6 +966,31 @@ fn LowerCtx::lower_index(
       let r = b.new_value(ty_i32())
       b.emit(instr_bytes_byte_at(r, obj, i))
       (r, ty_i32())
+    }
+    @ir.TStruct(id) => {
+      let field_index = match index.index.kind {
+        @ast.ExprKind::Literal(@ast.Literal::Int(value)) => value
+        _ => {
+          self.report(meta, "元组结构体字段下标必须为常量整数。")
+          -1
+        }
+      }
+      let type_name = self.struct_name_of(id)
+      let field_types = match self.struct_field_types.get(type_name) {
+        Some(found) => found
+        None => []
+      }
+      let field_ty = if field_index >= 0 && field_index < field_types.length() {
+        field_types[field_index]
+      } else {
+        @ir.TRawPtr
+      }
+      if field_index < 0 {
+        return (lower_default_value(self, b, field_ty, meta), field_ty)
+      }
+      let r = b.new_value(field_ty)
+      b.emit(instr_struct_get(r, obj, field_index))
+      (r, field_ty)
     }
     @ir.TMap(key_ty, value_ty) => {
       let k = lower_coerce(self, b, idx, idx_ty, key_ty, meta)

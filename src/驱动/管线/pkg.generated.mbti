@@ -38,13 +38,17 @@ pub fn link_signatures_from_analyzed(AnalyzedPackage) -> Map[String, @降级.Lin
 
 pub fn link_signatures_from_summary(@语义.InterfaceSummary) -> Map[String, @降级.LinkedFunctionSignature]
 
+pub fn link_values_from_summary(@语义.InterfaceSummary) -> Map[String, @降级.LinkedValueSignature]
+
 pub fn load_import_modules(String, @工程.PackageSpec, Map[String, @接口摘要.LoadedModuleBinding]) -> Result[Array[@前端.ModuleNode], Array[@公共.Diagnostic]]
 
-pub fn lower_ecosystem_source(AnalyzedPackage, Array[@前端.TopItem], @降级.TargetParams, Array[String], Map[String, @降级.LinkedFunctionSignature]) -> Result[@中间表示.Module, Array[@公共.Diagnostic]]
+pub fn lower_ecosystem_source(AnalyzedPackage, Array[@前端.TopItem], @降级.TargetParams, Array[String], Map[String, @降级.LinkedFunctionSignature], Map[String, @降级.LinkedValueSignature]) -> Result[@中间表示.Module, Array[@公共.Diagnostic]]
 
 pub fn lower_semantic_with_runtime(@语义.SemanticOutput, Array[@前端.TopItem], @降级.TargetParams) -> Result[@中间表示.Module, Array[@公共.Diagnostic]]
 
 pub fn lower_semantic_with_runtime_links(@语义.SemanticOutput, Array[@前端.TopItem], @降级.TargetParams, Map[String, @降级.LinkedFunctionSignature]) -> Result[@中间表示.Module, Array[@公共.Diagnostic]]
+
+pub fn lower_semantic_with_runtime_links_values(@语义.SemanticOutput, Array[@前端.TopItem], @降级.TargetParams, Map[String, @降级.LinkedFunctionSignature], Map[String, @降级.LinkedValueSignature]) -> Result[@中间表示.Module, Array[@公共.Diagnostic]]
 
 pub fn merge_runtime_with_user(@中间表示.Module, @中间表示.Module) -> @中间表示.Module
 
@@ -55,6 +59,8 @@ pub fn parse_package_node(String, Array[String], Map[String, String]) -> Result[
 pub fn patch_semantic_signatures(@语义.SemanticOutput) -> @语义.SemanticOutput
 
 pub fn prefix_ecosystem_module(@中间表示.Module, String, Array[String]) -> @中间表示.Module
+
+pub fn prepend_entry_initializers(@中间表示.Module, Array[String]) -> Result[@中间表示.Module, Array[@公共.Diagnostic]]
 
 pub fn read_source_contents(Array[String]) -> Result[Map[String, String], @公共.Diagnostic]
 

@@ -9,6 +9,41 @@ fn Checker::check_index(
 ) -> ExprInfo raise SemanticError {
   let object_info = self.check_expr(index.object, None)
   let object_ty = self.strip_refined(object_info.ty)
+  match object_ty {
+    Struct(id) | StructInst(id, _) =>
+      match index.index.kind {
+        @ast.ExprKind::Literal(@ast.Literal::Int(field_index)) => {
+          let info = match self.structs.get(id.key()) {
+            Some(found) => found
+            None => abort("内部错误：记录类型信息缺失")
+          }
+          let fields = match object_ty {
+            StructInst(_, args) => self.instantiate_struct_fields(info, args)
+            _ => info.fields
+          }
+          let field_name = field_index.to_string()
+          for field in fields {
+            if field.name == field_name {
+              return { ty: self.subst.apply(field.ty), effects: object_info.effects }
+            }
+          }
+          raise SemanticError(
+            meta_diagnostic(
+              meta, SE_MEMBER_ERROR,
+              "元组结构体“" + id.display_name + "”没有字段“" + field_name + "”",
+            ),
+          )
+        }
+        _ =>
+          raise SemanticError(
+            meta_diagnostic(
+              meta, SE_TYPE_MISMATCH,
+              "元组结构体“" + id.display_name + "”只支持常量数字字段下标",
+            ),
+          )
+      }
+    _ => ()
+  }
   let expected_index : Type = match object_ty {
     Array(_) | FixedArray(_) | ArrayView(_) | ArrayViewMut(_) | Text | Bytes |
     BytesView | StringView => signed_int(Bits32)

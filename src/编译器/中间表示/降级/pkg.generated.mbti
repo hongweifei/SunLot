@@ -30,6 +30,8 @@ pub fn 降级测试(@语义.SemanticOutput, TargetParams, LowerOptions, Array[St
 
 pub fn 降级链接(@语义.SemanticOutput, TargetParams, LowerOptions, Map[String, LinkedFunctionSignature]) -> Result[@中间表示.Module, Array[@公共.Diagnostic]]
 
+pub fn 降级链接值(@语义.SemanticOutput, TargetParams, LowerOptions, Map[String, LinkedFunctionSignature], Map[String, LinkedValueSignature]) -> Result[@中间表示.Module, Array[@公共.Diagnostic]]
+
 // Errors
 
 // Types and methods
@@ -50,6 +52,11 @@ pub(all) struct LinkedFunctionSignature {
   param_labels : Array[String?]
   param_kinds : Array[String]
   param_defaults : Array[LinkedDefaultValue?]
+}
+
+pub(all) struct LinkedValueSignature {
+  ty : @中间表示.Ty
+  mutable : Bool
 }
 
 type LowerCtx

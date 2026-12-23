@@ -93,4 +93,4 @@ jobs:
         run: moon update
       - name: 运行测试套件
         shell: bash
-        run: python 测试/run.py --套件 根检查 根测试 双语法 内建原语 优化 格式结构
+        run: python 测试/run.py --套件 根检查 根测试 双语法 内建原语 优化 格式结构 生态

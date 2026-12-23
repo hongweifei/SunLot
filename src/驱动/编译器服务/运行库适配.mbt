@@ -99,11 +99,13 @@ pub fn detach_module_entry(
     name: entry_name,
     symbol: "sunlot_" + entry_name,
   }
-  {
+  let detached = {
     ..ir_module,
     functions,
     entry_func: -1,
   }
+  detached.rebuild_symbols()
+  detached
 }
 
 ///|
@@ -183,6 +185,6 @@ pub fn compile_runtime_module(
 pub fn merge_runtime_with_user(
   runtime_module : @ir.Module,
   user_module : @ir.Module,
-) -> @ir.Module {
+) -> Result[@ir.Module, String] {
   @ir.合并模块(runtime_module, user_module)
 }

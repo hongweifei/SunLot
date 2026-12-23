@@ -390,7 +390,13 @@ fn run_ir_pipeline(
     source_initializers.push(
       ecosystem_function_name(source.import_path, entry_name),
     )
-    merged = @ir.合并模块(merged, source_ir)
+    merged = match @ir.合并模块(merged, source_ir) {
+      Ok(value) => value
+      Err(message) =>
+        return Err([
+          @driver.internal_error("SI1001", "中间表示合并失败：" + message, None),
+        ])
+    }
     compiled_sources[path] = true
     for dependency in @lower.缺失链接包(merged) {
       enqueue_source(
@@ -434,7 +440,13 @@ fn run_ir_pipeline(
     }
     let entry_name = "__模块入口_" + @driver.safe_file_stem(item.spec.package_name)
     let detached = detach_module_entry(lowered, entry_name)
-    merged = @ir.合并模块(merged, detached)
+    merged = match @ir.合并模块(merged, detached) {
+      Ok(value) => value
+      Err(message) =>
+        return Err([
+          @driver.internal_error("SI1001", "中间表示合并失败：" + message, None),
+        ])
+    }
   }
   if main_package.length() > 0 {
     let main_item = match find_analyzed_package(analyzed, main_package) {
@@ -463,7 +475,13 @@ fn run_ir_pipeline(
       Err(diagnostics) => return Err(diagnostics)
       Ok(_) => ()
     }
-    merged = @ir.合并模块(merged, main_ir)
+    merged = match @ir.合并模块(merged, main_ir) {
+      Ok(value) => value
+      Err(message) =>
+        return Err([
+          @driver.internal_error("SI1001", "中间表示合并失败：" + message, None),
+        ])
+    }
   }
   match append_ir_stage_dump(
     sections,

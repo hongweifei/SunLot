@@ -101,7 +101,13 @@ fn compile_single_test(
     Ok(value) => value
     Err(diagnostics) => return Err(diagnostics)
   }
-  let merged = @ir.合并模块(runtime_module, lowered)
+  let merged = match @ir.合并模块(runtime_module, lowered) {
+    Ok(value) => value
+    Err(message) =>
+      return Err([
+        @driver.internal_error("SI1001", "中间表示合并失败：" + message, None),
+      ])
+  }
   let bytes = match compile_ir_to_bytes(merged, options.target, options.opt_level) {
     Ok(value) => value
     Err(diagnostics) => return Err(diagnostics)

@@ -1,6 +1,35 @@
 fn validate_module_inner(module : Module) -> Unit raise ValidationError {
   check(module.name.length() > 0, "模块名称不得为空。")
+  let symbol_issues = module.symbol_table_issues()
+  if symbol_issues.length() > 0 {
+    raise ValidationError("模块索引不一致：" + symbol_issues[0])
+  }
   validate_type_table(module)
+  // 类型名、全局名、外部名唯一。
+  let type_names : Map[String, Bool] = Map([])
+  for desc in module.types {
+    check(
+      type_names.get(desc.name) is None,
+      "类型名“" + desc.name + "”重复。",
+    )
+    type_names[desc.name] = true
+  }
+  let global_names : Map[String, Bool] = Map([])
+  for global in module.globals {
+    check(
+      global_names.get(global.name) is None,
+      "全局名“" + global.name + "”重复。",
+    )
+    global_names[global.name] = true
+  }
+  let external_names : Map[String, Bool] = Map([])
+  for decl in module.externals {
+    check(
+      external_names.get(decl.name) is None,
+      "外部声明名“" + decl.name + "”重复。",
+    )
+    external_names[decl.name] = true
+  }
   // 函数名与符号名唯一。
   for i in 0..<module.functions.length() {
     for j in (i + 1)..<module.functions.length() {

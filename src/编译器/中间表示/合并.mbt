@@ -1,187 +1,300 @@
 /// 中间表示模块合并：按名称去重并重映射类型、常量、外部声明、全局与函数编号。
 ///
-/// 合并通过模块索引查找同名声明，全部重映射使用表映射一次完成，
-/// 不依赖线性名称扫描。重复声明、符号冲突、输入模块索引不一致或非法入口
-/// 返回显式诊断文本；成功结果的索引在返回前重建并核对。
+/// 合并使用强类型映射表一次完成全部重映射，不使用回退到原编号的宽松查找；
+/// 任何缺失映射、重复声明、符号冲突、入口/导出越界或输入索引不一致都会
+/// 返回显式诊断文本。成功结果的索引在返回前重建并核对。
 
-fn merge_map_get(map : Map[Int, Int], key : Int) -> Int {
-  match map.get(key) {
-    Some(value) => value
-    None => key
+fn remap_type(map : Map[TypeId, TypeId], id : TypeId) -> Result[TypeId, String] {
+  match map.get(id) {
+    Some(value) => Ok(value)
+    None => Err("类型编号 #" + id.text() + " 缺少合并映射。")
   }
 }
 
-fn merge_remap_ty(ty : Ty, type_map : Map[Int, Int]) -> Ty {
+fn remap_const(map : Map[ConstantId, ConstantId], id : ConstantId) -> Result[ConstantId, String] {
+  match map.get(id) {
+    Some(value) => Ok(value)
+    None => Err("常量编号 #" + id.text() + " 缺少合并映射。")
+  }
+}
+
+fn remap_global(map : Map[GlobalId, GlobalId], id : GlobalId) -> Result[GlobalId, String] {
+  match map.get(id) {
+    Some(value) => Ok(value)
+    None => Err("全局编号 #" + id.text() + " 缺少合并映射。")
+  }
+}
+
+fn remap_func(map : Map[FunctionId, FunctionId], id : FunctionId) -> Result[FunctionId, String] {
+  match map.get(id) {
+    Some(value) => Ok(value)
+    None => Err("函数编号 #" + id.text() + " 缺少合并映射。")
+  }
+}
+
+fn remap_external(map : Map[ExternalId, ExternalId], id : ExternalId) -> Result[ExternalId, String] {
+  match map.get(id) {
+    Some(value) => Ok(value)
+    None => Err("外部声明编号 #" + id.text() + " 缺少合并映射。")
+  }
+}
+
+fn merge_remap_ty(ty : Ty, type_map : Map[TypeId, TypeId]) -> Result[Ty, String] {
   match ty {
-    TRefCell(inner) => TRefCell(merge_remap_ty(inner, type_map))
-    TArray(element) => TArray(merge_remap_ty(element, type_map))
+    TRefCell(inner) => match merge_remap_ty(inner, type_map) {
+      Ok(value) => Ok(TRefCell(value))
+      Err(message) => Err(message)
+    }
+    TArray(element) => match merge_remap_ty(element, type_map) {
+      Ok(value) => Ok(TArray(value))
+      Err(message) => Err(message)
+    }
     TFixedArray(element, length) =>
-      TFixedArray(merge_remap_ty(element, type_map), length)
+      match merge_remap_ty(element, type_map) {
+        Ok(value) => Ok(TFixedArray(value, length))
+        Err(message) => Err(message)
+      }
     TArrayView(element, mutability) =>
-      TArrayView(merge_remap_ty(element, type_map), mutability)
-    TOption(inner) => TOption(merge_remap_ty(inner, type_map))
-    TTable(key, value) => TTable(
-      merge_remap_ty(key, type_map),
-      merge_remap_ty(value, type_map),
-    )
-    TMap(key, value) => TMap(
-      merge_remap_ty(key, type_map),
-      merge_remap_ty(value, type_map),
-    )
+      match merge_remap_ty(element, type_map) {
+        Ok(value) => Ok(TArrayView(value, mutability))
+        Err(message) => Err(message)
+      }
+    TOption(inner) => match merge_remap_ty(inner, type_map) {
+      Ok(value) => Ok(TOption(value))
+      Err(message) => Err(message)
+    }
+    TTable(key, value) => match merge_remap_ty(key, type_map) {
+      Ok(mapped_key) => match merge_remap_ty(value, type_map) {
+        Ok(mapped_value) => Ok(TTable(mapped_key, mapped_value))
+        Err(message) => Err(message)
+      }
+      Err(message) => Err(message)
+    }
+    TMap(key, value) => match merge_remap_ty(key, type_map) {
+      Ok(mapped_key) => match merge_remap_ty(value, type_map) {
+        Ok(mapped_value) => Ok(TMap(mapped_key, mapped_value))
+        Err(message) => Err(message)
+      }
+      Err(message) => Err(message)
+    }
     TTuple(items) => {
       let out : Array[Ty] = []
       for item in items {
-        out.push(merge_remap_ty(item, type_map))
+        match merge_remap_ty(item, type_map) {
+          Ok(value) => out.push(value)
+          Err(message) => return Err(message)
+        }
       }
-      TTuple(out)
+      Ok(TTuple(out))
     }
-    TStruct(id) =>
-      TStruct(TypeId::from_int(merge_map_get(type_map, id.to_int())))
-    TEnum(id) =>
-      TEnum(TypeId::from_int(merge_map_get(type_map, id.to_int())))
+    TStruct(id) => match remap_type(type_map, id) {
+      Ok(value) => Ok(TStruct(value))
+      Err(message) => Err(message)
+    }
+    TEnum(id) => match remap_type(type_map, id) {
+      Ok(value) => Ok(TEnum(value))
+      Err(message) => Err(message)
+    }
     TError(id_opt) => match id_opt {
-      Some(id) =>
-        TError(Some(TypeId::from_int(merge_map_get(type_map, id.to_int()))))
-      None => TError(None)
+      Some(id) => match remap_type(type_map, id) {
+        Ok(value) => Ok(TError(Some(value)))
+        Err(message) => Err(message)
+      }
+      None => Ok(TError(None))
     }
     TFunc(params, ret, errors) => {
       let ps : Array[Ty] = []
       for item in params {
-        ps.push(merge_remap_ty(item, type_map))
+        match merge_remap_ty(item, type_map) {
+          Ok(value) => ps.push(value)
+          Err(message) => return Err(message)
+        }
+      }
+      let mapped_ret = match merge_remap_ty(ret, type_map) {
+        Ok(value) => value
+        Err(message) => return Err(message)
       }
       let es : Array[TypeId] = []
       for item in errors {
-        es.push(TypeId::from_int(merge_map_get(type_map, item.to_int())))
+        match remap_type(type_map, item) {
+          Ok(value) => es.push(value)
+          Err(message) => return Err(message)
+        }
       }
-      TFunc(ps, merge_remap_ty(ret, type_map), es)
+      Ok(TFunc(ps, mapped_ret, es))
     }
     TErrorResult(ok, errors) => {
+      let mapped_ok = match merge_remap_ty(ok, type_map) {
+        Ok(value) => value
+        Err(message) => return Err(message)
+      }
       let es : Array[TypeId] = []
       for item in errors {
-        es.push(TypeId::from_int(merge_map_get(type_map, item.to_int())))
+        match remap_type(type_map, item) {
+          Ok(value) => es.push(value)
+          Err(message) => return Err(message)
+        }
       }
-      TErrorResult(merge_remap_ty(ok, type_map), es)
+      Ok(TErrorResult(mapped_ok, es))
     }
-    _ => ty
+    _ => Ok(ty)
   }
 }
 
 fn merge_remap_instr(
   instr : Instr,
-  type_map : Map[Int, Int],
-  const_map : Map[Int, Int],
-  global_map : Map[Int, Int],
-  func_map : Map[Int, Int],
-  ext_map : Map[Int, Int],
-) -> Instr {
+  type_map : Map[TypeId, TypeId],
+  const_map : Map[ConstantId, ConstantId],
+  global_map : Map[GlobalId, GlobalId],
+  func_map : Map[FunctionId, FunctionId],
+  ext_map : Map[ExternalId, ExternalId],
+) -> Result[Instr, String] {
   let base = instr.deep_clone()
   let kind = match base.kind {
-    ConstText(result~, index~) =>
-      InstrKind::ConstText(result~, index=merge_map_get(const_map, index))
-    ConstBytes(result~, index~) =>
-      InstrKind::ConstBytes(result~, index=merge_map_get(const_map, index))
-    ConstTable(result~, index~) =>
-      InstrKind::ConstTable(result~, index=merge_map_get(const_map, index))
-    GetGlobal(result~, global~) =>
-      InstrKind::GetGlobal(result~, global=merge_map_get(global_map, global))
-    SetGlobal(global~, value~) =>
-      InstrKind::SetGlobal(global=merge_map_get(global_map, global), value~)
-    GlobalAddr(result~, global~) =>
-      InstrKind::GlobalAddr(result~, global=merge_map_get(global_map, global))
-    FuncAddr(result~, func~) =>
-      InstrKind::FuncAddr(result~, func=merge_map_get(func_map, func))
-    Alloc(result~, type_id~) =>
-      InstrKind::Alloc(
-        result~,
-        type_id=TypeId::from_int(merge_map_get(type_map, type_id.to_int())),
-      )
+    ConstText(result~, index~) => match remap_const(const_map, index) {
+      Ok(mapped) => InstrKind::ConstText(result~, index=mapped)
+      Err(message) => return Err(message)
+    }
+    ConstBytes(result~, index~) => match remap_const(const_map, index) {
+      Ok(mapped) => InstrKind::ConstBytes(result~, index=mapped)
+      Err(message) => return Err(message)
+    }
+    ConstTable(result~, index~) => match remap_const(const_map, index) {
+      Ok(mapped) => InstrKind::ConstTable(result~, index=mapped)
+      Err(message) => return Err(message)
+    }
+    GetGlobal(result~, global~) => match remap_global(global_map, global) {
+      Ok(mapped) => InstrKind::GetGlobal(result~, global=mapped)
+      Err(message) => return Err(message)
+    }
+    SetGlobal(global~, value~) => match remap_global(global_map, global) {
+      Ok(mapped) => InstrKind::SetGlobal(global=mapped, value~)
+      Err(message) => return Err(message)
+    }
+    GlobalAddr(result~, global~) => match remap_global(global_map, global) {
+      Ok(mapped) => InstrKind::GlobalAddr(result~, global=mapped)
+      Err(message) => return Err(message)
+    }
+    FuncAddr(result~, func~) => match remap_func(func_map, func) {
+      Ok(mapped) => InstrKind::FuncAddr(result~, func=mapped)
+      Err(message) => return Err(message)
+    }
+    Alloc(result~, type_id~) => match remap_type(type_map, type_id) {
+      Ok(mapped) => InstrKind::Alloc(result~, type_id=mapped)
+      Err(message) => return Err(message)
+    }
     StructNew(result~, type_id~, fields~) =>
-      InstrKind::StructNew(
-        result~,
-        type_id=TypeId::from_int(merge_map_get(type_map, type_id.to_int())),
-        fields~,
-      )
+      match remap_type(type_map, type_id) {
+        Ok(mapped) => InstrKind::StructNew(result~, type_id=mapped, fields~)
+        Err(message) => return Err(message)
+      }
     EnumNew(result~, type_id~, tag~, payload~) =>
-      InstrKind::EnumNew(
-        result~,
-        type_id=TypeId::from_int(merge_map_get(type_map, type_id.to_int())),
-        tag~,
-        payload~,
-      )
-    ClosureNew(result~, func~, env~) =>
-      InstrKind::ClosureNew(result~, func=merge_map_get(func_map, func), env~)
-    Call(result~, func~, args~) =>
-      InstrKind::Call(result~, func=merge_map_get(func_map, func), args~)
-    TailCall(func~, args~) =>
-      InstrKind::TailCall(func=merge_map_get(func_map, func), args~)
+      match remap_type(type_map, type_id) {
+        Ok(mapped) => InstrKind::EnumNew(result~, type_id=mapped, tag~, payload~)
+        Err(message) => return Err(message)
+      }
+    ClosureNew(result~, func~, env~) => match remap_func(func_map, func) {
+      Ok(mapped) => InstrKind::ClosureNew(result~, func=mapped, env~)
+      Err(message) => return Err(message)
+    }
+    Call(result~, func~, args~) => match remap_func(func_map, func) {
+      Ok(mapped) => InstrKind::Call(result~, func=mapped, args~)
+      Err(message) => return Err(message)
+    }
+    TailCall(func~, args~) => match remap_func(func_map, func) {
+      Ok(mapped) => InstrKind::TailCall(func=mapped, args~)
+      Err(message) => return Err(message)
+    }
     CallExternal(result~, external~, args~) =>
-      InstrKind::CallExternal(
-        result~,
-        external=merge_map_get(ext_map, external),
-        args~,
-      )
-    CallFallible(result~, func~, args~) =>
-      InstrKind::CallFallible(
-        result~,
-        func=merge_map_get(func_map, func),
-        args~,
-      )
+      match remap_external(ext_map, external) {
+        Ok(mapped) => InstrKind::CallExternal(result~, external=mapped, args~)
+        Err(message) => return Err(message)
+      }
+    CallFallible(result~, func~, args~) => match remap_func(func_map, func) {
+      Ok(mapped) => InstrKind::CallFallible(result~, func=mapped, args~)
+      Err(message) => return Err(message)
+    }
     other => other
   }
-  { ..base, kind }
+  Ok({ ..base, kind })
 }
 
 fn merge_clone_function(
   func : Function,
-  type_map : Map[Int, Int],
-  const_map : Map[Int, Int],
-  global_map : Map[Int, Int],
-  func_map : Map[Int, Int],
-  ext_map : Map[Int, Int],
-) -> Function {
+  type_map : Map[TypeId, TypeId],
+  const_map : Map[ConstantId, ConstantId],
+  global_map : Map[GlobalId, GlobalId],
+  func_map : Map[FunctionId, FunctionId],
+  ext_map : Map[ExternalId, ExternalId],
+) -> Result[Function, String] {
   let params : Array[Param] = []
   for param in func.params {
-    params.push({ ..param, ty: merge_remap_ty(param.ty, type_map) })
+    let ty = match merge_remap_ty(param.ty, type_map) {
+      Ok(value) => value
+      Err(message) => return Err(message)
+    }
+    params.push({ ..param, ty })
   }
   let slots : Array[Slot] = []
   for slot in func.slots {
-    slots.push({ ..slot, ty: merge_remap_ty(slot.ty, type_map) })
+    let ty = match merge_remap_ty(slot.ty, type_map) {
+      Ok(value) => value
+      Err(message) => return Err(message)
+    }
+    slots.push({ ..slot, ty })
   }
   let values : Array[Ty] = []
   for ty in func.values {
-    values.push(merge_remap_ty(ty, type_map))
+    let mapped = match merge_remap_ty(ty, type_map) {
+      Ok(value) => value
+      Err(message) => return Err(message)
+    }
+    values.push(mapped)
   }
   let blocks : Array[Block] = []
   for block in func.blocks {
     let instrs : Array[Instr] = []
     for instr in block.instrs {
-      instrs.push(
-        merge_remap_instr(instr, type_map, const_map, global_map, func_map, ext_map),
-      )
+      let mapped = match merge_remap_instr(
+        instr, type_map, const_map, global_map, func_map, ext_map,
+      ) {
+        Ok(value) => value
+        Err(message) => return Err(message)
+      }
+      instrs.push(mapped)
     }
     blocks.push({ ..block, instrs })
   }
   let cleanups : Array[CleanupAction] = []
   for action in func.cleanups {
-    cleanups.push({
-      ..action,
-      func_index: merge_map_get(func_map, action.func_index),
-    })
+    let mapped = match remap_func(func_map, action.func_index) {
+      Ok(value) => value
+      Err(message) => return Err(message)
+    }
+    cleanups.push({ ..action, func_index: mapped })
   }
   let error_types : Array[TypeId] = []
   for item in func.error_types {
-    error_types.push(TypeId::from_int(merge_map_get(type_map, item.to_int())))
+    let mapped = match remap_type(type_map, item) {
+      Ok(value) => value
+      Err(message) => return Err(message)
+    }
+    error_types.push(mapped)
   }
-  {
+  let mapped_ret = match merge_remap_ty(func.ret_ty, type_map) {
+    Ok(value) => value
+    Err(message) => return Err(message)
+  }
+  Ok({
     ..func,
     params,
-    ret_ty: merge_remap_ty(func.ret_ty, type_map),
+    ret_ty: mapped_ret,
     error_types,
     blocks,
     slots,
     values,
     cleanups,
-  }
+  })
 }
 
 fn check_no_duplicate_functions(module : Module, label : String) -> Result[Unit, String] {
@@ -278,7 +391,7 @@ fn merge_next_type_id(module : Module) -> TypeId {
 /// 类型按名称去重，外部声明、全局、函数按名称去重，常量按内容去重；
 /// 第二个模块中的编号引用全部重映射到合并结果。若基础模块已有程序入口，
 /// 附加模块中同名“程序入口”映射到基础模块入口，基础入口函数体保持原样。
-/// 输入索引不一致、同模块重名、函数符号冲突或标签入口越界返回错误文本。
+/// 输入索引不一致、同模块重名、符号冲突、缺失映射或入口越界返回错误文本。
 pub fn 合并模块(base : Module, extra : Module) -> Result[Module, String] {
   match check_merge_input(base, "基础模块：") {
     Err(message) => return Err(message)
@@ -300,34 +413,43 @@ pub fn 合并模块(base : Module, extra : Module) -> Result[Module, String] {
     symbols: empty_module_symbols(),
   }
   result.rebuild_symbols()
-  // 类型编号先统一分配，确保字段与载荷可以引用任意顺序的附加类型。
-  let type_map : Map[Int, Int] = Map([])
-  let mut next_type_id = merge_next_type_id(result).to_int()
+  let type_map : Map[TypeId, TypeId] = Map([])
+  let mut next_type_raw = merge_next_type_id(result).to_int()
   for desc in extra.types {
-    match result.find_type_by_name(desc.name) {
-      existing if existing.is_valid() =>
-        type_map[desc.id.to_int()] = existing.to_int()
-      _ => {
-        type_map[desc.id.to_int()] = next_type_id
-        next_type_id = next_type_id + 1
-      }
+    let existing = result.find_type_by_name(desc.name)
+    if existing.is_valid() {
+      type_map[desc.id] = existing
+    } else {
+      let mapped = TypeId::from_int(next_type_raw)
+      next_type_raw = next_type_raw + 1
+      type_map[desc.id] = mapped
     }
   }
   for desc in extra.types {
-    let mapped_id = merge_map_get(type_map, desc.id.to_int())
-    let mapped_type_id = TypeId::from_int(mapped_id)
-    if result.find_type(mapped_type_id) is Some(_) {
+    let mapped_id = match remap_type(type_map, desc.id) {
+      Ok(value) => value
+      Err(message) => return Err(message)
+    }
+    if result.find_type(mapped_id) is Some(_) {
       continue
     }
     let fields : Array[StructFieldDesc] = []
     for field in desc.fields {
-      fields.push({ ..field, ty: merge_remap_ty(field.ty, type_map) })
+      let ty = match merge_remap_ty(field.ty, type_map) {
+        Ok(value) => value
+        Err(message) => return Err(message)
+      }
+      fields.push({ ..field, ty })
     }
     let cases : Array[EnumCaseDesc] = []
     for item in desc.cases {
       let payload : Array[Ty] = []
       for ty in item.payload {
-        payload.push(merge_remap_ty(ty, type_map))
+        let mapped = match merge_remap_ty(ty, type_map) {
+          Ok(value) => value
+          Err(message) => return Err(message)
+        }
+        payload.push(mapped)
       }
       cases.push({ ..item, payload })
     }
@@ -335,122 +457,144 @@ pub fn 合并模块(base : Module, extra : Module) -> Result[Module, String] {
       result.add_type(
         normalize_type_desc(result.layout, {
           ..desc,
-          id: mapped_type_id,
+          id: mapped_id,
           fields,
           cases,
         }),
       ),
     )
   }
-  let const_map : Map[Int, Int] = Map([])
+  let const_map : Map[ConstantId, ConstantId] = Map([])
   for i, entry in extra.constants {
-    const_map[i] = result.add_constant(entry)
+    const_map[ConstantId::from_int(i)] = result.add_constant(entry)
   }
-  let ext_map : Map[Int, Int] = Map([])
+  let ext_map : Map[ExternalId, ExternalId] = Map([])
   for i, decl in extra.externals {
+    let old_id = ExternalId::from_int(i)
     let existing = result.find_external(decl.name)
-    if existing >= 0 {
-      ext_map[i] = existing
+    if existing.is_valid() {
+      ext_map[old_id] = existing
     } else {
       let params : Array[Ty] = []
       for param in decl.params {
-        params.push(merge_remap_ty(param, type_map))
+        let ty = match merge_remap_ty(param, type_map) {
+          Ok(value) => value
+          Err(message) => return Err(message)
+        }
+        params.push(ty)
       }
-      ext_map[i] = result.add_external({
-        ..decl,
-        params,
-        ret_ty: merge_remap_ty(decl.ret_ty, type_map),
-      })
+      let ret_ty = match merge_remap_ty(decl.ret_ty, type_map) {
+        Ok(value) => value
+        Err(message) => return Err(message)
+      }
+      ext_map[old_id] = result.add_external({ ..decl, params, ret_ty })
     }
   }
-  let global_map : Map[Int, Int] = Map([])
+  let global_map : Map[GlobalId, GlobalId] = Map([])
   for i, global_item in extra.globals {
+    let old_id = GlobalId::from_int(i)
     let existing = result.find_global(global_item.name)
-    if existing >= 0 {
-      let remapped_ty = merge_remap_ty(global_item.ty, type_map)
-      let existing_global = result.globals[existing]
+    if existing.is_valid() {
+      let remapped_ty = match merge_remap_ty(global_item.ty, type_map) {
+        Ok(value) => value
+        Err(message) => return Err(message)
+      }
+      let existing_global = result.global_at(existing)
       if !ty_equal(remapped_ty, existing_global.ty) ||
         global_item.mutable != existing_global.mutable ||
         global_item.root != existing_global.root {
         return Err("全局声明冲突：“" + global_item.name + "”的类型或可变性不一致。")
       }
-      global_map[i] = existing
+      global_map[old_id] = existing
     } else {
-      global_map[i] = result.add_global({
-        ..global_item,
-        ty: merge_remap_ty(global_item.ty, type_map),
-      })
+      let typed = match merge_remap_ty(global_item.ty, type_map) {
+        Ok(value) => value
+        Err(message) => return Err(message)
+      }
+      global_map[old_id] = result.add_global({ ..global_item, ty: typed })
     }
   }
-  let func_map : Map[Int, Int] = Map([])
-  let pending : Array[Int] = []
+  let func_map : Map[FunctionId, FunctionId] = Map([])
+  let pending : Array[FunctionId] = []
   for i, func in extra.functions {
+    let old_id = FunctionId::from_int(i)
     let existing = result.find_function(func.name)
-    if existing >= 0 {
-      if result.functions[existing].symbol != func.symbol {
+    if existing.is_valid() {
+      if result.function_at(existing).symbol != func.symbol {
         return Err(
           "函数符号冲突：函数“" + func.name + "”的符号“" + func.symbol +
-          "”与基础模块符号“" + result.functions[existing].symbol + "”不一致。",
+          "”与基础模块符号“" + result.function_at(existing).symbol + "”不一致。",
         )
       }
-      func_map[i] = existing
-    } else if func.name == "程序入口" && result.entry_func >= 0 {
-      func_map[i] = result.entry_func
+      func_map[old_id] = existing
+    } else if func.name == "程序入口" && result.entry_func.is_valid() {
+      func_map[old_id] = result.entry_func
     } else {
       let same_symbol = result.find_function_by_symbol(func.symbol)
-      if same_symbol >= 0 && result.functions[same_symbol].name != func.name {
+      if same_symbol.is_valid() && result.function_at(same_symbol).name != func.name {
         return Err(
           "函数符号冲突：附加函数“" + func.name + "”的符号“" + func.symbol +
-          "”已被函数“" + result.functions[same_symbol].name + "”使用。",
+          "”已被函数“" + result.function_at(same_symbol).name + "”使用。",
         )
       }
-      let new_index = result.functions.length() + pending.length()
-      func_map[i] = new_index
-      pending.push(i)
+      let new_index = FunctionId::from_int(result.functions.length() + pending.length())
+      func_map[old_id] = new_index
+      pending.push(old_id)
     }
   }
-  for i in pending {
-    let func = extra.functions[i]
-    let cloned = merge_clone_function(
-      func,
-      type_map,
-      const_map,
-      global_map,
-      func_map,
-      ext_map,
-    )
-    ignore(result.add_function(cloned))
+  for old_id in pending {
+    let func = extra.function_at(old_id)
+    let cloned = match merge_clone_function(
+      func, type_map, const_map, global_map, func_map, ext_map,
+    ) {
+      Ok(value) => value
+      Err(message) => return Err(message)
+    }
+    let expected = match remap_func(func_map, old_id) {
+      Ok(value) => value
+      Err(message) => return Err(message)
+    }
+    let added = result.add_function(cloned)
+    if added != expected {
+      return Err("合并内部函数编号错位。")
+    }
   }
   for init in extra.initializers {
-    let mapped = merge_map_get(func_map, init)
-    if mapped < 0 || mapped >= result.functions.length() {
-      return Err("初始化函数编号 " + init.to_string() + " 越界。")
+    let mapped = match remap_func(func_map, init) {
+      Ok(value) => value
+      Err(message) => return Err(message)
+    }
+    if !mapped.is_valid() || mapped.to_int() >= result.functions.length() {
+      return Err("初始化函数编号 " + init.text() + " 越界。")
     }
     result.initializers.push(mapped)
   }
   for export_item in extra.exports {
-    let mapped = merge_map_get(func_map, export_item.func)
-    if mapped < 0 || mapped >= result.functions.length() {
+    let mapped = match remap_func(func_map, export_item.func) {
+      Ok(value) => value
+      Err(message) => return Err(message)
+    }
+    if !mapped.is_valid() || mapped.to_int() >= result.functions.length() {
       return Err("导出项“" + export_item.name + "”指向的函数编号越界。")
     }
-    result.exports.push({
-      ..export_item,
-      func: mapped,
-    })
+    result.exports.push({ ..export_item, func: mapped })
   }
-  let entry = if result.entry_func >= 0 {
-    if result.entry_func >= result.functions.length() {
+  let entry = if result.entry_func.is_valid() {
+    if result.entry_func.to_int() >= result.functions.length() {
       return Err("基础模块入口函数编号越界。")
     }
     result.entry_func
-  } else if extra.entry_func >= 0 {
-    let mapped = merge_map_get(func_map, extra.entry_func)
-    if mapped < 0 || mapped >= result.functions.length() {
+  } else if extra.entry_func.is_valid() {
+    let mapped = match remap_func(func_map, extra.entry_func) {
+      Ok(value) => value
+      Err(message) => return Err(message)
+    }
+    if !mapped.is_valid() || mapped.to_int() >= result.functions.length() {
       return Err("附加模块入口函数编号越界。")
     }
     mapped
   } else {
-    -1
+    FunctionId::from_int(-1)
   }
   let merged = { ..result, entry_func: entry }
   merged.rebuild_symbols()

@@ -4,6 +4,7 @@
 /// 结果值、操作数、立即数、类型或模块表索引、目标块及其块实参。
 /// 重复的运算模式使用小型算子枚举分组，使非法字段组合无法表示。
 /// 指令引用函数内的值编号、槽位编号、基本块编号与模块表索引；物理寄存器由后端分配。
+/// 值、槽位、块与模块实体编号使用强类型标识，普通下标、标签与立即数保持 Int。
 
 /// 比较谓词。
 #derive(Eq)
@@ -86,8 +87,8 @@ pub(all) enum ConvertOp {
 
 /// 控制流目标：目标基本块编号与对应块实参值列表。
 pub(all) struct BranchTarget {
-  block : Int
-  args : Array[Int]
+  block : BlockId
+  args : Array[ValueId]
 }
 
 /// 多路跳转分支：判别标签与目标块、块实参。
@@ -104,12 +105,12 @@ pub(all) enum VectorHalf {
 }
 
 /// 构造控制流目标。
-pub fn branch_target(block : Int, args : Array[Int]) -> BranchTarget {
+pub fn branch_target(block : BlockId, args : Array[ValueId]) -> BranchTarget {
   { block, args }
 }
 
 /// 构造多路跳转分支。
-pub fn switch_case(tag : Int, block : Int, args : Array[Int]) -> SwitchCase {
+pub fn switch_case(tag : Int, block : BlockId, args : Array[ValueId]) -> SwitchCase {
   { tag, target: { block, args } }
 }
 
@@ -122,119 +123,119 @@ pub(all) struct SourcePos {
 /// 指令种类。
 pub(all) enum InstrKind {
   // 常量、全局与槽位
-  ConstInt(result~ : Int, value~ : Int64)
-  ConstFloat(result~ : Int, value~ : Double)
-  ConstBool(result~ : Int, value~ : Bool)
-  ConstChar(result~ : Int, value~ : Int)
-  ConstText(result~ : Int, index~ : Int)
-  ConstBytes(result~ : Int, index~ : Int)
-  ConstTable(result~ : Int, index~ : Int)
-  GetGlobal(result~ : Int, global~ : Int)
-  SetGlobal(global~ : Int, value~ : Int)
-  GlobalAddr(result~ : Int, global~ : Int)
-  SlotRead(result~ : Int, slot~ : Int)
-  SlotWrite(slot~ : Int, value~ : Int)
-  SlotAddr(result~ : Int, slot~ : Int)
-  FuncAddr(result~ : Int, func~ : Int)
+  ConstInt(result~ : ValueId, value~ : Int64)
+  ConstFloat(result~ : ValueId, value~ : Double)
+  ConstBool(result~ : ValueId, value~ : Bool)
+  ConstChar(result~ : ValueId, value~ : Int)
+  ConstText(result~ : ValueId, index~ : ConstantId)
+  ConstBytes(result~ : ValueId, index~ : ConstantId)
+  ConstTable(result~ : ValueId, index~ : ConstantId)
+  GetGlobal(result~ : ValueId, global~ : GlobalId)
+  SetGlobal(global~ : GlobalId, value~ : ValueId)
+  GlobalAddr(result~ : ValueId, global~ : GlobalId)
+  SlotRead(result~ : ValueId, slot~ : SlotId)
+  SlotWrite(slot~ : SlotId, value~ : ValueId)
+  SlotAddr(result~ : ValueId, slot~ : SlotId)
+  FuncAddr(result~ : ValueId, func~ : FunctionId)
   // 整数、布尔与浮点
-  IntBin(op~ : IntBinOp, result~ : Int, lhs~ : Int, rhs~ : Int)
-  IntNeg(result~ : Int, src~ : Int)
-  IntCmp(pred~ : Pred, result~ : Int, lhs~ : Int, rhs~ : Int)
-  Convert(op~ : ConvertOp, result~ : Int, src~ : Int)
-  BoolNot(result~ : Int, src~ : Int)
-  BoolBin(op~ : BoolBinOp, result~ : Int, lhs~ : Int, rhs~ : Int)
-  FloatBin(op~ : FloatBinOp, result~ : Int, lhs~ : Int, rhs~ : Int)
-  FloatNeg(result~ : Int, src~ : Int)
-  FloatCmp(pred~ : Pred, result~ : Int, lhs~ : Int, rhs~ : Int)
-  VectorMake(result~ : Int, low~ : Int, high~ : Int)
-  VectorSplat(result~ : Int, value~ : Int, shape~ : VecShape)
-  VectorHalfExtract(result~ : Int, vector~ : Int, half~ : VectorHalf)
-  RefIsNull(result~ : Int, value~ : Int)
-  RefNonNull(result~ : Int, value~ : Int)
-  PtrOffset(result~ : Int, ptr~ : Int, offset~ : Int)
+  IntBin(op~ : IntBinOp, result~ : ValueId, lhs~ : ValueId, rhs~ : ValueId)
+  IntNeg(result~ : ValueId, src~ : ValueId)
+  IntCmp(pred~ : Pred, result~ : ValueId, lhs~ : ValueId, rhs~ : ValueId)
+  Convert(op~ : ConvertOp, result~ : ValueId, src~ : ValueId)
+  BoolNot(result~ : ValueId, src~ : ValueId)
+  BoolBin(op~ : BoolBinOp, result~ : ValueId, lhs~ : ValueId, rhs~ : ValueId)
+  FloatBin(op~ : FloatBinOp, result~ : ValueId, lhs~ : ValueId, rhs~ : ValueId)
+  FloatNeg(result~ : ValueId, src~ : ValueId)
+  FloatCmp(pred~ : Pred, result~ : ValueId, lhs~ : ValueId, rhs~ : ValueId)
+  VectorMake(result~ : ValueId, low~ : ValueId, high~ : ValueId)
+  VectorSplat(result~ : ValueId, value~ : ValueId, shape~ : VecShape)
+  VectorHalfExtract(result~ : ValueId, vector~ : ValueId, half~ : VectorHalf)
+  RefIsNull(result~ : ValueId, value~ : ValueId)
+  RefNonNull(result~ : ValueId, value~ : ValueId)
+  PtrOffset(result~ : ValueId, ptr~ : ValueId, offset~ : ValueId)
   // 内存
-  MemLoad(result~ : Int, addr~ : Int, width~ : MemWidth, signed~ : Bool)
-  MemStore(addr~ : Int, value~ : Int, width~ : MemWidth)
-  MemCopy(dst~ : Int, src~ : Int, len~ : Int)
-  MemZero(dst~ : Int, len~ : Int)
-  AddrOf(result~ : Int, slot~ : Int)
-  Deref(result~ : Int, ptr~ : Int)
+  MemLoad(result~ : ValueId, addr~ : ValueId, width~ : MemWidth, signed~ : Bool)
+  MemStore(addr~ : ValueId, value~ : ValueId, width~ : MemWidth)
+  MemCopy(dst~ : ValueId, src~ : ValueId, len~ : ValueId)
+  MemZero(dst~ : ValueId, len~ : ValueId)
+  AddrOf(result~ : ValueId, slot~ : SlotId)
+  Deref(result~ : ValueId, ptr~ : ValueId)
   // 聚合与文本
-  Alloc(result~ : Int, type_id~ : TypeId)
-  ObjectTypeId(result~ : Int, object~ : Int)
-  StructNew(result~ : Int, type_id~ : TypeId, fields~ : Array[Int])
-  StructGet(result~ : Int, object~ : Int, field~ : Int)
-  StructSet(object~ : Int, field~ : Int, value~ : Int)
-  ArrayNew(result~ : Int, len~ : Int)
-  ArrayGet(result~ : Int, array~ : Int, index~ : Int)
-  ArraySet(array~ : Int, index~ : Int, value~ : Int)
-  ArrayLen(result~ : Int, array~ : Int)
-  ArrayGrow(array~ : Int, capacity~ : Int)
-  FixedArrayNew(result~ : Int, len~ : Int)
-  FixedArrayGet(result~ : Int, array~ : Int, index~ : Int)
-  FixedArraySet(array~ : Int, index~ : Int, value~ : Int)
-  FixedArrayLen(result~ : Int, array~ : Int)
-  StringNew(result~ : Int, len~ : Int)
-  TextLen(result~ : Int, text~ : Int)
-  TextCodeUnitAt(result~ : Int, text~ : Int, index~ : Int)
-  TextConcat(result~ : Int, left~ : Int, right~ : Int)
-  TextSlice(result~ : Int, text~ : Int, start~ : Int, len~ : Int)
-  BytesNew(result~ : Int, len~ : Int)
-  BytesLen(result~ : Int, bytes~ : Int)
-  BytesByteAt(result~ : Int, bytes~ : Int, index~ : Int)
-  TableNew(result~ : Int, len~ : Int)
-  TableGet(result~ : Int, table~ : Int, key~ : Int)
-  TableContains(result~ : Int, table~ : Int, key~ : Int)
-  MapNew(result~ : Int, capacity~ : Int)
-  MapGet(result~ : Int, map~ : Int, key~ : Int)
-  MapSet(map~ : Int, key~ : Int, value~ : Int)
-  MapRemove(map~ : Int, key~ : Int)
-  MapLen(result~ : Int, map~ : Int)
-  MapIter(result~ : Int, map~ : Int)
-  TupleNew(result~ : Int, elems~ : Array[Int])
-  TupleGet(result~ : Int, tuple~ : Int, index~ : Int)
-  TupleLen(result~ : Int, tuple~ : Int)
+  Alloc(result~ : ValueId, type_id~ : TypeId)
+  ObjectTypeId(result~ : ValueId, object~ : ValueId)
+  StructNew(result~ : ValueId, type_id~ : TypeId, fields~ : Array[ValueId])
+  StructGet(result~ : ValueId, object~ : ValueId, field~ : Int)
+  StructSet(object~ : ValueId, field~ : Int, value~ : ValueId)
+  ArrayNew(result~ : ValueId, len~ : ValueId)
+  ArrayGet(result~ : ValueId, array~ : ValueId, index~ : ValueId)
+  ArraySet(array~ : ValueId, index~ : ValueId, value~ : ValueId)
+  ArrayLen(result~ : ValueId, array~ : ValueId)
+  ArrayGrow(array~ : ValueId, capacity~ : ValueId)
+  FixedArrayNew(result~ : ValueId, len~ : ValueId)
+  FixedArrayGet(result~ : ValueId, array~ : ValueId, index~ : ValueId)
+  FixedArraySet(array~ : ValueId, index~ : ValueId, value~ : ValueId)
+  FixedArrayLen(result~ : ValueId, array~ : ValueId)
+  StringNew(result~ : ValueId, len~ : ValueId)
+  TextLen(result~ : ValueId, text~ : ValueId)
+  TextCodeUnitAt(result~ : ValueId, text~ : ValueId, index~ : ValueId)
+  TextConcat(result~ : ValueId, left~ : ValueId, right~ : ValueId)
+  TextSlice(result~ : ValueId, text~ : ValueId, start~ : ValueId, len~ : ValueId)
+  BytesNew(result~ : ValueId, len~ : ValueId)
+  BytesLen(result~ : ValueId, bytes~ : ValueId)
+  BytesByteAt(result~ : ValueId, bytes~ : ValueId, index~ : ValueId)
+  TableNew(result~ : ValueId, len~ : ValueId)
+  TableGet(result~ : ValueId, table~ : ValueId, key~ : ValueId)
+  TableContains(result~ : ValueId, table~ : ValueId, key~ : ValueId)
+  MapNew(result~ : ValueId, capacity~ : ValueId)
+  MapGet(result~ : ValueId, map~ : ValueId, key~ : ValueId)
+  MapSet(map~ : ValueId, key~ : ValueId, value~ : ValueId)
+  MapRemove(map~ : ValueId, key~ : ValueId)
+  MapLen(result~ : ValueId, map~ : ValueId)
+  MapIter(result~ : ValueId, map~ : ValueId)
+  TupleNew(result~ : ValueId, elems~ : Array[ValueId])
+  TupleGet(result~ : ValueId, tuple~ : ValueId, index~ : Int)
+  TupleLen(result~ : ValueId, tuple~ : ValueId)
   // 枚举、错误与函数值
-  EnumNew(result~ : Int, type_id~ : TypeId, tag~ : Int, payload~ : Array[Int])
-  EnumTag(result~ : Int, value~ : Int)
-  EnumPayload(result~ : Int, value~ : Int, index~ : Int)
-  EnumPayloadSet(object~ : Int, index~ : Int, value~ : Int)
-  ErrorNew(result~ : Int, code~ : Int, message~ : Int, payload~ : Int)
-  ErrorTypeId(result~ : Int, error~ : Int)
-  ErrorMessage(result~ : Int, error~ : Int)
-  ErrorPayload(result~ : Int, error~ : Int)
-  RefCellNew(result~ : Int, value~ : Int)
-  RefCellGet(result~ : Int, cell~ : Int)
-  RefCellSet(cell~ : Int, value~ : Int)
-  ClosureNew(result~ : Int, func~ : Int, env~ : Int)
-  ClosureEntry(result~ : Int, closure~ : Int)
-  ClosureEnv(result~ : Int, closure~ : Int)
-  Call(result~ : Int?, func~ : Int, args~ : Array[Int])
-  CallIndirect(result~ : Int?, callee~ : Int, args~ : Array[Int])
-  TailCall(func~ : Int, args~ : Array[Int])
-  CallExternal(result~ : Int?, external~ : Int, args~ : Array[Int])
-  Syscall(result~ : Int?, number~ : Int, args~ : Array[Int])
-  PlatformPrim(result~ : Int?, name~ : String, args~ : Array[Int])
+  EnumNew(result~ : ValueId, type_id~ : TypeId, tag~ : Int, payload~ : Array[ValueId])
+  EnumTag(result~ : ValueId, value~ : ValueId)
+  EnumPayload(result~ : ValueId, value~ : ValueId, index~ : Int)
+  EnumPayloadSet(object~ : ValueId, index~ : Int, value~ : ValueId)
+  ErrorNew(result~ : ValueId, code~ : Int, message~ : ValueId, payload~ : ValueId)
+  ErrorTypeId(result~ : ValueId, error~ : ValueId)
+  ErrorMessage(result~ : ValueId, error~ : ValueId)
+  ErrorPayload(result~ : ValueId, error~ : ValueId)
+  RefCellNew(result~ : ValueId, value~ : ValueId)
+  RefCellGet(result~ : ValueId, cell~ : ValueId)
+  RefCellSet(cell~ : ValueId, value~ : ValueId)
+  ClosureNew(result~ : ValueId, func~ : FunctionId, env~ : ValueId)
+  ClosureEntry(result~ : ValueId, closure~ : ValueId)
+  ClosureEnv(result~ : ValueId, closure~ : ValueId)
+  Call(result~ : ValueId?, func~ : FunctionId, args~ : Array[ValueId])
+  CallIndirect(result~ : ValueId?, callee~ : ValueId, args~ : Array[ValueId])
+  TailCall(func~ : FunctionId, args~ : Array[ValueId])
+  CallExternal(result~ : ValueId?, external~ : ExternalId, args~ : Array[ValueId])
+  Syscall(result~ : ValueId?, number~ : ValueId, args~ : Array[ValueId])
+  PlatformPrim(result~ : ValueId?, name~ : String, args~ : Array[ValueId])
   // 控制流
   Jump(target~ : BranchTarget)
-  CondJump(cond~ : Int, then_target~ : BranchTarget, else_target~ : BranchTarget)
-  Switch(scrutinee~ : Int, cases~ : Array[SwitchCase])
-  Return(value~ : Int?)
-  CallFallible(result~ : Int, func~ : Int, args~ : Array[Int])
-  BranchError(error~ : Int, ok_block~ : Int, err_block~ : Int)
-  NewErrorResult(result~ : Int, ok~ : Int, error~ : Int)
-  UnwrapNormal(result~ : Int, error_result~ : Int)
-  GetError(result~ : Int, error_result~ : Int)
-  Raise(error~ : Int)
-  ReturnError(value~ : Int)
+  CondJump(cond~ : ValueId, then_target~ : BranchTarget, else_target~ : BranchTarget)
+  Switch(scrutinee~ : ValueId, cases~ : Array[SwitchCase])
+  Return(value~ : ValueId?)
+  CallFallible(result~ : ValueId, func~ : FunctionId, args~ : Array[ValueId])
+  BranchError(error~ : ValueId, ok_block~ : BlockId, err_block~ : BlockId)
+  NewErrorResult(result~ : ValueId, ok~ : ValueId, error~ : ValueId)
+  UnwrapNormal(result~ : ValueId, error_result~ : ValueId)
+  GetError(result~ : ValueId, error_result~ : ValueId)
+  Raise(error~ : ValueId)
+  ReturnError(value~ : ValueId)
   Unreachable
   // 引用计数与根协议
-  RefInc(value~ : Int)
-  RefDec(value~ : Int)
-  RefReplace(slot~ : Int, value~ : Int)
-  Safepoint(kind~ : String, live_slots~ : Array[Int])
-  RootPush(value~ : Int)
-  RootPop(value~ : Int)
+  RefInc(value~ : ValueId)
+  RefDec(value~ : ValueId)
+  RefReplace(slot~ : SlotId, value~ : ValueId)
+  Safepoint(kind~ : String, live_slots~ : Array[SlotId])
+  RootPush(value~ : ValueId)
+  RootPop(value~ : ValueId)
   MemBarrier
   CleanupPush(action~ : Int)
   CleanupPop
@@ -245,18 +246,4 @@ pub(all) enum InstrKind {
 pub(all) struct Instr {
   kind : InstrKind
   pos : SourcePos
-}
-
-/// 构造带默认源位置的指令。
-fn instr_of(kind : InstrKind) -> Instr {
-  { kind, pos: { line: 0, col: 0 } }
-}
-
-/// 将结果编号转换为可选结果；负编号表示无结果。
-fn optional_result_id(result : Int) -> Int? {
-  if result < 0 {
-    None
-  } else {
-    Some(result)
-  }
 }

@@ -524,7 +524,7 @@ pub fn prepend_entry_initializers(
   if init_names.length() == 0 || module.entry_func < 0 {
     return Ok(module)
   }
-  let init_indices : Array[Int] = []
+  let init_indices : Array[@ir.FunctionId] = []
   for name in init_names {
     let index = module.find_function(name)
     if index < 0 {
@@ -535,8 +535,8 @@ pub fn prepend_entry_initializers(
     init_indices.push(index)
   }
   let original_index = module.entry_func
-  let original = module.functions[original_index]
-  module.functions[original_index] = {
+  let original = module.functions[original_index.to_int()]
+  module.functions[original_index.to_int()] = {
     ..original,
     name: "__用户入口",
     symbol: "sunlot___用户入口",

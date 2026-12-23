@@ -8,11 +8,11 @@ fn constant_bool_values(func : Function) -> Array[Bool?] {
   for block in func.blocks {
     for instr in block.instrs {
       let result = instr.result_id()
-      if result < 0 || result >= out.length() {
+      if !result.is_valid() || result.to_int() >= out.length() {
         continue
       }
       match instr.kind {
-        ConstBool(value~, ..) => out[result] = Some(value)
+        ConstBool(value~, ..) => out[result.to_int()] = Some(value)
         _ => ()
       }
     }
@@ -25,13 +25,13 @@ fn constant_int_values(func : Function) -> Array[Int64?] {
   for block in func.blocks {
     for instr in block.instrs {
       let result = instr.result_id()
-      if result < 0 || result >= out.length() {
+      if !result.is_valid() || result.to_int() >= out.length() {
         continue
       }
       match instr.kind {
         ConstInt(value~, ..) =>
-          match canonical_int_by_type(value, func.values[result]) {
-            Some(canonical) => out[result] = Some(canonical)
+          match canonical_int_by_type(value, func.value_ty_at(result)) {
+            Some(canonical) => out[result.to_int()] = Some(canonical)
             None => ()
           }
         _ => ()
@@ -73,8 +73,8 @@ fn simplify_dead_terminators(func : Function) -> Bool {
         if same_target(then_target, else_target) {
           instrs[last] = jump_to_target(then_target, term.pos)
           changed = true
-        } else if cond >= 0 && cond < bools.length() {
-          match bools[cond] {
+        } else if cond.is_valid() && cond.to_int() < bools.length() {
+          match bools[cond.to_int()] {
             Some(value) => {
               let target = if value { then_target } else { else_target }
               instrs[last] = jump_to_target(target, term.pos)
@@ -99,8 +99,8 @@ fn simplify_dead_terminators(func : Function) -> Bool {
           if all_same {
             instrs[last] = jump_to_target(cases[0].target, term.pos)
             changed = true
-          } else if scrutinee >= 0 && scrutinee < ints.length() {
-            match ints[scrutinee] {
+          } else if scrutinee.is_valid() && scrutinee.to_int() < ints.length() {
+            match ints[scrutinee.to_int()] {
               Some(value) => {
                 let last_index = cases.length() - 1
                 let mut chosen = last_index
@@ -142,8 +142,8 @@ fn remove_unused_pure_instrs(func : Function) -> Bool {
     }
     for sp in func.safepoints {
       for slot in sp.live_slots {
-        if slot >= 0 && slot < dead_slots.length() {
-          dead_slots[slot] = false
+        if slot.is_valid() && slot.to_int() < dead_slots.length() {
+          dead_slots[slot.to_int()] = false
         }
       }
     }
@@ -159,12 +159,13 @@ fn remove_unused_pure_instrs(func : Function) -> Bool {
         let result = instr.result_id()
         let dead_slot_write = match instr.kind {
           SlotWrite(slot~, ..) =>
-            slot >= 0 && slot < dead_slots.length() && dead_slots[slot]
+            slot.is_valid() && slot.to_int() < dead_slots.length() &&
+            dead_slots[slot.to_int()]
           _ => false
         }
         let removable = dead_slot_write ||
-          (result >= 0 && result < def_use.use_count.length() &&
-          def_use.use_count[result] == 0 &&
+          (result.is_valid() && result.to_int() < def_use.use_count.length() &&
+          def_use.use_count[result.to_int()] == 0 &&
           is_dead_removable(instr) && !@ir.is_terminator(instr))
         if removable {
           again = true
@@ -183,8 +184,8 @@ fn remove_unused_pure_instrs(func : Function) -> Bool {
     if again {
       let new_safepoints : Array[Safepoint] = []
       for sp in old_safepoints {
-        if sp.block >= 0 && sp.block < block_maps.length() {
-          let map = block_maps[sp.block]
+        if sp.block.is_valid() && sp.block.to_int() < block_maps.length() {
+          let map = block_maps[sp.block.to_int()]
           if sp.instr_index >= 0 && sp.instr_index < map.length() &&
             map[sp.instr_index] >= 0 {
             new_safepoints.push({

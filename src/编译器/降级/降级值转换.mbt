@@ -1,9 +1,9 @@
 ///|
 /// 降级值转换：默认值、类型强制转换与文本化。
 
-fn lower_default_value(ctx : LowerCtx, b : FuncBuilder, ty : Ty, meta : @sem.NodeMeta) -> Int {
+fn lower_default_value(ctx : LowerCtx, b : FuncBuilder, ty : Ty, meta : @sem.NodeMeta) -> @ir.ValueId {
   match ty {
-    @ir.TUnit => -1
+    @ir.TUnit => @ir.ValueId::from_int(-1)
     @ir.TBool => {
       let v = b.new_value(@ir.TBool)
       b.emit(instr_const_bool(v, false))
@@ -60,10 +60,10 @@ fn lower_default_value(ctx : LowerCtx, b : FuncBuilder, ty : Ty, meta : @sem.Nod
 fn lower_view_word(
   ctx : LowerCtx,
   b : FuncBuilder,
-  view_ptr : Int,
+  view_ptr : @ir.ValueId,
   offset : Int,
   meta : @sem.NodeMeta,
-) -> Int {
+) -> @ir.ValueId {
   let offset_value = ctx.int_const(b, ty_i64(), offset.to_int64())
   let field_addr = b.new_value(@ir.TRawPtr)
   b.emit(instr_ptr_offset(field_addr, view_ptr, offset_value))
@@ -75,11 +75,11 @@ fn lower_view_word(
 fn lower_coerce(
   ctx : LowerCtx,
   b : FuncBuilder,
-  value : Int,
+  value : @ir.ValueId,
   from_ty : Ty,
   to_ty : Ty,
   meta : @sem.NodeMeta,
-) -> Int {
+) -> @ir.ValueId {
   if lower_ty_equal(from_ty, to_ty) {
     return value
   }
@@ -241,10 +241,10 @@ fn lower_coerce(
 fn LowerCtx::to_text(
   self : LowerCtx,
   b : FuncBuilder,
-  value : Int,
+  value : @ir.ValueId,
   ty : Ty,
   meta : @sem.NodeMeta,
-) -> Int {
+) -> @ir.ValueId {
   match ty {
     @ir.TText => value
     @ir.TInt(@ir.I32, @ir.Signed) => self.runtime_call(b, "运行库_整数转文本", [value], @ir.TText, meta)

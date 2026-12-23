@@ -42,7 +42,7 @@ fn LowerCtx::lower_call(
   call : @sem.CallExpr,
   meta : @sem.NodeMeta,
   expected : Ty?,
-) -> (Int, Ty) {
+) -> (@ir.ValueId, Ty) {
   match call.callee.kind {
     @sem.ExprKind::Var(callee_name) => {
       match find_lower_var(env, callee_name) {
@@ -136,7 +136,7 @@ fn LowerCtx::lower_call(
     _ => ()
   }
   let mut name = ""
-  let mut receiver : Int? = None
+  let mut receiver : @ir.ValueId? = None
   match call.callee.kind {
     @sem.ExprKind::Var(n) => name = n
     @sem.ExprKind::Member(member) => {
@@ -775,7 +775,7 @@ fn LowerCtx::lower_call(
   }
   if lower_builtin_name(name) {
     let expected_args = legacy_builtin_param_types(name)
-    let vals : Array[Int] = []
+    let vals : Array[@ir.ValueId] = []
     for i in 0..<call.args.length() {
       let exp = if i < expected_args.length() { Some(expected_args[i]) } else { None }
       let (v, vt) = self.lower_expr(b, env, call.args[i], exp)
@@ -848,7 +848,7 @@ fn LowerCtx::lower_call(
         ordered_args[i] = Some(call.args[i])
       }
     }
-    let vals : Array[Int] = []
+    let vals : Array[@ir.ValueId] = []
     for j in 0..<payload_types.length() {
       let pty = payload_types[j]
       let coerced = match ordered_args[j] {
@@ -896,7 +896,7 @@ fn LowerCtx::lower_call(
   }
   match self.struct_ids.get(name) {
     Some(id) => if self.find_sig(name) is None {
-      let vals : Array[Int] = []
+      let vals : Array[@ir.ValueId] = []
       for arg in call.args {
         let (v, _) = self.lower_expr(b, env, arg, None)
         vals.push(v)

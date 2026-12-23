@@ -11,17 +11,37 @@ fn map_index(map : Array[Int], value : Int) -> Int {
   }
 }
 
-fn map_optional_index(map : Array[Int], value : Int?) -> Int? {
+fn map_value(map : Array[Int], value : ValueId) -> ValueId {
+  ValueId::from_int(map_index(map, value.to_int()))
+}
+
+fn map_slot(map : Array[Int], value : SlotId) -> SlotId {
+  SlotId::from_int(map_index(map, value.to_int()))
+}
+
+fn map_block(map : Array[Int], value : BlockId) -> BlockId {
+  BlockId::from_int(map_index(map, value.to_int()))
+}
+
+fn map_optional_value(map : Array[Int], value : ValueId?) -> ValueId? {
   match value {
-    Some(found) => Some(map_index(map, found))
+    Some(found) => Some(map_value(map, found))
     None => None
   }
 }
 
-fn map_int_array(map : Array[Int], values : Array[Int]) -> Array[Int] {
-  let out : Array[Int] = []
+fn map_value_array(map : Array[Int], values : Array[ValueId]) -> Array[ValueId] {
+  let out : Array[ValueId] = []
   for value in values {
-    out.push(map_index(map, value))
+    out.push(map_value(map, value))
+  }
+  out
+}
+
+fn map_slot_array(map : Array[Int], values : Array[SlotId]) -> Array[SlotId] {
+  let out : Array[SlotId] = []
+  for value in values {
+    out.push(map_slot(map, value))
   }
   out
 }
@@ -32,8 +52,8 @@ fn map_branch_target(
   block_map : Array[Int],
 ) -> BranchTarget {
   {
-    block: map_index(block_map, target.block),
-    args: map_int_array(value_map, target.args),
+    block: map_block(block_map, target.block),
+    args: map_value_array(value_map, target.args),
   }
 }
 
@@ -59,11 +79,11 @@ pub fn map_instr(
   slot_map : Array[Int],
   cleanup_map : Array[Int],
 ) -> Instr {
-  let vm = fn(v : Int) { map_index(value_map, v) }
-  let rm = fn(v : Int) { map_index(result_map, v) }
-  let bm = fn(v : Int) { map_index(block_map, v) }
-  let sm = fn(v : Int) { map_index(slot_map, v) }
-  let cm = fn(v : Int) { map_index(cleanup_map, v) }
+  let vm = fn(v : ValueId) -> ValueId { map_value(value_map, v) }
+  let rm = fn(v : ValueId) -> ValueId { map_value(result_map, v) }
+  let bm = fn(v : BlockId) -> BlockId { map_block(block_map, v) }
+  let sm = fn(v : SlotId) -> SlotId { map_slot(slot_map, v) }
+  let cm = fn(v : Int) -> Int { map_index(cleanup_map, v) }
   let kind = match instr.kind {
     ConstInt(result~, value~) => InstrKind::ConstInt(result=rm(result), value~)
     ConstFloat(result~, value~) =>
@@ -156,7 +176,7 @@ pub fn map_instr(
       InstrKind::ObjectTypeId(result=rm(result), object=vm(object))
     StructNew(result~, type_id~, fields~) =>
       InstrKind::StructNew(
-        result=rm(result), type_id~, fields=map_int_array(value_map, fields),
+        result=rm(result), type_id~, fields=map_value_array(value_map, fields),
       )
     StructGet(result~, object~, field~) =>
       InstrKind::StructGet(result=rm(result), object=vm(object), field~)
@@ -232,7 +252,7 @@ pub fn map_instr(
       InstrKind::MapIter(result=rm(result), map=vm(map))
     TupleNew(result~, elems~) =>
       InstrKind::TupleNew(
-        result=rm(result), elems=map_int_array(value_map, elems),
+        result=rm(result), elems=map_value_array(value_map, elems),
       )
     TupleGet(result~, tuple~, index~) =>
       InstrKind::TupleGet(result=rm(result), tuple=vm(tuple), index~)
@@ -241,7 +261,7 @@ pub fn map_instr(
     EnumNew(result~, type_id~, tag~, payload~) =>
       InstrKind::EnumNew(
         result=rm(result), type_id~, tag~,
-        payload=map_int_array(value_map, payload),
+        payload=map_value_array(value_map, payload),
       )
     EnumTag(result~, value~) =>
       InstrKind::EnumTag(result=rm(result), value=vm(value))
@@ -269,30 +289,30 @@ pub fn map_instr(
       InstrKind::ClosureEnv(result=rm(result), closure=vm(closure))
     Call(result~, func~, args~) =>
       InstrKind::Call(
-        result=map_optional_index(result_map, result), func~,
-        args=map_int_array(value_map, args),
+        result=map_optional_value(result_map, result), func~,
+        args=map_value_array(value_map, args),
       )
     CallIndirect(result~, callee~, args~) =>
       InstrKind::CallIndirect(
-        result=map_optional_index(result_map, result), callee=vm(callee),
-        args=map_int_array(value_map, args),
+        result=map_optional_value(result_map, result), callee=vm(callee),
+        args=map_value_array(value_map, args),
       )
     TailCall(func~, args~) =>
-      InstrKind::TailCall(func~, args=map_int_array(value_map, args))
+      InstrKind::TailCall(func~, args=map_value_array(value_map, args))
     CallExternal(result~, external~, args~) =>
       InstrKind::CallExternal(
-        result=map_optional_index(result_map, result), external~,
-        args=map_int_array(value_map, args),
+        result=map_optional_value(result_map, result), external~,
+        args=map_value_array(value_map, args),
       )
     Syscall(result~, number~, args~) =>
       InstrKind::Syscall(
-        result=map_optional_index(result_map, result), number=vm(number),
-        args=map_int_array(value_map, args),
+        result=map_optional_value(result_map, result), number=vm(number),
+        args=map_value_array(value_map, args),
       )
     PlatformPrim(result~, name~, args~) =>
       InstrKind::PlatformPrim(
-        result=map_optional_index(result_map, result), name~,
-        args=map_int_array(value_map, args),
+        result=map_optional_value(result_map, result), name~,
+        args=map_value_array(value_map, args),
       )
     Jump(target~) =>
       InstrKind::Jump(target=map_branch_target(target, value_map, block_map))
@@ -310,10 +330,10 @@ pub fn map_instr(
       InstrKind::Switch(scrutinee=vm(scrutinee), cases=mapped)
     }
     Return(value~) =>
-      InstrKind::Return(value=map_optional_index(value_map, value))
+      InstrKind::Return(value=map_optional_value(value_map, value))
     CallFallible(result~, func~, args~) =>
       InstrKind::CallFallible(
-        result=rm(result), func~, args=map_int_array(value_map, args),
+        result=rm(result), func~, args=map_value_array(value_map, args),
       )
     BranchError(error~, ok_block~, err_block~) =>
       InstrKind::BranchError(
@@ -338,7 +358,7 @@ pub fn map_instr(
       InstrKind::RefReplace(slot=sm(slot), value=vm(value))
     Safepoint(kind~, live_slots~) =>
       InstrKind::Safepoint(
-        kind~, live_slots=map_int_array(slot_map, live_slots),
+        kind~, live_slots=map_slot_array(slot_map, live_slots),
       )
     RootPush(value~) => InstrKind::RootPush(value=vm(value))
     RootPop(value~) => InstrKind::RootPop(value=vm(value))
@@ -366,7 +386,7 @@ pub fn rewrite_value_uses(func : Function, value_map : Array[Int]) -> Unit {
     let action = func.cleanups[i]
     func.cleanups[i] = {
       ..action,
-      args: map_int_array(value_map, action.args),
+      args: map_value_array(value_map, action.args),
     }
   }
 }

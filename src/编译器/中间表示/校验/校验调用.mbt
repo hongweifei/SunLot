@@ -113,10 +113,10 @@ fn check_platform_prim(
 ) -> Unit raise ValidationError {
   check(name.length() > 0, msg + "：平台原语名称不得为空。")
   let target = module.find_function(name)
-  if target < 0 {
+  if !target.is_valid() {
     raise ValidationError(msg + "：平台原语“" + name + "”未在模块函数表中提供。")
   }
-  let callee = module.functions[target]
+  let callee = module.function_at(target)
   check(
     callee.is_platform || callee.is_runtime || callee.is_external ||
     callee.is_syscall_bridge,

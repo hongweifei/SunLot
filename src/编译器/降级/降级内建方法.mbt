@@ -7,12 +7,12 @@ fn LowerCtx::lower_builtin_receiver_method(
   self : LowerCtx,
   b : FuncBuilder,
   env : Array[LowerVar],
-  receiver : Int,
+  receiver : @ir.ValueId,
   name : String,
   call : @sem.CallExpr,
   meta : @sem.NodeMeta,
   expected : Ty?,
-) -> (Int, Ty)? {
+) -> (@ir.ValueId, Ty)? {
   let rv_ty = b.value_ty(receiver)
   match rv_ty {
     @ir.TArray(elem_ty) => {
@@ -440,7 +440,7 @@ fn LowerCtx::lower_qualified_scalar_call(
   name : String,
   call : @sem.CallExpr,
   meta : @sem.NodeMeta,
-) -> (Int, Ty)? {
+) -> (@ir.ValueId, Ty)? {
   let sep = associated_last_segment(name)
   if sep == name {
     return None

@@ -258,18 +258,18 @@ fn enum_payload_accepts(desc : TypeDesc, index : Int, actual : Ty) -> Bool {
   found
 }
 
-fn check_branch_block(func : Function, block : Int, msg : String) -> Unit raise ValidationError {
+fn check_branch_block(func : Function, block : BlockId, msg : String) -> Unit raise ValidationError {
   check(
-    block >= 0 && block < func.blocks.length(),
-    msg + "：目标基本块 " + block.to_string() + " 越界。",
+    block.is_valid() && block.to_int() < func.blocks.length(),
+    msg + "：目标基本块 " + block.to_int().to_string() + " 越界。",
   )
 }
 
-fn check_plain_block_target(func : Function, block : Int, msg : String) -> Unit raise ValidationError {
+fn check_plain_block_target(func : Function, block : BlockId, msg : String) -> Unit raise ValidationError {
   check_branch_block(func, block, msg)
   check(
-    func.blocks[block].params.length() == 0,
-    msg + "：目标基本块 " + block.to_string() + " 不应携带块参数。",
+    func.block_at(block).params.length() == 0,
+    msg + "：目标基本块 " + block.to_int().to_string() + " 不应携带块参数。",
   )
 }
 
@@ -279,15 +279,15 @@ fn check_block_target(
   msg : String,
 ) -> Unit raise ValidationError {
   check_branch_block(func, target.block, msg)
-  let params = func.blocks[target.block].params
+  let params = func.block_at(target.block).params
   check(
     target.args.length() == params.length(),
-    msg + "：目标基本块 " + target.block.to_string() + " 参数数量不匹配，期望 " +
+    msg + "：目标基本块 " + target.block.to_int().to_string() + " 参数数量不匹配，期望 " +
     params.length().to_string() + "，实际 " + target.args.length().to_string() + "。",
   )
   for i in 0..<target.args.length() {
-    let arg_ty = value_type(func, target.args[i], msg)
-    let param_ty = value_type(func, params[i], msg)
+    let arg_ty = value_type(func, target.args[i].to_int(), msg)
+    let param_ty = value_type(func, params[i].to_int(), msg)
     check(
       ty_equal(arg_ty, param_ty),
       msg + "：目标块第 " + (i + 1).to_string() + " 个块实参类型不匹配，期望 " +

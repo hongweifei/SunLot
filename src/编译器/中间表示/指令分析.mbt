@@ -1,7 +1,7 @@
 /// SunLot 中间表示指令分析辅助：结果值、值使用、后继块与深拷贝。
 
-/// 返回指令定义的结果值编号；无结果返回 -1。
-pub fn Instr::result_id(self : Instr) -> Int {
+/// 返回指令定义的结果值编号；无结果返回无效标识。
+pub fn Instr::result_id(self : Instr) -> ValueId {
   match self.kind {
     ConstInt(result~, ..) | ConstFloat(result~, ..) | ConstBool(result~, ..)
     | ConstChar(result~, ..) | ConstText(result~, ..) | ConstBytes(result~, ..)
@@ -36,17 +36,17 @@ pub fn Instr::result_id(self : Instr) -> Int {
     | Syscall(result~, ..) | PlatformPrim(result~, ..) =>
       match result {
         Some(value) => value
-        None => -1
+        None => ValueId::from_int(-1)
       }
-    _ => -1
+    _ => ValueId::from_int(-1)
   }
 }
 
 /// 收集指令读取的全部静态单赋值值：普通操作数、块实参与返回/错误操作数。
 /// 安全点的活跃槽位不是值使用，不包含在此列表中。
-pub fn Instr::uses(self : Instr) -> Array[Int] {
-  let out : Array[Int] = []
-  let push = fn(value : Int) { out.push(value) }
+pub fn Instr::uses(self : Instr) -> Array[ValueId] {
+  let out : Array[ValueId] = []
+  let push = fn(value : ValueId) { out.push(value) }
   match self.kind {
     SetGlobal(value~, ..) | SlotWrite(value~, ..) | RefInc(value~, ..)
     | RefDec(value~, ..) | RootPush(value~, ..) | RootPop(value~, ..)
@@ -151,10 +151,7 @@ pub fn Instr::uses(self : Instr) -> Array[Int] {
     TupleNew(elems~, ..) => for value in elems {
       push(value)
     }
-    TupleGet(tuple~, index~, ..) => {
-      push(tuple)
-      push(index)
-    }
+    TupleGet(tuple~, ..) => push(tuple)
     TupleLen(tuple~, ..) => push(tuple)
     EnumNew(payload~, ..) => for value in payload {
       push(value)
@@ -221,14 +218,14 @@ pub fn Instr::uses(self : Instr) -> Array[Int] {
 }
 
 /// 返回指令后继基本块列表；非终止或跳转指令返回空列表。
-pub fn Instr::successors(self : Instr) -> Array[Int] {
+pub fn Instr::successors(self : Instr) -> Array[BlockId] {
   match self.kind {
     Jump(target~) => [target.block]
     CondJump(then_target~, else_target~, ..) => {
       [then_target.block, else_target.block]
     }
     Switch(cases~, ..) => {
-      let out : Array[Int] = []
+      let out : Array[BlockId] = []
       for case_item in cases {
         out.push(case_item.target.block)
       }

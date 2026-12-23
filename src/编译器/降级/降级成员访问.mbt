@@ -5,12 +5,12 @@ fn LowerCtx::linked_method_call(
   self : LowerCtx,
   b : FuncBuilder,
   env : Array[LowerVar],
-  receiver : Int,
+  receiver : @ir.ValueId,
   method_name : String,
   call : @sem.CallExpr,
   meta : @sem.NodeMeta,
   expected : Ty?,
-) -> (Int, Ty)? {
+) -> (@ir.ValueId, Ty)? {
   match receiver {
     _ => {
       let rv_ty = b.value_ty(receiver)
@@ -107,11 +107,11 @@ fn LowerCtx::lower_string_builder_method(
   self : LowerCtx,
   b : FuncBuilder,
   env : Array[LowerVar],
-  receiver : Int,
+  receiver : @ir.ValueId,
   name : String,
   call : @sem.CallExpr,
   meta : @sem.NodeMeta,
-) -> (Int, Ty)? {
+) -> (@ir.ValueId, Ty)? {
   if !self.is_string_builder_ty(b.value_ty(receiver)) {
     return None
   }
@@ -171,12 +171,12 @@ fn LowerCtx::lower_string_builder_method(
 fn LowerCtx::raw_field_load(
   self : LowerCtx,
   b : FuncBuilder,
-  object : Int,
+  object : @ir.ValueId,
   object_ty : Ty,
   offset : Int,
   result_ty : Ty,
   meta : @sem.NodeMeta,
-) -> Int {
+) -> @ir.ValueId {
   let ptr = lower_coerce(self, b, object, object_ty, @ir.TRawPtr, meta)
   let off = self.int_const(b, ty_i64(), offset.to_int64())
   let addr = b.new_value(@ir.TRawPtr)
@@ -224,9 +224,9 @@ fn LowerCtx::lower_enum_name(
   self : LowerCtx,
   b : FuncBuilder,
   id : @ir.TypeId,
-  obj : Int,
+  obj : @ir.ValueId,
   meta : @sem.NodeMeta,
-) -> (Int, Ty) {
+) -> (@ir.ValueId, Ty) {
   let names = self.enum_variant_names(id)
   let slot = b.add_slot(self.fresh("枚举名"), @ir.TText, true, false)
   let empty_index = self.module.add_constant(@ir.CText(""))
@@ -269,7 +269,7 @@ fn LowerCtx::lower_linked_value(
   key : String,
   decl : @sem.LinkedValueSignature,
   meta : @sem.NodeMeta,
-) -> (Int, Ty) {
+) -> (@ir.ValueId, Ty) {
   let value_ty = self.semantic_ty_to_ir(decl.ty)
   let sig = match self.linked_value_stubs.get(key) {
     Some(found) => found
@@ -301,7 +301,7 @@ fn LowerCtx::lower_linked_value(
     }
   }
   let result = if ty_equal(sig.ret, @ir.TUnit) {
-    -1
+    @ir.ValueId::from_int(-1)
   } else {
     b.new_value(sig.ret)
   }
@@ -315,7 +315,7 @@ fn LowerCtx::lower_member(
   env : Array[LowerVar],
   member : @sem.MemberExpr,
   meta : @sem.NodeMeta,
-) -> (Int, Ty) {
+) -> (@ir.ValueId, Ty) {
   match member.object.kind {
     @sem.ExprKind::PackageRef(alias) => {
       match self.resolve_package_target(alias) {
@@ -543,7 +543,7 @@ fn LowerCtx::lower_index(
   env : Array[LowerVar],
   index : @sem.IndexExpr,
   meta : @sem.NodeMeta,
-) -> (Int, Ty) {
+) -> (@ir.ValueId, Ty) {
   let (obj, obj_ty) = self.lower_expr(b, env, index.object, None)
   let (idx, idx_ty) = self.lower_expr(b, env, index.index, None)
   match obj_ty {

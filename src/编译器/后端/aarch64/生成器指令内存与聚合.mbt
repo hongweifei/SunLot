@@ -30,7 +30,7 @@ fn emit_instruction_memory(
     @ir.MemLoad(result~, addr~, width~, signed~) => {
       load_value(asm, value_offsets, addr, 9)
       asm.load_mem(9, 9, width, signed)
-      canonicalize(asm, func.values[result], 9)
+      canonicalize(asm, func.value_ty_at(result), 9)
       store_value(asm, value_offsets, result, 9)
     }
     @ir.MemStore(addr~, value~, width~) => {
@@ -76,7 +76,7 @@ fn emit_instruction_memory(
       load_value(asm, value_offsets, text, 9)
       asm.add_imm(9, 9, module.layout.sequence_length_offset())
       asm.ldr_u64(9, 9)
-      canonicalize(asm, func.values[result], 9)
+      canonicalize(asm, func.value_ty_at(result), 9)
       store_value(asm, value_offsets, result, 9)
     }
     @ir.TextCodeUnitAt(result~, text~, index~) => {
@@ -85,7 +85,7 @@ fn emit_instruction_memory(
       asm.add_imm(9, 9, module.layout.sequence_data_offset())
       asm.add_reg_lsl(9, 9, 10, 1)
       asm.load_mem(9, 9, @ir.W16, false)
-      canonicalize(asm, func.values[result], 9)
+      canonicalize(asm, func.value_ty_at(result), 9)
       store_value(asm, value_offsets, result, 9)
     }
     @ir.BytesByteAt(result~, bytes~, index~) => {
@@ -94,7 +94,7 @@ fn emit_instruction_memory(
       asm.add_imm(9, 9, module.layout.sequence_data_offset())
       asm.add_reg(9, 9, 10)
       asm.load_mem(9, 9, @ir.W8, false)
-      canonicalize(asm, func.values[result], 9)
+      canonicalize(asm, func.value_ty_at(result), 9)
       store_value(asm, value_offsets, result, 9)
     }
     @ir.StructGet(result~, object~, field~) => {
@@ -137,7 +137,7 @@ fn emit_instruction_memory(
       load_value(asm, value_offsets, tuple, 9)
       asm.add_imm(9, 9, module.layout.tuple_length_offset())
       asm.ldr_u64(9, 9)
-      canonicalize(asm, func.values[result], 9)
+      canonicalize(asm, func.value_ty_at(result), 9)
       store_value(asm, value_offsets, result, 9)
     }
     @ir.ArrayGet(result~, array~, index~) => {
@@ -188,7 +188,7 @@ fn emit_instruction_memory(
       load_value(asm, value_offsets, value, 9)
       asm.add_imm(9, 9, module.layout.enum_tag_offset())
       asm.ldr_u64(9, 9)
-      canonicalize(asm, func.values[result], 9)
+      canonicalize(asm, func.value_ty_at(result), 9)
       store_value(asm, value_offsets, result, 9)
     }
     @ir.EnumPayload(result~, value~, index~) => {
@@ -204,7 +204,7 @@ fn emit_instruction_memory(
       load_value(asm, value_offsets, error, 9)
       asm.add_imm(9, 9, module.layout.error_type_offset())
       asm.ldr_u64(9, 9)
-      canonicalize(asm, func.values[result], 9)
+      canonicalize(asm, func.value_ty_at(result), 9)
       store_value(asm, value_offsets, result, 9)
     }
     @ir.ErrorMessage(result~, error~) => {
@@ -257,7 +257,7 @@ fn emit_instruction_memory(
       store_value(asm, value_offsets, result, 9)
     }
     @ir.AddrOf(result~, slot~) => {
-      emit_addr_x29(asm, slot_offsets[slot])
+      emit_addr_x29(asm, slot_offsets[slot.to_int()])
       store_value(asm, value_offsets, result, 16)
     }
     @ir.Deref(result~, ptr~) => {
@@ -277,7 +277,7 @@ fn emit_instruction_memory(
       asm.define_label(zero)
       asm.mov_imm64(9, 0UL)
       asm.define_label(done)
-      canonicalize(asm, func.values[result], 9)
+      canonicalize(asm, func.value_ty_at(result), 9)
       store_value(asm, value_offsets, result, 9)
     }
     @ir.Alloc(result~, type_id~) => {
@@ -375,7 +375,7 @@ fn emit_instruction_memory(
       )
       asm.mov_reg(9, 0)
       ignore(
-        asm.mov_abs_placeholder(10, @backend.FAbs64, @backend.FFunc(target_func), 0),
+        asm.mov_abs_placeholder(10, @backend.FAbs64, @backend.FFunc(target_func.to_int()), 0),
       )
       asm.add_imm(16, 9, module.layout.closure_entry_offset())
       asm.str_u64(10, 16)

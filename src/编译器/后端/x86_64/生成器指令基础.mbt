@@ -14,7 +14,7 @@ fn emit_instruction(
   match instr.kind {
     @ir.ConstInt(result~, value~) => {
       asm.mov_reg_imm64(RAX, value.reinterpret_as_uint64())
-      canonicalize_ty(asm, func.values[result])
+      canonicalize_ty(asm, func.value_ty_at(result))
       store_value(asm, value_offsets, result, RAX)
     }
     @ir.ConstFloat(result~, value~) => {
@@ -33,59 +33,59 @@ fn emit_instruction(
     | @ir.ConstTable(result~, index~) => {
       let start = asm.pos()
       asm.mov_reg_imm64(RAX, 0UL)
-      asm.add_fixup(start + 2, @backend.FAbs64, @backend.FConst(index), 0)
+      asm.add_fixup(start + 2, @backend.FAbs64, @backend.FConst(index.to_int()), 0)
       store_value(asm, value_offsets, result, RAX)
     }
     @ir.GetGlobal(result~, global~) => {
       let start = asm.pos()
       asm.mov_reg_imm64(RAX, 0UL)
-      asm.add_fixup(start + 2, @backend.FAbs64, @backend.FGlobal(global), 0)
+      asm.add_fixup(start + 2, @backend.FAbs64, @backend.FGlobal(global.to_int()), 0)
       asm.load_mem(RAX, RAX, 0, @ir.W64, true)
       store_value(asm, value_offsets, result, RAX)
     }
     @ir.SetGlobal(global~, value~) => {
       let start = asm.pos()
       asm.mov_reg_imm64(RDX, 0UL)
-      asm.add_fixup(start + 2, @backend.FAbs64, @backend.FGlobal(global), 0)
+      asm.add_fixup(start + 2, @backend.FAbs64, @backend.FGlobal(global.to_int()), 0)
       load_value(asm, value_offsets, value)
       asm.store_mem(RDX, 0, RAX, @ir.W64)
     }
     @ir.GlobalAddr(result~, global~) => {
       let start = asm.pos()
       asm.mov_reg_imm64(RAX, 0UL)
-      asm.add_fixup(start + 2, @backend.FAbs64, @backend.FGlobal(global), 0)
+      asm.add_fixup(start + 2, @backend.FAbs64, @backend.FGlobal(global.to_int()), 0)
       store_value(asm, value_offsets, result, RAX)
     }
     @ir.SlotRead(result~, slot~) => {
-      if @ir.is_vector(func.values[result]) {
-        load_vector_half(asm, slot_offsets, slot, RAX, 0)
+      if @ir.is_vector(func.value_ty_at(result)) {
+        load_slot_half(asm, slot_offsets, slot, RAX, 0)
         store_vector_half(asm, value_offsets, result, RAX, 0)
-        load_vector_half(asm, slot_offsets, slot, RAX, 1)
+        load_slot_half(asm, slot_offsets, slot, RAX, 1)
         store_vector_half(asm, value_offsets, result, RAX, 1)
       } else {
-        asm.mov_reg_mem_rbp(RAX, slot_offsets[slot])
+        asm.mov_reg_mem_rbp(RAX, slot_offsets[slot.to_int()])
         store_value(asm, value_offsets, result, RAX)
       }
     }
     @ir.SlotWrite(slot~, value~) => {
-      if @ir.is_vector(func.values[value]) {
+      if @ir.is_vector(func.value_ty_at(value)) {
         load_vector_half(asm, value_offsets, value, RAX, 0)
-        store_vector_half(asm, slot_offsets, slot, RAX, 0)
+        store_slot_half(asm, slot_offsets, slot, RAX, 0)
         load_vector_half(asm, value_offsets, value, RAX, 1)
-        store_vector_half(asm, slot_offsets, slot, RAX, 1)
+        store_slot_half(asm, slot_offsets, slot, RAX, 1)
       } else {
         load_value(asm, value_offsets, value)
-        asm.mov_mem_rbp_reg(slot_offsets[slot], RAX)
+        asm.mov_mem_rbp_reg(slot_offsets[slot.to_int()], RAX)
       }
     }
     @ir.SlotAddr(result~, slot~) => {
-      asm.lea_reg_rbp(RAX, slot_offsets[slot])
+      asm.lea_reg_rbp(RAX, slot_offsets[slot.to_int()])
       store_value(asm, value_offsets, result, RAX)
     }
     @ir.FuncAddr(result~, func=target_func) => {
       let start = asm.pos()
       asm.mov_reg_imm64(RAX, 0UL)
-      asm.add_fixup(start + 2, @backend.FAbs64, @backend.FFunc(target_func), 0)
+      asm.add_fixup(start + 2, @backend.FAbs64, @backend.FFunc(target_func.to_int()), 0)
       store_value(asm, value_offsets, result, RAX)
     }
     @ir.IntBin(op~, result~, lhs~, rhs~) => {
@@ -95,7 +95,7 @@ fn emit_instruction(
       asm.mov_reg_reg(RDX, RAX)
       // rax = 左，rdx = 右；将左移回 rax。
       asm.mov_reg_reg(RAX, RCX)
-      let signed = match func.values[result] {
+      let signed = match func.value_ty_at(result) {
         @ir.TInt(_, sign) => @ir.is_signed(sign)
         _ => true
       }
@@ -133,13 +133,13 @@ fn emit_instruction(
           }
         }
       }
-      canonicalize_ty(asm, func.values[result])
+      canonicalize_ty(asm, func.value_ty_at(result))
       store_value(asm, value_offsets, result, RAX)
     }
     @ir.IntNeg(result~, src~) => {
       load_value(asm, value_offsets, src)
       asm.neg_reg(RAX)
-      canonicalize_ty(asm, func.values[result])
+      canonicalize_ty(asm, func.value_ty_at(result))
       store_value(asm, value_offsets, result, RAX)
     }
     @ir.IntCmp(pred~, result~, lhs~, rhs~) => {
@@ -148,7 +148,7 @@ fn emit_instruction(
       load_value(asm, value_offsets, rhs)
       asm.mov_reg_reg(RDX, RAX)
       asm.cmp_reg_reg(RCX, RDX)
-      let signed = match func.values[lhs] {
+      let signed = match func.value_ty_at(lhs) {
         @ir.TInt(_, sign) => @ir.is_signed(sign)
         _ => true
       }
@@ -177,8 +177,8 @@ fn emit_instruction(
       match op {
         @ir.IntTrunc | @ir.IntExtend | @ir.IntZext | @ir.IntCast => {
           load_value(asm, value_offsets, src)
-          let src_ty = func.values[src]
-          let dst_ty = func.values[result]
+          let src_ty = func.value_ty_at(src)
+          let dst_ty = func.value_ty_at(result)
           match op {
             @ir.IntExtend => match src_ty {
               @ir.TInt(@ir.I8, _) => asm.movsx_rax_al()
@@ -206,11 +206,11 @@ fn emit_instruction(
         @ir.FloatToInt => {
           load_float(asm, value_offsets, src, 0)
           asm.cvttsd2si(RAX, 0)
-          canonicalize_ty(asm, func.values[result])
+          canonicalize_ty(asm, func.value_ty_at(result))
           store_value(asm, value_offsets, result, RAX)
         }
         @ir.FloatCast => {
-          match (func.values[src], func.values[result]) {
+          match (func.value_ty_at(src), func.value_ty_at(result)) {
             (@ir.TFloat(@ir.F32), @ir.TFloat(@ir.F64)) => {
               load_value(asm, value_offsets, src)
               asm.movq_xmm_reg(0, RAX)
@@ -236,7 +236,7 @@ fn emit_instruction(
       }
     }
     @ir.FloatBin(op~, result~, lhs~, rhs~) => {
-      match func.values[lhs] {
+      match func.value_ty_at(lhs) {
         @ir.TFloat(@ir.F64) => ()
         _ => abort("x86_64 后端：双精度浮点运算需要双精度操作数。")
       }
@@ -258,7 +258,7 @@ fn emit_instruction(
       store_value(asm, value_offsets, result, RAX)
     }
     @ir.FloatCmp(pred~, result~, lhs~, rhs~) => {
-      match func.values[lhs] {
+      match func.value_ty_at(lhs) {
         @ir.TFloat(@ir.F64) => ()
         _ => abort("x86_64 后端：双精度浮点比较需要双精度操作数。")
       }

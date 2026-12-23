@@ -16,7 +16,7 @@ fn compile_function(
   }
   for block in func.blocks {
     for param in block.params {
-      if @ir.is_vector(func.values[param]) {
+      if @ir.is_vector(func.value_ty_at(param)) {
         abort("x86_64 后端：暂不支持向量块参数机器码传递。")
       }
     }
@@ -59,7 +59,7 @@ fn compile_function(
   let mut float_index = 0
   for i in 0..<func.params.length() {
     let p = func.params[i]
-    let offset = slot_offsets[p.slot]
+    let offset = slot_offsets[p.slot.to_int()]
     if is_float_ty(p.ty) {
       if float_index < 8 {
         asm.movsd_mem_rbp_xmm(offset, float_index)

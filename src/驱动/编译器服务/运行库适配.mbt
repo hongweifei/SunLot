@@ -93,8 +93,8 @@ pub fn detach_module_entry(
     return ir_module
   }
   let functions = ir_module.functions.copy()
-  let entry_function = functions[ir_module.entry_func]
-  functions[ir_module.entry_func] = {
+  let entry_function = functions[ir_module.entry_func.to_int()]
+  functions[ir_module.entry_func.to_int()] = {
     ..entry_function,
     name: entry_name,
     symbol: "sunlot_" + entry_name,
@@ -102,7 +102,7 @@ pub fn detach_module_entry(
   let detached = {
     ..ir_module,
     functions,
-    entry_func: -1,
+    entry_func: @ir.FunctionId::from_int(-1),
   }
   detached.rebuild_symbols()
   detached

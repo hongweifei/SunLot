@@ -1,6 +1,10 @@
 // Generated using `moon info`, DON'T EDIT IT
 package "sunlot/编译器/中间表示"
 
+import {
+  "moonbitlang/core/debug",
+}
+
 // Values
 pub const FLAG_ATOMIC : UInt64 = 64
 
@@ -22,7 +26,7 @@ pub fn align_up(Int32, Int32) -> Int32
 
 pub fn bool_bin_name(BoolBinOp) -> String
 
-pub fn branch_target(Int32, Array[Int32]) -> BranchTarget
+pub fn branch_target(BlockId, Array[ValueId]) -> BranchTarget
 
 pub fn bytes_values(Bytes) -> Array[Int32]
 
@@ -68,39 +72,39 @@ pub fn float_width_bits(FloatWidth) -> Int32
 
 pub fn has_side_effect(Instr) -> Bool
 
-pub fn instr_addr_of(Int32, Int32) -> Instr
+pub fn instr_addr_of(ValueId, SlotId) -> Instr
 
-pub fn instr_alloc(Int32, TypeId) -> Instr
+pub fn instr_alloc(ValueId, TypeId) -> Instr
 
-pub fn instr_array_get(Int32, Int32, Int32) -> Instr
+pub fn instr_array_get(ValueId, ValueId, ValueId) -> Instr
 
-pub fn instr_array_grow(Int32, Int32) -> Instr
+pub fn instr_array_grow(ValueId, ValueId) -> Instr
 
-pub fn instr_array_len(Int32, Int32) -> Instr
+pub fn instr_array_len(ValueId, ValueId) -> Instr
 
-pub fn instr_array_new(Int32, Int32) -> Instr
+pub fn instr_array_new(ValueId, ValueId) -> Instr
 
-pub fn instr_array_set(Int32, Int32, Int32) -> Instr
+pub fn instr_array_set(ValueId, ValueId, ValueId) -> Instr
 
-pub fn instr_bool_bin(BoolBinOp, Int32, Int32, Int32) -> Instr
+pub fn instr_bool_bin(BoolBinOp, ValueId, ValueId, ValueId) -> Instr
 
-pub fn instr_bool_not(Int32, Int32) -> Instr
+pub fn instr_bool_not(ValueId, ValueId) -> Instr
 
-pub fn instr_branch_error(Int32, Int32, Int32) -> Instr
+pub fn instr_branch_error(ValueId, BlockId, BlockId) -> Instr
 
-pub fn instr_bytes_byte_at(Int32, Int32, Int32) -> Instr
+pub fn instr_bytes_byte_at(ValueId, ValueId, ValueId) -> Instr
 
-pub fn instr_bytes_len(Int32, Int32) -> Instr
+pub fn instr_bytes_len(ValueId, ValueId) -> Instr
 
-pub fn instr_bytes_new(Int32, Int32) -> Instr
+pub fn instr_bytes_new(ValueId, ValueId) -> Instr
 
-pub fn instr_call(Int32, Array[Int32], Int32) -> Instr
+pub fn instr_call(FunctionId, Array[ValueId], ValueId) -> Instr
 
-pub fn instr_call_external(Int32, Array[Int32], Int32) -> Instr
+pub fn instr_call_external(ExternalId, Array[ValueId], ValueId) -> Instr
 
-pub fn instr_call_fallible(Int32, Array[Int32], Int32) -> Instr
+pub fn instr_call_fallible(FunctionId, Array[ValueId], ValueId) -> Instr
 
-pub fn instr_call_indirect(Int32, Array[Int32], Int32) -> Instr
+pub fn instr_call_indirect(ValueId, Array[ValueId], ValueId) -> Instr
 
 pub fn instr_cleanup_exit_to(Int32) -> Instr
 
@@ -108,189 +112,191 @@ pub fn instr_cleanup_pop() -> Instr
 
 pub fn instr_cleanup_push(Int32) -> Instr
 
-pub fn instr_closure_entry(Int32, Int32) -> Instr
+pub fn instr_closure_entry(ValueId, ValueId) -> Instr
 
-pub fn instr_closure_env(Int32, Int32) -> Instr
+pub fn instr_closure_env(ValueId, ValueId) -> Instr
 
-pub fn instr_closure_new(Int32, Int32, Int32) -> Instr
+pub fn instr_closure_new(ValueId, FunctionId, ValueId) -> Instr
 
-pub fn instr_cond_jump(Int32, Int32, Array[Int32], Int32, Array[Int32]) -> Instr
+pub fn instr_cond_jump(ValueId, BlockId, Array[ValueId], BlockId, Array[ValueId]) -> Instr
 
-pub fn instr_const_bool(Int32, Bool) -> Instr
+pub fn instr_const_bool(ValueId, Bool) -> Instr
 
-pub fn instr_const_bytes(Int32, Int32) -> Instr
+pub fn instr_const_bytes(ValueId, ConstantId) -> Instr
 
-pub fn instr_const_char(Int32, Int32) -> Instr
+pub fn instr_const_char(ValueId, Int32) -> Instr
 
-pub fn instr_const_float(Int32, Double) -> Instr
+pub fn instr_const_float(ValueId, Double) -> Instr
 
-pub fn instr_const_int(Int32, Int64) -> Instr
+pub fn instr_const_int(ValueId, Int64) -> Instr
 
-pub fn instr_const_table(Int32, Int32) -> Instr
+pub fn instr_const_table(ValueId, ConstantId) -> Instr
 
-pub fn instr_const_text(Int32, Int32) -> Instr
+pub fn instr_const_text(ValueId, ConstantId) -> Instr
 
-pub fn instr_convert(ConvertOp, Int32, Int32) -> Instr
+pub fn instr_convert(ConvertOp, ValueId, ValueId) -> Instr
 
-pub fn instr_deref(Int32, Int32) -> Instr
+pub fn instr_deref(ValueId, ValueId) -> Instr
 
-pub fn instr_enum_new(Int32, TypeId, Int32, Array[Int32]) -> Instr
+pub fn instr_enum_new(ValueId, TypeId, Int32, Array[ValueId]) -> Instr
 
-pub fn instr_enum_payload(Int32, Int32, Int32) -> Instr
+pub fn instr_enum_payload(ValueId, ValueId, Int32) -> Instr
 
-pub fn instr_enum_payload_set(Int32, Int32, Int32) -> Instr
+pub fn instr_enum_payload_set(ValueId, Int32, ValueId) -> Instr
 
-pub fn instr_enum_tag(Int32, Int32) -> Instr
+pub fn instr_enum_tag(ValueId, ValueId) -> Instr
 
-pub fn instr_error_message(Int32, Int32) -> Instr
+pub fn instr_error_message(ValueId, ValueId) -> Instr
 
-pub fn instr_error_new(Int32, Int32, Int32, Int32) -> Instr
+pub fn instr_error_new(ValueId, Int32, ValueId, ValueId) -> Instr
 
-pub fn instr_error_payload(Int32, Int32) -> Instr
+pub fn instr_error_payload(ValueId, ValueId) -> Instr
 
-pub fn instr_error_type_id(Int32, Int32) -> Instr
+pub fn instr_error_type_id(ValueId, ValueId) -> Instr
 
-pub fn instr_fixed_array_get(Int32, Int32, Int32) -> Instr
+pub fn instr_fixed_array_get(ValueId, ValueId, ValueId) -> Instr
 
-pub fn instr_fixed_array_len(Int32, Int32) -> Instr
+pub fn instr_fixed_array_len(ValueId, ValueId) -> Instr
 
-pub fn instr_fixed_array_new(Int32, Int32) -> Instr
+pub fn instr_fixed_array_new(ValueId, ValueId) -> Instr
 
-pub fn instr_fixed_array_set(Int32, Int32, Int32) -> Instr
+pub fn instr_fixed_array_set(ValueId, ValueId, ValueId) -> Instr
 
-pub fn instr_float_bin(FloatBinOp, Int32, Int32, Int32) -> Instr
+pub fn instr_float_bin(FloatBinOp, ValueId, ValueId, ValueId) -> Instr
 
-pub fn instr_float_cmp(Pred, Int32, Int32, Int32) -> Instr
+pub fn instr_float_cmp(Pred, ValueId, ValueId, ValueId) -> Instr
 
-pub fn instr_float_neg(Int32, Int32) -> Instr
+pub fn instr_float_neg(ValueId, ValueId) -> Instr
 
-pub fn instr_func_addr(Int32, Int32) -> Instr
+pub fn instr_func_addr(ValueId, FunctionId) -> Instr
 
-pub fn instr_get_error(Int32, Int32) -> Instr
+pub fn instr_get_error(ValueId, ValueId) -> Instr
 
-pub fn instr_get_global(Int32, Int32) -> Instr
+pub fn instr_get_global(ValueId, GlobalId) -> Instr
 
-pub fn instr_global_addr(Int32, Int32) -> Instr
+pub fn instr_global_addr(ValueId, GlobalId) -> Instr
 
-pub fn instr_int_bin(IntBinOp, Int32, Int32, Int32) -> Instr
+pub fn instr_int_bin(IntBinOp, ValueId, ValueId, ValueId) -> Instr
 
-pub fn instr_int_cmp(Pred, Int32, Int32, Int32) -> Instr
+pub fn instr_int_cmp(Pred, ValueId, ValueId, ValueId) -> Instr
 
-pub fn instr_int_neg(Int32, Int32) -> Instr
+pub fn instr_int_neg(ValueId, ValueId) -> Instr
 
-pub fn instr_jump(Int32, Array[Int32]) -> Instr
+pub fn instr_jump(BlockId, Array[ValueId]) -> Instr
 
-pub fn instr_map_get(Int32, Int32, Int32) -> Instr
+pub fn instr_map_get(ValueId, ValueId, ValueId) -> Instr
 
-pub fn instr_map_iter(Int32, Int32) -> Instr
+pub fn instr_map_iter(ValueId, ValueId) -> Instr
 
-pub fn instr_map_len(Int32, Int32) -> Instr
+pub fn instr_map_len(ValueId, ValueId) -> Instr
 
-pub fn instr_map_new(Int32, Int32) -> Instr
+pub fn instr_map_new(ValueId, ValueId) -> Instr
 
-pub fn instr_map_remove(Int32, Int32) -> Instr
+pub fn instr_map_remove(ValueId, ValueId) -> Instr
 
-pub fn instr_map_set(Int32, Int32, Int32) -> Instr
+pub fn instr_map_set(ValueId, ValueId, ValueId) -> Instr
 
 pub fn instr_mem_barrier() -> Instr
 
-pub fn instr_mem_copy(Int32, Int32, Int32) -> Instr
+pub fn instr_mem_copy(ValueId, ValueId, ValueId) -> Instr
 
-pub fn instr_mem_load(Int32, Int32, MemWidth, Bool) -> Instr
+pub fn instr_mem_load(ValueId, ValueId, MemWidth, Bool) -> Instr
 
-pub fn instr_mem_store(Int32, Int32, MemWidth) -> Instr
+pub fn instr_mem_store(ValueId, ValueId, MemWidth) -> Instr
 
-pub fn instr_mem_zero(Int32, Int32) -> Instr
+pub fn instr_mem_zero(ValueId, ValueId) -> Instr
 
-pub fn instr_new_error_result(Int32, Int32, Int32) -> Instr
+pub fn instr_new_error_result(ValueId, ValueId, ValueId) -> Instr
 
-pub fn instr_object_type_id(Int32, Int32) -> Instr
+pub fn instr_object_type_id(ValueId, ValueId) -> Instr
 
-pub fn instr_platform_prim(Int32, String, Array[Int32]) -> Instr
+pub fn instr_of(InstrKind) -> Instr
 
-pub fn instr_ptr_offset(Int32, Int32, Int32) -> Instr
+pub fn instr_platform_prim(ValueId, String, Array[ValueId]) -> Instr
 
-pub fn instr_raise(Int32) -> Instr
+pub fn instr_ptr_offset(ValueId, ValueId, ValueId) -> Instr
 
-pub fn instr_ref_cell_get(Int32, Int32) -> Instr
+pub fn instr_raise(ValueId) -> Instr
 
-pub fn instr_ref_cell_new(Int32, Int32) -> Instr
+pub fn instr_ref_cell_get(ValueId, ValueId) -> Instr
 
-pub fn instr_ref_cell_set(Int32, Int32) -> Instr
+pub fn instr_ref_cell_new(ValueId, ValueId) -> Instr
 
-pub fn instr_ref_dec(Int32) -> Instr
+pub fn instr_ref_cell_set(ValueId, ValueId) -> Instr
 
-pub fn instr_ref_inc(Int32) -> Instr
+pub fn instr_ref_dec(ValueId) -> Instr
 
-pub fn instr_ref_is_null(Int32, Int32) -> Instr
+pub fn instr_ref_inc(ValueId) -> Instr
 
-pub fn instr_ref_non_null(Int32, Int32) -> Instr
+pub fn instr_ref_is_null(ValueId, ValueId) -> Instr
 
-pub fn instr_ref_replace(Int32, Int32) -> Instr
+pub fn instr_ref_non_null(ValueId, ValueId) -> Instr
 
-pub fn instr_return(Int32) -> Instr
+pub fn instr_ref_replace(SlotId, ValueId) -> Instr
 
-pub fn instr_return_error(Int32) -> Instr
+pub fn instr_return(ValueId) -> Instr
+
+pub fn instr_return_error(ValueId) -> Instr
 
 pub fn instr_return_unit() -> Instr
 
-pub fn instr_root_pop(Int32) -> Instr
+pub fn instr_root_pop(ValueId) -> Instr
 
-pub fn instr_root_push(Int32) -> Instr
+pub fn instr_root_push(ValueId) -> Instr
 
-pub fn instr_safepoint(String, Array[Int32]) -> Instr
+pub fn instr_safepoint(String, Array[SlotId]) -> Instr
 
-pub fn instr_set_global(Int32, Int32) -> Instr
+pub fn instr_set_global(GlobalId, ValueId) -> Instr
 
-pub fn instr_slot_addr(Int32, Int32) -> Instr
+pub fn instr_slot_addr(ValueId, SlotId) -> Instr
 
-pub fn instr_slot_read(Int32, Int32) -> Instr
+pub fn instr_slot_read(ValueId, SlotId) -> Instr
 
-pub fn instr_slot_write(Int32, Int32) -> Instr
+pub fn instr_slot_write(SlotId, ValueId) -> Instr
 
-pub fn instr_string_new(Int32, Int32) -> Instr
+pub fn instr_string_new(ValueId, ValueId) -> Instr
 
-pub fn instr_struct_get(Int32, Int32, Int32) -> Instr
+pub fn instr_struct_get(ValueId, ValueId, Int32) -> Instr
 
-pub fn instr_struct_new(Int32, TypeId, Array[Int32]) -> Instr
+pub fn instr_struct_new(ValueId, TypeId, Array[ValueId]) -> Instr
 
-pub fn instr_struct_set(Int32, Int32, Int32) -> Instr
+pub fn instr_struct_set(ValueId, Int32, ValueId) -> Instr
 
-pub fn instr_switch(Int32, Array[SwitchCase]) -> Instr
+pub fn instr_switch(ValueId, Array[SwitchCase]) -> Instr
 
-pub fn instr_syscall(Int32, Array[Int32], Int32) -> Instr
+pub fn instr_syscall(ValueId, Array[ValueId], ValueId) -> Instr
 
-pub fn instr_table_contains(Int32, Int32, Int32) -> Instr
+pub fn instr_table_contains(ValueId, ValueId, ValueId) -> Instr
 
-pub fn instr_table_get(Int32, Int32, Int32) -> Instr
+pub fn instr_table_get(ValueId, ValueId, ValueId) -> Instr
 
-pub fn instr_table_new(Int32, Int32) -> Instr
+pub fn instr_table_new(ValueId, ValueId) -> Instr
 
-pub fn instr_tail_call(Int32, Array[Int32]) -> Instr
+pub fn instr_tail_call(FunctionId, Array[ValueId]) -> Instr
 
-pub fn instr_text_code_unit_at(Int32, Int32, Int32) -> Instr
+pub fn instr_text_code_unit_at(ValueId, ValueId, ValueId) -> Instr
 
-pub fn instr_text_concat(Int32, Int32, Int32) -> Instr
+pub fn instr_text_concat(ValueId, ValueId, ValueId) -> Instr
 
-pub fn instr_text_len(Int32, Int32) -> Instr
+pub fn instr_text_len(ValueId, ValueId) -> Instr
 
-pub fn instr_text_slice(Int32, Int32, Int32, Int32) -> Instr
+pub fn instr_text_slice(ValueId, ValueId, ValueId, ValueId) -> Instr
 
-pub fn instr_tuple_get(Int32, Int32, Int32) -> Instr
+pub fn instr_tuple_get(ValueId, ValueId, Int32) -> Instr
 
-pub fn instr_tuple_len(Int32, Int32) -> Instr
+pub fn instr_tuple_len(ValueId, ValueId) -> Instr
 
-pub fn instr_tuple_new(Int32, Array[Int32]) -> Instr
+pub fn instr_tuple_new(ValueId, Array[ValueId]) -> Instr
 
 pub fn instr_unreachable() -> Instr
 
-pub fn instr_unwrap_normal(Int32, Int32) -> Instr
+pub fn instr_unwrap_normal(ValueId, ValueId) -> Instr
 
-pub fn instr_vector_half_extract(Int32, Int32, VectorHalf) -> Instr
+pub fn instr_vector_half_extract(ValueId, ValueId, VectorHalf) -> Instr
 
-pub fn instr_vector_make(Int32, Int32, Int32) -> Instr
+pub fn instr_vector_make(ValueId, ValueId, ValueId) -> Instr
 
-pub fn instr_vector_splat(Int32, Int32, VecShape) -> Instr
+pub fn instr_vector_splat(ValueId, ValueId, VecShape) -> Instr
 
 pub fn int_bin_name(IntBinOp) -> String
 
@@ -352,7 +358,7 @@ pub fn struct_layout_info(TargetLayout, Array[StructFieldDesc]) -> TypeLayoutInf
 
 pub fn struct_type_desc(TargetLayout, TypeId, String, Array[StructFieldDesc], String) -> TypeDesc
 
-pub fn switch_case(Int32, Int32, Array[Int32]) -> SwitchCase
+pub fn switch_case(Int32, BlockId, Array[ValueId]) -> SwitchCase
 
 pub fn target_layout_from_params(Int32, String, Int32) -> TargetLayout
 
@@ -392,11 +398,18 @@ pub fn 合并模块(Module, Module) -> Result[Module, String]
 
 // Types and methods
 pub(all) struct Block {
-  id : Int32
+  id : BlockId
   label : String
-  params : Array[Int32]
+  params : Array[ValueId]
   instrs : Array[Instr]
 }
+
+#derive(Compare, Eq, Hash, @debug.Debug)
+pub(all) struct BlockId(Int32)
+pub fn BlockId::from_int(Int32) -> Self
+pub fn BlockId::is_valid(Self) -> Bool
+pub fn BlockId::text(Self) -> String
+pub fn BlockId::to_int(Self) -> Int32
 
 #derive(Eq)
 pub(all) enum BoolBinOp {
@@ -405,8 +418,8 @@ pub(all) enum BoolBinOp {
 }
 
 pub(all) struct BranchTarget {
-  block : Int32
-  args : Array[Int32]
+  block : BlockId
+  args : Array[ValueId]
 }
 
 #derive(Eq)
@@ -417,8 +430,8 @@ pub(all) enum CallConv {
 }
 
 pub(all) struct CleanupAction {
-  func_index : Int32
-  args : Array[Int32]
+  func_index : FunctionId
+  args : Array[ValueId]
   line : Int32
   col : Int32
 }
@@ -430,7 +443,7 @@ pub(all) enum ConstPoolEntry {
   CTable(Array[(String, String)])
 }
 
-#derive(Compare, Eq, Hash)
+#derive(Compare, Eq, Hash, @debug.Debug)
 pub(all) struct ConstantId(Int32)
 pub fn ConstantId::from_int(Int32) -> Self
 pub fn ConstantId::is_valid(Self) -> Bool
@@ -467,7 +480,7 @@ pub(all) struct EnumCaseDesc {
 
 pub(all) struct Export {
   name : String
-  func : Int32
+  func : FunctionId
 }
 
 pub(all) struct ExternDecl {
@@ -479,7 +492,7 @@ pub(all) struct ExternDecl {
   is_syscall : Bool
 }
 
-#derive(Compare, Eq, Hash)
+#derive(Compare, Eq, Hash, @debug.Debug)
 pub(all) struct ExternalId(Int32)
 pub fn ExternalId::from_int(Int32) -> Self
 pub fn ExternalId::is_valid(Self) -> Bool
@@ -502,22 +515,22 @@ pub(all) enum FloatWidth {
 
 pub(all) struct FuncBuilder {
   mut func : Function
-  mut current_block : Int32
+  mut current_block : BlockId
   mut next_label : Int32
 }
-pub fn FuncBuilder::add_block(Self, String) -> Int32
-pub fn FuncBuilder::add_block_param(Self, Int32, Ty) -> Int32
-pub fn FuncBuilder::add_param(Self, String, Ty) -> Int32
-pub fn FuncBuilder::add_slot(Self, String, Ty, Bool, Bool) -> Int32
-pub fn FuncBuilder::current(Self) -> Int32
+pub fn FuncBuilder::add_block(Self, String) -> BlockId
+pub fn FuncBuilder::add_block_param(Self, BlockId, Ty) -> ValueId
+pub fn FuncBuilder::add_param(Self, String, Ty) -> SlotId
+pub fn FuncBuilder::add_slot(Self, String, Ty, Bool, Bool) -> SlotId
+pub fn FuncBuilder::current(Self) -> BlockId
 pub fn FuncBuilder::current_terminated(Self) -> Bool
 pub fn FuncBuilder::emit(Self, Instr) -> Unit
 pub fn FuncBuilder::finish(Self) -> Function
 pub fn FuncBuilder::fresh_label(Self, String) -> String
-pub fn FuncBuilder::new_value(Self, Ty) -> Int32
-pub fn FuncBuilder::set_block(Self, Int32) -> Unit
+pub fn FuncBuilder::new_value(Self, Ty) -> ValueId
+pub fn FuncBuilder::set_block(Self, BlockId) -> Unit
 pub fn FuncBuilder::set_return_type(Self, Ty) -> Unit
-pub fn FuncBuilder::value_ty(Self, Int32) -> Ty
+pub fn FuncBuilder::value_ty(Self, ValueId) -> Ty
 
 pub(all) struct Function {
   name : String
@@ -546,8 +559,11 @@ pub(all) struct Function {
   line : Int32
   col : Int32
 }
+pub fn Function::block_at(Self, BlockId) -> Block
+pub fn Function::slot_at(Self, SlotId) -> Slot
+pub fn Function::value_ty_at(Self, ValueId) -> Ty
 
-#derive(Compare, Eq, Hash)
+#derive(Compare, Eq, Hash, @debug.Debug)
 pub(all) struct FunctionId(Int32)
 pub fn FunctionId::from_int(Int32) -> Self
 pub fn FunctionId::is_valid(Self) -> Bool
@@ -565,7 +581,7 @@ pub(all) struct Global {
   col : Int32
 }
 
-#derive(Compare, Eq, Hash)
+#derive(Compare, Eq, Hash, @debug.Debug)
 pub(all) struct GlobalId(Int32)
 pub fn GlobalId::from_int(Int32) -> Self
 pub fn GlobalId::is_valid(Self) -> Bool
@@ -577,118 +593,118 @@ pub(all) struct Instr {
   pos : SourcePos
 }
 pub fn Instr::deep_clone(Self) -> Self
-pub fn Instr::result_id(Self) -> Int32
-pub fn Instr::successors(Self) -> Array[Int32]
-pub fn Instr::uses(Self) -> Array[Int32]
+pub fn Instr::result_id(Self) -> ValueId
+pub fn Instr::successors(Self) -> Array[BlockId]
+pub fn Instr::uses(Self) -> Array[ValueId]
 
 pub(all) enum InstrKind {
-  ConstInt(result~ : Int32, value~ : Int64)
-  ConstFloat(result~ : Int32, value~ : Double)
-  ConstBool(result~ : Int32, value~ : Bool)
-  ConstChar(result~ : Int32, value~ : Int32)
-  ConstText(result~ : Int32, index~ : Int32)
-  ConstBytes(result~ : Int32, index~ : Int32)
-  ConstTable(result~ : Int32, index~ : Int32)
-  GetGlobal(result~ : Int32, global~ : Int32)
-  SetGlobal(global~ : Int32, value~ : Int32)
-  GlobalAddr(result~ : Int32, global~ : Int32)
-  SlotRead(result~ : Int32, slot~ : Int32)
-  SlotWrite(slot~ : Int32, value~ : Int32)
-  SlotAddr(result~ : Int32, slot~ : Int32)
-  FuncAddr(result~ : Int32, func~ : Int32)
-  IntBin(op~ : IntBinOp, result~ : Int32, lhs~ : Int32, rhs~ : Int32)
-  IntNeg(result~ : Int32, src~ : Int32)
-  IntCmp(pred~ : Pred, result~ : Int32, lhs~ : Int32, rhs~ : Int32)
-  Convert(op~ : ConvertOp, result~ : Int32, src~ : Int32)
-  BoolNot(result~ : Int32, src~ : Int32)
-  BoolBin(op~ : BoolBinOp, result~ : Int32, lhs~ : Int32, rhs~ : Int32)
-  FloatBin(op~ : FloatBinOp, result~ : Int32, lhs~ : Int32, rhs~ : Int32)
-  FloatNeg(result~ : Int32, src~ : Int32)
-  FloatCmp(pred~ : Pred, result~ : Int32, lhs~ : Int32, rhs~ : Int32)
-  VectorMake(result~ : Int32, low~ : Int32, high~ : Int32)
-  VectorSplat(result~ : Int32, value~ : Int32, shape~ : VecShape)
-  VectorHalfExtract(result~ : Int32, vector~ : Int32, half~ : VectorHalf)
-  RefIsNull(result~ : Int32, value~ : Int32)
-  RefNonNull(result~ : Int32, value~ : Int32)
-  PtrOffset(result~ : Int32, ptr~ : Int32, offset~ : Int32)
-  MemLoad(result~ : Int32, addr~ : Int32, width~ : MemWidth, signed~ : Bool)
-  MemStore(addr~ : Int32, value~ : Int32, width~ : MemWidth)
-  MemCopy(dst~ : Int32, src~ : Int32, len~ : Int32)
-  MemZero(dst~ : Int32, len~ : Int32)
-  AddrOf(result~ : Int32, slot~ : Int32)
-  Deref(result~ : Int32, ptr~ : Int32)
-  Alloc(result~ : Int32, type_id~ : TypeId)
-  ObjectTypeId(result~ : Int32, object~ : Int32)
-  StructNew(result~ : Int32, type_id~ : TypeId, fields~ : Array[Int32])
-  StructGet(result~ : Int32, object~ : Int32, field~ : Int32)
-  StructSet(object~ : Int32, field~ : Int32, value~ : Int32)
-  ArrayNew(result~ : Int32, len~ : Int32)
-  ArrayGet(result~ : Int32, array~ : Int32, index~ : Int32)
-  ArraySet(array~ : Int32, index~ : Int32, value~ : Int32)
-  ArrayLen(result~ : Int32, array~ : Int32)
-  ArrayGrow(array~ : Int32, capacity~ : Int32)
-  FixedArrayNew(result~ : Int32, len~ : Int32)
-  FixedArrayGet(result~ : Int32, array~ : Int32, index~ : Int32)
-  FixedArraySet(array~ : Int32, index~ : Int32, value~ : Int32)
-  FixedArrayLen(result~ : Int32, array~ : Int32)
-  StringNew(result~ : Int32, len~ : Int32)
-  TextLen(result~ : Int32, text~ : Int32)
-  TextCodeUnitAt(result~ : Int32, text~ : Int32, index~ : Int32)
-  TextConcat(result~ : Int32, left~ : Int32, right~ : Int32)
-  TextSlice(result~ : Int32, text~ : Int32, start~ : Int32, len~ : Int32)
-  BytesNew(result~ : Int32, len~ : Int32)
-  BytesLen(result~ : Int32, bytes~ : Int32)
-  BytesByteAt(result~ : Int32, bytes~ : Int32, index~ : Int32)
-  TableNew(result~ : Int32, len~ : Int32)
-  TableGet(result~ : Int32, table~ : Int32, key~ : Int32)
-  TableContains(result~ : Int32, table~ : Int32, key~ : Int32)
-  MapNew(result~ : Int32, capacity~ : Int32)
-  MapGet(result~ : Int32, map~ : Int32, key~ : Int32)
-  MapSet(map~ : Int32, key~ : Int32, value~ : Int32)
-  MapRemove(map~ : Int32, key~ : Int32)
-  MapLen(result~ : Int32, map~ : Int32)
-  MapIter(result~ : Int32, map~ : Int32)
-  TupleNew(result~ : Int32, elems~ : Array[Int32])
-  TupleGet(result~ : Int32, tuple~ : Int32, index~ : Int32)
-  TupleLen(result~ : Int32, tuple~ : Int32)
-  EnumNew(result~ : Int32, type_id~ : TypeId, tag~ : Int32, payload~ : Array[Int32])
-  EnumTag(result~ : Int32, value~ : Int32)
-  EnumPayload(result~ : Int32, value~ : Int32, index~ : Int32)
-  EnumPayloadSet(object~ : Int32, index~ : Int32, value~ : Int32)
-  ErrorNew(result~ : Int32, code~ : Int32, message~ : Int32, payload~ : Int32)
-  ErrorTypeId(result~ : Int32, error~ : Int32)
-  ErrorMessage(result~ : Int32, error~ : Int32)
-  ErrorPayload(result~ : Int32, error~ : Int32)
-  RefCellNew(result~ : Int32, value~ : Int32)
-  RefCellGet(result~ : Int32, cell~ : Int32)
-  RefCellSet(cell~ : Int32, value~ : Int32)
-  ClosureNew(result~ : Int32, func~ : Int32, env~ : Int32)
-  ClosureEntry(result~ : Int32, closure~ : Int32)
-  ClosureEnv(result~ : Int32, closure~ : Int32)
-  Call(result~ : Int32?, func~ : Int32, args~ : Array[Int32])
-  CallIndirect(result~ : Int32?, callee~ : Int32, args~ : Array[Int32])
-  TailCall(func~ : Int32, args~ : Array[Int32])
-  CallExternal(result~ : Int32?, external~ : Int32, args~ : Array[Int32])
-  Syscall(result~ : Int32?, number~ : Int32, args~ : Array[Int32])
-  PlatformPrim(result~ : Int32?, name~ : String, args~ : Array[Int32])
+  ConstInt(result~ : ValueId, value~ : Int64)
+  ConstFloat(result~ : ValueId, value~ : Double)
+  ConstBool(result~ : ValueId, value~ : Bool)
+  ConstChar(result~ : ValueId, value~ : Int32)
+  ConstText(result~ : ValueId, index~ : ConstantId)
+  ConstBytes(result~ : ValueId, index~ : ConstantId)
+  ConstTable(result~ : ValueId, index~ : ConstantId)
+  GetGlobal(result~ : ValueId, global~ : GlobalId)
+  SetGlobal(global~ : GlobalId, value~ : ValueId)
+  GlobalAddr(result~ : ValueId, global~ : GlobalId)
+  SlotRead(result~ : ValueId, slot~ : SlotId)
+  SlotWrite(slot~ : SlotId, value~ : ValueId)
+  SlotAddr(result~ : ValueId, slot~ : SlotId)
+  FuncAddr(result~ : ValueId, func~ : FunctionId)
+  IntBin(op~ : IntBinOp, result~ : ValueId, lhs~ : ValueId, rhs~ : ValueId)
+  IntNeg(result~ : ValueId, src~ : ValueId)
+  IntCmp(pred~ : Pred, result~ : ValueId, lhs~ : ValueId, rhs~ : ValueId)
+  Convert(op~ : ConvertOp, result~ : ValueId, src~ : ValueId)
+  BoolNot(result~ : ValueId, src~ : ValueId)
+  BoolBin(op~ : BoolBinOp, result~ : ValueId, lhs~ : ValueId, rhs~ : ValueId)
+  FloatBin(op~ : FloatBinOp, result~ : ValueId, lhs~ : ValueId, rhs~ : ValueId)
+  FloatNeg(result~ : ValueId, src~ : ValueId)
+  FloatCmp(pred~ : Pred, result~ : ValueId, lhs~ : ValueId, rhs~ : ValueId)
+  VectorMake(result~ : ValueId, low~ : ValueId, high~ : ValueId)
+  VectorSplat(result~ : ValueId, value~ : ValueId, shape~ : VecShape)
+  VectorHalfExtract(result~ : ValueId, vector~ : ValueId, half~ : VectorHalf)
+  RefIsNull(result~ : ValueId, value~ : ValueId)
+  RefNonNull(result~ : ValueId, value~ : ValueId)
+  PtrOffset(result~ : ValueId, ptr~ : ValueId, offset~ : ValueId)
+  MemLoad(result~ : ValueId, addr~ : ValueId, width~ : MemWidth, signed~ : Bool)
+  MemStore(addr~ : ValueId, value~ : ValueId, width~ : MemWidth)
+  MemCopy(dst~ : ValueId, src~ : ValueId, len~ : ValueId)
+  MemZero(dst~ : ValueId, len~ : ValueId)
+  AddrOf(result~ : ValueId, slot~ : SlotId)
+  Deref(result~ : ValueId, ptr~ : ValueId)
+  Alloc(result~ : ValueId, type_id~ : TypeId)
+  ObjectTypeId(result~ : ValueId, object~ : ValueId)
+  StructNew(result~ : ValueId, type_id~ : TypeId, fields~ : Array[ValueId])
+  StructGet(result~ : ValueId, object~ : ValueId, field~ : Int32)
+  StructSet(object~ : ValueId, field~ : Int32, value~ : ValueId)
+  ArrayNew(result~ : ValueId, len~ : ValueId)
+  ArrayGet(result~ : ValueId, array~ : ValueId, index~ : ValueId)
+  ArraySet(array~ : ValueId, index~ : ValueId, value~ : ValueId)
+  ArrayLen(result~ : ValueId, array~ : ValueId)
+  ArrayGrow(array~ : ValueId, capacity~ : ValueId)
+  FixedArrayNew(result~ : ValueId, len~ : ValueId)
+  FixedArrayGet(result~ : ValueId, array~ : ValueId, index~ : ValueId)
+  FixedArraySet(array~ : ValueId, index~ : ValueId, value~ : ValueId)
+  FixedArrayLen(result~ : ValueId, array~ : ValueId)
+  StringNew(result~ : ValueId, len~ : ValueId)
+  TextLen(result~ : ValueId, text~ : ValueId)
+  TextCodeUnitAt(result~ : ValueId, text~ : ValueId, index~ : ValueId)
+  TextConcat(result~ : ValueId, left~ : ValueId, right~ : ValueId)
+  TextSlice(result~ : ValueId, text~ : ValueId, start~ : ValueId, len~ : ValueId)
+  BytesNew(result~ : ValueId, len~ : ValueId)
+  BytesLen(result~ : ValueId, bytes~ : ValueId)
+  BytesByteAt(result~ : ValueId, bytes~ : ValueId, index~ : ValueId)
+  TableNew(result~ : ValueId, len~ : ValueId)
+  TableGet(result~ : ValueId, table~ : ValueId, key~ : ValueId)
+  TableContains(result~ : ValueId, table~ : ValueId, key~ : ValueId)
+  MapNew(result~ : ValueId, capacity~ : ValueId)
+  MapGet(result~ : ValueId, map~ : ValueId, key~ : ValueId)
+  MapSet(map~ : ValueId, key~ : ValueId, value~ : ValueId)
+  MapRemove(map~ : ValueId, key~ : ValueId)
+  MapLen(result~ : ValueId, map~ : ValueId)
+  MapIter(result~ : ValueId, map~ : ValueId)
+  TupleNew(result~ : ValueId, elems~ : Array[ValueId])
+  TupleGet(result~ : ValueId, tuple~ : ValueId, index~ : Int32)
+  TupleLen(result~ : ValueId, tuple~ : ValueId)
+  EnumNew(result~ : ValueId, type_id~ : TypeId, tag~ : Int32, payload~ : Array[ValueId])
+  EnumTag(result~ : ValueId, value~ : ValueId)
+  EnumPayload(result~ : ValueId, value~ : ValueId, index~ : Int32)
+  EnumPayloadSet(object~ : ValueId, index~ : Int32, value~ : ValueId)
+  ErrorNew(result~ : ValueId, code~ : Int32, message~ : ValueId, payload~ : ValueId)
+  ErrorTypeId(result~ : ValueId, error~ : ValueId)
+  ErrorMessage(result~ : ValueId, error~ : ValueId)
+  ErrorPayload(result~ : ValueId, error~ : ValueId)
+  RefCellNew(result~ : ValueId, value~ : ValueId)
+  RefCellGet(result~ : ValueId, cell~ : ValueId)
+  RefCellSet(cell~ : ValueId, value~ : ValueId)
+  ClosureNew(result~ : ValueId, func~ : FunctionId, env~ : ValueId)
+  ClosureEntry(result~ : ValueId, closure~ : ValueId)
+  ClosureEnv(result~ : ValueId, closure~ : ValueId)
+  Call(result~ : ValueId?, func~ : FunctionId, args~ : Array[ValueId])
+  CallIndirect(result~ : ValueId?, callee~ : ValueId, args~ : Array[ValueId])
+  TailCall(func~ : FunctionId, args~ : Array[ValueId])
+  CallExternal(result~ : ValueId?, external~ : ExternalId, args~ : Array[ValueId])
+  Syscall(result~ : ValueId?, number~ : ValueId, args~ : Array[ValueId])
+  PlatformPrim(result~ : ValueId?, name~ : String, args~ : Array[ValueId])
   Jump(target~ : BranchTarget)
-  CondJump(cond~ : Int32, then_target~ : BranchTarget, else_target~ : BranchTarget)
-  Switch(scrutinee~ : Int32, cases~ : Array[SwitchCase])
-  Return(value~ : Int32?)
-  CallFallible(result~ : Int32, func~ : Int32, args~ : Array[Int32])
-  BranchError(error~ : Int32, ok_block~ : Int32, err_block~ : Int32)
-  NewErrorResult(result~ : Int32, ok~ : Int32, error~ : Int32)
-  UnwrapNormal(result~ : Int32, error_result~ : Int32)
-  GetError(result~ : Int32, error_result~ : Int32)
-  Raise(error~ : Int32)
-  ReturnError(value~ : Int32)
+  CondJump(cond~ : ValueId, then_target~ : BranchTarget, else_target~ : BranchTarget)
+  Switch(scrutinee~ : ValueId, cases~ : Array[SwitchCase])
+  Return(value~ : ValueId?)
+  CallFallible(result~ : ValueId, func~ : FunctionId, args~ : Array[ValueId])
+  BranchError(error~ : ValueId, ok_block~ : BlockId, err_block~ : BlockId)
+  NewErrorResult(result~ : ValueId, ok~ : ValueId, error~ : ValueId)
+  UnwrapNormal(result~ : ValueId, error_result~ : ValueId)
+  GetError(result~ : ValueId, error_result~ : ValueId)
+  Raise(error~ : ValueId)
+  ReturnError(value~ : ValueId)
   Unreachable
-  RefInc(value~ : Int32)
-  RefDec(value~ : Int32)
-  RefReplace(slot~ : Int32, value~ : Int32)
-  Safepoint(kind~ : String, live_slots~ : Array[Int32])
-  RootPush(value~ : Int32)
-  RootPop(value~ : Int32)
+  RefInc(value~ : ValueId)
+  RefDec(value~ : ValueId)
+  RefReplace(slot~ : SlotId, value~ : ValueId)
+  Safepoint(kind~ : String, live_slots~ : Array[SlotId])
+  RootPush(value~ : ValueId)
+  RootPop(value~ : ValueId)
   MemBarrier
   CleanupPush(action~ : Int32)
   CleanupPop
@@ -734,34 +750,39 @@ pub(all) struct Module {
   constants : Array[ConstPoolEntry]
   functions : Array[Function]
   externals : Array[ExternDecl]
-  initializers : Array[Int32]
+  initializers : Array[FunctionId]
   exports : Array[Export]
-  entry_func : Int32
+  entry_func : FunctionId
   mut symbols : ModuleSymbols
 }
-pub fn Module::add_constant(Self, ConstPoolEntry) -> Int32
-pub fn Module::add_external(Self, ExternDecl) -> Int32
-pub fn Module::add_function(Self, Function) -> Int32
-pub fn Module::add_global(Self, Global) -> Int32
+pub fn Module::add_constant(Self, ConstPoolEntry) -> ConstantId
+pub fn Module::add_external(Self, ExternDecl) -> ExternalId
+pub fn Module::add_function(Self, Function) -> FunctionId
+pub fn Module::add_global(Self, Global) -> GlobalId
 pub fn Module::add_type(Self, TypeDesc) -> TypeId
-pub fn Module::find_constant(Self, ConstPoolEntry) -> Int32
-pub fn Module::find_external(Self, String) -> Int32
-pub fn Module::find_function(Self, String) -> Int32
-pub fn Module::find_function_by_symbol(Self, String) -> Int32
-pub fn Module::find_global(Self, String) -> Int32
+pub fn Module::constant_at(Self, ConstantId) -> ConstPoolEntry
+pub fn Module::external_at(Self, ExternalId) -> ExternDecl
+pub fn Module::find_constant(Self, ConstPoolEntry) -> ConstantId
+pub fn Module::find_external(Self, String) -> ExternalId
+pub fn Module::find_function(Self, String) -> FunctionId
+pub fn Module::find_function_by_symbol(Self, String) -> FunctionId
+pub fn Module::find_global(Self, String) -> GlobalId
 pub fn Module::find_type(Self, TypeId) -> TypeDesc?
 pub fn Module::find_type_by_name(Self, String) -> TypeId
+pub fn Module::function_at(Self, FunctionId) -> Function
+pub fn Module::global_at(Self, GlobalId) -> Global
 pub fn Module::rebuild_symbols(Self) -> Unit
 pub fn Module::symbol_table_issues(Self) -> Array[String]
+pub fn Module::type_at(Self, TypeId) -> TypeDesc
 
 pub(all) struct ModuleSymbols {
-  function_by_name : Map[String, Int32]
-  function_by_symbol : Map[String, Int32]
+  function_by_name : Map[String, FunctionId]
+  function_by_symbol : Map[String, FunctionId]
   type_by_name : Map[String, TypeId]
   type_by_id : Map[TypeId, Int32]
-  global_by_name : Map[String, Int32]
-  external_by_name : Map[String, Int32]
-  constant_by_content : Map[String, Int32]
+  global_by_name : Map[String, GlobalId]
+  external_by_name : Map[String, ExternalId]
+  constant_by_content : Map[String, ConstantId]
 }
 
 #derive(Eq)
@@ -786,7 +807,7 @@ pub(all) enum ObjectKind {
 
 pub(all) struct Param {
   name : String
-  slot : Int32
+  slot : SlotId
   ty : Ty
 }
 
@@ -801,10 +822,10 @@ pub(all) enum Pred {
 }
 
 pub(all) struct Safepoint {
-  block : Int32
+  block : BlockId
   instr_index : Int32
   kind : String
-  live_slots : Array[Int32]
+  live_slots : Array[SlotId]
 }
 
 #derive(Eq)
@@ -814,7 +835,7 @@ pub(all) enum Signedness {
 }
 
 pub(all) struct Slot {
-  id : Int32
+  id : SlotId
   name : String
   ty : Ty
   mutable : Bool
@@ -823,6 +844,13 @@ pub(all) struct Slot {
   line : Int32
   col : Int32
 }
+
+#derive(Compare, Eq, Hash, @debug.Debug)
+pub(all) struct SlotId(Int32)
+pub fn SlotId::from_int(Int32) -> Self
+pub fn SlotId::is_valid(Self) -> Bool
+pub fn SlotId::text(Self) -> String
+pub fn SlotId::to_int(Self) -> Int32
 
 pub(all) struct SourcePos {
   line : Int32
@@ -931,7 +959,7 @@ pub(all) struct TypeDesc {
   module_source : String
 }
 
-#derive(Compare, Eq, Hash)
+#derive(Compare, Eq, Hash, @debug.Debug)
 pub(all) struct TypeId(Int32)
 pub fn TypeId::from_int(Int32) -> Self
 pub fn TypeId::is_valid(Self) -> Bool
@@ -943,6 +971,13 @@ pub(all) struct TypeLayoutInfo {
   align : Int32
   ref_bitmap : Array[Bool]
 }
+
+#derive(Compare, Eq, Hash, @debug.Debug)
+pub(all) struct ValueId(Int32)
+pub fn ValueId::from_int(Int32) -> Self
+pub fn ValueId::is_valid(Self) -> Bool
+pub fn ValueId::text(Self) -> String
+pub fn ValueId::to_int(Self) -> Int32
 
 #derive(Eq)
 pub(all) enum VecShape {

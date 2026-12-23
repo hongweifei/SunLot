@@ -8,7 +8,7 @@ fn LowerCtx::lower_if_expr(
   ifexpr : @sem.IfExpr,
   meta : @sem.NodeMeta,
   expected : Ty?,
-) -> (Int, Ty) {
+) -> (@ir.ValueId, Ty) {
   let cond_env = env.copy()
   let (cond, cond_ty) = self.lower_expr(
     b, cond_env, ifexpr.condition, Some(@ir.TBool),
@@ -101,7 +101,7 @@ fn LowerCtx::lower_match_expr(
   match_expr : @sem.MatchExpr,
   meta : @sem.NodeMeta,
   expected : Ty?,
-) -> (Int, Ty) {
+) -> (@ir.ValueId, Ty) {
   let (scrut, scrut_ty) = self.lower_expr(b, env, match_expr.scrutinee, None)
   let result_ty = match expected {
     Some(t) => t
@@ -188,7 +188,7 @@ fn LowerCtx::lower_closure_expr(
   cl : @sem.ClosureExpr,
   meta : @sem.NodeMeta,
   expected : Ty?,
-) -> (Int, Ty) {
+) -> (@ir.ValueId, Ty) {
   let name = self.fresh("闭包")
   let cb = new_func_builder(name, "sunlot_" + name, @ir.CInternal)
   let ps : Array[Ty] = []
@@ -246,9 +246,9 @@ fn LowerCtx::lower_closure_expr(
 fn LowerCtx::lower_error_flag(
   self : LowerCtx,
   b : FuncBuilder,
-  value : Int,
+  value : @ir.ValueId,
   meta : @sem.NodeMeta,
-) -> Int {
+) -> @ir.ValueId {
   let _ = meta
   let slot = b.add_slot(self.fresh("错误标志"), @ir.TBool, true, false)
   let ok_block = b.add_block(b.fresh_label("结果正常"))
@@ -277,7 +277,7 @@ fn LowerCtx::lower_block_value(
   expected : Ty?,
   loops : Array[LowerLoop],
   cleanup_depth : Int,
-) -> (Int, Ty) {
+) -> (@ir.ValueId, Ty) {
   let saved_active_loops = self.active_loops
   let saved_active_depth = self.active_cleanup_depth
   self.active_loops = loops
@@ -318,7 +318,7 @@ fn LowerCtx::lower_cleanup_function(
   self : LowerCtx,
   block : @sem.Block,
   meta : @sem.NodeMeta,
-) -> Int {
+) -> @ir.FunctionId {
   let name = self.fresh("清理动作")
   let cb = new_func_builder(name, "sunlot_" + name, @ir.CInternal)
   cb.set_return_type(@ir.TUnit)

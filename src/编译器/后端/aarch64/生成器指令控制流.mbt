@@ -19,14 +19,14 @@ fn emit_instruction_control(
           asm,
           value_offsets,
           target.args,
-          func.blocks[target_block].params,
+          func.blocks[target_block.to_int()].params,
         )
       }
-      ignore(asm.b_placeholder(block_label(func_index, target_block)))
+      ignore(asm.b_placeholder(block_label_id(func_index, target_block)))
     }
     @ir.CondJump(cond~, then_target~, else_target~) => {
       load_value(asm, value_offsets, cond, 9)
-      let else_stub = block_label(func_index, else_target.block) + "_分支" +
+      let else_stub = block_label_id(func_index, else_target.block) + "_分支" +
         asm.pos().to_string()
       ignore(asm.cbz_placeholder(9, else_stub))
       if then_target.args.length() > 0 {
@@ -34,20 +34,20 @@ fn emit_instruction_control(
           asm,
           value_offsets,
           then_target.args,
-          func.blocks[then_target.block].params,
+          func.blocks[then_target.block.to_int()].params,
         )
       }
-      ignore(asm.b_placeholder(block_label(func_index, then_target.block)))
+      ignore(asm.b_placeholder(block_label_id(func_index, then_target.block)))
       asm.define_label(else_stub)
       if else_target.args.length() > 0 {
         copy_block_args(
           asm,
           value_offsets,
           else_target.args,
-          func.blocks[else_target.block].params,
+          func.blocks[else_target.block.to_int()].params,
         )
       }
-      ignore(asm.b_placeholder(block_label(func_index, else_target.block)))
+      ignore(asm.b_placeholder(block_label_id(func_index, else_target.block)))
     }
     @ir.Switch(scrutinee~, cases~) => {
       if cases.length() == 0 {
@@ -59,7 +59,7 @@ fn emit_instruction_control(
         let case_item = cases[i]
         asm.mov_imm64(10, case_item.tag.to_int64().reinterpret_as_uint64())
         asm.cmp_reg(9, 10)
-        let next_label = block_label(func_index, case_item.target.block) + "_多路下" +
+        let next_label = block_label_id(func_index, case_item.target.block) + "_多路下" +
           asm.pos().to_string()
         ignore(asm.bcond_placeholder(CNe, next_label))
         let target = case_item.target
@@ -68,10 +68,10 @@ fn emit_instruction_control(
             asm,
             value_offsets,
             target.args,
-            func.blocks[target.block].params,
+            func.blocks[target.block.to_int()].params,
           )
         }
-        ignore(asm.b_placeholder(block_label(func_index, target.block)))
+        ignore(asm.b_placeholder(block_label_id(func_index, target.block)))
         asm.define_label(next_label)
       }
       let last = cases[count - 1].target
@@ -80,10 +80,10 @@ fn emit_instruction_control(
           asm,
           value_offsets,
           last.args,
-          func.blocks[last.block].params,
+          func.blocks[last.block.to_int()].params,
         )
       }
-      ignore(asm.b_placeholder(block_label(func_index, last.block)))
+      ignore(asm.b_placeholder(block_label_id(func_index, last.block)))
     }
     @ir.Return(value~) => {
       emit_cleanup_actions(asm, module, value_offsets, func, cleanup_stack)
@@ -122,7 +122,7 @@ fn emit_instruction_control(
       asm.define_label(skip)
     }
     @ir.RefReplace(slot~, value~) => {
-      emit_addr_x29(asm, slot_offsets[slot])
+      emit_addr_x29(asm, slot_offsets[slot.to_int()])
       asm.ldr_u64(9, 16)
       let skip_replaced = block_label(func_index, 0) + "_被替换值减引完成" +
         asm.pos().to_string()
@@ -140,7 +140,7 @@ fn emit_instruction_control(
       asm.add_reg(10, 10, 11)
       asm.str_u64(10, 9)
       asm.define_label(skip_new)
-      emit_addr_x29(asm, slot_offsets[slot])
+      emit_addr_x29(asm, slot_offsets[slot.to_int()])
       asm.str_u64(9, 16)
     }
     @ir.Safepoint(..) | @ir.RootPush(..) | @ir.RootPop(..)
@@ -166,8 +166,8 @@ fn emit_instruction_control(
       load_value(asm, value_offsets, error, 9)
       asm.add_imm(9, 9, module.layout.payload_offset())
       asm.ldr_u64(9, 9)
-      let ok_label = block_label(func_index, ok_block)
-      let err_label = block_label(func_index, err_block)
+      let ok_label = block_label_id(func_index, ok_block)
+      let err_label = block_label_id(func_index, err_block)
       let err_stub = block_label(func_index, 0) + "_错误边" +
         asm.pos().to_string()
       ignore(asm.cbnz_placeholder(9, err_stub))

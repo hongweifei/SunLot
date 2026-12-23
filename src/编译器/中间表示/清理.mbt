@@ -55,12 +55,13 @@ pub fn cleanup_entry_stacks(func : Function) -> Array[Array[Int]] {
       let instrs2 = func.blocks[b].instrs
       if instrs2.length() > 0 {
         for target in instrs2[instrs2.length() - 1].successors() {
-          if target >= 0 && target < n {
-            if !ready[target] {
-              ready[target] = true
-              stacks[target] = stack.copy()
+          let tb = target.to_int()
+          if tb >= 0 && tb < n {
+            if !ready[tb] {
+              ready[tb] = true
+              stacks[tb] = stack.copy()
               changed = true
-            } else if stacks[target] != stack {
+            } else if stacks[tb] != stack {
               abort("清理区分析：合并点清理栈不一致。")
             }
           }

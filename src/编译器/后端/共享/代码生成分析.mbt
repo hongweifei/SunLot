@@ -28,41 +28,41 @@ fn instruction_use_def(
   match instr.kind {
     @ir.Safepoint(live_slots~, ..) => {
       for slot in live_slots {
-        if slot >= 0 && slot < slot_count {
-          uses.push(value_count + slot)
+        if slot.is_valid() && slot.to_int() < slot_count {
+          uses.push(value_count + slot.to_int())
         }
       }
     }
     _ => {
       for value in instr.uses() {
-        if value >= 0 && value < value_count {
-          uses.push(value)
+        if value.is_valid() && value.to_int() < value_count {
+          uses.push(value.to_int())
         }
       }
     }
   }
   match instr.kind {
     @ir.SlotRead(slot~, ..) | @ir.SlotAddr(slot~, ..) | @ir.AddrOf(slot~, ..) => {
-      if slot >= 0 && slot < slot_count {
-        uses.push(value_count + slot)
+      if slot.is_valid() && slot.to_int() < slot_count {
+        uses.push(value_count + slot.to_int())
       }
     }
     @ir.SlotWrite(slot~, ..) => {
-      if slot >= 0 && slot < slot_count {
-        defs.push(value_count + slot)
+      if slot.is_valid() && slot.to_int() < slot_count {
+        defs.push(value_count + slot.to_int())
       }
     }
     @ir.RefReplace(slot~, ..) => {
-      if slot >= 0 && slot < slot_count {
-        uses.push(value_count + slot)
-        defs.push(value_count + slot)
+      if slot.is_valid() && slot.to_int() < slot_count {
+        uses.push(value_count + slot.to_int())
+        defs.push(value_count + slot.to_int())
       }
     }
     _ => ()
   }
   let result = instr.result_id()
-  if result >= 0 && result < value_count {
-    defs.push(result)
+  if result.is_valid() && result.to_int() < value_count {
+    defs.push(result.to_int())
   }
   (uses, defs)
 }
@@ -98,8 +98,8 @@ pub fn compute_live_sets(
     let instrs = func.blocks[b].instrs
     if instrs.length() > 0 {
       for target in instrs[instrs.length() - 1].successors() {
-        if target >= 0 && target < blocks {
-          list.push(target)
+        if target.is_valid() && target.to_int() < blocks {
+          list.push(target.to_int())
         }
       }
     }

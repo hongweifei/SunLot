@@ -326,7 +326,7 @@ fn LowerCtx::read_lower_var(
   b : FuncBuilder,
   item : LowerVar,
   meta : @sem.NodeMeta,
-) -> (Int, Ty) {
+) -> (@ir.ValueId, Ty) {
   if self.boxed_vars.get(item.slot) is Some(_) {
     let box_ty = @ir.TArray(item.ty)
     let box_val = b.new_value(box_ty)
@@ -347,7 +347,7 @@ fn LowerCtx::write_lower_var(
   self : LowerCtx,
   b : FuncBuilder,
   item : LowerVar,
-  value : Int,
+  value : @ir.ValueId,
   meta : @sem.NodeMeta,
 ) -> Unit {
   if self.boxed_vars.get(item.slot) is Some(_) {
@@ -405,12 +405,12 @@ fn LowerCtx::build_capture_env(
   env : Array[LowerVar],
   captures : Array[LowerCapture],
   meta : @sem.NodeMeta,
-) -> Int {
+) -> @ir.ValueId {
   if captures.length() == 0 {
     return lower_default_value(self, b, @ir.TRawPtr, meta)
   }
   let field_tys : Array[Ty] = []
-  let values : Array[Int] = []
+  let values : Array[@ir.ValueId] = []
   for capture in captures {
     if capture.name == "__直接环境" {
       let value = match find_lower_var(env, "__直接环境") {
@@ -482,7 +482,7 @@ fn LowerCtx::add_closure_stub(
   ret_ty : Ty,
   fallible : Bool,
   errors : Array[@ir.TypeId],
-) -> (LowerSig, Int) {
+) -> (LowerSig, @ir.FunctionId) {
   let ir_ret = if fallible { @ir.TErrorResult(ret_ty, errors) } else { ret_ty }
   let stub = {
     ..new_function(func_name, "sunlot_" + func_name, @ir.CInternal),
@@ -609,7 +609,7 @@ fn LowerCtx::compile_closure_body(
   self.current_function_name = saved_name
   self.boxed_vars = saved_boxed
   let finished = cb.finish()
-  self.module.functions[sig.index] = finished
+  self.module.functions[sig.index.to_int()] = finished
 }
 
 fn LowerCtx::lower_closure_with_captures(
@@ -619,7 +619,7 @@ fn LowerCtx::lower_closure_with_captures(
   cl : @sem.ClosureExpr,
   meta : @sem.NodeMeta,
   expected : Ty?,
-) -> (Int, Ty) {
+) -> (@ir.ValueId, Ty) {
   let used : Map[String, Bool] = Map([])
   collect_block_vars(cl.body, used)
   let excluded : Map[String, Bool] = Map([])

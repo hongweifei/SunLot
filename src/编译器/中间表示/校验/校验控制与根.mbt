@@ -51,8 +51,8 @@ fn check_return(func : Function, value : Int?, msg : String) -> Unit raise Valid
 fn check_branch_error(
   func : Function,
   error : Int,
-  ok_block : Int,
-  err_block : Int,
+  ok_block : BlockId,
+  err_block : BlockId,
   msg : String,
 ) -> Unit raise ValidationError {
   let error_ty = value_type(func, error, msg)

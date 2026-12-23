@@ -27,7 +27,7 @@ fn LowerCtx::lower_generic_associated_call(
   call : @sem.CallExpr,
   meta : @sem.NodeMeta,
   expected : Ty?,
-) -> (Int, Ty)? {
+) -> (@ir.ValueId, Ty)? {
   let resolution = match self.checked_calls.get(checked_meta_key(meta)) {
     Some(found) => found
     None => return None

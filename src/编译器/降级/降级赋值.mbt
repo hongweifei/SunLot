@@ -9,7 +9,7 @@ fn LowerCtx::lower_assign_value(
   binop : @sem.BinaryOp?,
   target_ty : Ty,
   meta : @sem.NodeMeta,
-) -> (Int, Ty) {
+) -> (@ir.ValueId, Ty) {
   match binop {
     Some(op) => {
       let bin : @sem.BinaryExpr = {

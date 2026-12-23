@@ -105,7 +105,7 @@ fn inline_site(
   let call_kind = call_instr.kind
   let (call_result, call_args) = match call_kind {
     Call(result~, func~, args~) => {
-      if func != callee_index {
+      if func != FunctionId::from_int(callee_index) {
         return false
       }
       (result, args)
@@ -187,7 +187,7 @@ fn inline_site(
     slot_map[i] = slot_offset + i
     caller.slots.push({
       ..slot,
-      id: slot_offset + i,
+      id: SlotId::from_int(slot_offset + i),
       mutable: if slot.is_param { true } else { slot.mutable },
       is_param: false,
     })
@@ -200,7 +200,7 @@ fn inline_site(
     cleanup_map[i] = cleanup_offset + i
     caller.cleanups.push({
       ..action,
-      args: map_int_array(value_map, action.args),
+      args: map_value_array(value_map, action.args),
     })
   }
   let call_pos = call_instr.pos
@@ -214,7 +214,7 @@ fn inline_site(
   let param_writes : Array[Instr] = []
   for i in 0..<callee.params.length() {
     let param = callee.params[i]
-    let new_slot = map_index(slot_map, param.slot)
+    let new_slot = map_slot(slot_map, param.slot)
     param_writes.push({
       ..@ir.instr_slot_write(new_slot, call_args[i]),
       pos: call_pos,
@@ -224,9 +224,9 @@ fn inline_site(
   let inlined_blocks : Array[Block] = []
   for bi in 0..<callee_block_count {
     let block = callee.blocks[bi]
-    let mapped_params : Array[Int] = []
+    let mapped_params : Array[ValueId] = []
     for param in block.params {
-      mapped_params.push(map_index(value_map, param))
+      mapped_params.push(map_value(value_map, param))
     }
     let mapped_instrs : Array[Instr] = []
     if bi == 0 {
@@ -247,7 +247,7 @@ fn inline_site(
             ),
           })
         Return(value~) => {
-          let args : Array[Int] = []
+          let args : Array[ValueId] = []
           match value {
             Some(found) => args.push(found)
             None => ()
@@ -261,7 +261,7 @@ fn inline_site(
       }
     }
     inlined_blocks.push({
-      id: base_block + bi,
+      id: BlockId::from_int(base_block + bi),
       label: block.label,
       params: mapped_params,
       instrs: mapped_instrs,
@@ -280,13 +280,13 @@ fn inline_site(
   for instr in prefix_instrs {
     original_block.instrs.push(instr)
   }
-  let continuation_params : Array[Int] = []
+  let continuation_params : Array[ValueId] = []
   match call_result {
     Some(value) => continuation_params.push(value)
     None => ()
   }
   let continuation : Block = {
-    id: continuation_block,
+    id: BlockId::from_int(continuation_block),
     label: original_block.label + "_内联续",
     params: continuation_params,
     instrs: suffix,
@@ -299,7 +299,7 @@ fn inline_site(
   let old_safepoints = caller.safepoints.copy()
   let new_safepoints : Array[Safepoint] = []
   for sp in old_safepoints {
-    if sp.block == block_index {
+    if sp.block.to_int() == block_index {
       if sp.instr_index < instr_index {
         new_safepoints.push(sp)
       } else if sp.instr_index == instr_index {
@@ -307,7 +307,7 @@ fn inline_site(
       } else {
         new_safepoints.push({
           ..sp,
-          block: continuation_block,
+          block: BlockId::from_int(continuation_block),
           instr_index: sp.instr_index - (instr_index + 1),
         })
       }
@@ -317,14 +317,14 @@ fn inline_site(
   }
   let entry_shift = callee.params.length()
   for sp in callee.safepoints {
-    if sp.block >= 0 && sp.block < block_map.length() {
-      let new_block = block_map[sp.block]
-      let shift = if sp.block == 0 { entry_shift } else { 0 }
+    if sp.block.is_valid() && sp.block.to_int() < block_map.length() {
+      let new_block = BlockId::from_int(block_map[sp.block.to_int()])
+      let shift = if sp.block.to_int() == 0 { entry_shift } else { 0 }
       new_safepoints.push({
         block: new_block,
         instr_index: sp.instr_index + shift,
         kind: sp.kind,
-        live_slots: map_int_array(slot_map, sp.live_slots),
+        live_slots: map_slot_array(slot_map, sp.live_slots),
       })
     }
   }
@@ -357,11 +357,11 @@ fn inline_module_with_graph(module : Module, graph : CallGraph) -> Bool {
           let instr = module.functions[caller_index].blocks[block_index].instrs[instr_index]
           match instr.kind {
             Call(func~, ..) =>
-              if func >= 0 && func < callee_count &&
+              if func.is_valid() && func.to_int() < callee_count &&
                 can_inline_callee(
-                  module.functions[func], func, caller_index, graph,
+                  module.functions[func.to_int()], func.to_int(), caller_index, graph,
                 ) {
-                let callee = module.functions[func]
+                let callee = module.functions[func.to_int()]
                 if inline_site(
                   module.functions[caller_index],
                   caller_index,
@@ -369,7 +369,7 @@ fn inline_module_with_graph(module : Module, graph : CallGraph) -> Bool {
                   instr_index,
                   instr,
                   callee,
-                  func,
+                  func.to_int(),
                 ) {
                   changed = true
                   again = true

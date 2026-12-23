@@ -6,10 +6,10 @@
 fn LowerCtx::lower_three_way(
   self : LowerCtx,
   b : FuncBuilder,
-  less : Int,
-  greater : Int,
+  less : @ir.ValueId,
+  greater : @ir.ValueId,
   meta : @sem.NodeMeta,
-) -> Int {
+) -> @ir.ValueId {
   let _ = self
   let _ = meta
   let slot = b.add_slot("三路比较", ty_i32(), true, false)
@@ -44,8 +44,8 @@ fn LowerCtx::lower_three_way(
 fn LowerCtx::lower_bool_int(
   self : LowerCtx,
   b : FuncBuilder,
-  value : Int,
-) -> Int {
+  value : @ir.ValueId,
+) -> @ir.ValueId {
   let slot = b.add_slot("布尔整数", ty_i32(), true, false)
   let true_block = b.add_block(b.fresh_label("布尔真"))
   let false_block = b.add_block(b.fresh_label("布尔假"))
@@ -68,12 +68,12 @@ fn LowerCtx::lower_bool_int(
 fn LowerCtx::lower_choose_value(
   self : LowerCtx,
   b : FuncBuilder,
-  condition : Int,
-  left : Int,
-  right : Int,
+  condition : @ir.ValueId,
+  left : @ir.ValueId,
+  right : @ir.ValueId,
   ty : Ty,
   meta : @sem.NodeMeta,
-) -> Int {
+) -> @ir.ValueId {
   let left_block = b.add_block(b.fresh_label("选择左"))
   let right_block = b.add_block(b.fresh_label("选择右"))
   let merge_block = b.add_block(b.fresh_label("选择合"))

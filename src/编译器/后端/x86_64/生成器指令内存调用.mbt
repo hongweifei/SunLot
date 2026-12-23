@@ -32,7 +32,7 @@ fn emit_instruction_calls(
     @ir.MemLoad(result~, addr~, width~, signed~) => {
       load_value(asm, value_offsets, addr)
       asm.load_mem(RAX, RAX, 0, width, signed)
-      canonicalize_ty(asm, func.values[result])
+      canonicalize_ty(asm, func.value_ty_at(result))
       store_value(asm, value_offsets, result, RAX)
     }
     @ir.MemStore(addr~, value~, width~) => {
@@ -61,7 +61,7 @@ fn emit_instruction_calls(
     @ir.TextLen(result~, text~) => {
       load_value(asm, value_offsets, text)
       asm.load_mem(RAX, RAX, module.layout.sequence_length_offset(), @ir.W64, false)
-      canonicalize_ty(asm, func.values[result])
+      canonicalize_ty(asm, func.value_ty_at(result))
       store_value(asm, value_offsets, result, RAX)
     }
     @ir.TextCodeUnitAt(result~, text~, index~) => {
@@ -71,19 +71,19 @@ fn emit_instruction_calls(
       asm.mov_reg_reg(RDX, RAX)
       asm.mov_reg_reg(RAX, RCX)
       asm.load_text_code_unit()
-      canonicalize_ty(asm, func.values[result])
+      canonicalize_ty(asm, func.value_ty_at(result))
       store_value(asm, value_offsets, result, RAX)
     }
     @ir.BytesLen(result~, bytes~) => {
       load_value(asm, value_offsets, bytes)
       asm.load_mem(RAX, RAX, module.layout.sequence_length_offset(), @ir.W64, false)
-      canonicalize_ty(asm, func.values[result])
+      canonicalize_ty(asm, func.value_ty_at(result))
       store_value(asm, value_offsets, result, RAX)
     }
     @ir.EnumTag(result~, value~) => {
       load_value(asm, value_offsets, value)
       asm.load_mem(RAX, RAX, module.layout.enum_tag_offset(), @ir.W64, true)
-      canonicalize_ty(asm, func.values[result])
+      canonicalize_ty(asm, func.value_ty_at(result))
       store_value(asm, value_offsets, result, RAX)
     }
     @ir.EnumPayload(result~, value~, index~) => {
@@ -100,7 +100,7 @@ fn emit_instruction_calls(
     @ir.ErrorTypeId(result~, error~) => {
       load_value(asm, value_offsets, error)
       asm.load_mem(RAX, RAX, module.layout.error_type_offset(), @ir.W64, true)
-      canonicalize_ty(asm, func.values[result])
+      canonicalize_ty(asm, func.value_ty_at(result))
       store_value(asm, value_offsets, result, RAX)
     }
     @ir.ErrorMessage(result~, error~) => {
@@ -147,10 +147,10 @@ fn emit_instruction_calls(
       store_value(asm, value_offsets, result, RAX)
     }
     @ir.Call(result~, func=callee_index, args~) => {
-      let callee = module.functions[callee_index]
+      let callee = module.functions[callee_index.to_int()]
       let total = emit_call_args(asm, value_offsets, module, callee, args)
       let offset = asm.call_rel32_placeholder()
-      asm.add_fixup(offset, @backend.FRel32, @backend.FFunc(callee_index), 0)
+      asm.add_fixup(offset, @backend.FRel32, @backend.FFunc(callee_index.to_int()), 0)
       if total > 0 {
         asm.add_rsp_imm(total)
       }
@@ -159,17 +159,17 @@ fn emit_instruction_calls(
           if is_float_ty(callee.ret_ty) {
             asm.movq_reg_xmm(RAX, 0)
           }
-          canonicalize_ty(asm, func.values[found])
+          canonicalize_ty(asm, func.value_ty_at(found))
           store_value(asm, value_offsets, found, RAX)
         }
         None => ()
       }
     }
     @ir.TailCall(func=callee_index, args~) => {
-      let callee = module.functions[callee_index]
+      let callee = module.functions[callee_index.to_int()]
       let total = emit_call_args(asm, value_offsets, module, callee, args)
       let offset = asm.call_rel32_placeholder()
-      asm.add_fixup(offset, @backend.FRel32, @backend.FFunc(callee_index), 0)
+      asm.add_fixup(offset, @backend.FRel32, @backend.FFunc(callee_index.to_int()), 0)
       if total > 0 {
         asm.add_rsp_imm(total)
       }
@@ -183,9 +183,9 @@ fn emit_instruction_calls(
       // 显式实参：整数与指针依次使用 rsi、rdx、rcx、r8、r9，浮点使用 xmm0 至 xmm7，超出部分通过栈传递。
       let mut int_used = 1
       let mut float_used = 0
-      let stack_args : Array[Int] = []
+      let stack_args : Array[@ir.ValueId] = []
       for value in args {
-        let ty = func.values[value]
+        let ty = func.value_ty_at(value)
         if is_float_ty(ty) {
           if float_used < 8 {
             float_used = float_used + 1
@@ -220,7 +220,7 @@ fn emit_instruction_calls(
       let mut int_index = 0
       let mut float_index = 0
       for value in args {
-        let ty = func.values[value]
+        let ty = func.value_ty_at(value)
         if is_float_ty(ty) {
           if float_index < 8 {
             load_float(asm, value_offsets, value, float_index)
@@ -238,29 +238,29 @@ fn emit_instruction_calls(
       }
       match result {
         Some(found) => {
-          if is_float_ty(func.values[found]) {
+          if is_float_ty(func.value_ty_at(found)) {
             asm.movq_reg_xmm(RAX, 0)
           }
-          canonicalize_ty(asm, func.values[found])
+          canonicalize_ty(asm, func.value_ty_at(found))
           store_value(asm, value_offsets, found, RAX)
         }
         None => ()
       }
     }
     @ir.CallExternal(result~, external~, args~) => {
-      let decl = module.externals[external]
+      let decl = module.externals[external.to_int()]
       if decl.is_syscall {
         if args.length() == 0 {
           abort("x86_64 后端：系统调用外部声明缺少调用编号。")
         }
-        let rest : Array[Int] = []
+        let rest : Array[@ir.ValueId] = []
         for i in 1..<args.length() {
           rest.push(args[i])
         }
         emit_syscall_sequence(asm, value_offsets, args[0], rest)
         match result {
           Some(found) => {
-            canonicalize_ty(asm, func.values[found])
+            canonicalize_ty(asm, func.value_ty_at(found))
             store_value(asm, value_offsets, found, RAX)
           }
           None => ()
@@ -271,10 +271,10 @@ fn emit_instruction_calls(
           target_func = module.find_function(decl.name)
         }
         if target_func >= 0 {
-          let callee = module.functions[target_func]
+          let callee = module.functions[target_func.to_int()]
           let total = emit_call_args(asm, value_offsets, module, callee, args)
           let offset = asm.call_rel32_placeholder()
-          asm.add_fixup(offset, @backend.FRel32, @backend.FFunc(target_func), 0)
+          asm.add_fixup(offset, @backend.FRel32, @backend.FFunc(target_func.to_int()), 0)
           if total > 0 {
             asm.add_rsp_imm(total)
           }
@@ -283,7 +283,7 @@ fn emit_instruction_calls(
               if is_float_ty(callee.ret_ty) {
                 asm.movq_reg_xmm(RAX, 0)
               }
-              canonicalize_ty(asm, func.values[found])
+              canonicalize_ty(asm, func.value_ty_at(found))
               store_value(asm, value_offsets, found, RAX)
             }
             None => ()
@@ -292,7 +292,7 @@ fn emit_instruction_calls(
           let total = emit_external_args(asm, value_offsets, decl.params, args)
           let start = asm.pos()
           asm.mov_reg_imm64(R11, 0UL)
-          asm.add_fixup(start + 2, @backend.FAbs64, @backend.FExternal(external), 0)
+          asm.add_fixup(start + 2, @backend.FAbs64, @backend.FExternal(external.to_int()), 0)
           asm.load_mem(R11, R11, 0, @ir.W64, true)
           asm.call_reg(R11)
           if total > 0 {
@@ -303,7 +303,7 @@ fn emit_instruction_calls(
               if is_float_ty(decl.ret_ty) {
                 asm.movq_reg_xmm(RAX, 0)
               }
-              canonicalize_ty(asm, func.values[found])
+              canonicalize_ty(asm, func.value_ty_at(found))
               store_value(asm, value_offsets, found, RAX)
             }
             None => ()
@@ -326,16 +326,16 @@ fn emit_instruction_calls(
           }
           let start = asm.pos()
           asm.mov_reg_imm64(R11, 0UL)
-          asm.add_fixup(start + 2, @backend.FAbs64, @backend.FExternal(external), 0)
+          asm.add_fixup(start + 2, @backend.FAbs64, @backend.FExternal(external.to_int()), 0)
           asm.load_mem(R11, R11, 0, @ir.W64, true)
           asm.call_reg(R11)
           asm.add_rsp_imm(total)
           match result {
             Some(found) => {
-              if is_float_ty(func.values[found]) {
+              if is_float_ty(func.value_ty_at(found)) {
                 asm.movq_reg_xmm(RAX, 0)
               }
-              canonicalize_ty(asm, func.values[found])
+              canonicalize_ty(asm, func.value_ty_at(found))
               store_value(asm, value_offsets, found, RAX)
             }
             None => ()

@@ -28,24 +28,35 @@ fn escape_text(text : String) -> String {
   out + "\""
 }
 
-fn dump_value_list(values : Array[Int]) -> String {
+fn dump_value_list(values : Array[ValueId]) -> String {
   let mut out = "["
   for i, v in values {
     if i > 0 {
       out = out + ","
     }
-    out = out + "%" + v.to_string()
+    out = out + "%" + v.to_int().to_string()
   }
   out + "]"
 }
 
-fn dump_int_list(values : Array[Int]) -> String {
+fn dump_slot_list(values : Array[SlotId]) -> String {
   let mut out = "["
   for i, v in values {
     if i > 0 {
       out = out + ","
     }
-    out = out + v.to_string()
+    out = out + v.to_int().to_string()
+  }
+  out + "]"
+}
+
+fn dump_function_id_list(values : Array[FunctionId]) -> String {
+  let mut out = "["
+  for i, v in values {
+    if i > 0 {
+      out = out + ","
+    }
+    out = out + v.to_int().to_string()
   }
   out + "]"
 }
@@ -140,15 +151,15 @@ fn dump_table_rows(rows : Array[(String, String)]) -> String {
   out + "]"
 }
 
-fn dump_def(result : Int, values : Array[Int]) -> String {
-  let mut out = " %" + result.to_string() + "="
+fn dump_def(result : ValueId, values : Array[ValueId]) -> String {
+  let mut out = " %" + result.to_int().to_string() + "="
   if values.length() > 0 {
     out = out + dump_value_list(values)
   }
   out
 }
 
-fn dump_uses(values : Array[Int]) -> String {
+fn dump_uses(values : Array[ValueId]) -> String {
   if values.length() > 0 {
     dump_value_list(values)
   } else {
@@ -156,7 +167,7 @@ fn dump_uses(values : Array[Int]) -> String {
   }
 }
 
-fn dump_opt_def(result : Int?, values : Array[Int]) -> String {
+fn dump_opt_def(result : ValueId?, values : Array[ValueId]) -> String {
   match result {
     Some(value) => dump_def(value, values)
     None => dump_uses(values)
@@ -164,7 +175,7 @@ fn dump_opt_def(result : Int?, values : Array[Int]) -> String {
 }
 
 fn dump_target(target : BranchTarget) -> String {
-  "块" + target.block.to_string() + dump_value_list(target.args)
+  "块" + target.block.to_int().to_string() + dump_value_list(target.args)
 }
 
 fn dump_branch_targets(targets : Array[BranchTarget]) -> String {
@@ -220,25 +231,25 @@ pub fn dump_instr(instr : Instr) -> String {
     ConstChar(result~, value~) =>
       out = out + dump_def(result, []) + " 码点" + value.to_string()
     ConstText(result~, index~) =>
-      out = out + dump_def(result, []) + " 常量" + index.to_string()
+      out = out + dump_def(result, []) + " 常量" + index.to_int().to_string()
     ConstBytes(result~, index~) =>
-      out = out + dump_def(result, []) + " 常量" + index.to_string()
+      out = out + dump_def(result, []) + " 常量" + index.to_int().to_string()
     ConstTable(result~, index~) =>
-      out = out + dump_def(result, []) + " 常量" + index.to_string()
+      out = out + dump_def(result, []) + " 常量" + index.to_int().to_string()
     GetGlobal(result~, global~) =>
-      out = out + dump_def(result, []) + " 全局" + global.to_string()
+      out = out + dump_def(result, []) + " 全局" + global.to_int().to_string()
     SetGlobal(global~, value~) =>
-      out = out + dump_uses([value]) + " 全局" + global.to_string()
+      out = out + dump_uses([value]) + " 全局" + global.to_int().to_string()
     GlobalAddr(result~, global~) =>
-      out = out + dump_def(result, []) + " 全局" + global.to_string()
+      out = out + dump_def(result, []) + " 全局" + global.to_int().to_string()
     SlotRead(result~, slot~) =>
-      out = out + dump_def(result, []) + " 槽" + slot.to_string()
+      out = out + dump_def(result, []) + " 槽" + slot.to_int().to_string()
     SlotWrite(slot~, value~) =>
-      out = out + dump_uses([value]) + " 槽" + slot.to_string()
+      out = out + dump_uses([value]) + " 槽" + slot.to_int().to_string()
     SlotAddr(result~, slot~) =>
-      out = out + dump_def(result, []) + " 槽" + slot.to_string()
+      out = out + dump_def(result, []) + " 槽" + slot.to_int().to_string()
     FuncAddr(result~, func~) =>
-      out = out + dump_def(result, []) + " 函数" + func.to_string()
+      out = out + dump_def(result, []) + " 函数" + func.to_int().to_string()
     IntBin(op~, result~, lhs~, rhs~) =>
       out = int_bin_name(op) + dump_def(result, [lhs, rhs])
     IntNeg(result~, src~) => out = out + dump_def(result, [src])
@@ -273,7 +284,7 @@ pub fn dump_instr(instr : Instr) -> String {
       out = out + dump_uses([dst, src, len])
     MemZero(dst~, len~) => out = out + dump_uses([dst, len])
     AddrOf(result~, slot~) =>
-      out = out + dump_def(result, []) + " 槽" + slot.to_string()
+      out = out + dump_def(result, []) + " 槽" + slot.to_int().to_string()
     Deref(result~, ptr~) => out = out + dump_def(result, [ptr])
     Alloc(result~, type_id~) =>
       out = out + dump_def(result, []) + " 类型" + type_id.to_int().to_string()
@@ -347,25 +358,25 @@ pub fn dump_instr(instr : Instr) -> String {
     RefCellGet(result~, cell~) => out = out + dump_def(result, [cell])
     RefCellSet(cell~, value~) => out = out + dump_uses([cell, value])
     ClosureNew(result~, func~, env~) =>
-      out = out + dump_def(result, [env]) + " 函数" + func.to_string()
+      out = out + dump_def(result, [env]) + " 函数" + func.to_int().to_string()
     ClosureEntry(result~, closure~) => out = out + dump_def(result, [closure])
     ClosureEnv(result~, closure~) => out = out + dump_def(result, [closure])
     Call(result~, func~, args~) =>
-      out = out + dump_opt_def(result, args) + " 函数" + func.to_string()
+      out = out + dump_opt_def(result, args) + " 函数" + func.to_int().to_string()
     CallIndirect(result~, callee~, args~) => {
       let prefix = match result {
         Some(value) => dump_def(value, [])
         None => ""
       }
-      out = "调用值函数" + prefix + " 被调%" + callee.to_string() + " 实参" +
+      out = "调用值函数" + prefix + " 被调%" + callee.to_int().to_string() + " 实参" +
         dump_value_list(args)
     }
     TailCall(func~, args~) =>
-      out = out + dump_uses(args) + " 函数" + func.to_string()
+      out = out + dump_uses(args) + " 函数" + func.to_int().to_string()
     CallExternal(result~, external~, args~) =>
-      out = out + dump_opt_def(result, args) + " 外部" + external.to_string()
+      out = out + dump_opt_def(result, args) + " 外部" + external.to_int().to_string()
     Syscall(result~, number~, args~) =>
-      out = out + dump_opt_def(result, []) + " 编号" + number.to_string() +
+      out = out + dump_opt_def(result, []) + " 编号" + number.to_int().to_string() +
         " 实参" + dump_value_list(args)
     PlatformPrim(result~, name~, args~) =>
       out = out + dump_opt_def(result, []) + " 原语" + name + " 实参" +
@@ -381,10 +392,10 @@ pub fn dump_instr(instr : Instr) -> String {
       None => ()
     }
     CallFallible(result~, func~, args~) =>
-      out = out + dump_def(result, args) + " 函数" + func.to_string()
+      out = out + dump_def(result, args) + " 函数" + func.to_int().to_string()
     BranchError(error~, ok_block~, err_block~) =>
-      out = out + dump_uses([error]) + " 目标[块" + ok_block.to_string() +
-        ",块" + err_block.to_string() + "]"
+      out = out + dump_uses([error]) + " 目标[块" + ok_block.to_int().to_string() +
+        ",块" + err_block.to_int().to_string() + "]"
     NewErrorResult(result~, ok~, error~) =>
       out = out + dump_def(result, [ok, error])
     UnwrapNormal(result~, error_result~) =>
@@ -397,9 +408,9 @@ pub fn dump_instr(instr : Instr) -> String {
     RefInc(value~) => out = out + dump_uses([value])
     RefDec(value~) => out = out + dump_uses([value])
     RefReplace(slot~, value~) =>
-      out = out + dump_uses([value]) + " 槽" + slot.to_string()
+      out = out + dump_uses([value]) + " 槽" + slot.to_int().to_string()
     Safepoint(kind~, live_slots~) =>
-      out = out + " 活跃槽" + dump_int_list(live_slots) + " 种类" + kind
+      out = out + " 活跃槽" + dump_slot_list(live_slots) + " 种类" + kind
     RootPush(value~) => out = out + dump_uses([value])
     RootPop(value~) => out = out + dump_uses([value])
     MemBarrier => ()
@@ -471,9 +482,9 @@ fn dump_function_flags(func : Function) -> String {
   out
 }
 
-fn value_ty_name(func : Function, value : Int) -> String {
-  if value >= 0 && value < func.values.length() {
-    dump_ty(func.values[value])
+fn value_ty_name(func : Function, value : ValueId) -> String {
+  if value.is_valid() && value.to_int() < func.values.length() {
+    dump_ty(func.values[value.to_int()])
   } else {
     "未知"
   }
@@ -486,7 +497,7 @@ pub fn dump_function(func : Function) -> String {
     if i > 0 {
       out = out + ","
     }
-    out = out + p.name + "@槽" + p.slot.to_string() + ":" + dump_ty(p.ty)
+    out = out + p.name + "@槽" + p.slot.to_int().to_string() + ":" + dump_ty(p.ty)
   }
   out = out + ")->" + dump_ty(func.ret_ty) + " 符号=" + func.symbol + " 模式=" +
     (if func.is_value { "值" } else { "原始" }) + " 约定=" + conv_name(func.conv) +
@@ -497,7 +508,7 @@ pub fn dump_function(func : Function) -> String {
     dump_type_id_list(func.error_types) + " 源=" + escape_text(func.file) + ":" +
     func.line.to_string() + ":" + func.col.to_string() + "{\n"
   for slot in func.slots {
-    out = out + "  槽#" + slot.id.to_string() + " " + slot.name + ":" +
+    out = out + "  槽#" + slot.id.to_int().to_string() + " " + slot.name + ":" +
       dump_ty(slot.ty) + (if slot.mutable { " 可变" } else { " 不可变" }) +
       (if slot.root { " 根" } else { " 非根" }) +
       (if slot.is_param { " 参数" } else { " 局部" }) + " 位置" +
@@ -514,21 +525,21 @@ pub fn dump_function(func : Function) -> String {
     out = out + "]\n"
   }
   for sp in func.safepoints {
-    out = out + "  安全点 块#" + sp.block.to_string() + " 指令#" +
+    out = out + "  安全点 块#" + sp.block.to_int().to_string() + " 指令#" +
       sp.instr_index.to_string() + " 种类=" + sp.kind + " 活跃槽" +
-      dump_int_list(sp.live_slots) + "\n"
+      dump_slot_list(sp.live_slots) + "\n"
   }
   for i, action in func.cleanups {
     out = out + "  清理#" + i.to_string() + " 函数#" +
-      action.func_index.to_string() + " 参数" + dump_value_list(action.args) +
+      action.func_index.to_int().to_string() + " 参数" + dump_value_list(action.args) +
       " 位置" + action.line.to_string() + ":" + action.col.to_string() + "\n"
   }
   for block in func.blocks {
-    out = out + "  块#" + block.id.to_string() + " " + block.label + ":\n"
+    out = out + "  块#" + block.id.to_int().to_string() + " " + block.label + ":\n"
     if block.params.length() > 0 {
       out = out + "    块参数"
       for p in block.params {
-        out = out + " %" + p.to_string() + ":" + value_ty_name(func, p)
+        out = out + " %" + p.to_int().to_string() + ":" + value_ty_name(func, p)
       }
       out = out + "\n"
     }
@@ -542,8 +553,8 @@ pub fn dump_function(func : Function) -> String {
 fn dump_module_header(md : Module) -> String {
   let mut out = "模块 " + md.name + "{\n"
   out = out + "  源文件=" + escape_text(md.source_file) + "\n"
-  if md.entry_func >= 0 {
-    out = out + "  入口=函数" + md.entry_func.to_string() + "\n"
+  if md.entry_func.is_valid() {
+    out = out + "  入口=函数" + md.entry_func.to_int().to_string() + "\n"
   } else {
     out = out + "  入口=无\n"
   }
@@ -552,9 +563,9 @@ fn dump_module_header(md : Module) -> String {
     if i > 0 {
       out = out + ","
     }
-    out = out + item.name + "->函数" + item.func.to_string()
+    out = out + item.name + "->函数" + item.func.to_int().to_string()
   }
-  out = out + "]\n  初始化函数" + dump_int_list(md.initializers) + "\n"
+  out = out + "]\n  初始化函数" + dump_function_id_list(md.initializers) + "\n"
   for desc in md.types {
     out = out + dump_type(desc)
   }

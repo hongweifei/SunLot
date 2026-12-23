@@ -13,13 +13,13 @@ fn emit_instruction_calls(
 ) -> Unit {
   match instr.kind {
     @ir.Call(result~, func=callee_index, args~) => {
-      let callee = module.functions[callee_index]
+      let callee = module.functions[callee_index.to_int()]
       let total = emit_call_args(asm, value_offsets, callee, args)
       ignore(
         asm.mov_abs_placeholder(
           16,
           @backend.FAbs64,
-          @backend.FFunc(callee_index),
+          @backend.FFunc(callee_index.to_int()),
           0,
         ),
       )
@@ -32,20 +32,20 @@ fn emit_instruction_calls(
           asm.fmov_x_d(9, 0)
           store_value(asm, value_offsets, found, 9)
         } else {
-          canonicalize(asm, func.values[found], 0)
+          canonicalize(asm, func.value_ty_at(found), 0)
           store_value(asm, value_offsets, found, 0)
         }
         None => ()
       }
     }
     @ir.CallFallible(result~, func=callee_index, args~) => {
-      let callee = module.functions[callee_index]
+      let callee = module.functions[callee_index.to_int()]
       let total = emit_call_args(asm, value_offsets, callee, args)
       ignore(
         asm.mov_abs_placeholder(
           16,
           @backend.FAbs64,
-          @backend.FFunc(callee_index),
+          @backend.FFunc(callee_index.to_int()),
           0,
         ),
       )
@@ -57,18 +57,18 @@ fn emit_instruction_calls(
         asm.fmov_x_d(9, 0)
         store_value(asm, value_offsets, result, 9)
       } else {
-        canonicalize(asm, func.values[result], 0)
+        canonicalize(asm, func.value_ty_at(result), 0)
         store_value(asm, value_offsets, result, 0)
       }
     }
     @ir.TailCall(func=callee_index, args~) => {
-      let callee = module.functions[callee_index]
+      let callee = module.functions[callee_index.to_int()]
       let total = emit_call_args(asm, value_offsets, callee, args)
       ignore(
         asm.mov_abs_placeholder(
           16,
           @backend.FAbs64,
-          @backend.FFunc(callee_index),
+          @backend.FFunc(callee_index.to_int()),
           0,
         ),
       )
@@ -84,9 +84,9 @@ fn emit_instruction_calls(
     @ir.CallIndirect(result~, callee~, args~) => {
       let mut int_used = 1
       let mut float_used = 0
-      let stack_args : Array[Int] = []
+      let stack_args : Array[@ir.ValueId] = []
       for value in args {
-        let ty = func.values[value]
+        let ty = func.value_ty_at(value)
         if is_float_ty(ty) {
           if float_used < 8 {
             float_used = float_used + 1
@@ -117,7 +117,7 @@ fn emit_instruction_calls(
       let mut int_index = 0
       let mut float_index = 0
       for value in args {
-        let ty = func.values[value]
+        let ty = func.value_ty_at(value)
         if is_float_ty(ty) {
           if float_index < 8 {
             load_float(asm, value_offsets, value, float_index)
@@ -133,30 +133,30 @@ fn emit_instruction_calls(
         asm.add_sp(total)
       }
       match result {
-        Some(found) => if is_float_ty(func.values[found]) {
+        Some(found) => if is_float_ty(func.value_ty_at(found)) {
           asm.fmov_x_d(9, 0)
           store_value(asm, value_offsets, found, 9)
         } else {
-          canonicalize(asm, func.values[found], 0)
+          canonicalize(asm, func.value_ty_at(found), 0)
           store_value(asm, value_offsets, found, 0)
         }
         None => ()
       }
     }
     @ir.CallExternal(result~, external~, args~) => {
-      let decl = module.externals[external]
+      let decl = module.externals[external.to_int()]
       if decl.is_syscall {
         if args.length() == 0 {
           abort("AArch64 后端：系统调用外部声明缺少调用编号。")
         }
-        let rest : Array[Int] = []
+        let rest : Array[@ir.ValueId] = []
         for i in 1..<args.length() {
           rest.push(args[i])
         }
         emit_syscall_sequence(asm, value_offsets, args[0], rest, target)
         match result {
           Some(found) => {
-            canonicalize(asm, func.values[found], 0)
+            canonicalize(asm, func.value_ty_at(found), 0)
             store_value(asm, value_offsets, found, 0)
           }
           None => ()
@@ -167,13 +167,13 @@ fn emit_instruction_calls(
           target_func = module.find_function(decl.name)
         }
         if target_func >= 0 {
-          let callee = module.functions[target_func]
+          let callee = module.functions[target_func.to_int()]
           let total = emit_call_args(asm, value_offsets, callee, args)
           ignore(
             asm.mov_abs_placeholder(
               16,
               @backend.FAbs64,
-              @backend.FFunc(target_func),
+              @backend.FFunc(target_func.to_int()),
               0,
             ),
           )
@@ -186,7 +186,7 @@ fn emit_instruction_calls(
               asm.fmov_x_d(9, 0)
               store_value(asm, value_offsets, found, 9)
             } else {
-              canonicalize(asm, func.values[found], 0)
+              canonicalize(asm, func.value_ty_at(found), 0)
               store_value(asm, value_offsets, found, 0)
             }
             None => ()
@@ -197,7 +197,7 @@ fn emit_instruction_calls(
             asm.mov_abs_placeholder(
               16,
               @backend.FAbs64,
-              @backend.FExternal(external),
+              @backend.FExternal(external.to_int()),
               0,
             ),
           )
@@ -216,7 +216,7 @@ fn emit_instruction_calls(
                 }
                 store_value(asm, value_offsets, found, 9)
               } else {
-                canonicalize(asm, func.values[found], 0)
+                canonicalize(asm, func.value_ty_at(found), 0)
                 store_value(asm, value_offsets, found, 0)
               }
             }
@@ -232,13 +232,13 @@ fn emit_instruction_calls(
       if target_func < 0 {
         abort("AArch64 后端：平台原语“" + name + "”未在静态链接中提供。")
       }
-      let callee = module.functions[target_func]
+      let callee = module.functions[target_func.to_int()]
       let total = emit_call_args(asm, value_offsets, callee, args)
       ignore(
         asm.mov_abs_placeholder(
           16,
           @backend.FAbs64,
-          @backend.FFunc(target_func),
+          @backend.FFunc(target_func.to_int()),
           0,
         ),
       )
@@ -251,7 +251,7 @@ fn emit_instruction_calls(
           asm.fmov_x_d(9, 0)
           store_value(asm, value_offsets, found, 9)
         } else {
-          canonicalize(asm, func.values[found], 0)
+          canonicalize(asm, func.value_ty_at(found), 0)
           store_value(asm, value_offsets, found, 0)
         }
         None => ()
@@ -261,7 +261,7 @@ fn emit_instruction_calls(
       emit_syscall_sequence(asm, value_offsets, number, args, target)
       match result {
         Some(found) => {
-          canonicalize(asm, func.values[found], 0)
+          canonicalize(asm, func.value_ty_at(found), 0)
           store_value(asm, value_offsets, found, 0)
         }
         None => ()

@@ -24,9 +24,9 @@ fn remap_instruction_blocks(func : Function, block_map : Array[Int]) -> Unit {
 fn remap_safepoint_block_indices(func : Function, block_map : Array[Int]) -> Unit {
   let kept : Array[Safepoint] = []
   for sp in func.safepoints {
-    let mapped = block_map_lookup(block_map, sp.block)
+    let mapped = block_map_lookup(block_map, sp.block.to_int())
     if mapped >= 0 {
-      kept.push({ ..sp, block: mapped })
+      kept.push({ ..sp, block: BlockId::from_int(mapped) })
     }
   }
   func.safepoints.clear()
@@ -70,7 +70,7 @@ pub fn remove_unreachable_blocks(func : Function) -> Bool {
         instrs[i], identity, identity, block_map, identity, identity,
       )
     }
-    kept_blocks.push({ ..block, id: block_map[b], instrs })
+    kept_blocks.push({ ..block, id: BlockId::from_int(block_map[b]), instrs })
   }
   func.blocks.clear()
   for block in kept_blocks {

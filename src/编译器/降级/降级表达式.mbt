@@ -101,7 +101,7 @@ fn LowerCtx::lower_semantic_builtin(
   args : Array[@sem.Expr],
   meta : @sem.NodeMeta,
   expected : Ty?,
-) -> (Int, Ty) {
+) -> (@ir.ValueId, Ty) {
   match func {
     @builtin.BuiltinFunction::IntAbs32 => {
       if args.length() != 1 {
@@ -405,7 +405,7 @@ fn LowerCtx::lower_semantic_builtin(
     _ => match builtin_legacy_name(func) {
       Some(legacy_name) => {
         let expected_args = legacy_builtin_param_types(legacy_name)
-        let values : Array[Int] = []
+        let values : Array[@ir.ValueId] = []
         for i in 0..<args.length() {
           let expected = if i < expected_args.length() {
             Some(expected_args[i])
@@ -438,9 +438,9 @@ fn LowerCtx::lower_builtin(
   self : LowerCtx,
   b : FuncBuilder,
   name : String,
-  args : Array[Int],
+  args : Array[@ir.ValueId],
   meta : @sem.NodeMeta,
-) -> (Int, Ty) {
+) -> (@ir.ValueId, Ty) {
   let i32 = ty_i32()
   let i64 = ty_i64()
   match name {
@@ -734,7 +734,7 @@ fn LowerCtx::lower_slice_expr(
   env : Array[LowerVar],
   slice : @sem.SliceExpr,
   meta : @sem.NodeMeta,
-) -> (Int, Ty) {
+) -> (@ir.ValueId, Ty) {
   let (obj, obj_ty) = self.lower_expr(b, env, slice.object, None)
   let length = match obj_ty {
     @ir.TText => self.runtime_call(b, "运行库_文本长度", [obj], ty_i32(), meta)
@@ -824,7 +824,7 @@ fn LowerCtx::lower_expr(
   env : Array[LowerVar],
   expr : @sem.Expr,
   expected : Ty?,
-) -> (Int, Ty) {
+) -> (@ir.ValueId, Ty) {
   let meta = expr.meta
   match expr.kind {
     @sem.ExprKind::Literal(lit) => match lit {
@@ -1032,7 +1032,7 @@ fn LowerCtx::lower_expr(
           _ => []
         }
       }
-      let vals : Array[Int] = []
+      let vals : Array[@ir.ValueId] = []
       let tys : Array[Ty] = []
       for i in 0..<items.length() {
         let expected_item = if i < expected_tys.length() {
@@ -1129,8 +1129,8 @@ fn LowerCtx::lower_expr(
           }
           let ok_block = b.add_block(b.fresh_label("尝试正常"))
           let err_block = b.add_block(b.fresh_label("尝试错误"))
-          let arm_blocks : Array[Int] = []
-          let next_blocks : Array[Int] = []
+          let arm_blocks : Array[@ir.BlockId] = []
+          let next_blocks : Array[@ir.BlockId] = []
           for _ in try_expr.catches {
             arm_blocks.push(b.add_block(b.fresh_label("捕获")))
             next_blocks.push(b.add_block(b.fresh_label("捕获下")))
@@ -1138,7 +1138,7 @@ fn LowerCtx::lower_expr(
           let merge = b.add_block(b.fresh_label("尝试合"))
           let unit_result = ty_equal(result_ty, @ir.TUnit)
           let slot = if unit_result {
-            -1
+            @ir.SlotId::from_int(-1)
           } else {
             b.add_slot(self.fresh("尝试值"), result_ty, true, false)
           }
@@ -1165,13 +1165,13 @@ fn LowerCtx::lower_expr(
                 b, ok_env, no_err, Some(result_ty),
               )
               if unit_result {
-                -1
+                @ir.ValueId::from_int(-1)
               } else {
                 lower_coerce(self, b, nv, nvt, result_ty, meta)
               }
             }
             None => if unit_result {
-              -1
+              @ir.ValueId::from_int(-1)
             } else {
               lower_coerce(self, b, ok_val, ok_ty, result_ty, meta)
             }
@@ -1206,7 +1206,7 @@ fn LowerCtx::lower_expr(
           self.emit_error_escape(b, err_val, meta)
           b.set_block(merge)
           if unit_result {
-            (-1, @ir.TUnit)
+            (@ir.ValueId::from_int(-1), @ir.TUnit)
           } else {
             let result = b.new_value(result_ty)
             b.emit(instr_slot_read(result, slot))

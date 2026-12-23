@@ -74,7 +74,7 @@ fn LowerCtx::lower_function_impl(
   self.current_function_name = saved_name
   self.boxed_vars = saved_boxed
   let finished = b.finish()
-  self.module.functions[sig.index] = finished
+  self.module.functions[sig.index.to_int()] = finished
 }
 
 fn LowerCtx::lower_function_decl(

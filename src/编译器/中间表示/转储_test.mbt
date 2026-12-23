@@ -81,7 +81,7 @@ fn build_dump_module() -> Module {
   let param_slot = b.add_param("输入", ty_i32())
   b.set_return_type(ty_i32())
   let local_slot = b.add_slot("局部", TText, true, false)
-  b.func.slots[local_slot] = { ..b.func.slots[local_slot], line: 2, col: 3 }
+  b.func.slots[local_slot.to_int()] = { ..b.func.slots[local_slot.to_int()], line: 2, col: 3 }
   let then_block = b.add_block("真分支")
   let else_block = b.add_block("假分支")
   let bp = b.add_block_param(then_block, ty_i32())

@@ -154,7 +154,7 @@ test "小函数内联：基本内联、源位置与结果继续块" {
   assert_module_ok(module)
   assert_true(inline_module(module))
   assert_module_ok(module)
-  let caller = module.functions[caller_index]
+  let caller = module.functions[caller_index.to_int()]
   assert_true(caller.blocks.length() == 3)
   match caller.blocks[0].instrs[caller.blocks[0].instrs.length() - 1].kind {
     @ir.Jump(target~) => {
@@ -308,13 +308,13 @@ test "小函数内联：内联提示、体积限制、递归与外部规则" {
   assert_module_ok(module)
   assert_true(inline_module(module))
   assert_module_ok(module)
-  assert_eq(count_call_instructions(module.functions[caller_small]), 0)
-  assert_eq(count_call_instructions(module.functions[caller_large]), 1)
-  assert_eq(count_call_instructions(module.functions[caller_hint]), 0)
-  assert_eq(count_call_instructions(module.functions[caller_rec]), 1)
-  assert_eq(count_call_instructions(module.functions[caller_ext]), 1)
-  assert_eq(count_call_instructions(module.functions[caller_plat]), 1)
-  assert_eq(count_call_instructions(module.functions[caller_addr]), 1)
+  assert_eq(count_call_instructions(module.functions[caller_small.to_int()]), 0)
+  assert_eq(count_call_instructions(module.functions[caller_large.to_int()]), 1)
+  assert_eq(count_call_instructions(module.functions[caller_hint.to_int()]), 0)
+  assert_eq(count_call_instructions(module.functions[caller_rec.to_int()]), 1)
+  assert_eq(count_call_instructions(module.functions[caller_ext.to_int()]), 1)
+  assert_eq(count_call_instructions(module.functions[caller_plat.to_int()]), 1)
+  assert_eq(count_call_instructions(module.functions[caller_addr.to_int()]), 1)
 }
 
 test "小函数内联：保留清理、根、引用计数与安全点" {
@@ -366,7 +366,7 @@ test "小函数内联：保留清理、根、引用计数与安全点" {
   assert_module_ok(module)
   assert_true(inline_module(module))
   assert_module_ok(module)
-  let caller = module.functions[caller_index]
+  let caller = module.functions[caller_index.to_int()]
   assert_true(caller.cleanups.length() == 1)
   assert_eq(caller.cleanups[0].func_index, action_index)
   let mut has_ref_inc = false
@@ -393,7 +393,7 @@ test "小函数内联：保留清理、根、引用计数与安全点" {
           has_safepoint = true
           for slot in live_slots {
             assert_true(slot >= 0 && slot < caller.slots.length())
-            assert_true(caller.slots[slot].root)
+            assert_true(caller.slots[slot.to_int()].root)
           }
         }
         @ir.Call(..) => fail("内联后调用应被移除。")
@@ -412,7 +412,7 @@ test "小函数内联：保留清理、根、引用计数与安全点" {
   assert_eq(caller.safepoints[0].live_slots.length(), 1)
   let mapped_slot = caller.safepoints[0].live_slots[0]
   assert_true(mapped_slot >= 0 && mapped_slot < caller.slots.length())
-  assert_true(caller.slots[mapped_slot].root)
+  assert_true(caller.slots[mapped_slot.to_int()].root)
 }
 
 test "小函数内联：清理退出深度按调用者清理栈调整" {
@@ -450,7 +450,7 @@ test "小函数内联：清理退出深度按调用者清理栈调整" {
   assert_module_ok(module)
   assert_true(inline_module(module))
   assert_module_ok(module)
-  let caller_func = module.functions[caller_index]
+  let caller_func = module.functions[caller_index.to_int()]
   let mut found_exit = false
   for block in caller_func.blocks {
     for instr in block.instrs {

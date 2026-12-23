@@ -15,6 +15,13 @@ using @ir {
   type Safepoint,
   type SourcePos,
   type Ty,
+  type ValueId,
+  type SlotId,
+  type BlockId,
+  type FunctionId,
+  type GlobalId,
+  type ConstantId,
+  type ExternalId,
   type IntWidth,
   type Signedness,
   type FloatWidth,
@@ -23,6 +30,30 @@ using @ir {
   type BoolBinOp,
   type FloatBinOp,
   type ConvertOp,
+}
+
+fn value_ids_to_ints(ids : Array[ValueId]) -> Array[Int] {
+  let out : Array[Int] = []
+  for id in ids {
+    out.push(id.to_int())
+  }
+  out
+}
+
+fn slot_ids_to_ints(ids : Array[SlotId]) -> Array[Int] {
+  let out : Array[Int] = []
+  for id in ids {
+    out.push(id.to_int())
+  }
+  out
+}
+
+fn block_ids_to_ints(ids : Array[BlockId]) -> Array[Int] {
+  let out : Array[Int] = []
+  for id in ids {
+    out.push(id.to_int())
+  }
+  out
 }
 
 /// 控制流分支边：源块、目标块与目标块实参。
@@ -71,14 +102,15 @@ fn unique_successors(instrs : Array[Instr]) -> Array[Int] {
   }
   let term = instrs[instrs.length() - 1]
   for target in terminator_edges(term) {
+    let tb = target.block.to_int()
     let mut seen = false
     for existing in out {
-      if existing == target.block {
+      if existing == tb {
         seen = true
       }
     }
-    if !seen && target.block >= 0 {
-      out.push(target.block)
+    if !seen && tb >= 0 {
+      out.push(tb)
     }
   }
   out
@@ -141,7 +173,11 @@ pub fn collect_function_branches(func : Function) -> Array[CfgBranch] {
     }
     let term = instrs[instrs.length() - 1]
     for target in terminator_edges(term) {
-      out.push({ from: b, target: target.block, args: target.args })
+      out.push({
+        from: b,
+        target: target.block.to_int(),
+        args: value_ids_to_ints(target.args),
+      })
     }
   }
   out
@@ -274,31 +310,35 @@ pub fn compute_def_use(func : Function) -> DefUseInfo {
   }
   for b in 0..<func.blocks.length() {
     for param in func.blocks[b].params {
-      if param >= 0 && param < count {
-        def_block[param] = b
-        def_index[param] = -1
+      let raw_param = param.to_int()
+      if param.is_valid() && raw_param < count {
+        def_block[raw_param] = b
+        def_index[raw_param] = -1
       }
     }
     let instrs = func.blocks[b].instrs
     for i in 0..<instrs.length() {
       let result = instrs[i].result_id()
-      if result >= 0 && result < count {
-        def_block[result] = b
-        def_index[result] = i
+      if result.is_valid() && result.to_int() < count {
+        let raw_result = result.to_int()
+        def_block[raw_result] = b
+        def_index[raw_result] = i
       }
       for v in instrs[i].uses() {
-        if v >= 0 && v < count {
-          uses[v].push({ block: b, index: i, cleanup_index: -1 })
-          use_count[v] = use_count[v] + 1
+        let raw_v = v.to_int()
+        if v.is_valid() && raw_v < count {
+          uses[raw_v].push({ block: b, index: i, cleanup_index: -1 })
+          use_count[raw_v] = use_count[raw_v] + 1
         }
       }
     }
   }
   for ci in 0..<func.cleanups.length() {
     for v in func.cleanups[ci].args {
-      if v >= 0 && v < count {
-        uses[v].push({ block: -1, index: -1, cleanup_index: ci })
-        use_count[v] = use_count[v] + 1
+      let raw_v = v.to_int()
+      if v.is_valid() && raw_v < count {
+        uses[raw_v].push({ block: -1, index: -1, cleanup_index: ci })
+        use_count[raw_v] = use_count[raw_v] + 1
       }
     }
   }
@@ -333,14 +373,14 @@ fn instr_slot_uses_defs(
   let _ = slot_count
   match instr.kind {
     SlotRead(slot~, ..) | SlotAddr(slot~, ..) | AddrOf(slot~, ..) =>
-      mark_bool(slot_uses, slot)
-    SlotWrite(slot~, ..) => mark_bool(slot_defs, slot)
+      mark_bool(slot_uses, slot.to_int())
+    SlotWrite(slot~, ..) => mark_bool(slot_defs, slot.to_int())
     RefReplace(slot~, ..) => {
-      mark_bool(slot_uses, slot)
-      mark_bool(slot_defs, slot)
+      mark_bool(slot_uses, slot.to_int())
+      mark_bool(slot_defs, slot.to_int())
     }
     Safepoint(live_slots~, ..) => for slot in live_slots {
-      mark_bool(slot_uses, slot)
+      mark_bool(slot_uses, slot.to_int())
     }
     _ => ()
   }
@@ -373,16 +413,21 @@ pub fn compute_liveness(func : Function) -> LivenessInfo {
     let s_use : Array[Bool] = Array::make(scount, false)
     let s_def : Array[Bool] = Array::make(scount, false)
     for param in func.blocks[b].params {
-      mark_bool(b_def, param)
+      mark_bool(b_def, param.to_int())
     }
     for instr in func.blocks[b].instrs {
       let result = instr.result_id()
+      let raw_result = result.to_int()
       for v in instr.uses() {
-        if v >= 0 && v < vcount && !b_def[v] && !b_use[v] && v != result {
-          b_use[v] = true
+        let raw_v = v.to_int()
+        if v.is_valid() && raw_v < vcount && !b_def[raw_v] && !b_use[raw_v] &&
+          raw_v != raw_result {
+          b_use[raw_v] = true
         }
       }
-      mark_bool(b_def, result)
+      if result.is_valid() {
+        mark_bool(b_def, raw_result)
+      }
       let instr_s_use : Array[Bool] = Array::make(scount, false)
       let instr_s_def : Array[Bool] = Array::make(scount, false)
       instr_slot_uses_defs(instr, scount, instr_s_use, instr_s_def)
@@ -474,12 +519,12 @@ pub fn compute_liveness(func : Function) -> LivenessInfo {
       after_list[i] = live.copy()
       let instr = instrs[i]
       let result = instr.result_id()
-      if result >= 0 && result < vcount {
-        live[result] = false
+      if result.is_valid() && result.to_int() < vcount {
+        live[result.to_int()] = false
       }
       for v in instr.uses() {
-        if v >= 0 && v < vcount {
-          live[v] = true
+        if v.is_valid() && v.to_int() < vcount {
+          live[v.to_int()] = true
         }
       }
       before_list[i] = live.copy()
@@ -549,30 +594,34 @@ pub fn compute_function_facts(func : Function) -> FunctionFacts {
     for instr in block.instrs {
       match instr.kind {
         SlotRead(slot~, ..) =>
-          if slot >= 0 && slot < scount {
-            reads[slot] = reads[slot] + 1
+          if slot.is_valid() && slot.to_int() < scount {
+            let raw_slot = slot.to_int()
+            reads[raw_slot] = reads[raw_slot] + 1
           }
         SlotAddr(slot~, ..) | AddrOf(slot~, ..) => {
           has_addr_of_slot = true
-          if slot >= 0 && slot < scount {
-            addressed[slot] = true
+          if slot.is_valid() && slot.to_int() < scount {
+            addressed[slot.to_int()] = true
           }
         }
         SlotWrite(slot~, value~, ..) =>
-          if slot >= 0 && slot < scount {
-            writes[slot] = writes[slot] + 1
-            if first_value[slot] == -2 {
-              first_value[slot] = value
-              same_value[slot] = value
-            } else if same_value[slot] != value {
-              same_value[slot] = -1
+          if slot.is_valid() && slot.to_int() < scount {
+            let raw_slot = slot.to_int()
+            let raw_value = value.to_int()
+            writes[raw_slot] = writes[raw_slot] + 1
+            if first_value[raw_slot] == -2 {
+              first_value[raw_slot] = raw_value
+              same_value[raw_slot] = raw_value
+            } else if same_value[raw_slot] != raw_value {
+              same_value[raw_slot] = -1
             }
           }
         RefReplace(slot~, ..) =>
-          if slot >= 0 && slot < scount {
-            replaced[slot] = true
-            writes[slot] = writes[slot] + 1
-            same_value[slot] = -1
+          if slot.is_valid() && slot.to_int() < scount {
+            let raw_slot = slot.to_int()
+            replaced[raw_slot] = true
+            writes[raw_slot] = writes[raw_slot] + 1
+            same_value[raw_slot] = -1
           }
         Safepoint(..) => has_safepoint = true
         RootPush(..) | RootPop(..) => has_root_ops = true
@@ -705,13 +754,14 @@ pub fn compute_flow_depths(func : Function) -> FlowDepthInfo {
       }
       if instrs.length() > 0 {
         for target in instrs[instrs.length() - 1].successors() {
-          if target >= 0 && target < n {
-            if !ready[target] {
-              ready[target] = true
-              stacks[target] = stack.copy()
-              roots[target] = root_depth
+          let tb = target.to_int()
+          if tb >= 0 && tb < n {
+            if !ready[tb] {
+              ready[tb] = true
+              stacks[tb] = stack.copy()
+              roots[tb] = root_depth
               changed = true
-            } else if stacks[target] != stack || roots[target] != root_depth {
+            } else if stacks[tb] != stack || roots[tb] != root_depth {
               valid = false
               break
             }
@@ -794,13 +844,13 @@ pub fn compute_call_graph(module : Module) -> CallGraph {
       for instr in block.instrs {
         match instr.kind {
           Call(func~, ..) | TailCall(func~, ..) | CallFallible(func~, ..) =>
-            if func >= 0 && func < n {
-              add_unique_int(callees[fi], func)
+            if func.is_valid() && func.to_int() < n {
+              add_unique_int(callees[fi], func.to_int())
             }
           PlatformPrim(name~, ..) => {
             let target = module.find_function(name)
-            if target >= 0 {
-              add_unique_int(callees[fi], target)
+            if target.is_valid() {
+              add_unique_int(callees[fi], target.to_int())
             }
           }
           CallIndirect(..) => may_call_indirect[fi] = true

@@ -6,10 +6,10 @@
 fn LowerCtx::value_to_word(
   self : LowerCtx,
   b : FuncBuilder,
-  value : Int,
+  value : @ir.ValueId,
   value_ty : Ty,
   meta : @sem.NodeMeta,
-) -> Int {
+) -> @ir.ValueId {
   match value_ty {
     @ir.TInt(@ir.I64, _) => value
     @ir.TInt(_, signedness) => {
@@ -64,10 +64,10 @@ fn LowerCtx::value_to_word(
 fn LowerCtx::word_to_value(
   self : LowerCtx,
   b : FuncBuilder,
-  word : Int,
+  word : @ir.ValueId,
   target_ty : Ty,
   meta : @sem.NodeMeta,
-) -> Int {
+) -> @ir.ValueId {
   match target_ty {
     @ir.TInt(@ir.I64, _) => word
     @ir.TInt(width, _) => {
@@ -157,11 +157,11 @@ fn call_optional_arg(
 fn LowerCtx::call_closure_value(
   self : LowerCtx,
   b : FuncBuilder,
-  callee : Int,
+  callee : @ir.ValueId,
   callee_ty : Ty,
-  args : Array[Int],
+  args : Array[@ir.ValueId],
   meta : @sem.NodeMeta,
-) -> (Int, Ty) {
+) -> (@ir.ValueId, Ty) {
   match callee_ty {
     @ir.TFunc(_, ret_ty, errors) => {
       if errors.length() > 0 {
@@ -171,8 +171,8 @@ fn LowerCtx::call_closure_value(
         return (result, result_ty)
       }
       if ty_equal(ret_ty, @ir.TUnit) {
-        b.emit(instr_call_indirect(callee, args, -1))
-        return (-1, @ir.TUnit)
+        b.emit(instr_call_indirect(callee, args, @ir.ValueId::from_int(-1)))
+        return (@ir.ValueId::from_int(-1), @ir.TUnit)
       }
       let result = b.new_value(ret_ty)
       b.emit(instr_call_indirect(callee, args, result))
@@ -191,12 +191,12 @@ fn LowerCtx::lower_sequence_map(
   self : LowerCtx,
   b : FuncBuilder,
   env : Array[LowerVar],
-  receiver : Int,
+  receiver : @ir.ValueId,
   input_ty : Ty,
   call : @sem.CallExpr,
   meta : @sem.NodeMeta,
   expected : Ty?,
-) -> (Int, Ty) {
+) -> (@ir.ValueId, Ty) {
   let elem_ty = match input_ty {
     @ir.TArray(elem) => elem
     @ir.TBytes => @ir.TInt(@ir.I8, @ir.Unsigned)
@@ -279,12 +279,12 @@ fn LowerCtx::lower_array_filter(
   self : LowerCtx,
   b : FuncBuilder,
   env : Array[LowerVar],
-  receiver : Int,
+  receiver : @ir.ValueId,
   elem_ty : Ty,
   call : @sem.CallExpr,
   meta : @sem.NodeMeta,
   expected : Ty?,
-) -> (Int, Ty) {
+) -> (@ir.ValueId, Ty) {
   let closure_expected : Ty = @ir.TFunc([elem_ty], @ir.TBool, [])
   let (closure_val, closure_ty) = if call.args.length() > 0 {
     self.lower_expr(b, env, call.args[0], Some(closure_expected))
@@ -346,11 +346,11 @@ fn LowerCtx::lower_array_all(
   self : LowerCtx,
   b : FuncBuilder,
   env : Array[LowerVar],
-  receiver : Int,
+  receiver : @ir.ValueId,
   elem_ty : Ty,
   call : @sem.CallExpr,
   meta : @sem.NodeMeta,
-) -> (Int, Ty) {
+) -> (@ir.ValueId, Ty) {
   let closure_expected : Ty = @ir.TFunc([elem_ty], @ir.TBool, [])
   let (closure_val, closure_ty) = if call.args.length() > 0 {
     self.lower_expr(b, env, call.args[0], Some(closure_expected))
@@ -411,7 +411,7 @@ fn LowerCtx::lower_option_branch(
   some_value : Int,
   some_ty : Ty,
   meta : @sem.NodeMeta,
-) -> (Int, Ty) {
+) -> (@ir.ValueId, Ty) {
   let option_ty = @ir.TOption(some_ty)
   let slot = b.add_slot(self.fresh("可选结果"), option_ty, true, false)
   let yes_block = b.add_block(b.fresh_label("可选有"))

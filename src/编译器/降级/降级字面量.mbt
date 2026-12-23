@@ -8,7 +8,7 @@ fn LowerCtx::lower_array_literal(
   arr : @sem.ArrayLiteral,
   meta : @sem.NodeMeta,
   expected : Ty?,
-) -> (Int, Ty) {
+) -> (@ir.ValueId, Ty) {
   if expected is Some(@ir.TBytes) {
     let len = self.int_const(b, ty_i64(), arr.elements.length().to_int64())
     let raw = self.runtime_call(b, "运行库_字节串新建", [len], @ir.TRawPtr, meta)
@@ -77,7 +77,7 @@ fn LowerCtx::lower_map_literal(
   map : @sem.MapLiteral,
   meta : @sem.NodeMeta,
   expected : Ty?,
-) -> (Int, Ty) {
+) -> (@ir.ValueId, Ty) {
   let mut key_ty = @ir.TRawPtr
   let mut value_ty = @ir.TRawPtr
   match expected {
@@ -118,7 +118,7 @@ fn LowerCtx::lower_struct_literal(
   lit : @sem.StructLiteral,
   meta : @sem.NodeMeta,
   expected : Ty?,
-) -> (Int, Ty) {
+) -> (@ir.ValueId, Ty) {
   let mut type_name = match lit.type_name {
     Some(n) => n
     None => ""
@@ -166,7 +166,7 @@ fn LowerCtx::lower_struct_literal(
     }
     None => None
   }
-  let vals : Array[Int] = []
+  let vals : Array[@ir.ValueId] = []
   for i in 0..<fields.length() {
     let mut found = -1
     for j in 0..<lit.fields.length() {
@@ -203,7 +203,7 @@ fn LowerCtx::lower_enum_literal(
   lit : @sem.EnumLiteralExpr,
   meta : @sem.NodeMeta,
   expected : Ty?,
-) -> (Int, Ty) {
+) -> (@ir.ValueId, Ty) {
   let mut owner = self.enum_case_owner(lit.constructor)
   if owner < 0 {
     match lit.type_name {
@@ -223,7 +223,7 @@ fn LowerCtx::lower_enum_literal(
     return (lower_default_value(self, b, @ir.TRawPtr, meta), @ir.TRawPtr)
   }
   let field_names = self.enum_case_fields(lit.constructor)
-  let vals : Array[Int] = []
+  let vals : Array[@ir.ValueId] = []
   for i in 0..<lit.fields.length() {
     let mut value_expr = lit.fields[i].value
     if field_names.length() == lit.fields.length() {

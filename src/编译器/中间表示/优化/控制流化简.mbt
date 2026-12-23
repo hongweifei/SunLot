@@ -3,7 +3,7 @@
 /// 所有变换保持支配关系、块实参对应关系、清理栈与源位置不变；
 /// 不可达块在校理化后删除并同步安全点表。
 
-fn jump_args_are_block_params(block : Block, args : Array[Int]) -> Bool {
+fn jump_args_are_block_params(block : Block, args : Array[ValueId]) -> Bool {
   if args.length() != block.params.length() {
     return false
   }
@@ -30,16 +30,17 @@ fn resolve_forward_block(func : Function, start : Int) -> Int {
     }
     match block.instrs[0].kind {
       Jump(target~) => {
-        if target.block == current {
+        let tb = target.block.to_int()
+        if tb == current {
           return current
         }
         if !jump_args_are_block_params(block, target.args) {
           return current
         }
-        if target.block == 0 {
+        if tb == 0 {
           return 0
         }
-        current = target.block
+        current = tb
       }
       _ => return current
     }
@@ -66,11 +67,11 @@ fn thread_forwarding_blocks(func : Function) -> Bool {
 }
 
 fn remove_target_arg(target : BranchTarget, target_block : Int, arg_index : Int) -> BranchTarget {
-  if target.block != target_block || arg_index < 0 ||
+  if target.block.to_int() != target_block || arg_index < 0 ||
     arg_index >= target.args.length() {
     return target
   }
-  let args : Array[Int] = []
+  let args : Array[ValueId] = []
   for i in 0..<target.args.length() {
     if i != arg_index {
       args.push(target.args[i])
@@ -128,7 +129,7 @@ fn remove_target_arg_everywhere(
 fn remove_block_param(func : Function, block_index : Int, param_index : Int) -> Unit {
   remove_target_arg_everywhere(func, block_index, param_index)
   let block = func.blocks[block_index]
-  let new_params : Array[Int] = []
+  let new_params : Array[ValueId] = []
   for i in 0..<block.params.length() {
     if i != param_index {
       new_params.push(block.params[i])
@@ -151,8 +152,8 @@ fn remove_unused_block_params(func : Function) -> Bool {
       let mut index = 0
       while index < block.params.length() {
         let param = block.params[index]
-        if param >= 0 && param < def_use.use_count.length() &&
-          def_use.use_count[param] == 0 {
+        if param.is_valid() && param.to_int() < def_use.use_count.length() &&
+          def_use.use_count[param.to_int()] == 0 {
           remove_block_param(func, b, index)
           again = true
           changed = true
@@ -183,7 +184,7 @@ fn eliminate_alias_block_params(func : Function) -> Bool {
       while index < block.params.length() {
         let param = block.params[index]
         let mut seen = 0
-        let mut candidate = -1
+        let mut candidate = ValueId::from_int(-1)
         let mut consistent = true
         for branch in branches {
           if branch.target == b {
@@ -202,14 +203,14 @@ fn eliminate_alias_block_params(func : Function) -> Bool {
           }
         }
         let mut replaced = false
-        if seen > 0 && consistent && candidate >= 0 &&
-          candidate != param && candidate < func.values.length() &&
-          def_use.def_block[candidate] >= 0 &&
-          def_use.def_block[candidate] != b &&
-          dom.dominates(def_use.def_block[candidate], b) &&
-          @ir.ty_equal(func.values[candidate], func.values[param]) {
+        if seen > 0 && consistent && candidate.is_valid() &&
+          candidate != param && candidate.to_int() < func.values.length() &&
+          def_use.def_block[candidate.to_int()] >= 0 &&
+          def_use.def_block[candidate.to_int()] != b &&
+          dom.dominates(def_use.def_block[candidate.to_int()], b) &&
+          @ir.ty_equal(func.value_ty_at(candidate), func.value_ty_at(param)) {
           let map = identity_map(func.values.length())
-          map[param] = candidate
+          map[param.to_int()] = candidate.to_int()
           if has_use_change(func, map) {
             rewrite_value_uses(func, map)
             changed = true

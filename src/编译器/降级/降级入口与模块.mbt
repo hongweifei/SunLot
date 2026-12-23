@@ -1,9 +1,9 @@
 fn LowerCtx::lower_entry_function(
   self : LowerCtx,
   stmts : Array[@sem.Stmt],
-) -> Int {
+) -> @ir.FunctionId {
   let mut name = "程序入口"
-  if self.module.find_function(name) >= 0 {
+  if self.module.find_function(name).is_valid() {
     name = self.fresh("程序入口")
   }
   let b = new_func_builder(name, "sunlot_" + name, @ir.CInternal)
@@ -464,19 +464,19 @@ fn link_external_stub(
   let chars = stub.name.to_array()
   let key = String::from_array(chars[prefix.length():chars.length()])
   let actual_index = module.find_function(key)
-  if actual_index < 0 {
+  if !actual_index.is_valid() {
     return Err(
       lower_diag("<链接>", 1, 1, "外部函数「" + key + "」没有对应的源码编译实现。"),
     )
   }
-  let mut actual = module.functions[actual_index]
+  let mut actual = module.functions[actual_index.to_int()]
   let target_is_result = match stub.ret_ty {
     @ir.TErrorResult(_, _) => true
     _ => false
   }
   if target_is_result && is_generic_error_result(actual.ret_ty) {
     actual = specialize_error_result_function(actual, stub.ret_ty)
-    module.functions[actual_index] = actual
+    module.functions[actual_index.to_int()] = actual
   }
   if !ty_equal(actual.ret_ty, stub.ret_ty) {
     return Err(
@@ -490,7 +490,7 @@ fn link_external_stub(
   }
   let values : Array[Ty] = []
   let instrs : Array[@ir.Instr] = []
-  let args : Array[Int] = []
+  let args : Array[@ir.ValueId] = []
   for param in stub.params {
     let value = values.length()
     values.push(param.ty)

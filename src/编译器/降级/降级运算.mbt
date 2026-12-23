@@ -1,13 +1,13 @@
 ///|
 /// 降级运算：常量构造、二元/一元运算与用户比较分派。
 
-fn LowerCtx::bool_const(self : LowerCtx, b : FuncBuilder, value : Bool) -> Int {
+fn LowerCtx::bool_const(self : LowerCtx, b : FuncBuilder, value : Bool) -> @ir.ValueId {
   let r = b.new_value(@ir.TBool)
   b.emit(instr_const_bool(r, value))
   r
 }
 
-fn LowerCtx::int_const(self : LowerCtx, b : FuncBuilder, ty : Ty, value : Int64) -> Int {
+fn LowerCtx::int_const(self : LowerCtx, b : FuncBuilder, ty : Ty, value : Int64) -> @ir.ValueId {
   let r = b.new_value(ty)
   b.emit(instr_const_int(r, value))
   r
@@ -21,7 +21,7 @@ fn LowerCtx::lower_binary(
   bin : @sem.BinaryExpr,
   meta : @sem.NodeMeta,
   expected : Ty?,
-) -> (Int, Ty) {
+) -> (@ir.ValueId, Ty) {
   if bin.op == @sem.BinaryOp::And || bin.op == @sem.BinaryOp::Or {
     let (l, lt) = self.lower_expr(b, env, bin.left, Some(@ir.TBool))
     let (r, rt) = self.lower_expr(b, env, bin.right, Some(@ir.TBool))
@@ -375,11 +375,11 @@ fn LowerCtx::lower_binary_user_compare(
   self : LowerCtx,
   b : FuncBuilder,
   op : @sem.BinaryOp,
-  left : Int,
-  right : Int,
+  left : @ir.ValueId,
+  right : @ir.ValueId,
   operand_ty : Ty,
   meta : @sem.NodeMeta,
-) -> (Int, Ty)? {
+) -> (@ir.ValueId, Ty)? {
   let method_name = match op {
     @sem.BinaryOp::Eq | @sem.BinaryOp::Ne => "equal"
     @sem.BinaryOp::Lt | @sem.BinaryOp::Le | @sem.BinaryOp::Gt |
@@ -447,7 +447,7 @@ fn LowerCtx::lower_unary(
   un : @sem.UnaryExpr,
   meta : @sem.NodeMeta,
   expected : Ty?,
-) -> (Int, Ty) {
+) -> (@ir.ValueId, Ty) {
   let (v, ty) = self.lower_expr(b, env, un.operand, expected)
   match un.op {
     @sem.UnaryOp::Pos => (v, ty)

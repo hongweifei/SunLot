@@ -599,7 +599,7 @@ fn LowerCtx::lower_for_loop_expr(
   state_loop : @sem.ForLoopExpr,
   meta : @sem.NodeMeta,
   expected : Ty?,
-) -> (Int, Ty) {
+) -> (@ir.ValueId, Ty) {
   let result_ty = match self.checked_type_of(meta) {
     Some(found) => found
     None => match expected {
@@ -608,7 +608,7 @@ fn LowerCtx::lower_for_loop_expr(
     }
   }
   let loop_env = env.copy()
-  let binding_slots : Array[Int] = []
+  let binding_slots : Array[@ir.SlotId] = []
   let binding_tys : Array[Ty] = []
   for binding in state_loop.bindings {
     let (init_val, init_ty) = self.lower_expr(b, loop_env, binding.init, None)
@@ -629,7 +629,7 @@ fn LowerCtx::lower_for_loop_expr(
   let normal_block = b.add_block(b.fresh_label("状态常出"))
   let exit_block = b.add_block(b.fresh_label("状态出"))
   let result_slot = if ty_equal(result_ty, @ir.TUnit) {
-    -1
+    @ir.SlotId::from_int(-1)
   } else {
     let slot = b.add_slot(self.fresh("状态结果"), result_ty, true, false)
     let init = lower_default_value(self, b, result_ty, meta)
@@ -671,7 +671,7 @@ fn LowerCtx::lower_for_loop_expr(
   ignore(self.fold_contexts.pop())
   b.set_block(step_block)
   for step in state_loop.steps {
-    let mut target_slot = -1
+    let mut target_slot = @ir.SlotId::from_int(-1)
     let mut target_ty = @ir.TUnit
     for binding in state_loop.bindings {
       if binding.name == step.name {
@@ -683,7 +683,7 @@ fn LowerCtx::lower_for_loop_expr(
         }
       }
     }
-    if target_slot < 0 {
+    if !target_slot.is_valid() {
       self.report(step.meta, "循环步进目标“" + step.name + "”未定义。")
     } else {
       let (sv, st) = self.lower_expr(b, loop_env, step.value, Some(target_ty))

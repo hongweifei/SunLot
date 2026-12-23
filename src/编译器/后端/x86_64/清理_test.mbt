@@ -1,6 +1,6 @@
 /// 清理区与退出路径代码生成测试。
 
-fn make_cleanup_module() -> (@ir.Module, Int) {
+fn make_cleanup_module() -> (@ir.Module, @ir.FunctionId) {
   let m = @ir.new_module("清理测试")
   let cb = @ir.new_func_builder("清理动作", "sunlot_清理动作", @ir.CInternal)
   ignore(cb.add_param("参数", @ir.ty_i64()))
@@ -120,7 +120,7 @@ test "清理区：六类退出路径均生成清理调用" {
   let mut cleanup_calls = 0
   for fixup in compiled.fixups {
     match fixup.target {
-      @backend.FFunc(index) => if index == cleanup_index {
+      @backend.FFunc(index) => if index == cleanup_index.to_int() {
         cleanup_calls = cleanup_calls + 1
       }
       _ => ()

@@ -26,8 +26,9 @@ fn compute_dominators(func : Function) -> Array[Array[Bool]] {
     if instrs.length() > 0 {
       let term = instrs[instrs.length() - 1]
       for target in term.successors() {
-        if target >= 0 && target < n {
-          preds[target].push(b)
+        let tb = target.to_int()
+        if tb >= 0 && tb < n {
+          preds[tb].push(b)
         }
       }
     }
@@ -68,19 +69,21 @@ fn compute_defs(func : Function) -> (Array[Int], Array[Int]) raise ValidationErr
   let def_index : Array[Int] = Array::make(func.values.length(), -1)
   for b in 0..<func.blocks.length() {
     for param in func.blocks[b].params {
-      check_value_index(func, param, "基本块参数")
-      check(def_block[param] < 0, "函数“" + func.name + "”值编号 " + param.to_string() + " 被重复定义。")
-      def_block[param] = b
-      def_index[param] = -1
+      let raw = param.to_int()
+      check_value_index(func, raw, "基本块参数")
+      check(def_block[raw] < 0, "函数“" + func.name + "”值编号 " + raw.to_string() + " 被重复定义。")
+      def_block[raw] = b
+      def_index[raw] = -1
     }
     let instrs = func.blocks[b].instrs
     for i in 0..<instrs.length() {
       let r = instrs[i].result_id()
-      if r >= 0 {
-        check_value_index(func, r, "指令结果")
-        check(def_block[r] < 0, "函数“" + func.name + "”值编号 " + r.to_string() + " 被重复定义。")
-        def_block[r] = b
-        def_index[r] = i
+      if r.is_valid() {
+        let raw = r.to_int()
+        check_value_index(func, raw, "指令结果")
+        check(def_block[raw] < 0, "函数“" + func.name + "”值编号 " + raw.to_string() + " 被重复定义。")
+        def_block[raw] = b
+        def_index[raw] = i
       }
     }
   }

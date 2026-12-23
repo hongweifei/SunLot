@@ -8,7 +8,7 @@ fn LowerCtx::lower_array_spread_literal(
   lit : @sem.ArraySpreadLiteral,
   meta : @sem.NodeMeta,
   expected : Ty?,
-) -> (Int, Ty) {
+) -> (@ir.ValueId, Ty) {
   if lit.is_fixed {
     self.report(meta, "定长数组暂不支持展开字面量。")
   }
@@ -16,7 +16,7 @@ fn LowerCtx::lower_array_spread_literal(
     Some(@ir.TArray(elem)) | Some(@ir.TFixedArray(elem, _)) => elem
     _ => @ir.TRawPtr
   }
-  let slots : Array[Int] = []
+  let slots : Array[@ir.SlotId] = []
   let slot_tys : Array[Ty] = []
   let is_spread : Array[Bool] = []
   let mut total_len = self.int_const(b, ty_i64(), 0L)
@@ -143,10 +143,10 @@ fn LowerCtx::lower_array_spread_literal(
 fn LowerCtx::collection_len_i64(
   self : LowerCtx,
   b : FuncBuilder,
-  coll : Int,
+  coll : @ir.ValueId,
   coll_ty : Ty,
   meta : @sem.NodeMeta,
-) -> Int {
+) -> @ir.ValueId {
   match coll_ty {
     @ir.TMap(_, _) => {
       let len_i32 = self.runtime_call(b, "运行库_映射长度", [coll], ty_i32(), meta)
@@ -169,12 +169,12 @@ fn LowerCtx::collection_len_i64(
 fn LowerCtx::collection_item_at(
   self : LowerCtx,
   b : FuncBuilder,
-  coll : Int,
+  coll : @ir.ValueId,
   coll_ty : Ty,
-  index_i64 : Int,
+  index_i64 : @ir.ValueId,
   elem_ty : Ty,
   meta : @sem.NodeMeta,
-) -> Int {
+) -> @ir.ValueId {
   match coll_ty {
     @ir.TArray(_) => {
       let item = b.new_value(elem_ty)
@@ -209,7 +209,7 @@ fn LowerCtx::lower_list_comprehension(
   comp : @sem.ListComprehensionExpr,
   meta : @sem.NodeMeta,
   expected : Ty?,
-) -> (Int, Ty) {
+) -> (@ir.ValueId, Ty) {
   let (src, src_ty) = self.lower_expr(b, env, comp.source, None)
   let (elem_ty, bind_key_value) = match src_ty {
     @ir.TArray(elem) | @ir.TFixedArray(elem, _) => (elem, false)
@@ -338,7 +338,7 @@ fn LowerCtx::bind_pattern_slot(
   self : LowerCtx,
   b : FuncBuilder,
   bind : PatternBind,
-) -> Int {
+) -> @ir.SlotId {
   let _ = self
   let slot = b.add_slot(b.fresh_label("绑定"), bind.ty, true, false)
   b.emit(instr_slot_write(slot, bind.value))
@@ -352,11 +352,11 @@ fn LowerCtx::lower_fold_loop_expr(
   fold : @sem.FoldLoopExpr,
   meta : @sem.NodeMeta,
   expected : Ty?,
-) -> (Int, Ty) {
+) -> (@ir.ValueId, Ty) {
   let (src, src_ty) = self.lower_expr(b, env, fold.source, None)
   match src_ty {
     @ir.TFunc([], @ir.TOption(elem_ty), _) => {
-      let acc_slots : Array[Int] = []
+      let acc_slots : Array[@ir.SlotId] = []
       let acc_tys : Array[Ty] = []
       let loop_env = env.copy()
       for acc in fold.accumulators {
@@ -460,7 +460,7 @@ fn LowerCtx::lower_fold_loop_expr(
   }
   let unit_result = ty_equal(result_ty, @ir.TUnit)
   let result_slot = if unit_result {
-    -1
+    @ir.SlotId::from_int(-1)
   } else {
     let slot = b.add_slot(self.fresh("折叠值"), result_ty, true, false)
     let init = lower_default_value(self, b, result_ty, meta)
@@ -469,7 +469,7 @@ fn LowerCtx::lower_fold_loop_expr(
   }
   let break_block = b.add_block(b.fresh_label("折叠断"))
   let len64 = self.collection_len_i64(b, src, src_ty, meta)
-  let acc_slots : Array[Int] = []
+  let acc_slots : Array[@ir.SlotId] = []
   let acc_tys : Array[Ty] = []
   let loop_env = env.copy()
   for acc in fold.accumulators {
@@ -594,7 +594,7 @@ fn LowerCtx::lower_iter_literal(
   elements : Array[@sem.Expr],
   meta : @sem.NodeMeta,
   expected : Ty?,
-) -> (Int, Ty) {
+) -> (@ir.ValueId, Ty) {
   let elem_ty = match self.checked_type_of(meta) {
     Some(@ir.TFunc([], @ir.TOption(elem), _)) => elem
     _ => match expected {
@@ -619,7 +619,7 @@ fn LowerCtx::lower_iter_literal(
   ignore(cb.add_param("环境", @ir.TRawPtr))
   let none = self.lower_option_none(cb, option_ty, meta)
   cb.emit(instr_return(none))
-  self.module.functions[index] = cb.finish()
+  self.module.functions[index.to_int()] = cb.finish()
   let env_ptr = lower_default_value(self, b, @ir.TRawPtr, meta)
   let result = b.new_value(iter_ty)
   b.emit(instr_closure_new(result, index, env_ptr))

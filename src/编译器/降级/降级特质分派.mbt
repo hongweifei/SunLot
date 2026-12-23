@@ -119,14 +119,14 @@ fn LowerCtx::lower_trait_dispatch_core(
   self : LowerCtx,
   b : FuncBuilder,
   env : Array[LowerVar],
-  receiver : Int,
+  receiver : @ir.ValueId,
   receiver_ty : Ty,
   method_name : String,
   rest_args : Array[@sem.Expr],
   rest_labels : Array[String?],
   meta : @sem.NodeMeta,
   expected : Ty?,
-) -> (Int, Ty)? {
+) -> (@ir.ValueId, Ty)? {
   let candidates = lower_impl_key_candidates(receiver_ty)
   match receiver_ty {
     @ir.TStruct(id) => {
@@ -222,13 +222,13 @@ fn LowerCtx::lower_trait_method_dispatch(
   self : LowerCtx,
   b : FuncBuilder,
   env : Array[LowerVar],
-  receiver : Int,
+  receiver : @ir.ValueId,
   receiver_ty : Ty,
   method_name : String,
   call : @sem.CallExpr,
   meta : @sem.NodeMeta,
   expected : Ty?,
-) -> (Int, Ty)? {
+) -> (@ir.ValueId, Ty)? {
   let rest_args : Array[@sem.Expr] = []
   for i in 1..<call.args.length() {
     rest_args.push(call.args[i])
@@ -318,7 +318,7 @@ fn LowerCtx::lower_trait_object_function_call(
   decl : @sem.FunctionDecl,
   meta : @sem.NodeMeta,
   expected : Ty?,
-) -> (Int, Ty) {
+) -> (@ir.ValueId, Ty) {
   let arg_tys : Array[Ty] = []
   for i in 0..<decl.params.length() {
     let param = decl.params[i]

@@ -68,7 +68,7 @@ fn new_lower_ctx(
     trait_specialized: Map([]),
     string_builder_layout: @ir.TypeId::from_int(-1),
     hasher_layout: @ir.TypeId::from_int(-1),
-    current_hidden_env: -1,
+    current_hidden_env: @ir.ValueId::from_int(-1),
     current_function_name: "",
     active_loops: [],
     active_cleanup_depth: 0,

@@ -132,7 +132,7 @@ test "多路跳转：常量判别值、重复目标与不可达块清理" {
   }
 }
 
-fn return_value_of(func : @ir.Function, block_index : Int) -> Int? {
+fn return_value_of(func : @ir.Function, block_index : Int) -> @ir.ValueId? {
   let instrs = func.blocks[block_index].instrs
   if instrs.length() == 0 {
     return None
@@ -178,7 +178,7 @@ test "小函数内联：多返回与块参数重映射" {
   ensure_valid(module)
   assert_true(inline_module(module))
   ensure_valid(module)
-  let caller = module.functions[caller_index]
+  let caller = module.functions[caller_index.to_int()]
   let mut jump_count = 0
   for block in caller.blocks {
     for instr in block.instrs {
@@ -248,9 +248,9 @@ test "小函数内联：可错调用跳过而体内可错调用保留" {
     }
     count
   }
-  assert_eq(count_fallible(module.functions[direct_index]), 1)
-  assert_eq(count_fallible(module.functions[caller_index]), 1)
-  assert_eq(count_call_instructions(module.functions[caller_index]), 0)
+  assert_eq(count_fallible(module.functions[direct_index.to_int()]), 1)
+  assert_eq(count_fallible(module.functions[caller_index.to_int()]), 1)
+  assert_eq(count_call_instructions(module.functions[caller_index.to_int()]), 0)
 }
 
 test "小函数内联：尾调用与不完整清理路径被跳过" {
@@ -293,8 +293,8 @@ test "小函数内联：尾调用与不完整清理路径被跳过" {
   ensure_valid(module)
   assert_true(!inline_module(module))
   ensure_valid(module)
-  assert_eq(count_call_instructions(module.functions[tail_caller]), 1)
-  assert_eq(count_call_instructions(module.functions[bad_caller]), 1)
+  assert_eq(count_call_instructions(module.functions[tail_caller.to_int()]), 1)
+  assert_eq(count_call_instructions(module.functions[bad_caller.to_int()]), 1)
 }
 
 test "遍管理：运行库函数不参与模块遍与内联" {
@@ -326,14 +326,14 @@ test "遍管理：运行库函数不参与模块遍与内联" {
   }
   ensure_valid(module)
   let mut runtime_dead_present = false
-  for instr in module.functions[runtime_index].blocks[0].instrs {
+  for instr in module.functions[runtime_index.to_int()].blocks[0].instrs {
     match instr.kind {
       @ir.IntBin(..) => runtime_dead_present = true
       _ => ()
     }
   }
   assert_true(runtime_dead_present)
-  for instr in module.functions[user_index].blocks[0].instrs {
+  for instr in module.functions[user_index.to_int()].blocks[0].instrs {
     match instr.kind {
       @ir.IntBin(..) => fail("用户函数的死运算应被消除。")
       _ => ()
@@ -359,7 +359,7 @@ test "遍管理：运行库函数不参与模块遍与内联" {
   ensure_valid(module2)
   assert_true(!inline_module(module2))
   ensure_valid(module2)
-  assert_eq(count_call_instructions(module2.functions[caller_index]), 1)
+  assert_eq(count_call_instructions(module2.functions[caller_index.to_int()]), 1)
 }
 
 test "遍管理：内联遍使用缓存的调用图并在效应后失效" {

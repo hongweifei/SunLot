@@ -41,13 +41,13 @@ fn LowerCtx::resolve_pattern_variant(
 fn LowerCtx::lower_array_pattern_test(
   self : LowerCtx,
   b : FuncBuilder,
-  value : Int,
+  value : @ir.ValueId,
   value_ty : Ty,
   before : Array[@sem.Pattern],
   after : Array[@sem.Pattern],
   rest_binder : String?,
   meta : @sem.NodeMeta,
-) -> (Int, Array[PatternBind]) {
+) -> (@ir.ValueId, Array[PatternBind]) {
   let binds : Array[PatternBind] = []
   let elem_ty : Ty = match value_ty {
     @ir.TArray(elem) | @ir.TFixedArray(elem, _) => elem
@@ -132,12 +132,12 @@ fn LowerCtx::lower_array_pattern_test(
 fn LowerCtx::lower_constructor_fields_pattern_test(
   self : LowerCtx,
   b : FuncBuilder,
-  value : Int,
+  value : @ir.ValueId,
   value_ty : Ty,
   name : String,
   fields : Array[@sem.FieldPattern],
   meta : @sem.NodeMeta,
-) -> (Int, Array[PatternBind]) {
+) -> (@ir.ValueId, Array[PatternBind]) {
   let binds : Array[PatternBind] = []
   let mut owner = self.enum_case_owner(name)
   let mut tag = self.enum_case_tag(name)
@@ -214,11 +214,11 @@ fn LowerCtx::lower_constructor_fields_pattern_test(
 fn LowerCtx::lower_pattern_test(
   self : LowerCtx,
   b : FuncBuilder,
-  value : Int,
+  value : @ir.ValueId,
   value_ty : Ty,
   pat : @sem.Pattern,
   meta : @sem.NodeMeta,
-) -> (Int, Array[PatternBind]) {
+) -> (@ir.ValueId, Array[PatternBind]) {
   let binds : Array[PatternBind] = []
   match pat.kind {
     @sem.PatternKind::Wildcard => (self.bool_const(b, true), binds)
@@ -293,7 +293,7 @@ fn LowerCtx::lower_pattern_test(
     @sem.PatternKind::Or(left, right) => {
       let cond_slot = b.add_slot(self.fresh("或条件"), @ir.TBool, true, false)
       let (c1, b1) = self.lower_pattern_test(b, value, value_ty, left, meta)
-      let bind_slots : Array[Int] = []
+      let bind_slots : Array[@ir.SlotId] = []
       let bind_tys : Array[Ty] = []
       let bind_names : Array[String] = []
       for item in b1 {
@@ -552,7 +552,7 @@ fn LowerCtx::lower_pattern_test(
       (cond, binds)
     }
     @sem.PatternKind::Range(start, end, kind) => {
-      let mut condition : Int? = None
+      let mut condition : @ir.ValueId? = None
       match start {
         Some(start_expr) => {
           let (sv, st) = self.lower_expr(b, [], start_expr, Some(value_ty))
@@ -706,6 +706,6 @@ fn LowerCtx::bind_pattern_values(
 
 struct PatternBind {
   name : String
-  value : Int
+  value : @ir.ValueId
   ty : Ty
 }

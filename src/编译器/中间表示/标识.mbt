@@ -4,7 +4,7 @@
 /// 的裸整数互相混用。边界转换统一经 `from_int`/`to_int` 完成，调试输出使用
 /// `text` 辅助函数。
 
-#derive(Eq, Hash, Compare)
+#derive(Eq, Hash, Compare, Debug)
 pub(all) struct TypeId(Int)
 
 pub fn TypeId::from_int(raw : Int) -> TypeId {
@@ -23,7 +23,7 @@ pub fn TypeId::text(self : TypeId) -> String {
   self.0.to_string()
 }
 
-#derive(Eq, Hash, Compare)
+#derive(Eq, Hash, Compare, Debug)
 pub(all) struct FunctionId(Int)
 
 pub fn FunctionId::from_int(raw : Int) -> FunctionId {
@@ -42,7 +42,7 @@ pub fn FunctionId::text(self : FunctionId) -> String {
   self.0.to_string()
 }
 
-#derive(Eq, Hash, Compare)
+#derive(Eq, Hash, Compare, Debug)
 pub(all) struct GlobalId(Int)
 
 pub fn GlobalId::from_int(raw : Int) -> GlobalId {
@@ -61,7 +61,7 @@ pub fn GlobalId::text(self : GlobalId) -> String {
   self.0.to_string()
 }
 
-#derive(Eq, Hash, Compare)
+#derive(Eq, Hash, Compare, Debug)
 pub(all) struct ConstantId(Int)
 
 pub fn ConstantId::from_int(raw : Int) -> ConstantId {
@@ -80,7 +80,7 @@ pub fn ConstantId::text(self : ConstantId) -> String {
   self.0.to_string()
 }
 
-#derive(Eq, Hash, Compare)
+#derive(Eq, Hash, Compare, Debug)
 pub(all) struct ExternalId(Int)
 
 pub fn ExternalId::from_int(raw : Int) -> ExternalId {
@@ -97,4 +97,64 @@ pub fn ExternalId::is_valid(self : ExternalId) -> Bool {
 
 pub fn ExternalId::text(self : ExternalId) -> String {
   self.0.to_string()
+}
+
+/// 函数内静态单赋值值编号。
+#derive(Eq, Hash, Compare, Debug)
+pub(all) struct ValueId(Int)
+
+pub fn ValueId::from_int(raw : Int) -> ValueId {
+  ValueId(raw)
+}
+
+pub fn ValueId::to_int(self : ValueId) -> Int {
+  self.0
+}
+
+pub fn ValueId::is_valid(self : ValueId) -> Bool {
+  self.0 >= 0
+}
+
+pub fn ValueId::text(self : ValueId) -> String {
+  "%" + self.0.to_string()
+}
+
+/// 函数内槽位编号。
+#derive(Eq, Hash, Compare, Debug)
+pub(all) struct SlotId(Int)
+
+pub fn SlotId::from_int(raw : Int) -> SlotId {
+  SlotId(raw)
+}
+
+pub fn SlotId::to_int(self : SlotId) -> Int {
+  self.0
+}
+
+pub fn SlotId::is_valid(self : SlotId) -> Bool {
+  self.0 >= 0
+}
+
+pub fn SlotId::text(self : SlotId) -> String {
+  "槽" + self.0.to_string()
+}
+
+/// 函数内基本块编号。
+#derive(Eq, Hash, Compare, Debug)
+pub(all) struct BlockId(Int)
+
+pub fn BlockId::from_int(raw : Int) -> BlockId {
+  BlockId(raw)
+}
+
+pub fn BlockId::to_int(self : BlockId) -> Int {
+  self.0
+}
+
+pub fn BlockId::is_valid(self : BlockId) -> Bool {
+  self.0 >= 0
+}
+
+pub fn BlockId::text(self : BlockId) -> String {
+  "块" + self.0.to_string()
 }

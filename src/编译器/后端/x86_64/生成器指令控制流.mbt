@@ -16,7 +16,7 @@ fn emit_instruction_control_a(
       emit_syscall_sequence(asm, value_offsets, number, args)
       match result {
         Some(found) => {
-          canonicalize_ty(asm, func.values[found])
+          canonicalize_ty(asm, func.value_ty_at(found))
           store_value(asm, value_offsets, found, RAX)
         }
         None => ()
@@ -27,10 +27,10 @@ fn emit_instruction_control_a(
       if target_func < 0 {
         abort("x86_64 后端：平台原语“" + name + "”未在静态链接中提供。")
       }
-      let callee = module.functions[target_func]
+      let callee = module.functions[target_func.to_int()]
       let total = emit_call_args(asm, value_offsets, module, callee, args)
       let offset = asm.call_rel32_placeholder()
-      asm.add_fixup(offset, @backend.FRel32, @backend.FFunc(target_func), 0)
+      asm.add_fixup(offset, @backend.FRel32, @backend.FFunc(target_func.to_int()), 0)
       if total > 0 {
         asm.add_rsp_imm(total)
       }
@@ -39,7 +39,7 @@ fn emit_instruction_control_a(
           if is_float_ty(callee.ret_ty) {
             asm.movq_reg_xmm(RAX, 0)
           }
-          canonicalize_ty(asm, func.values[found])
+          canonicalize_ty(asm, func.value_ty_at(found))
           store_value(asm, value_offsets, found, RAX)
         }
         None => ()
@@ -52,16 +52,16 @@ fn emit_instruction_control_a(
           asm,
           value_offsets,
           target.args,
-          func.blocks[target_block].params,
+          func.blocks[target_block.to_int()].params,
         )
       }
       let offset = asm.jmp_rel32_placeholder()
-      asm.add_label_fixup(offset, block_label(func_index, target_block))
+      asm.add_label_fixup(offset, block_label_id(func_index, target_block))
     }
     @ir.CondJump(cond~, then_target~, else_target~) => {
       load_value(asm, value_offsets, cond)
       asm.test_reg_reg(RAX, RAX)
-      let else_stub = block_label(func_index, else_target.block) + "_分支" +
+      let else_stub = block_label_id(func_index, else_target.block) + "_分支" +
         instr_index.to_string()
       let jz_offset = asm.jcc_rel32_placeholder(CEqual)
       asm.add_label_fixup(jz_offset, else_stub)
@@ -70,22 +70,22 @@ fn emit_instruction_control_a(
           asm,
           value_offsets,
           then_target.args,
-          func.blocks[then_target.block].params,
+          func.blocks[then_target.block.to_int()].params,
         )
       }
       let then_jump = asm.jmp_rel32_placeholder()
-      asm.add_label_fixup(then_jump, block_label(func_index, then_target.block))
+      asm.add_label_fixup(then_jump, block_label_id(func_index, then_target.block))
       asm.define_label(else_stub)
       if else_target.args.length() > 0 {
         copy_block_args(
           asm,
           value_offsets,
           else_target.args,
-          func.blocks[else_target.block].params,
+          func.blocks[else_target.block.to_int()].params,
         )
       }
       let else_jump = asm.jmp_rel32_placeholder()
-      asm.add_label_fixup(else_jump, block_label(func_index, else_target.block))
+      asm.add_label_fixup(else_jump, block_label_id(func_index, else_target.block))
     }
     @ir.Switch(scrutinee~, cases~) => {
       if cases.length() == 0 {
@@ -96,7 +96,7 @@ fn emit_instruction_control_a(
       for i in 0..<(count - 1) {
         let case_item = cases[i]
         asm.cmp_rax_imm32(case_item.tag)
-        let next_label = block_label(func_index, case_item.target.block) + "_多路下" +
+        let next_label = block_label_id(func_index, case_item.target.block) + "_多路下" +
           instr_index.to_string()
         let jne = asm.jcc_rel32_placeholder(CNotEqual)
         asm.add_label_fixup(jne, next_label)
@@ -106,11 +106,11 @@ fn emit_instruction_control_a(
             asm,
             value_offsets,
             target.args,
-            func.blocks[target.block].params,
+            func.blocks[target.block.to_int()].params,
           )
         }
         let jump = asm.jmp_rel32_placeholder()
-        asm.add_label_fixup(jump, block_label(func_index, target.block))
+        asm.add_label_fixup(jump, block_label_id(func_index, target.block))
         asm.define_label(next_label)
       }
       let last = cases[count - 1].target
@@ -119,11 +119,11 @@ fn emit_instruction_control_a(
           asm,
           value_offsets,
           last.args,
-          func.blocks[last.block].params,
+          func.blocks[last.block.to_int()].params,
         )
       }
       let jump = asm.jmp_rel32_placeholder()
-      asm.add_label_fixup(jump, block_label(func_index, last.block))
+      asm.add_label_fixup(jump, block_label_id(func_index, last.block))
     }
     @ir.Return(value~) => {
       emit_cleanup_actions(asm, module, value_offsets, func, cleanup_stack)
@@ -167,7 +167,7 @@ fn emit_instruction_control_a(
     }
     @ir.RefReplace(slot~, value~) => {
       // 减少被替换值的引用计数，增加新值的引用计数，最后写入槽位。
-      asm.mov_reg_mem_rbp(RDX, slot_offsets[slot])
+      asm.mov_reg_mem_rbp(RDX, slot_offsets[slot.to_int()])
       asm.test_reg_reg(RDX, RDX)
       let skip_replaced = block_label(func_index, 0) + "_被替换值减引完成" +
         asm.pos().to_string()
@@ -188,7 +188,7 @@ fn emit_instruction_control_a(
       asm.add_reg_reg(RCX, R11)
       asm.store_mem(RAX, 0, RCX, @ir.W64)
       asm.define_label(skip_new)
-      asm.mov_mem_rbp_reg(slot_offsets[slot], RAX)
+      asm.mov_mem_rbp_reg(slot_offsets[slot.to_int()], RAX)
     }
     _ => emit_instruction_control_b(
       asm,

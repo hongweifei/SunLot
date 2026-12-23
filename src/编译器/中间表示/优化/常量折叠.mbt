@@ -231,10 +231,10 @@ fn eval_instruction_fact(
   slot_const : Array[ConstFact],
 ) -> ConstFact {
   let result = instr.result_id()
-  if result < 0 || result >= func.values.length() {
+  if !result.is_valid() || result.to_int() >= func.values.length() {
     return COverdefined
   }
-  let result_ty = func.values[result]
+  let result_ty = func.value_ty_at(result)
   match instr.kind {
     ConstInt(value~, ..) =>
       match canonical_int_by_type(value, result_ty) {
@@ -249,16 +249,16 @@ fn eval_instruction_fact(
         _ => COverdefined
       }
     SlotRead(slot~, ..) =>
-      if slot >= 0 && slot < slot_const.length() {
-        slot_const[slot]
+      if slot.is_valid() && slot.to_int() < slot_const.length() {
+        slot_const[slot.to_int()]
       } else {
         COverdefined
       }
     IntBin(op~, lhs~, rhs~, ..) =>
       match result_ty {
         TInt(width, sign) => {
-          let lf = get_fact(facts, lhs)
-          let rf = get_fact(facts, rhs)
+          let lf = get_fact(facts, lhs.to_int())
+          let rf = get_fact(facts, rhs.to_int())
           match (lf, rf) {
             (CUnknown, _) | (_, CUnknown) => CUnknown
             (CKnown(CIntVal(a)), CKnown(CIntVal(b))) =>
@@ -274,7 +274,7 @@ fn eval_instruction_fact(
     IntNeg(src~, ..) =>
       match result_ty {
         TInt(width, sign) =>
-          match get_fact(facts, src) {
+          match get_fact(facts, src.to_int()) {
             CUnknown => CUnknown
             CKnown(CIntVal(a)) => {
               let neg = (0UL - a.reinterpret_as_uint64()).reinterpret_as_int64()
@@ -287,11 +287,11 @@ fn eval_instruction_fact(
         _ => COverdefined
       }
     IntCmp(pred~, lhs~, rhs~, ..) => {
-      let signed = match func.values[lhs] {
+      let signed = match func.value_ty_at(lhs) {
         TInt(_, sign) => @ir.is_signed(sign)
         _ => true
       }
-      match (get_fact(facts, lhs), get_fact(facts, rhs)) {
+      match (get_fact(facts, lhs.to_int()), get_fact(facts, rhs.to_int())) {
         (CUnknown, _) | (_, CUnknown) => CUnknown
         (CKnown(CIntVal(a)), CKnown(CIntVal(b))) =>
           CKnown(CBoolVal(compare_ints(a, b, pred, signed)))
@@ -301,8 +301,8 @@ fn eval_instruction_fact(
     Convert(op~, src~, ..) =>
       match result_ty {
         TInt(width, sign) => {
-          let src_ty = if src >= 0 && src < func.values.length() {
-            func.values[src]
+          let src_ty = if src.is_valid() && src.to_int() < func.values.length() {
+            func.value_ty_at(src)
           } else {
             TUnit
           }
@@ -315,7 +315,7 @@ fn eval_instruction_fact(
           if !convertible {
             COverdefined
           } else {
-            match get_fact(facts, src) {
+            match get_fact(facts, src.to_int()) {
               CUnknown => CUnknown
               CKnown(CIntVal(value)) => CKnown(CIntVal(
                 truncate_to_width(value, width, @ir.is_signed(sign)),
@@ -330,13 +330,13 @@ fn eval_instruction_fact(
         _ => COverdefined
       }
     BoolNot(src~, ..) =>
-      match get_fact(facts, src) {
+      match get_fact(facts, src.to_int()) {
         CUnknown => CUnknown
         CKnown(CBoolVal(value)) => CKnown(CBoolVal(!value))
         _ => COverdefined
       }
     BoolBin(op~, lhs~, rhs~, ..) =>
-      match (get_fact(facts, lhs), get_fact(facts, rhs)) {
+      match (get_fact(facts, lhs.to_int()), get_fact(facts, rhs.to_int())) {
         (CUnknown, _) | (_, CUnknown) => CUnknown
         (CKnown(CBoolVal(a)), CKnown(CBoolVal(b))) =>
           CKnown(CBoolVal(
@@ -347,7 +347,7 @@ fn eval_instruction_fact(
     FloatBin(op~, lhs~, rhs~, ..) =>
       match result_ty {
         TFloat(F64) =>
-          match (get_fact(facts, lhs), get_fact(facts, rhs)) {
+          match (get_fact(facts, lhs.to_int()), get_fact(facts, rhs.to_int())) {
             (CUnknown, _) | (_, CUnknown) => CUnknown
             (CKnown(CFloatVal(a)), CKnown(CFloatVal(b))) =>
               match eval_float_binary(op, a, b) {
@@ -361,7 +361,7 @@ fn eval_instruction_fact(
     FloatNeg(src~, ..) =>
       match result_ty {
         TFloat(F64) =>
-          match get_fact(facts, src) {
+          match get_fact(facts, src.to_int()) {
             CUnknown => CUnknown
             CKnown(CFloatVal(value)) =>
               if value.is_nan() || value == 0.0 {
@@ -374,7 +374,7 @@ fn eval_instruction_fact(
         _ => COverdefined
       }
     FloatCmp(pred~, lhs~, rhs~, ..) =>
-      match (get_fact(facts, lhs), get_fact(facts, rhs)) {
+      match (get_fact(facts, lhs.to_int()), get_fact(facts, rhs.to_int())) {
         (CUnknown, _) | (_, CUnknown) => CUnknown
         (CKnown(CFloatVal(a)), CKnown(CFloatVal(b))) =>
           match eval_float_compare(pred, a, b) {
@@ -411,7 +411,7 @@ fn solve_constant_facts(
     for b in 0..<func.blocks.length() {
       let params = func.blocks[b].params
       for pi in 0..<params.length() {
-        let param = params[pi]
+        let param = params[pi].to_int()
         let mut incoming = CUnknown
         let mut edge_count = 0
         for branch in branches {
@@ -419,7 +419,7 @@ fn solve_constant_facts(
             edge_count = edge_count + 1
             if pi < branch.args.length() {
               incoming = merge_const_fact(
-                incoming, get_fact(facts_arr, branch.args[pi]),
+                incoming, get_fact(facts_arr, branch.args[pi].to_int()),
               )
             }
           }
@@ -441,11 +441,12 @@ fn solve_constant_facts(
       for i in 0..<instrs.length() {
         let instr = instrs[i]
         let result = instr.result_id()
-        if result >= 0 && result < count {
+        if result.is_valid() && result.to_int() < count {
+          let raw_result = result.to_int()
           let new_fact = eval_instruction_fact(func, instr, facts_arr, slot_const)
-          let merged = merge_const_fact(facts_arr[result], new_fact)
-          if !const_fact_equal(merged, facts_arr[result]) {
-            facts_arr[result] = merged
+          let merged = merge_const_fact(facts_arr[raw_result], new_fact)
+          if !const_fact_equal(merged, facts_arr[raw_result]) {
+            facts_arr[raw_result] = merged
             changed = true
           }
         }
@@ -490,7 +491,7 @@ fn solve_slot_constants_and_values(
 }
 
 fn const_instr_for(
-  result : Int,
+  result : ValueId,
   result_ty : Ty,
   value : ConstVal,
   pos : SourcePos?,
@@ -538,12 +539,12 @@ fn fold_function_once(func : Function) -> Bool {
         continue
       }
       let result = instr.result_id()
-      if result < 0 || result >= func.values.length() {
+      if !result.is_valid() || result.to_int() >= func.values.length() {
         continue
       }
-      match value_facts[result] {
+      match value_facts[result.to_int()] {
         CKnown(value) =>
-          match const_instr_for(result, func.values[result], value, Some(instr.pos)) {
+          match const_instr_for(result, func.value_ty_at(result), value, Some(instr.pos)) {
             Some(replacement) => {
               instrs[i] = replacement
               changed = true
@@ -559,21 +560,22 @@ fn fold_function_once(func : Function) -> Bool {
   let value_map : Array[Int] = identity_map(func.values.length())
   for b in 0..<func.blocks.length() {
     for param in func.blocks[b].params {
-      if param < 0 || param >= value_facts.length() {
+      if !param.is_valid() || param.to_int() >= value_facts.length() {
         continue
       }
-      if def_use.use_count[param] == 0 {
+      let raw_param = param.to_int()
+      if def_use.use_count[raw_param] == 0 {
         continue
       }
-      match value_facts[param] {
+      match value_facts[raw_param] {
         CKnown(value) => {
-          let new_value = func.values.length()
-          let ty = func.values[param]
+          let new_value = ValueId::from_int(func.values.length())
+          let ty = func.value_ty_at(param)
           match const_instr_for(new_value, ty, value, None) {
             Some(instr) => {
               func.values.push(ty)
               pending_consts.push(instr)
-              value_map[param] = new_value
+              value_map[raw_param] = new_value.to_int()
               changed = true
             }
             None => ()
@@ -600,7 +602,7 @@ fn fold_function_once(func : Function) -> Bool {
     let shift = pending_consts.length()
     for i in 0..<func.safepoints.length() {
       let sp = func.safepoints[i]
-      if sp.block == 0 {
+      if sp.block.to_int() == 0 {
         func.safepoints[i] = {
           ..sp,
           instr_index: sp.instr_index + shift,

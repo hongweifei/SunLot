@@ -83,26 +83,29 @@ fn mark_dead_slot_overwrites(
     let instr = instrs[i]
     match instr.kind {
       SlotWrite(slot~, ..) => {
-        if slot >= 0 && slot < slot_count && eligible[slot] {
-          if last_write[slot] >= 0 {
-            flags[last_write[slot]] = true
+        let raw_slot = slot.to_int()
+        if raw_slot >= 0 && raw_slot < slot_count && eligible[raw_slot] {
+          if last_write[raw_slot] >= 0 {
+            flags[last_write[raw_slot]] = true
             changed = true
           }
-          last_write[slot] = i
+          last_write[raw_slot] = i
         }
         continue
       }
       SlotRead(slot~, ..) | SlotAddr(slot~, ..) | AddrOf(slot~, ..)
       | RefReplace(slot~, ..) => {
-        if slot >= 0 && slot < slot_count {
-          last_write[slot] = -1
+        let raw_slot = slot.to_int()
+        if raw_slot >= 0 && raw_slot < slot_count {
+          last_write[raw_slot] = -1
         }
         continue
       }
       Safepoint(live_slots~, ..) => {
         for slot in live_slots {
-          if slot >= 0 && slot < slot_count {
-            last_write[slot] = -1
+          let raw_slot = slot.to_int()
+          if raw_slot >= 0 && raw_slot < slot_count {
+            last_write[raw_slot] = -1
           }
         }
         continue
@@ -144,7 +147,7 @@ fn compact_block_instrs(
   let new_safepoints : Array[Safepoint] = []
   for sp in old_safepoints {
     if sp.block >= 0 && sp.block < maps.length() {
-      let map = maps[sp.block]
+      let map = maps[sp.block.to_int()]
       if sp.instr_index >= 0 && sp.instr_index < map.length() &&
         map[sp.instr_index] >= 0 {
         new_safepoints.push({

@@ -17,7 +17,7 @@ fn LowerCtx::lower_option_none(
   b : FuncBuilder,
   ty : Ty,
   meta : @sem.NodeMeta,
-) -> Int {
+) -> @ir.ValueId {
   let ok_ty = lower_option_inner_ty(ty)
   let ok = lower_default_value(self, b, ok_ty, meta)
   let empty_index = self.module.add_constant(@ir.CText(""))
@@ -36,10 +36,10 @@ fn LowerCtx::lower_option_none(
 fn LowerCtx::lower_option_some(
   self : LowerCtx,
   b : FuncBuilder,
-  value : Int,
+  value : @ir.ValueId,
   ty : Ty,
   meta : @sem.NodeMeta,
-) -> Int {
+) -> @ir.ValueId {
   let zero = lower_default_value(self, b, @ir.TError(None), meta)
   let result = b.new_value(ty)
   b.emit(instr_new_error_result(result, value, zero))
@@ -55,9 +55,9 @@ fn LowerCtx::lower_call_sig_arguments(
   sig : LowerSig,
   args : Array[@sem.Expr],
   labels : Array[String?],
-  receiver : Int?,
+  receiver : @ir.ValueId?,
   meta : @sem.NodeMeta,
-) -> (Array[Int], Array[Ty]) {
+) -> (Array[@ir.ValueId], Array[Ty]) {
   let count = sig.params.length()
   let specs = sig.param_specs
   let mapping : Array[Int] = []
@@ -115,7 +115,7 @@ fn LowerCtx::lower_call_sig_arguments(
       }
     }
   }
-  let values : Array[Int] = []
+  let values : Array[@ir.ValueId] = []
   let tys : Array[Ty] = []
   for j in 0..<count {
     let param_ty = sig.params[j]

@@ -57,7 +57,7 @@ fn emit_instruction_control_b(
     @ir.ArrayLen(result~, array~) => {
       load_value(asm, value_offsets, array)
       asm.load_mem(RAX, RAX, module.layout.array_length_offset(), @ir.W64, false)
-      canonicalize_ty(asm, func.values[result])
+      canonicalize_ty(asm, func.value_ty_at(result))
       store_value(asm, value_offsets, result, RAX)
     }
     @ir.ArrayGet(result~, array~, index~) => {
@@ -91,7 +91,7 @@ fn emit_instruction_control_b(
     @ir.FixedArrayLen(result~, array~) => {
       load_value(asm, value_offsets, array)
       asm.load_mem(RAX, RAX, module.layout.sequence_length_offset(), @ir.W64, false)
-      canonicalize_ty(asm, func.values[result])
+      canonicalize_ty(asm, func.value_ty_at(result))
       store_value(asm, value_offsets, result, RAX)
     }
     @ir.FixedArrayGet(result~, array~, index~) => {
@@ -121,7 +121,7 @@ fn emit_instruction_control_b(
     @ir.Safepoint(..) | @ir.RootPush(..) | @ir.RootPop(..)
     | @ir.MemBarrier => ()
     @ir.AddrOf(result~, slot~) => {
-      asm.lea_reg_rbp(RAX, slot_offsets[slot])
+      asm.lea_reg_rbp(RAX, slot_offsets[slot.to_int()])
       store_value(asm, value_offsets, result, RAX)
     }
     @ir.Deref(result~, ptr~) => {
@@ -163,7 +163,7 @@ fn emit_instruction_control_b(
       asm.define_label(zero_label)
       asm.xor_reg_reg(RAX, RAX)
       asm.define_label(done_label)
-      canonicalize_ty(asm, func.values[result])
+      canonicalize_ty(asm, func.value_ty_at(result))
       store_value(asm, value_offsets, result, RAX)
     }
     @ir.StructNew(result~, type_id~, fields~) => {
@@ -217,7 +217,7 @@ fn emit_instruction_control_b(
     @ir.TupleLen(result~, tuple~) => {
       load_value(asm, value_offsets, tuple)
       asm.load_mem(RAX, RAX, module.layout.tuple_length_offset(), @ir.W64, false)
-      canonicalize_ty(asm, func.values[result])
+      canonicalize_ty(asm, func.value_ty_at(result))
       store_value(asm, value_offsets, result, RAX)
     }
     @ir.ArrayNew(result~, len~) => {
@@ -280,7 +280,7 @@ fn emit_instruction_control_b(
       asm.add_reg_reg(RAX, RCX)
       asm.add_reg_reg(RSI, RAX)
       asm.load_mem(RAX, RSI, 0, @ir.W8, false)
-      canonicalize_ty(asm, func.values[result])
+      canonicalize_ty(asm, func.value_ty_at(result))
       store_value(asm, value_offsets, result, RAX)
     }
     @ir.TableNew(result~, len~) => {
@@ -339,7 +339,7 @@ fn emit_instruction_control_b(
       load_value(asm, value_offsets, map)
       asm.mov_reg_reg(RDI, RAX)
       emit_call_runtime(asm, module, "运行库_映射长度")
-      canonicalize_ty(asm, func.values[result])
+      canonicalize_ty(asm, func.value_ty_at(result))
       store_value(asm, value_offsets, result, RAX)
     }
     @ir.MapIter(result~, map~) => {
@@ -391,17 +391,17 @@ fn emit_instruction_control_b(
       asm.mov_reg_reg(RDX, RAX)
       let start = asm.pos()
       asm.mov_reg_imm64(RAX, 0UL)
-      asm.add_fixup(start + 2, @backend.FAbs64, @backend.FFunc(target_func), 0)
+      asm.add_fixup(start + 2, @backend.FAbs64, @backend.FFunc(target_func.to_int()), 0)
       asm.store_mem(RDX, module.layout.closure_entry_offset(), RAX, @ir.W64)
       load_value(asm, value_offsets, env)
       asm.store_mem(RDX, module.layout.closure_env_offset(), RAX, @ir.W64)
       store_value(asm, value_offsets, result, RDX)
     }
     @ir.CallFallible(result~, func=callee_index, args~) => {
-      let callee = module.functions[callee_index]
+      let callee = module.functions[callee_index.to_int()]
       let total = emit_call_args(asm, value_offsets, module, callee, args)
       let offset = asm.call_rel32_placeholder()
-      asm.add_fixup(offset, @backend.FRel32, @backend.FFunc(callee_index), 0)
+      asm.add_fixup(offset, @backend.FRel32, @backend.FFunc(callee_index.to_int()), 0)
       if total > 0 {
         asm.add_rsp_imm(total)
       }
@@ -414,8 +414,8 @@ fn emit_instruction_control_b(
       load_value(asm, value_offsets, error)
       asm.load_mem(RAX, RAX, module.layout.payload_offset(), @ir.W64, true)
       asm.test_reg_reg(RAX, RAX)
-      let ok_label = block_label(func_index, ok_block)
-      let err_label = block_label(func_index, err_block)
+      let ok_label = block_label_id(func_index, ok_block)
+      let err_label = block_label_id(func_index, err_block)
       let jz = asm.jcc_rel32_placeholder(CEqual)
       asm.add_label_fixup(jz, ok_label)
       emit_cleanup_actions(asm, module, value_offsets, func, cleanup_stack)

@@ -6,7 +6,7 @@ fn LowerCtx::lower_regex_literal(
   b : FuncBuilder,
   pattern : String,
   meta : @sem.NodeMeta,
-) -> (Int, Ty) {
+) -> (@ir.ValueId, Ty) {
   let _ = meta
   let index = self.module.add_constant(@ir.CText(pattern))
   let value = b.new_value(@ir.TText)
@@ -56,7 +56,7 @@ fn LowerCtx::lower_regex_match(
   env : Array[LowerVar],
   rm : @sem.RegexMatchExpr,
   meta : @sem.NodeMeta,
-) -> (Int, Ty) {
+) -> (@ir.ValueId, Ty) {
   let (subject, subject_ty) = self.lower_expr(b, env, rm.expr, Some(@ir.TText))
   let subject_text = lower_coerce(self, b, subject, subject_ty, @ir.TText, meta)
   let pattern = self.lower_regex_literal(b, rm.pattern, meta).0
@@ -375,12 +375,12 @@ fn LowerCtx::lower_lex_case_body(
   self : LowerCtx,
   b : FuncBuilder,
   env : Array[LowerVar],
-  subject : Int,
-  prefix_len : Int,
+  subject : @ir.ValueId,
+  prefix_len : @ir.ValueId,
   case : @sem.LexMatchCase,
   result_ty : Ty,
-  result_slot : Int,
-  merge : Int,
+  result_slot : @ir.SlotId,
+  merge : @ir.BlockId,
   meta : @sem.NodeMeta,
 ) -> Unit {
   let body_env = env.copy()
@@ -419,7 +419,7 @@ fn LowerCtx::lower_lex_match(
   lm : @sem.LexMatchExpr,
   meta : @sem.NodeMeta,
   expected : Ty?,
-) -> (Int, Ty) {
+) -> (@ir.ValueId, Ty) {
   let (subject_value, subject_ty) = self.lower_expr(
     b, env, lm.subject, Some(@ir.TText),
   )
@@ -437,7 +437,7 @@ fn LowerCtx::lower_lex_match(
   }
   let unit_result = ty_equal(result_ty, @ir.TUnit)
   let result_slot = if unit_result {
-    -1
+    @ir.SlotId::from_int(-1)
   } else {
     let slot = b.add_slot(self.fresh("词法值"), result_ty, true, false)
     let init = lower_default_value(self, b, result_ty, meta)

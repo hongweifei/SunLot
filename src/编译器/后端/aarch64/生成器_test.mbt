@@ -85,7 +85,7 @@ test "生成器：整数扩展、零扩展、截断与位宽转换" {
 test "生成器：超过八个整数参数的栈传递调用" {
   let m = @ir.new_module("测试")
   let cb = @ir.new_func_builder("多参", "sunlot_多参", @ir.CInternal)
-  let params : Array[Int] = []
+  let params : Array[@ir.SlotId] = []
   for i in 0..<10 {
     params.push(cb.add_param("参" + i.to_string(), @ir.ty_i64()))
   }
@@ -105,7 +105,7 @@ test "生成器：超过八个整数参数的栈传递调用" {
   let callee = m.add_function(cb.finish())
   let b = @ir.new_func_builder("调用", "sunlot_调用", @ir.CInternal)
   b.set_return_type(@ir.ty_i64())
-  let args : Array[Int] = []
+  let args : Array[@ir.ValueId] = []
   for i in 0..<10 {
     let v = b.new_value(@ir.ty_i64())
     b.emit(@ir.instr_const_int(v, (i + 1).to_int64()))

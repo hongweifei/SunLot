@@ -19,8 +19,8 @@ fn validate_function(module : Module, func : Function) -> Unit raise ValidationE
     validate_ty_references(module, value_ty, fname + "值类型")
   }
   for p in func.params {
-    check_slot_index(func, p.slot, fname + "参数")
-    check(func.slots[p.slot].is_param, fname + "：参数“" + p.name + "”未对应参数槽位。")
+    check_slot_index(func, p.slot.to_int(), fname + "参数")
+    check(func.slot_at(p.slot).is_param, fname + "：参数“" + p.name + "”未对应参数槽位。")
   }
   // 基本块终止与指令校验。
   for b in 0..<func.blocks.length() {
@@ -47,16 +47,17 @@ fn validate_function(module : Module, func : Function) -> Unit raise ValidationE
   // 清理动作表与清理区完整性。
   for action in func.cleanups {
     check(
-      action.func_index >= 0 && action.func_index < module.functions.length(),
+      action.func_index.is_valid() &&
+      action.func_index.to_int() < module.functions.length(),
       fname + "：清理动作函数下标越界。",
     )
-    let target_func = module.functions[action.func_index]
+    let target_func = module.function_at(action.func_index)
     check(
       action.args.length() == target_func.params.length(),
       fname + "：清理动作实参数量与目标函数不匹配。",
     )
     for i in 0..<action.args.length() {
-      let arg_ty = value_type(func, action.args[i], fname + "清理动作")
+      let arg_ty = value_type(func, action.args[i].to_int(), fname + "清理动作")
       check(
         ty_equal(arg_ty, target_func.params[i].ty),
         fname + "：清理动作第 " + (i + 1).to_string() + " 个实参类型不匹配。",
@@ -75,17 +76,17 @@ fn validate_function(module : Module, func : Function) -> Unit raise ValidationE
   // 安全点表校验。
   for sp in func.safepoints {
     check(
-      sp.block >= 0 && sp.block < func.blocks.length(),
-      fname + "：安全点表块编号 " + sp.block.to_string() + " 越界。",
+      sp.block.is_valid() && sp.block.to_int() < func.blocks.length(),
+      fname + "：安全点表块编号 " + sp.block.to_int().to_string() + " 越界。",
     )
     check(
-      sp.instr_index >= 0 && sp.instr_index < func.blocks[sp.block].instrs.length(),
+      sp.instr_index >= 0 && sp.instr_index < func.block_at(sp.block).instrs.length(),
       fname + "：安全点表指令下标越界。",
     )
     check(sp.kind.length() > 0, fname + "：安全点表种类名称不得为空。")
     for slot in sp.live_slots {
-      check_slot_index(func, slot, fname + "安全点表")
-      check(func.slots[slot].root, fname + "：安全点表活跃槽位必须为根槽位。")
+      check_slot_index(func, slot.to_int(), fname + "安全点表")
+      check(func.slot_at(slot).root, fname + "：安全点表活跃槽位必须为根槽位。")
     }
   }
   // 清理区检查：按控制流传播清理栈，保证合并点一致并检测栈下溢。
@@ -133,12 +134,13 @@ fn validate_function(module : Module, func : Function) -> Unit raise ValidationE
         }
         if instrs.length() > 0 {
           for target in instrs[instrs.length() - 1].successors() {
-            if target >= 0 && target < block_count {
-              if !ready[target] {
-                ready[target] = true
-                stacks[target] = stack.copy()
+            let tb = target.to_int()
+            if tb >= 0 && tb < block_count {
+              if !ready[tb] {
+                ready[tb] = true
+                stacks[tb] = stack.copy()
                 changed = true
-              } else if stacks[target] != stack {
+              } else if stacks[tb] != stack {
                 raise ValidationError(fname + "：合并点清理栈不一致。")
               }
             }
@@ -157,7 +159,7 @@ fn validate_function(module : Module, func : Function) -> Unit raise ValidationE
       let msg = fname + "基本块“" + func.blocks[b].label + "”第 " +
         (i + 1).to_string() + " 条指令"
       for v in instr.uses() {
-        check_dominance(func, dom, def_block, def_index, v, b, i, msg)
+        check_dominance(func, dom, def_block, def_index, v.to_int(), b, i, msg)
       }
     }
   }
@@ -178,8 +180,8 @@ fn validate_function(module : Module, func : Function) -> Unit raise ValidationE
   for instr in func.blocks[0].instrs {
     match instr.kind {
       SlotWrite(slot~, ..) =>
-        if slot >= 0 && slot < num_slots {
-          init_out[0][slot] = true
+        if slot.is_valid() && slot.to_int() < num_slots {
+          init_out[0][slot.to_int()] = true
         }
       _ => ()
     }
@@ -193,8 +195,9 @@ fn validate_function(module : Module, func : Function) -> Unit raise ValidationE
     let instrs = func.blocks[b].instrs
     let term = instrs[instrs.length() - 1]
     for target in term.successors() {
-      if target >= 0 && target < n {
-        preds[target].push(b)
+      let tb = target.to_int()
+      if tb >= 0 && tb < n {
+        preds[tb].push(b)
       }
     }
   }
@@ -225,8 +228,8 @@ fn validate_function(module : Module, func : Function) -> Unit raise ValidationE
       for instr in instrs {
         match instr.kind {
           SlotWrite(slot~, ..) =>
-            if slot >= 0 && slot < num_slots {
-              state[slot] = true
+            if slot.is_valid() && slot.to_int() < num_slots {
+              state[slot.to_int()] = true
             }
           _ => ()
         }
@@ -248,26 +251,26 @@ fn validate_function(module : Module, func : Function) -> Unit raise ValidationE
         (i + 1).to_string() + " 条指令"
       match instr.kind {
         SlotRead(slot~, ..) => {
-          check_slot_index(func, slot, msg)
+          check_slot_index(func, slot.to_int(), msg)
           check(
-            state[slot],
-            msg + "：槽位“" + func.slots[slot].name + "”在初始化前被读取。",
+            state[slot.to_int()],
+            msg + "：槽位“" + func.slot_at(slot).name + "”在初始化前被读取。",
           )
         }
         SlotAddr(slot~, ..) | AddrOf(slot~, ..) => {
-          check_slot_index(func, slot, msg)
+          check_slot_index(func, slot.to_int(), msg)
           check(
-            state[slot],
-            msg + "：槽位“" + func.slots[slot].name + "”在初始化前被取地址。",
+            state[slot.to_int()],
+            msg + "：槽位“" + func.slot_at(slot).name + "”在初始化前被取地址。",
           )
         }
         SlotWrite(slot~, ..) => {
-          check_slot_index(func, slot, msg)
-          state[slot] = true
+          check_slot_index(func, slot.to_int(), msg)
+          state[slot.to_int()] = true
         }
         RefReplace(slot~, ..) => {
-          check_slot_index(func, slot, msg)
-          state[slot] = true
+          check_slot_index(func, slot.to_int(), msg)
+          state[slot.to_int()] = true
         }
         _ => ()
       }

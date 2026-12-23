@@ -24,7 +24,7 @@ fn LowerCtx::lower_function_value(
   name : String,
   func_ty : Ty,
   meta : @sem.NodeMeta,
-) -> (Int, Ty) {
+) -> (@ir.ValueId, Ty) {
   let (ps, ret, errors) = match func_ty {
     @ir.TFunc(params, ret_ty, errs) => (params, ret_ty, errs)
     _ => {
@@ -41,7 +41,7 @@ fn LowerCtx::lower_function_value(
   wb.set_return_type(ret)
   ignore(wb.add_param("环境", @ir.TRawPtr))
   let wrapper_env : Array[LowerVar] = []
-  let wrapper_param_vals : Array[Int] = []
+  let wrapper_param_vals : Array[@ir.ValueId] = []
   let wrapper_param_tys : Array[Ty] = []
   for i in 0..<ps.length() {
     let pname = "参数" + i.to_string()
@@ -125,9 +125,9 @@ fn LowerCtx::lower_indirect_value_call(
   env : Array[LowerVar],
   call : @sem.CallExpr,
   meta : @sem.NodeMeta,
-  callee_val : Int,
+  callee_val : @ir.ValueId,
   callee_ty : Ty,
-) -> (Int, Ty) {
+) -> (@ir.ValueId, Ty) {
   let (ps, ret, errors) = match callee_ty {
     @ir.TFunc(params, ret_ty, errs) => (params, ret_ty, errs)
     _ => return (lower_default_value(self, b, @ir.TRawPtr, meta), @ir.TRawPtr)
@@ -136,7 +136,7 @@ fn LowerCtx::lower_indirect_value_call(
     self.report(meta, "带错误效应的函数值暂不支持间接调用。")
     return (lower_default_value(self, b, ret, meta), ret)
   }
-  let values : Array[Int] = []
+  let values : Array[@ir.ValueId] = []
   for i in 0..<call.args.length() {
     let expected_ty = if i < ps.length() { Some(ps[i]) } else { None }
     let (v, vt) = self.lower_expr(b, env, call.args[i], expected_ty)
@@ -148,13 +148,13 @@ fn LowerCtx::lower_indirect_value_call(
     values.push(coerced)
   }
   let result = if ty_equal(ret, @ir.TUnit) {
-    -1
+    @ir.ValueId::from_int(-1)
   } else {
     b.new_value(ret)
   }
   b.emit(instr_call_indirect(callee_val, values, result))
   if ty_equal(ret, @ir.TUnit) {
-    (-1, @ir.TUnit)
+    (@ir.ValueId::from_int(-1), @ir.TUnit)
   } else {
     (result, ret)
   }
@@ -167,7 +167,7 @@ fn LowerCtx::lower_function_value_call(
   call : @sem.CallExpr,
   meta : @sem.NodeMeta,
   callee_ty : Ty,
-) -> (Int, Ty) {
+) -> (@ir.ValueId, Ty) {
   let callee_name = match call.callee.kind {
     @sem.ExprKind::Var(name) => name
     _ => ""

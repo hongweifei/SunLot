@@ -2,8 +2,8 @@
 ///
 /// 一个模块对应一个包，包含类型表、全局表、常量池、函数表、外部声明表、
 /// 初始化表与导出表。模块维护确定性的名称/内容索引，所有公开的登记与查找
-/// API 都同步更新索引；直接改写表数组后必须调用 `rebuild_symbols`，校验器
-/// 会拒绝索引与表内容不一致的模块。
+/// API 都使用强类型标识并同步更新索引；直接改写表数组后必须调用
+/// `rebuild_symbols`，校验器会拒绝索引与表内容不一致的模块。
 
 /// 全局变量。
 pub(all) struct Global {
@@ -31,20 +31,20 @@ pub(all) struct ExternDecl {
 /// 导出项。
 pub(all) struct Export {
   name : String
-  func : Int
+  func : FunctionId
 }
 
 /// 模块符号与常量内容索引。
 ///
-/// 映射值保留首次登记的表下标；重复名称由校验器诊断，查找始终取首次项。
+/// 映射值保留首次登记的表下标或实体标识；重复名称由校验器诊断。
 pub(all) struct ModuleSymbols {
-  function_by_name : Map[String, Int]
-  function_by_symbol : Map[String, Int]
+  function_by_name : Map[String, FunctionId]
+  function_by_symbol : Map[String, FunctionId]
   type_by_name : Map[String, TypeId]
   type_by_id : Map[TypeId, Int]
-  global_by_name : Map[String, Int]
-  external_by_name : Map[String, Int]
-  constant_by_content : Map[String, Int]
+  global_by_name : Map[String, GlobalId]
+  external_by_name : Map[String, ExternalId]
+  constant_by_content : Map[String, ConstantId]
 }
 
 /// 构造空模块符号索引。
@@ -88,28 +88,44 @@ pub fn constant_content_key(entry : ConstPoolEntry) -> String {
   }
 }
 
-fn map_key_count(map : Map[String, Int]) -> Int {
-  let mut count = 0
-  for _ in map.keys() {
-    count = count + 1
+fn record_unique_function(
+  map : Map[String, FunctionId],
+  name : String,
+  id : FunctionId,
+) -> Unit {
+  if map.get(name) is None {
+    map[name] = id
   }
-  count
 }
 
-fn map_type_key_count(map : Map[String, TypeId]) -> Int {
-  let mut count = 0
-  for _ in map.keys() {
-    count = count + 1
+fn record_unique_global(
+  map : Map[String, GlobalId],
+  name : String,
+  id : GlobalId,
+) -> Unit {
+  if map.get(name) is None {
+    map[name] = id
   }
-  count
 }
 
-fn map_type_id_key_count(map : Map[TypeId, Int]) -> Int {
-  let mut count = 0
-  for _ in map.keys() {
-    count = count + 1
+fn record_unique_external(
+  map : Map[String, ExternalId],
+  name : String,
+  id : ExternalId,
+) -> Unit {
+  if map.get(name) is None {
+    map[name] = id
   }
-  count
+}
+
+fn record_unique_type_name(
+  map : Map[String, TypeId],
+  name : String,
+  id : TypeId,
+) -> Unit {
+  if map.get(name) is None {
+    map[name] = id
+  }
 }
 
 /// 中间表示模块。
@@ -123,10 +139,10 @@ pub(all) struct Module {
   constants : Array[ConstPoolEntry]
   functions : Array[Function]
   externals : Array[ExternDecl]
-  initializers : Array[Int]
+  initializers : Array[FunctionId]
   exports : Array[Export]
-  /// 入口函数编号；缺省值为 -1。
-  entry_func : Int
+  /// 入口函数编号；无效标识表示无入口。
+  entry_func : FunctionId
   /// 模块名称与常量内容索引；与表内容同步。
   mut symbols : ModuleSymbols
 }
@@ -149,28 +165,8 @@ pub fn new_module_with_layout(name : String, layout : TargetLayout) -> Module {
     externals: [],
     initializers: [],
     exports: [],
-    entry_func: -1,
+    entry_func: FunctionId::from_int(-1),
     symbols: empty_module_symbols(),
-  }
-}
-
-fn record_unique_name(
-  map : Map[String, Int],
-  name : String,
-  index : Int,
-) -> Unit {
-  if map.get(name) is None {
-    map[name] = index
-  }
-}
-
-fn record_unique_type_name(
-  map : Map[String, TypeId],
-  name : String,
-  id : TypeId,
-) -> Unit {
-  if map.get(name) is None {
-    map[name] = id
   }
 }
 
@@ -183,27 +179,30 @@ fn symbols_from_tables(module : Module) -> ModuleSymbols {
     record_unique_type_name(symbols.type_by_name, desc.name, desc.id)
   }
   for i, global in module.globals {
-    record_unique_name(symbols.global_by_name, global.name, i)
+    record_unique_global(
+      symbols.global_by_name, global.name, GlobalId::from_int(i),
+    )
   }
   for i, entry in module.constants {
     let key = constant_content_key(entry)
     if symbols.constant_by_content.get(key) is None {
-      symbols.constant_by_content[key] = i
+      symbols.constant_by_content[key] = ConstantId::from_int(i)
     }
   }
   for i, func in module.functions {
-    record_unique_name(symbols.function_by_name, func.name, i)
-    record_unique_name(symbols.function_by_symbol, func.symbol, i)
+    let id = FunctionId::from_int(i)
+    record_unique_function(symbols.function_by_name, func.name, id)
+    record_unique_function(symbols.function_by_symbol, func.symbol, id)
   }
   for i, decl in module.externals {
-    record_unique_name(symbols.external_by_name, decl.name, i)
+    record_unique_external(
+      symbols.external_by_name, decl.name, ExternalId::from_int(i),
+    )
   }
   symbols
 }
 
 /// 根据当前公开表数组重建全部模块索引。
-///
-/// 供直接改写表数组的流水线阶段或测试在完成后显式维护不变量使用。
 pub fn Module::rebuild_symbols(self : Module) -> Unit {
   self.symbols = symbols_from_tables(self)
 }
@@ -212,52 +211,143 @@ pub fn Module::rebuild_symbols(self : Module) -> Unit {
 pub fn Module::symbol_table_issues(self : Module) -> Array[String] {
   let expected = symbols_from_tables(self)
   let issues : Array[String] = []
-  let compare_string_map = fn(
+
+  let check_function_map = fn(
     label : String,
-    actual : Map[String, Int],
-    wanted : Map[String, Int],
+    actual : Map[String, FunctionId],
+    wanted : Map[String, FunctionId],
   ) {
-    if map_key_count(actual) != map_key_count(wanted) {
+    let mut actual_count = 0
+    for _ in actual.keys() { actual_count = actual_count + 1 }
+    let mut wanted_count = 0
+    for _ in wanted.keys() { wanted_count = wanted_count + 1 }
+    if actual_count != wanted_count {
       issues.push(
-        label + " 索引数量不一致：实际 " + map_key_count(actual).to_string() +
-        "，期望 " + map_key_count(wanted).to_string() + "。",
+        label + " 索引数量不一致：实际 " + actual_count.to_string() + "，期望 " +
+        wanted_count.to_string() + "。",
       )
     }
     for key in wanted.keys() {
       match (actual.get(key), wanted.get(key)) {
         (Some(a), Some(w)) => if a != w {
           issues.push(
-            label + " 索引“" + key + "”指向 " + a.to_string() + "，期望 " +
-            w.to_string() + "。",
+            label + " 索引“" + key + "”指向 " + a.text() + "，期望 " +
+            w.text() + "。",
           )
         }
-        (None, Some(_)) =>
-          issues.push(label + " 缺少索引“" + key + "”。")
+        (None, Some(_)) => issues.push(label + " 缺少索引“" + key + "”。")
         _ => ()
       }
     }
   }
-  compare_string_map(
+  let check_global_map = fn(
+    label : String,
+    actual : Map[String, GlobalId],
+    wanted : Map[String, GlobalId],
+  ) {
+    let mut actual_count = 0
+    for _ in actual.keys() { actual_count = actual_count + 1 }
+    let mut wanted_count = 0
+    for _ in wanted.keys() { wanted_count = wanted_count + 1 }
+    if actual_count != wanted_count {
+      issues.push(
+        label + " 索引数量不一致：实际 " + actual_count.to_string() + "，期望 " +
+        wanted_count.to_string() + "。",
+      )
+    }
+    for key in wanted.keys() {
+      match (actual.get(key), wanted.get(key)) {
+        (Some(a), Some(w)) => if a != w {
+          issues.push(
+            label + " 索引“" + key + "”指向 " + a.text() + "，期望 " +
+            w.text() + "。",
+          )
+        }
+        (None, Some(_)) => issues.push(label + " 缺少索引“" + key + "”。")
+        _ => ()
+      }
+    }
+  }
+  let check_constant_map = fn(
+    label : String,
+    actual : Map[String, ConstantId],
+    wanted : Map[String, ConstantId],
+  ) {
+    let mut actual_count = 0
+    for _ in actual.keys() { actual_count = actual_count + 1 }
+    let mut wanted_count = 0
+    for _ in wanted.keys() { wanted_count = wanted_count + 1 }
+    if actual_count != wanted_count {
+      issues.push(
+        label + " 索引数量不一致：实际 " + actual_count.to_string() + "，期望 " +
+        wanted_count.to_string() + "。",
+      )
+    }
+    for key in wanted.keys() {
+      match (actual.get(key), wanted.get(key)) {
+        (Some(a), Some(w)) => if a != w {
+          issues.push(
+            label + " 索引“" + key + "”指向 " + a.text() + "，期望 " +
+            w.text() + "。",
+          )
+        }
+        (None, Some(_)) => issues.push(label + " 缺少索引“" + key + "”。")
+        _ => ()
+      }
+    }
+  }
+  let check_external_map = fn(
+    label : String,
+    actual : Map[String, ExternalId],
+    wanted : Map[String, ExternalId],
+  ) {
+    let mut actual_count = 0
+    for _ in actual.keys() { actual_count = actual_count + 1 }
+    let mut wanted_count = 0
+    for _ in wanted.keys() { wanted_count = wanted_count + 1 }
+    if actual_count != wanted_count {
+      issues.push(
+        label + " 索引数量不一致：实际 " + actual_count.to_string() + "，期望 " +
+        wanted_count.to_string() + "。",
+      )
+    }
+    for key in wanted.keys() {
+      match (actual.get(key), wanted.get(key)) {
+        (Some(a), Some(w)) => if a != w {
+          issues.push(
+            label + " 索引“" + key + "”指向 " + a.text() + "，期望 " +
+            w.text() + "。",
+          )
+        }
+        (None, Some(_)) => issues.push(label + " 缺少索引“" + key + "”。")
+        _ => ()
+      }
+    }
+  }
+
+  check_function_map(
     "函数名", self.symbols.function_by_name, expected.function_by_name,
   )
-  compare_string_map(
+  check_function_map(
     "函数符号", self.symbols.function_by_symbol, expected.function_by_symbol,
   )
-  compare_string_map(
-    "全局名", self.symbols.global_by_name, expected.global_by_name,
-  )
-  compare_string_map(
+  check_global_map("全局名", self.symbols.global_by_name, expected.global_by_name)
+  check_external_map(
     "外部名", self.symbols.external_by_name, expected.external_by_name,
   )
-  compare_string_map(
-    "常量内容", self.symbols.constant_by_content, expected.constant_by_content,
+  check_constant_map(
+    "常量内容", self.symbols.constant_by_content,
+    expected.constant_by_content,
   )
-  if map_type_key_count(self.symbols.type_by_name) !=
-    map_type_key_count(expected.type_by_name) {
+
+  let mut type_name_actual = 0
+  for _ in self.symbols.type_by_name.keys() { type_name_actual = type_name_actual + 1 }
+  let mut type_name_wanted = 0
+  for _ in expected.type_by_name.keys() { type_name_wanted = type_name_wanted + 1 }
+  if type_name_actual != type_name_wanted {
     issues.push(
-      "类型名 索引数量不一致：实际 " +
-      map_type_key_count(self.symbols.type_by_name).to_string() + "，期望 " +
-      map_type_key_count(expected.type_by_name).to_string() + "。",
+      "类型名 索引数量不一致：实际 " + type_name_actual.to_string() + "，期望 " +
+      type_name_wanted.to_string() + "。",
     )
   }
   for name in expected.type_by_name.keys() {
@@ -272,17 +362,18 @@ pub fn Module::symbol_table_issues(self : Module) -> Array[String] {
             "，期望类型#" + wanted.text() + "。",
           )
         }
-      (None, Some(_)) =>
-        issues.push("类型名 缺少索引“" + name + "”。")
+      (None, Some(_)) => issues.push("类型名 缺少索引“" + name + "”。")
       _ => ()
     }
   }
-  if map_type_id_key_count(self.symbols.type_by_id) !=
-    map_type_id_key_count(expected.type_by_id) {
+  let mut id_actual = 0
+  for _ in self.symbols.type_by_id.keys() { id_actual = id_actual + 1 }
+  let mut id_wanted = 0
+  for _ in expected.type_by_id.keys() { id_wanted = id_wanted + 1 }
+  if id_actual != id_wanted {
     issues.push(
-      "类型编号 索引数量不一致：实际 " +
-      map_type_id_key_count(self.symbols.type_by_id).to_string() + "，期望 " +
-      map_type_id_key_count(expected.type_by_id).to_string() + "。",
+      "类型编号 索引数量不一致：实际 " + id_actual.to_string() + "，期望 " +
+      id_wanted.to_string() + "。",
     )
   }
   for id in expected.type_by_id.keys() {
@@ -297,124 +388,168 @@ pub fn Module::symbol_table_issues(self : Module) -> Array[String] {
             actual.to_string() + "，期望表项 " + wanted.to_string() + "。",
           )
         }
-      (None, Some(_)) =>
-        issues.push("类型编号 缺少索引“" + id.text() + "”。")
+      (None, Some(_)) => issues.push("类型编号 缺少索引“" + id.text() + "”。")
       _ => ()
     }
   }
   issues
 }
 
+/// 按函数编号读取函数。
+pub fn Module::function_at(self : Module, id : FunctionId) -> Function {
+  let raw = id.to_int()
+  if raw < 0 || raw >= self.functions.length() {
+    abort("模块访问：函数编号 " + id.text() + " 越界。")
+  }
+  self.functions[raw]
+}
+
+/// 按类型编号读取类型描述。
+pub fn Module::type_at(self : Module, id : TypeId) -> TypeDesc {
+  match self.symbols.type_by_id.get(id) {
+    Some(index) if index >= 0 && index < self.types.length() =>
+      self.types[index]
+    _ => abort("模块访问：类型编号 " + id.text() + " 未登记。")
+  }
+}
+
+/// 按全局编号读取全局变量。
+pub fn Module::global_at(self : Module, id : GlobalId) -> Global {
+  let raw = id.to_int()
+  if raw < 0 || raw >= self.globals.length() {
+    abort("模块访问：全局编号 " + id.text() + " 越界。")
+  }
+  self.globals[raw]
+}
+
+/// 按常量编号读取常量池条目。
+pub fn Module::constant_at(self : Module, id : ConstantId) -> ConstPoolEntry {
+  let raw = id.to_int()
+  if raw < 0 || raw >= self.constants.length() {
+    abort("模块访问：常量编号 " + id.text() + " 越界。")
+  }
+  self.constants[raw]
+}
+
+/// 按外部声明编号读取外部声明。
+pub fn Module::external_at(self : Module, id : ExternalId) -> ExternDecl {
+  let raw = id.to_int()
+  if raw < 0 || raw >= self.externals.length() {
+    abort("模块访问：外部声明编号 " + id.text() + " 越界。")
+  }
+  self.externals[raw]
+}
+
 /// 登记常量池条目；文本、字节串与只读表内容相同者复用同一下标。
-pub fn Module::add_constant(self : Module, entry : ConstPoolEntry) -> Int {
+pub fn Module::add_constant(self : Module, entry : ConstPoolEntry) -> ConstantId {
   let key = constant_content_key(entry)
   match self.symbols.constant_by_content.get(key) {
     Some(index) =>
-      if index >= 0 && index < self.constants.length() &&
-        constant_content_key(self.constants[index]) == key {
+      if index.is_valid() && index.to_int() < self.constants.length() &&
+        constant_content_key(self.constants[index.to_int()]) == key {
         return index
       }
     None => ()
   }
-  let index = self.constants.length()
+  let id = ConstantId::from_int(self.constants.length())
   self.constants.push(entry)
-  self.symbols.constant_by_content[key] = index
-  index
+  self.symbols.constant_by_content[key] = id
+  id
 }
 
-/// 按内容查找常量池下标；未登记返回 -1。
-pub fn Module::find_constant(self : Module, entry : ConstPoolEntry) -> Int {
+/// 按内容查找常量池编号；未登记返回无效标识。
+pub fn Module::find_constant(self : Module, entry : ConstPoolEntry) -> ConstantId {
   let key = constant_content_key(entry)
   match self.symbols.constant_by_content.get(key) {
     Some(index) =>
-      if index >= 0 && index < self.constants.length() &&
-        constant_content_key(self.constants[index]) == key {
+      if index.is_valid() && index.to_int() < self.constants.length() &&
+        constant_content_key(self.constants[index.to_int()]) == key {
         index
       } else {
-        -1
+        ConstantId::from_int(-1)
       }
-    None => -1
+    None => ConstantId::from_int(-1)
   }
 }
 
 /// 登记函数；返回函数编号。
-pub fn Module::add_function(self : Module, func : Function) -> Int {
-  let index = self.functions.length()
+pub fn Module::add_function(self : Module, func : Function) -> FunctionId {
+  let id = FunctionId::from_int(self.functions.length())
   self.functions.push(func)
-  record_unique_name(self.symbols.function_by_name, func.name, index)
-  record_unique_name(self.symbols.function_by_symbol, func.symbol, index)
-  index
+  record_unique_function(self.symbols.function_by_name, func.name, id)
+  record_unique_function(self.symbols.function_by_symbol, func.symbol, id)
+  id
 }
 
-/// 按函数名查找函数编号；查找失败返回 -1。
-pub fn Module::find_function(self : Module, name : String) -> Int {
+/// 按函数名查找函数编号；查找失败返回无效标识。
+pub fn Module::find_function(self : Module, name : String) -> FunctionId {
   match self.symbols.function_by_name.get(name) {
-    Some(index) =>
-      if index >= 0 && index < self.functions.length() &&
-        self.functions[index].name == name {
-        index
+    Some(id) =>
+      if id.is_valid() && id.to_int() < self.functions.length() &&
+        self.functions[id.to_int()].name == name {
+        id
       } else {
-        -1
+        FunctionId::from_int(-1)
       }
-    None => -1
+    None => FunctionId::from_int(-1)
   }
 }
 
-/// 按函数符号查找函数编号；查找失败返回 -1。
-pub fn Module::find_function_by_symbol(self : Module, symbol : String) -> Int {
+/// 按函数符号查找函数编号；查找失败返回无效标识。
+pub fn Module::find_function_by_symbol(self : Module, symbol : String) -> FunctionId {
   match self.symbols.function_by_symbol.get(symbol) {
-    Some(index) =>
-      if index >= 0 && index < self.functions.length() &&
-        self.functions[index].symbol == symbol {
-        index
+    Some(id) =>
+      if id.is_valid() && id.to_int() < self.functions.length() &&
+        self.functions[id.to_int()].symbol == symbol {
+        id
       } else {
-        -1
+        FunctionId::from_int(-1)
       }
-    None => -1
+    None => FunctionId::from_int(-1)
   }
 }
 
 /// 登记外部声明；返回外部声明编号。
-pub fn Module::add_external(self : Module, decl : ExternDecl) -> Int {
-  let index = self.externals.length()
+pub fn Module::add_external(self : Module, decl : ExternDecl) -> ExternalId {
+  let id = ExternalId::from_int(self.externals.length())
   self.externals.push(decl)
-  record_unique_name(self.symbols.external_by_name, decl.name, index)
-  index
+  record_unique_external(self.symbols.external_by_name, decl.name, id)
+  id
 }
 
-/// 按声明名查找外部声明编号；查找失败返回 -1。
-pub fn Module::find_external(self : Module, name : String) -> Int {
+/// 按声明名查找外部声明编号；查找失败返回无效标识。
+pub fn Module::find_external(self : Module, name : String) -> ExternalId {
   match self.symbols.external_by_name.get(name) {
-    Some(index) =>
-      if index >= 0 && index < self.externals.length() &&
-        self.externals[index].name == name {
-        index
+    Some(id) =>
+      if id.is_valid() && id.to_int() < self.externals.length() &&
+        self.externals[id.to_int()].name == name {
+        id
       } else {
-        -1
+        ExternalId::from_int(-1)
       }
-    None => -1
+    None => ExternalId::from_int(-1)
   }
 }
 
 /// 登记全局变量；返回全局编号。
-pub fn Module::add_global(self : Module, global : Global) -> Int {
-  let index = self.globals.length()
+pub fn Module::add_global(self : Module, global : Global) -> GlobalId {
+  let id = GlobalId::from_int(self.globals.length())
   self.globals.push(global)
-  record_unique_name(self.symbols.global_by_name, global.name, index)
-  index
+  record_unique_global(self.symbols.global_by_name, global.name, id)
+  id
 }
 
-/// 按全局名称查找全局编号；查找失败返回 -1。
-pub fn Module::find_global(self : Module, name : String) -> Int {
+/// 按全局名称查找全局编号；查找失败返回无效标识。
+pub fn Module::find_global(self : Module, name : String) -> GlobalId {
   match self.symbols.global_by_name.get(name) {
-    Some(index) =>
-      if index >= 0 && index < self.globals.length() &&
-        self.globals[index].name == name {
-        index
+    Some(id) =>
+      if id.is_valid() && id.to_int() < self.globals.length() &&
+        self.globals[id.to_int()].name == name {
+        id
       } else {
-        -1
+        GlobalId::from_int(-1)
       }
-    None => -1
+    None => GlobalId::from_int(-1)
   }
 }
 
@@ -432,7 +567,7 @@ pub fn Module::find_type(self : Module, id : TypeId) -> TypeDesc? {
   }
 }
 
-/// 按类型名称查找类型编号；未找到返回 -1。
+/// 按类型名称查找类型编号；未找到返回无效标识。
 pub fn Module::find_type_by_name(self : Module, name : String) -> TypeId {
   match self.symbols.type_by_name.get(name) {
     Some(id) => id

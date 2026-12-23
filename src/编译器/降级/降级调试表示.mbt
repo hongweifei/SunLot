@@ -7,7 +7,7 @@ fn LowerCtx::repr_text_constant(
   self : LowerCtx,
   b : FuncBuilder,
   text : String,
-) -> Int {
+) -> @ir.ValueId {
   let index = self.module.add_constant(@ir.CText(text))
   let value = b.new_value(@ir.TText)
   b.emit(instr_const_text(value, index))
@@ -16,7 +16,7 @@ fn LowerCtx::repr_text_constant(
 
 ///|
 /// 构造 Repr 的 Literal 节点。
-fn LowerCtx::make_repr_literal(self : LowerCtx, b : FuncBuilder, text : Int, repr_ty : Ty, repr_id : @ir.TypeId) -> Int {
+fn LowerCtx::make_repr_literal(self : LowerCtx, b : FuncBuilder, text : @ir.ValueId, repr_ty : Ty, repr_id : @ir.TypeId) -> @ir.ValueId {
   let tag = match self.ctor_tag.get("Literal") {
     Some(found) => found
     None => 0
@@ -31,11 +31,11 @@ fn LowerCtx::make_repr_literal(self : LowerCtx, b : FuncBuilder, text : Int, rep
 fn LowerCtx::make_repr_ctor_args(
   self : LowerCtx,
   b : FuncBuilder,
-  items : Array[(String?, Int)],
+  items : Array[(String?, @ir.ValueId)],
   repr_ty : Ty,
   repr_id : @ir.TypeId,
   meta : @sem.NodeMeta,
-) -> Int {
+) -> @ir.ValueId {
   let array_ty = @ir.TArray(repr_ty)
   let len = self.int_const(b, ty_i64(), items.length().to_int64())
   let array = b.new_value(array_ty)
@@ -70,11 +70,11 @@ fn LowerCtx::make_repr_enum_node(
   self : LowerCtx,
   b : FuncBuilder,
   name : String,
-  items : Array[(String?, Int)],
+  items : Array[(String?, @ir.ValueId)],
   repr_ty : Ty,
   repr_id : @ir.TypeId,
   meta : @sem.NodeMeta,
-) -> Int {
+) -> @ir.ValueId {
   let tag = match self.ctor_tag.get("Enum") {
     Some(found) => found
     None => 0
@@ -91,13 +91,13 @@ fn LowerCtx::make_repr_enum_node(
 fn LowerCtx::debug_repr_of_payload(
   self : LowerCtx,
   b : FuncBuilder,
-  value : Int,
+  value : @ir.ValueId,
   value_ty : Ty,
   repr_ty : Ty,
   repr_id : @ir.TypeId,
   meta : @sem.NodeMeta,
-) -> Int {
-  let result : (Int, Ty)? = self.lower_trait_dispatch_core(
+) -> @ir.ValueId {
+  let result : (@ir.ValueId, Ty)? = self.lower_trait_dispatch_core(
     b, [], value, value_ty, "to_repr", [], [], meta, None,
   )
   match result {
@@ -114,9 +114,9 @@ fn LowerCtx::debug_repr_of_payload(
 fn LowerCtx::lower_error_to_repr(
   self : LowerCtx,
   b : FuncBuilder,
-  error_value : Int,
+  error_value : @ir.ValueId,
   meta : @sem.NodeMeta,
-) -> (Int, Ty) {
+) -> (@ir.ValueId, Ty) {
   let repr_id = match self.enum_ids.get("Repr") {
     Some(found) => found
     None => {
@@ -173,7 +173,7 @@ fn LowerCtx::lower_error_to_repr(
         Some(found) => found
         None => []
       }
-      let literal_items : Array[(String?, Int)] = []
+      let literal_items : Array[(String?, @ir.ValueId)] = []
       if payload_types.length() == 1 {
         let payload_ty = payload_types[0]
         let payload = b.new_value(payload_ty)

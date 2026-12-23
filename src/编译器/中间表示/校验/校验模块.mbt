@@ -50,18 +50,21 @@ fn validate_module_inner(module : Module) -> Unit raise ValidationError {
   for i in 0..<module.functions.length() {
     validate_function(module, module.functions[i])
   }
-  if module.entry_func >= 0 {
+  if module.entry_func.is_valid() {
     check(
-      module.entry_func < module.functions.length(),
-      "入口函数编号 " + module.entry_func.to_string() + " 越界。",
+      module.entry_func.to_int() < module.functions.length(),
+      "入口函数编号 " + module.entry_func.text() + " 越界。",
     )
   }
   for init in module.initializers {
-    check(init >= 0 && init < module.functions.length(), "初始化函数编号越界。")
+    check(
+      init.is_valid() && init.to_int() < module.functions.length(),
+      "初始化函数编号越界。",
+    )
   }
   for item in module.exports {
     check(
-      item.func >= 0 && item.func < module.functions.length(),
+      item.func.is_valid() && item.func.to_int() < module.functions.length(),
       "导出项“" + item.name + "”指向的函数编号越界。",
     )
   }

@@ -284,7 +284,7 @@ test "降级：包限定 @env.exit 映射到运行库退出" {
       assert_true(entry >= 0)
       assert_true(exit_idx >= 0)
       let mut found = false
-      for block in module.functions[entry].blocks {
+      for block in module.functions[entry.to_int()].blocks {
         for instr in block.instrs {
           match instr.kind {
             @ir.Call(func=idx, ..) => if idx == exit_idx { found = true }
@@ -457,7 +457,7 @@ test "降级：输出语句拼接值后只写出一次换行" {
       let newline_idx = module.find_function("写出换行")
       let mut text_calls = 0
       let mut newline_calls = 0
-      for block in module.functions[entry].blocks {
+      for block in module.functions[entry.to_int()].blocks {
         for instr in block.instrs {
           match instr.kind {
             @ir.Call(func=idx, ..) => {
@@ -518,7 +518,7 @@ test "降级：MoonBit 主函数接入程序入口" {
       assert_true(entry >= 0)
       assert_true(main_idx >= 0)
       let mut found = false
-      for block in module.functions[entry].blocks {
+      for block in module.functions[entry.to_int()].blocks {
         for instr in block.instrs {
           match instr.kind {
             @ir.Call(func=idx, ..) => if idx == main_idx { found = true }

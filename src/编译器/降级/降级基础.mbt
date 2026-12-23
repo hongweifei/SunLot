@@ -75,7 +75,7 @@ pub(all) struct TestManifest {
 
 struct LowerVar {
   name : String
-  slot : Int
+  slot : @ir.SlotId
   ty : Ty
   mutable : Bool
 }
@@ -104,35 +104,35 @@ fn lower_param_specs(params : Array[@sem.Param]) -> Array[LowerParamSpec] {
 
 struct LowerSig {
   name : String
-  index : Int
+  index : @ir.FunctionId
   params : Array[Ty]
   ret : Ty
   fallible : Bool
   errors : Array[@ir.TypeId]
   is_external : Bool
-  external_index : Int
+  external_index : @ir.ExternalId
   is_syscall : Bool
   param_specs : Array[LowerParamSpec]
 }
 
 struct LowerLoop {
-  break_block : Int
-  continue_block : Int
+  break_block : @ir.BlockId
+  continue_block : @ir.BlockId
   cleanup_depth : Int
-  result_slot : Int
+  result_slot : @ir.SlotId
   result_ty : Ty
   label : String?
 }
 
 struct ErrorCapture {
-  error_slot : Int
-  error_block : Int
+  error_slot : @ir.SlotId
+  error_block : @ir.BlockId
 }
 
 struct FoldContext {
-  acc_slots : Array[Int]
+  acc_slots : Array[@ir.SlotId]
   acc_tys : Array[Ty]
-  continue_block : Int
+  continue_block : @ir.BlockId
   cleanup_depth : Int
   label : String?
 }
@@ -190,7 +190,7 @@ struct LowerCtx {
   mut current_errors : Array[@ir.TypeId]
   error_captures : Array[ErrorCapture]
   fold_contexts : Array[FoldContext]
-  mut boxed_vars : Map[Int, Bool]
+  mut boxed_vars : Map[@ir.SlotId, Bool]
   local_call_targets : Array[Map[String, String]]
   trait_names : Map[String, Bool]
   trait_function_decls : Map[String, @sem.FunctionDecl]
@@ -198,7 +198,7 @@ struct LowerCtx {
   trait_specialized : Map[String, String]
   mut string_builder_layout : @ir.TypeId
   mut hasher_layout : @ir.TypeId
-  mut current_hidden_env : Int
+  mut current_hidden_env : @ir.ValueId
   mut current_function_name : String
   mut active_loops : Array[LowerLoop]
   mut active_cleanup_depth : Int
@@ -268,10 +268,10 @@ fn LowerCtx::checked_type_of(self : LowerCtx, meta : @sem.NodeMeta) -> Ty? {
 fn LowerCtx::ty_from_i64_bits(
   self : LowerCtx,
   b : FuncBuilder,
-  value : Int,
+  value : @ir.ValueId,
   to_ty : Ty,
   meta : @sem.NodeMeta,
-) -> Int {
+) -> @ir.ValueId {
   match to_ty {
     @ir.TInt(_, _) => lower_coerce(self, b, value, ty_i64(), to_ty, meta)
     @ir.TChar => lower_coerce(self, b, value, ty_i64(), ty_i32(), meta)
@@ -301,11 +301,11 @@ fn LowerCtx::call_named(
   self : LowerCtx,
   b : FuncBuilder,
   name : String,
-  args : Array[Int],
+  args : Array[@ir.ValueId],
   arg_tys : Array[Ty],
   meta : @sem.NodeMeta,
   expected : Ty?,
-) -> (Int, Ty) {
+) -> (@ir.ValueId, Ty) {
   let sig = match self.find_sig(name) {
     Some(s) => s
     None => {
@@ -324,7 +324,7 @@ fn LowerCtx::call_named(
       args.length().to_string() + "。",
     )
   }
-  let values : Array[Int] = []
+  let values : Array[@ir.ValueId] = []
   for i in 0..<args.length() {
     if i < sig.params.length() {
       values.push(lower_coerce(self, b, args[i], arg_tys[i], sig.params[i], meta))
@@ -334,12 +334,12 @@ fn LowerCtx::call_named(
   }
   if sig.is_external {
     if sig.is_syscall && values.length() > 0 {
-      let rest : Array[Int] = []
+      let rest : Array[@ir.ValueId] = []
       for i in 1..<values.length() {
         rest.push(values[i])
       }
       let result = if ty_equal(sig.ret, @ir.TUnit) {
-        -1
+        @ir.ValueId::from_int(-1)
       } else {
         b.new_value(sig.ret)
       }
@@ -347,7 +347,7 @@ fn LowerCtx::call_named(
       (result, sig.ret)
     } else {
       let result = if ty_equal(sig.ret, @ir.TUnit) {
-        -1
+        @ir.ValueId::from_int(-1)
       } else {
         b.new_value(sig.ret)
       }
@@ -361,7 +361,7 @@ fn LowerCtx::call_named(
     (result, result_ty)
   } else {
     let result = if ty_equal(sig.ret, @ir.TUnit) {
-      -1
+      @ir.ValueId::from_int(-1)
     } else {
       b.new_value(sig.ret)
     }
@@ -374,10 +374,10 @@ fn LowerCtx::runtime_call(
   self : LowerCtx,
   b : FuncBuilder,
   name : String,
-  args : Array[Int],
+  args : Array[@ir.ValueId],
   ret_ty : Ty,
   meta : @sem.NodeMeta,
-) -> Int {
+) -> @ir.ValueId {
   let sig = match self.find_sig(name) {
     Some(s) => s
     None => {
@@ -385,7 +385,7 @@ fn LowerCtx::runtime_call(
       return lower_default_value(self, b, ret_ty, meta)
     }
   }
-  let values : Array[Int] = []
+  let values : Array[@ir.ValueId] = []
   for i in 0..<args.length() {
     if i < sig.params.length() {
       values.push(lower_coerce(self, b, args[i], b.value_ty(args[i]), sig.params[i], meta))
@@ -393,7 +393,7 @@ fn LowerCtx::runtime_call(
       values.push(args[i])
     }
   }
-  let result = if ty_equal(ret_ty, @ir.TUnit) { -1 } else { b.new_value(ret_ty) }
+  let result = if ty_equal(ret_ty, @ir.TUnit) { @ir.ValueId::from_int(-1) } else { b.new_value(ret_ty) }
   b.emit(instr_call(sig.index, values, result))
   result
 }

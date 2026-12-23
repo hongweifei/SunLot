@@ -50,7 +50,7 @@ pub fn compile_module(module : @ir.Module, target~ : String = "linux") -> @backe
   asm.resolve_labels()
   {
     code: asm.code,
-    entry_func: module.entry_func,
+    entry_func: module.entry_func.to_int(),
     func_offsets,
     fixups: asm.fixups,
     stack_maps,
@@ -66,6 +66,10 @@ fn func_label(func_index : Int) -> String {
 
 fn block_label(func_index : Int, block : Int) -> String {
   "函数" + func_index.to_string() + "块" + block.to_string()
+}
+
+fn block_label_id(func_index : Int, block : @ir.BlockId) -> String {
+  block_label(func_index, block.to_int())
 }
 
 fn value_offset(cell : Int) -> Int {
@@ -129,46 +133,78 @@ fn emit_addr_x29(asm : Assembler, offset : Int) -> Unit {
   }
 }
 
-fn load_value(asm : Assembler, offsets : Array[Int], value : Int, reg : Reg) -> Unit {
-  emit_addr_x29(asm, offsets[value])
+fn load_value(asm : Assembler, offsets : Array[Int], value : @ir.ValueId, reg : Reg) -> Unit {
+  emit_addr_x29(asm, offsets[value.to_int()])
   asm.ldr_u64(reg, 16)
 }
 
-fn store_value(asm : Assembler, offsets : Array[Int], value : Int, reg : Reg) -> Unit {
-  emit_addr_x29(asm, offsets[value])
+fn store_value(asm : Assembler, offsets : Array[Int], value : @ir.ValueId, reg : Reg) -> Unit {
+  emit_addr_x29(asm, offsets[value.to_int()])
   asm.str_u64(reg, 16)
 }
 
 fn load_vector_half(
   asm : Assembler,
   offsets : Array[Int],
-  value : Int,
+  value : @ir.ValueId,
   reg : Reg,
   high : Int,
 ) -> Unit {
-  emit_addr_x29(asm, offsets[value] + high * 8)
+  emit_addr_x29(asm, offsets[value.to_int()] + high * 8)
   asm.ldr_u64(reg, 16)
 }
 
 fn store_vector_half(
   asm : Assembler,
   offsets : Array[Int],
-  value : Int,
+  value : @ir.ValueId,
   reg : Reg,
   high : Int,
 ) -> Unit {
-  emit_addr_x29(asm, offsets[value] + high * 8)
+  emit_addr_x29(asm, offsets[value.to_int()] + high * 8)
   asm.str_u64(reg, 16)
 }
 
-fn load_float(asm : Assembler, offsets : Array[Int], value : Int, dreg : Reg) -> Unit {
-  emit_addr_x29(asm, offsets[value])
+fn load_float(asm : Assembler, offsets : Array[Int], value : @ir.ValueId, dreg : Reg) -> Unit {
+  emit_addr_x29(asm, offsets[value.to_int()])
   asm.ldr_fp(dreg, 16)
 }
 
-fn store_float(asm : Assembler, offsets : Array[Int], value : Int, dreg : Reg) -> Unit {
-  emit_addr_x29(asm, offsets[value])
+fn store_float(asm : Assembler, offsets : Array[Int], value : @ir.ValueId, dreg : Reg) -> Unit {
+  emit_addr_x29(asm, offsets[value.to_int()])
   asm.str_fp(dreg, 16)
+}
+
+fn store_slot_float(asm : Assembler, offsets : Array[Int], slot : @ir.SlotId, dreg : Reg) -> Unit {
+  emit_addr_x29(asm, offsets[slot.to_int()])
+  asm.str_fp(dreg, 16)
+}
+
+fn store_slot_value(asm : Assembler, offsets : Array[Int], slot : @ir.SlotId, reg : Reg) -> Unit {
+  emit_addr_x29(asm, offsets[slot.to_int()])
+  asm.str_u64(reg, 16)
+}
+
+fn load_slot_half(
+  asm : Assembler,
+  offsets : Array[Int],
+  slot : @ir.SlotId,
+  reg : Reg,
+  high : Int,
+) -> Unit {
+  emit_addr_x29(asm, offsets[slot.to_int()] + high * 8)
+  asm.ldr_u64(reg, 16)
+}
+
+fn store_slot_half(
+  asm : Assembler,
+  offsets : Array[Int],
+  slot : @ir.SlotId,
+  reg : Reg,
+  high : Int,
+) -> Unit {
+  emit_addr_x29(asm, offsets[slot.to_int()] + high * 8)
+  asm.str_u64(reg, 16)
 }
 
 fn canonicalize(asm : Assembler, ty : @ir.Ty, reg : Reg) -> Unit {
@@ -227,7 +263,7 @@ fn emit_call_runtime(asm : Assembler, module : @ir.Module, name : String) -> Uni
   if index < 0 {
     abort("AArch64 后端：缺少运行库函数“" + name + "”。")
   }
-  ignore(asm.mov_abs_placeholder(16, @backend.FAbs64, @backend.FFunc(index), 0))
+  ignore(asm.mov_abs_placeholder(16, @backend.FAbs64, @backend.FFunc(index.to_int()), 0))
   asm.blr_reg(16)
 }
 
@@ -236,7 +272,7 @@ fn emit_runtime_values(
   module : @ir.Module,
   value_offsets : Array[Int],
   name : String,
-  args : Array[Int],
+  args : Array[@ir.ValueId],
 ) -> Unit {
   if args.length() > 8 {
     abort("AArch64 后端：运行库调用“" + name + "”实参超过八个。")
@@ -258,11 +294,11 @@ fn emit_call_args(
   asm : Assembler,
   value_offsets : Array[Int],
   callee : @ir.Function,
-  args : Array[Int],
+  args : Array[@ir.ValueId],
 ) -> Int {
   let mut int_index = 0
   let mut float_index = 0
-  let stack_args : Array[Int] = []
+  let stack_args : Array[@ir.ValueId] = []
   for i in 0..<args.length() {
     let ty = callee.params[i].ty
     if is_float_ty(ty) {
@@ -327,9 +363,9 @@ fn emit_cleanup_actions(
   for i in 0..<actions.length() {
     let action_index = actions[actions.length() - 1 - i]
     let action = func.cleanups[action_index]
-    let callee = module.functions[action.func_index]
+    let callee = module.functions[action.func_index.to_int()]
     let total = emit_call_args(asm, value_offsets, callee, action.args)
-    ignore(asm.mov_abs_placeholder(16, @backend.FAbs64, @backend.FFunc(action.func_index), 0))
+    ignore(asm.mov_abs_placeholder(16, @backend.FAbs64, @backend.FFunc(action.func_index.to_int()), 0))
     asm.blr_reg(16)
     if total > 0 {
       asm.add_sp(total)
@@ -340,8 +376,8 @@ fn emit_cleanup_actions(
 fn emit_syscall_sequence(
   asm : Assembler,
   value_offsets : Array[Int],
-  number : Int,
-  args : Array[Int],
+  number : @ir.ValueId,
+  args : Array[@ir.ValueId],
   target : String,
 ) -> Unit {
   for i in 0..<6 {
@@ -362,11 +398,11 @@ fn emit_external_args(
   asm : Assembler,
   value_offsets : Array[Int],
   params : Array[@ir.Ty],
-  args : Array[Int],
+  args : Array[@ir.ValueId],
 ) -> Int {
   let mut int_index = 0
   let mut float_index = 0
-  let stack_args : Array[Int] = []
+  let stack_args : Array[@ir.ValueId] = []
   for i in 0..<args.length() {
     let ty = params[i]
     if is_float_ty(ty) {
@@ -414,8 +450,8 @@ fn emit_external_args(
 fn copy_block_args(
   asm : Assembler,
   value_offsets : Array[Int],
-  args : Array[Int],
-  target_params : Array[Int],
+  args : Array[@ir.ValueId],
+  target_params : Array[@ir.ValueId],
 ) -> Unit {
   if args.length() == 0 {
     return

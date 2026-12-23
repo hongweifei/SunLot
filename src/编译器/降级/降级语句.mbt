@@ -4,7 +4,7 @@
 fn LowerCtx::emit_error_escape(
   self : LowerCtx,
   b : FuncBuilder,
-  err_val : Int,
+  err_val : @ir.ValueId,
   meta : @sem.NodeMeta,
 ) -> Unit {
   if self.current_fallible {
@@ -23,10 +23,10 @@ fn LowerCtx::emit_error_escape(
 fn LowerCtx::implicit_unwrap_error(
   self : LowerCtx,
   b : FuncBuilder,
-  value : Int,
+  value : @ir.ValueId,
   ok_ty : Ty,
   meta : @sem.NodeMeta,
-) -> Int {
+) -> @ir.ValueId {
   if self.error_captures.length() == 0 {
     self.report(meta, "可失败表达式不在尝试执行主体内，无法展开。")
     return lower_default_value(self, b, ok_ty, meta)
@@ -54,7 +54,7 @@ fn LowerCtx::lower_try_body(
   meta : @sem.NodeMeta,
   loops : Array[LowerLoop],
   cleanup_depth : Int,
-) -> (Int, Ty) {
+) -> (@ir.ValueId, Ty) {
   match expr.kind {
     @sem.ExprKind::BlockExpr(block) => {
       let ok_ty = match self.infer_expr_type(env, expr) {

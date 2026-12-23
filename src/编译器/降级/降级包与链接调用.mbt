@@ -91,7 +91,7 @@ fn LowerCtx::lower_runtime_call_checked(
   runtime_name : String,
   args : Array[@sem.Expr],
   meta : @sem.NodeMeta,
-) -> (Int, Ty) {
+) -> (@ir.ValueId, Ty) {
   let sig = match self.find_sig(runtime_name) {
     Some(s) => s
     None => {
@@ -107,12 +107,12 @@ fn LowerCtx::lower_runtime_call_checked(
     )
     return (lower_default_value(self, b, sig.ret, meta), sig.ret)
   }
-  let values : Array[Int] = []
+  let values : Array[@ir.ValueId] = []
   for i in 0..<args.length() {
     let (v, vt) = self.lower_expr(b, env, args[i], Some(sig.params[i]))
     values.push(lower_coerce(self, b, v, vt, sig.params[i], meta))
   }
-  let result = if ty_equal(sig.ret, @ir.TUnit) { -1 } else { b.new_value(sig.ret) }
+  let result = if ty_equal(sig.ret, @ir.TUnit) { @ir.ValueId::from_int(-1) } else { b.new_value(sig.ret) }
   b.emit(instr_call(sig.index, values, result))
   (result, sig.ret)
 }
@@ -144,9 +144,9 @@ fn LowerCtx::lower_linked_default(
   value : @sem.LinkedDefaultValue,
   ty : Ty,
   meta : @sem.NodeMeta,
-) -> Int {
+) -> @ir.ValueId {
   match value {
-    @sem.LinkedDefaultValue::Unit => -1
+    @sem.LinkedDefaultValue::Unit => @ir.ValueId::from_int(-1)
     @sem.LinkedDefaultValue::Bool(flag) => {
       let result = b.new_value(@ir.TBool)
       b.emit(instr_const_bool(result, flag))
@@ -189,7 +189,7 @@ fn LowerCtx::lower_linked_call(
   decl : @sem.LinkedFunctionSignature,
   call : @sem.CallExpr,
   meta : @sem.NodeMeta,
-) -> (Int, Ty) {
+) -> (@ir.ValueId, Ty) {
   let ret_ir = self.semantic_ty_to_ir(decl.ret)
   let base_ret = match self.checked_type_of(meta) {
     Some(found) => found
@@ -212,11 +212,11 @@ fn LowerCtx::lower_linked_call(
     params.push(self.semantic_ty_to_ir(param_ty))
   }
   let fallback_ty = stub_ret
-  let values_by_param : Array[Int] = []
+  let values_by_param : Array[@ir.ValueId] = []
   let tys_by_param : Array[Ty] = []
   let provided : Array[Bool] = []
   for _ in params {
-    values_by_param.push(-1)
+    values_by_param.push(@ir.ValueId::from_int(-1))
     tys_by_param.push(@ir.TRawPtr)
     provided.push(false)
   }
@@ -359,7 +359,7 @@ fn LowerCtx::lower_linked_call(
       found
     }
   }
-  let values : Array[Int] = []
+  let values : Array[@ir.ValueId] = []
   for index in 0..<params.length() {
     values.push(
       lower_coerce(
@@ -369,7 +369,7 @@ fn LowerCtx::lower_linked_call(
     )
   }
   let result = if ty_equal(sig.ret, @ir.TUnit) {
-    -1
+    @ir.ValueId::from_int(-1)
   } else {
     b.new_value(sig.ret)
   }
@@ -414,7 +414,7 @@ fn LowerCtx::lower_package_call(
   call : @sem.CallExpr,
   meta : @sem.NodeMeta,
   expected : Ty?,
-) -> (Int, Ty) {
+) -> (@ir.ValueId, Ty) {
   let fallback_ty = match expected {
     Some(t) => t
     None => @ir.TRawPtr

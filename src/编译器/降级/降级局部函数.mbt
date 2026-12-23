@@ -21,7 +21,7 @@ fn LowerCtx::lower_local_direct_call(
   target_name : String,
   meta : @sem.NodeMeta,
   expected : Ty?,
-) -> (Int, Ty) {
+) -> (@ir.ValueId, Ty) {
   let full_sig = match self.find_sig(target_name) {
     Some(sig) => sig
     None => {
@@ -41,7 +41,7 @@ fn LowerCtx::lower_local_direct_call(
   let (values, tys) = self.lower_call_sig_arguments(
     b, env, user_sig, call.args, call.arg_labels, None, meta,
   )
-  let all_values : Array[Int] = []
+  let all_values : Array[@ir.ValueId] = []
   let all_tys : Array[Ty] = []
   let env_val = match find_lower_var(env, "__直接环境") {
     Some((_, item)) => self.read_lower_var(b, item, meta).0

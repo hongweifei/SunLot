@@ -16,7 +16,7 @@ fn compile_function(
   }
   for block in func.blocks {
     for param in block.params {
-      if @ir.is_vector(func.values[param]) {
+      if @ir.is_vector(func.value_ty_at(param)) {
         abort("AArch64 后端：暂不支持向量块参数机器码传递。")
       }
     }
@@ -65,22 +65,22 @@ fn compile_function(
     let p = func.params[i]
     if is_float_ty(p.ty) {
       if float_index < 8 {
-        store_float(asm, slot_offsets, p.slot, float_index)
+        store_slot_float(asm, slot_offsets, p.slot, float_index)
         float_index = float_index + 1
       } else {
         emit_addr_x29(asm, 16 + stack_index * 8)
         asm.ldr_u64(17, 16)
-        store_value(asm, slot_offsets, p.slot, 17)
+        store_slot_value(asm, slot_offsets, p.slot, 17)
         stack_index = stack_index + 1
       }
     } else {
       if int_index < 8 {
-        store_value(asm, slot_offsets, p.slot, int_index)
+        store_slot_value(asm, slot_offsets, p.slot, int_index)
         int_index = int_index + 1
       } else {
         emit_addr_x29(asm, 16 + stack_index * 8)
         asm.ldr_u64(17, 16)
-        store_value(asm, slot_offsets, p.slot, 17)
+        store_slot_value(asm, slot_offsets, p.slot, 17)
         stack_index = stack_index + 1
       }
     }

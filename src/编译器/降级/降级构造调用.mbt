@@ -56,7 +56,7 @@ fn LowerCtx::lower_imported_struct_call(
   call : @sem.CallExpr,
   meta : @sem.NodeMeta,
   expected : Ty?,
-) -> (Int, Ty) {
+) -> (@ir.ValueId, Ty) {
   let args = self.semantic_struct_args_at(meta)
   if args.length() == 0 && decl.type_params.length() > 0 {
     self.report(
@@ -79,7 +79,7 @@ fn LowerCtx::lower_imported_struct_call(
       " 个字段实参，实际为 " + call.args.length().to_string() + " 个。",
     )
   }
-  let vals : Array[Int] = []
+  let vals : Array[@ir.ValueId] = []
   for i in 0..<call.args.length() {
     let fty = if i < field_types.length() { field_types[i] } else { @ir.TRawPtr }
     let (v, vt) = self.lower_expr(b, env, call.args[i], Some(fty))
@@ -129,7 +129,7 @@ fn LowerCtx::lower_imported_enum_ctor_call(
   call : @sem.CallExpr,
   meta : @sem.NodeMeta,
   expected : Ty?,
-) -> (Int, Ty) {
+) -> (@ir.ValueId, Ty) {
   let args = self.semantic_enum_args_at(meta)
   if args.length() == 0 && decl.type_params.length() > 0 {
     self.report(
@@ -156,7 +156,7 @@ fn LowerCtx::lower_imported_enum_ctor_call(
       call.args.length().to_string() + " 个。",
     )
   }
-  let vals : Array[Int] = []
+  let vals : Array[@ir.ValueId] = []
   for i in 0..<call.args.length() {
     let pty = if i < payload_types.length() { payload_types[i] } else { @ir.TRawPtr }
     let (v, vt) = self.lower_expr(b, env, call.args[i], Some(pty))
@@ -177,7 +177,7 @@ fn LowerCtx::try_lower_tuple_struct_ctor(
   name : String,
   call : @sem.CallExpr,
   meta : @sem.NodeMeta,
-) -> (Int, Ty)? {
+) -> (@ir.ValueId, Ty)? {
   let base_id = match self.struct_ids.get(name) {
     Some(id) => id
     None => return None
@@ -221,7 +221,7 @@ fn LowerCtx::try_lower_tuple_struct_ctor(
     let rty = @ir.TStruct(type_id)
     return Some((lower_default_value(self, b, rty, meta), rty))
   }
-  let vals : Array[Int] = []
+  let vals : Array[@ir.ValueId] = []
   for index, arg in call.args {
     let fty = if index < field_types.length() {
       field_types[index]
@@ -247,7 +247,7 @@ fn LowerCtx::lower_builtin_container_constructor(
   call : @sem.CallExpr,
   meta : @sem.NodeMeta,
   expected : Ty?,
-) -> (Int, Ty)? {
+) -> (@ir.ValueId, Ty)? {
   let resolution = match self.checked_calls.get(checked_meta_key(meta)) {
     Some(found) => found
     None => return None

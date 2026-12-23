@@ -39,3 +39,34 @@ test "目标属性与文档映射一致" {
   assert_eq(target_is_native(Target::BareMetalX86_64), true)
   assert_eq(target_is_native(Target::BareMetalAarch64), true)
 }
+
+///|
+/// 将平台目录映射拼接为可供断言的文本。
+fn platform_directories_text(target : Target) -> String {
+  match target_platform_source_directories(target) {
+    Some(directories) => {
+      let builder = StringBuilder()
+      for index, directory in directories {
+        if index > 0 {
+          builder.write_string(",")
+        }
+        builder.write_string(directory)
+      }
+      builder.to_string()
+    }
+    None => ""
+  }
+}
+
+///|
+test "目标平台目录映射统一使用规范小写目录名" {
+  assert_eq(platform_directories_text(Target::WindowsX86_64), "windows")
+  assert_eq(platform_directories_text(Target::WindowsAarch64), "windows")
+  assert_eq(platform_directories_text(Target::LinuxX86_64), "unix,linux/x86_64")
+  assert_eq(platform_directories_text(Target::LinuxAarch64), "unix,linux/aarch64")
+  assert_eq(platform_directories_text(Target::MacosX86_64), "unix,macos")
+  assert_eq(platform_directories_text(Target::MacosArm64), "unix,macos")
+  assert_eq(platform_directories_text(Target::BareMetalX86_64), "baremetal/x86_64")
+  assert_eq(platform_directories_text(Target::BareMetalAarch64), "baremetal/aarch64")
+  assert_eq(target_platform_source_directories(Target::Wasm32), None)
+}

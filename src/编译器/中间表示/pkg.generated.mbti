@@ -96,6 +96,8 @@ pub fn dump_instr(Instr) -> String
 
 pub fn dump_module(Module) -> String
 
+pub fn dump_module_filtered(Module, String?) -> String
+
 pub fn enum_type_desc(Int32, String, Array[EnumCaseDesc], String) -> TypeDesc
 
 pub fn error_type_desc(Int32, String, String) -> TypeDesc

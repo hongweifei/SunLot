@@ -107,7 +107,6 @@ fn backend_target_info(target : @pub.Target) -> (String, String, UInt64, String,
     @pub.Target::BareMetalAarch64 => (
       "裸机 ELF64", "AArch64", 0x40100000UL, "ELF", 0x48000000UL, 0x42000000UL, 0x46000000UL,
     )
-    @pub.Target::Wasm32 => ("", "", 0UL, "", 0UL, 0UL, 0UL)
   }
 }
 

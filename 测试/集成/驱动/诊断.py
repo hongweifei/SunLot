@@ -140,6 +140,20 @@ def _test_diagnostics_and_formats(
         cwd=valid,
         timeout=120,
     )
+    wasm_target = run_cmd(
+        [
+            sun,
+            "check",
+            "--backend",
+            "原生",
+            "--target",
+            "wasm32",
+            "--profile",
+            "debug",
+        ],
+        cwd=valid,
+        timeout=120,
+    )
     invalid_backend = run_cmd(
         [
             sun,
@@ -160,11 +174,19 @@ def _test_diagnostics_and_formats(
             str(d.get("code", "")).startswith("SJ3")
             for d in parse_diagnostics(invalid_target)
         )
+        and wasm_target.returncode == 3
+        and any(
+            str(d.get("code", "")).startswith("SJ3")
+            for d in parse_diagnostics(wasm_target)
+        )
         and invalid_backend.returncode == 3
         and any(
             str(d.get("code", "")).startswith("SJ3")
             for d in parse_diagnostics(invalid_backend)
         ),
-        "非法目标与非法后端报 SJ3 退出码 3",
-        f"target={detail_of(invalid_target)} backend={detail_of(invalid_backend)}",
+        "非法目标、wasm32 与非法后端报 SJ3 退出码 3",
+        (
+            f"target={detail_of(invalid_target)} wasm={detail_of(wasm_target)} "
+            f"backend={detail_of(invalid_backend)}"
+        ),
     )

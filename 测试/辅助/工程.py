@@ -200,8 +200,6 @@ def expected_artifact_path(
         extension = ".exe"
     elif target.startswith("bare-metal"):
         extension = ".elf"
-    elif target == "wasm32":
-        extension = ".wasm"
     return root / "_build" / target / profile / "bin" / (package_path + extension)
 
 

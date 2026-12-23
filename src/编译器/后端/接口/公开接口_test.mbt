@@ -23,16 +23,6 @@ test "后端接口：按公共目标枚举生成 ELF64" {
   }
 }
 
-test "后端接口：未注册的 Wasm 目标在生成前拒绝" {
-  match 编译到目标(backend_test_module(), @pub.Target::Wasm32) {
-    Ok(_) => assert_true(false)
-    Err(diagnostics) => {
-      assert_true(diagnostics.length() == 1)
-      assert_true(diagnostics[0].code == "SB1001")
-    }
-  }
-}
-
 test "后端接口：显式校验入口拒绝非法模块" {
   match 校验并编译到目标(@ir.new_module(""), @pub.Target::LinuxX86_64) {
     Ok(_) => assert_true(false)

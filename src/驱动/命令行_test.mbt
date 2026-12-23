@@ -80,6 +80,8 @@ test "sun 非法选项、目标与子命令返回配置提示" {
   assert_true(cli_error(["unknown"]).contains("无法识别的子命令"))
   assert_true(cli_error(["--version"]).contains("缺少子命令"))
   assert_true(cli_error(["build", "--target", "native"]).contains("非法目标三元组"))
+  assert_true(cli_error(["build", "--target", "wasm32"]).contains("非法目标三元组"))
+  assert_true(cli_error(["check", "--target", "wasm32"]).contains("wasm32"))
   let other_backend = cli_ok(["build", "--backend", "其他"])
   assert_eq(other_backend.backend_explicit, true)
   assert_eq(other_backend.backend, "其他")

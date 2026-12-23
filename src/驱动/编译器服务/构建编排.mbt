@@ -10,7 +10,6 @@ fn target_executable_extension(target : @pub.Target) -> String {
   match target {
     @pub.Target::WindowsX86_64 | @pub.Target::WindowsAarch64 => ".exe"
     @pub.Target::BareMetalX86_64 | @pub.Target::BareMetalAarch64 => ".elf"
-    @pub.Target::Wasm32 => ".wasm"
     _ => ""
   }
 }

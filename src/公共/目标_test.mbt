@@ -1,9 +1,9 @@
 ///|
-test "目标列表覆盖全部规定目标且可往返解析" {
+test "目标列表覆盖全部受支持目标且可往返解析" {
   let targets = all_targets()
-  assert_eq(targets.length(), 9)
+  assert_eq(targets.length(), 8)
   let names = target_names()
-  assert_eq(names.length(), 9)
+  assert_eq(names.length(), 8)
   for index, target in targets {
     let text = target_text(target)
     assert_eq(text, names[index])
@@ -12,6 +12,7 @@ test "目标列表覆盖全部规定目标且可往返解析" {
   assert_eq(parse_target("bare-metal"), None)
   assert_eq(parse_target("linux"), None)
   assert_eq(parse_target("wasm"), None)
+  assert_eq(parse_target("wasm32"), None)
   assert_eq(parse_target("windows-x86_64-extra"), None)
   assert_eq(parse_target(""), None)
 }
@@ -31,13 +32,12 @@ test "目标属性与文档映射一致" {
   assert_eq(target_format(Target::MacosArm64), "Mach-O 64")
   assert_eq(target_format(Target::BareMetalX86_64), "裸机映像")
   assert_eq(target_format(Target::BareMetalAarch64), "裸机映像")
-  assert_eq(target_format(Target::Wasm32), "Wasm 模块")
-  assert_eq(target_pointer_bits(Target::Wasm32), 32)
   assert_eq(target_pointer_bits(Target::LinuxX86_64), 64)
   assert_eq(target_pointer_bits(Target::BareMetalAarch64), 64)
-  assert_eq(target_is_native(Target::Wasm32), false)
+  assert_eq(target_pointer_bits(Target::MacosArm64), 64)
   assert_eq(target_is_native(Target::BareMetalX86_64), true)
   assert_eq(target_is_native(Target::BareMetalAarch64), true)
+  assert_eq(target_is_native(Target::WindowsX86_64), true)
 }
 
 ///|
@@ -68,5 +68,4 @@ test "目标平台目录映射统一使用规范小写目录名" {
   assert_eq(platform_directories_text(Target::MacosArm64), "unix,macos")
   assert_eq(platform_directories_text(Target::BareMetalX86_64), "baremetal/x86_64")
   assert_eq(platform_directories_text(Target::BareMetalAarch64), "baremetal/aarch64")
-  assert_eq(target_platform_source_directories(Target::Wasm32), None)
 }

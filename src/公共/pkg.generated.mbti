@@ -195,7 +195,6 @@ pub(all) enum Target {
   MacosArm64
   BareMetalX86_64
   BareMetalAarch64
-  Wasm32
 }
 
 // Type aliases

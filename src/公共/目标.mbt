@@ -1,5 +1,5 @@
 ///|
-/// SunLot 目标三元组：覆盖全部文档规定的原生与 Wasm 目标。
+/// SunLot 目标三元组：覆盖全部受支持的原生目标。
 
 ///|
 #derive(Eq, @debug.Debug)
@@ -12,11 +12,10 @@ pub(all) enum Target {
   MacosArm64
   BareMetalX86_64
   BareMetalAarch64
-  Wasm32
 }
 
 ///|
-/// 文档规定的全部目标。
+/// 全部受支持目标。
 pub fn all_targets() -> Array[Target] {
   [
     Target::WindowsX86_64,
@@ -27,7 +26,6 @@ pub fn all_targets() -> Array[Target] {
     Target::MacosArm64,
     Target::BareMetalX86_64,
     Target::BareMetalAarch64,
-    Target::Wasm32,
   ]
 }
 
@@ -43,7 +41,6 @@ pub fn target_text(target : Target) -> String {
     Target::MacosArm64 => "macos-arm64"
     Target::BareMetalX86_64 => "bare-metal-x86_64"
     Target::BareMetalAarch64 => "bare-metal-aarch64"
-    Target::Wasm32 => "wasm32"
   }
 }
 
@@ -59,7 +56,6 @@ pub fn parse_target(text : String) -> Target? {
     "macos-arm64" => Some(Target::MacosArm64)
     "bare-metal-x86_64" => Some(Target::BareMetalX86_64)
     "bare-metal-aarch64" => Some(Target::BareMetalAarch64)
-    "wasm32" => Some(Target::Wasm32)
     _ => None
   }
 }
@@ -76,7 +72,6 @@ pub fn target_names() -> Array[String] {
     "macos-arm64",
     "bare-metal-x86_64",
     "bare-metal-aarch64",
-    "wasm32",
   ]
 }
 
@@ -88,7 +83,6 @@ pub fn target_architecture(target : Target) -> String {
     Target::BareMetalX86_64 => "x86_64"
     Target::WindowsAarch64 | Target::LinuxAarch64 | Target::MacosArm64 |
     Target::BareMetalAarch64 => "aarch64"
-    Target::Wasm32 => "wasm32"
   }
 }
 
@@ -100,13 +94,12 @@ pub fn target_operating_system(target : Target) -> String {
     Target::LinuxX86_64 | Target::LinuxAarch64 => "linux"
     Target::MacosX86_64 | Target::MacosArm64 => "macos"
     Target::BareMetalX86_64 | Target::BareMetalAarch64 => "bare-metal"
-    Target::Wasm32 => "wasm"
   }
 }
 
 ///|
 /// 目标对应的平台适配层源码目录列表（相对运行库/平台目录）。
-/// 列表先列共享目录，再列目标专属目录；不支持的目标返回 None。
+/// 列表先列共享目录，再列目标专属目录。
 pub fn target_platform_source_directories(target : Target) -> Array[String]? {
   match target {
     Target::WindowsX86_64 | Target::WindowsAarch64 => Some(["windows"])
@@ -115,7 +108,6 @@ pub fn target_platform_source_directories(target : Target) -> Array[String]? {
     Target::MacosX86_64 | Target::MacosArm64 => Some(["unix", "macos"])
     Target::BareMetalX86_64 => Some(["baremetal/x86_64"])
     Target::BareMetalAarch64 => Some(["baremetal/aarch64"])
-    Target::Wasm32 => None
   }
 }
 
@@ -127,26 +119,21 @@ pub fn target_format(target : Target) -> String {
     Target::LinuxX86_64 | Target::LinuxAarch64 => "ELF64"
     Target::MacosX86_64 | Target::MacosArm64 => "Mach-O 64"
     Target::BareMetalX86_64 | Target::BareMetalAarch64 => "裸机映像"
-    Target::Wasm32 => "Wasm 模块"
   }
 }
 
 ///|
-/// 目标指针宽度（位）。
+/// 目标指针宽度（位）；当前受支持目标均为 64 位。
 pub fn target_pointer_bits(target : Target) -> Int {
-  match target {
-    Target::Wasm32 => 32
-    _ => 64
-  }
+  ignore(target)
+  64
 }
 
 ///|
-/// 目标是否属于原生可执行目标。
+/// 目标是否属于原生可执行目标；当前受支持目标均为原生目标。
 pub fn target_is_native(target : Target) -> Bool {
-  match target {
-    Target::Wasm32 => false
-    _ => true
-  }
+  ignore(target)
+  true
 }
 
 ///|

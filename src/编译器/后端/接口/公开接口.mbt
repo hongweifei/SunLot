@@ -40,13 +40,6 @@ fn compile_for_target(
     | @pub.Target::WindowsAarch64
     | @pub.Target::MacosArm64
     | @pub.Target::BareMetalAarch64 => Ok(@a64.compile_module(module, target=operating_system))
-    @pub.Target::Wasm32 =>
-      Err(
-        backend_diag(
-          "SB1001",
-          "后端驱动：目标“" + @pub.target_text(target) + "”未注册原生后端。",
-        ),
-      )
   }
 }
 
@@ -64,19 +57,12 @@ fn write_for_target(
     @pub.Target::MacosArm64 => Ok(@fmt.write_macho64_aarch64(compiled, data))
     @pub.Target::BareMetalX86_64 => Ok(@fmt.write_baremetal_elf64_x86_64(compiled, data))
     @pub.Target::BareMetalAarch64 => Ok(@fmt.write_baremetal_elf64_aarch64(compiled, data))
-    @pub.Target::Wasm32 =>
-      Err(
-        backend_diag(
-          "SB1004",
-          "后端驱动：目标“" + @pub.target_text(target) + "”与原生后端格式能力不匹配。",
-        ),
-      )
   }
 }
 
 /// 统一后端编译入口：从已校验的 IR 模块生成目标平台字节产物。
 ///
-/// 目标使用 `sunlot/公共` 的 `Target` 枚举；Wasm 与注册表外目标在生成前拒绝。
+/// 目标使用 `sunlot/公共` 的 `Target` 枚举，由统一分派映射到架构后端与格式写出器。
 /// 校验由调用方负责，调用方应传入已通过校验并合并运行库与平台适配层的模块；
 /// 需要在此处校验时使用 `校验并编译到目标`。失败返回 SB1xxx 内部诊断列表。
 pub fn 编译到目标(

@@ -325,6 +325,17 @@ fn Checker::resolve_type_expr(
     )
     @ast.TypeKind::Named(name, surface_alias, args) => match surface_alias {
       None => {
+        if name == "Self" {
+          match self.current_self_type {
+            Some(self_ty) => self_ty
+            None => raise SemanticError(
+              meta_diagnostic(
+                type_expr.meta, SE_TYPE_MISMATCH,
+                "名称“Self”只能出现在特质或类型方法签名中",
+              ),
+            )
+          }
+        } else {
         match resolve_builtin_generic(name) {
           Some(kind) => if args.length() == 0 {
             let arity = builtin_generic_arity(kind)
@@ -409,6 +420,7 @@ fn Checker::resolve_type_expr(
             }
           }
         }
+        }
       }
       Some(alias_name) => {
         let resolution = self.table.resolve_type(
@@ -454,21 +466,24 @@ fn Checker::resolve_type_expr(
           }
         } else {
           match resolution {
-            NotFound => match self.table.resolve_package_alias(
-              self.current_pkg, alias_name,
-            ) {
-              Some(_) => raise SemanticError(
-                meta_diagnostic(
-                  type_expr.meta, SE_UNDEFINED_NAME,
-                  "未定义的类型名：“" + alias_name + "·" + name + "”",
-                ),
-              )
-              None => raise SemanticError(
-                meta_diagnostic(
-                  type_expr.meta, SE_UNDEFINED_NAME,
-                  "未定义的包别名：“" + alias_name + "”",
-                ),
-              )
+            NotFound => match resolve_builtin_scalar_type(name) {
+              Some(builtin_ty) => builtin_ty
+              None => match self.table.resolve_package_alias(
+                self.current_pkg, alias_name,
+              ) {
+                Some(_) => raise SemanticError(
+                  meta_diagnostic(
+                    type_expr.meta, SE_UNDEFINED_NAME,
+                    "未定义的类型名：“" + alias_name + "·" + name + "”",
+                  ),
+                )
+                None => raise SemanticError(
+                  meta_diagnostic(
+                    type_expr.meta, SE_UNDEFINED_NAME,
+                    "未定义的包别名：“" + alias_name + "”",
+                  ),
+                )
+              }
             }
             _ => self.type_from_resolution(
               resolution, alias_name + "·" + name, type_expr.meta,

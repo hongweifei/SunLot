@@ -84,7 +84,7 @@ fn mb_pattern(
         @mb_ast.ArrayPatterns::Closed(items) => {
           let patterns : Array[@ast.Pattern] = []
           for item in items.to_array() {
-            patterns.push(mb_array_pattern(file, source, item))
+            mb_array_pattern_into(file, source, item, patterns)
           }
           let result : @ast.Pattern = {
             kind: @ast.PatternKind::Array(patterns, false),
@@ -92,16 +92,24 @@ fn mb_pattern(
           }
           result
         }
-        @mb_ast.ArrayPatterns::Open(before, after, _) => {
-          let patterns : Array[@ast.Pattern] = []
+        @mb_ast.ArrayPatterns::Open(before, after, dotdot) => {
+          let before_patterns : Array[@ast.Pattern] = []
           for item in before.to_array() {
-            patterns.push(mb_array_pattern(file, source, item))
+            mb_array_pattern_into(file, source, item, before_patterns)
           }
+          let after_patterns : Array[@ast.Pattern] = []
           for item in after.to_array() {
-            patterns.push(mb_array_pattern(file, source, item))
+            mb_array_pattern_into(file, source, item, after_patterns)
+          }
+          let binder = match dotdot {
+            @mb_ast.DotDotBinder::Binder(found) => Some(found.name)
+            @mb_ast.DotDotBinder::BinderAs(found) => Some(found.name)
+            _ => None
           }
           let result : @ast.Pattern = {
-            kind: @ast.PatternKind::Array(patterns, true),
+            kind: @ast.PatternKind::ArrayRest(
+              before_patterns, after_patterns, binder,
+            ),
             meta: mb_meta(file, source, loc),
           }
           result
@@ -181,6 +189,34 @@ fn mb_pattern(
 }
 
 ///|
+fn mb_array_pattern_into(
+  file : String,
+  source : String,
+  item : @mb_ast.ArrayPattern,
+  patterns : Array[@ast.Pattern],
+) -> Unit raise @pub.CompileError {
+  match item {
+    @mb_ast.ArrayPattern::Pattern(pat) =>
+      patterns.push(mb_pattern(file, source, pat))
+    @mb_ast.ArrayPattern::StringSpread(str~, loc~) => {
+      let text = decode_string_escapes(file, source, loc, str)
+      for ch in text.to_array() {
+        patterns.push({
+          kind: @ast.PatternKind::Literal(@ast.Literal::Char(ch)),
+          meta: mb_meta(file, source, loc),
+        })
+      }
+    }
+    @mb_ast.ArrayPattern::BytesSpread(loc~, ..) =>
+      unsupported_node(file, source, loc, "字节串展开数组模式")
+    @mb_ast.ArrayPattern::ConstSpread(binder~, loc~, ..) =>
+      patterns.push({
+        kind: @ast.PatternKind::Var(binder.name),
+        meta: mb_meta(file, source, loc),
+      })
+  }
+}
+
 fn mb_array_pattern(
   file : String,
   source : String,

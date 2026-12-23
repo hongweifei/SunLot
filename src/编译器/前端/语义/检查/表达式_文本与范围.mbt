@@ -36,13 +36,23 @@ fn Checker::require_showable_type(
         )
       }
     }
-    _ => raise SemanticError(
-      meta_diagnostic(
-        meta, SE_UNSUPPORTED,
-        "当前版本尚未支持类型“" + type_text(resolved) +
-        "”的文本输出（需要 Show 实现）",
-      ),
-    )
+    _ => {
+      let show_id = NamedTypeId::{
+        pkg: "moonbitlang/core/builtin",
+        name: "Show",
+        display_name: "Show",
+      }
+      let key = show_id.key() + "::" + type_identity_key(resolved)
+      if self.trait_impls.get(key) is None {
+        raise SemanticError(
+          meta_diagnostic(
+            meta, SE_UNSUPPORTED,
+            "当前版本尚未支持类型“" + type_text(resolved) +
+            "”的文本输出（需要 Show 实现）",
+          ),
+        )
+      }
+    }
   }
 }
 

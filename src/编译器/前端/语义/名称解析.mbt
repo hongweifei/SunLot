@@ -45,9 +45,22 @@ pub fn SymbolTable::resolve_value(
   surface_alias : String?,
 ) -> Resolution {
   match surface_alias {
-    None => match self.packages.get(pkg) {
-      Some(scope) => lookup_value(scope, raw_name, pkg)
-      None => NotFound
+    None => {
+      let local = match self.packages.get(pkg) {
+        Some(scope) => lookup_value(scope, raw_name, pkg)
+        None => NotFound
+      }
+      match local {
+        NotFound => if pkg != "moonbitlang/core/builtin" {
+          match self.packages.get("moonbitlang/core/builtin") {
+            Some(scope) => lookup_value(scope, raw_name, pkg)
+            None => NotFound
+          }
+        } else {
+          NotFound
+        }
+        _ => local
+      }
     }
     Some(alias_name) => match self.resolve_package_alias(pkg, alias_name) {
       Some(target) => {
@@ -98,13 +111,9 @@ pub fn SymbolTable::resolve_type(
         None => NotFound
       }
       match local {
-        NotFound => if is_prelude_trait_name(mapped) {
-          match self.packages.get("moonbitlang/core/builtin") {
-            Some(scope) => lookup_type(scope, mapped, pkg)
-            None => NotFound
-          }
-        } else {
-          NotFound
+        NotFound => match self.packages.get("moonbitlang/core/builtin") {
+          Some(scope) => lookup_type(scope, mapped, pkg)
+          None => NotFound
         }
         _ => local
       }
@@ -170,13 +179,33 @@ pub fn SymbolTable::resolve_constructor(
     None => return NotFound
   }
   match qualifier {
-    None => match scope.constructors.get(mapped) {
-      Some(constructor) => if constructor_visible(constructor, pkg) {
-        Found(constructor)
-      } else {
-        Invisible(constructor)
+    None => {
+      let local : ConstructorResolution = match scope.constructors.get(mapped) {
+        Some(constructor) => if constructor_visible(constructor, pkg) {
+          Found(constructor)
+        } else {
+          Invisible(constructor)
+        }
+        None => NotFound
       }
-      None => NotFound
+      match local {
+        NotFound => if pkg != "moonbitlang/core/builtin" {
+          match self.packages.get("moonbitlang/core/builtin") {
+            Some(builtin_scope) => match builtin_scope.constructors.get(mapped) {
+              Some(constructor) => if constructor_visible(constructor, pkg) {
+                Found(constructor)
+              } else {
+                Invisible(constructor)
+              }
+              None => NotFound
+            }
+            None => NotFound
+          }
+        } else {
+          NotFound
+        }
+        _ => local
+      }
     }
     Some(text) => {
       let segments = split_text(text, "::")

@@ -202,6 +202,15 @@ pub fn Subst::unify(self : Subst, left : Type, right : Type) -> Bool {
     (FixedArray(x), FixedArray(y)) => self.unify(x, y)
     (ArrayView(x), ArrayView(y)) => self.unify(x, y)
     (ArrayViewMut(x), ArrayViewMut(y)) => self.unify(x, y)
+    (FixedArray(x), ArrayView(y)) | (ArrayView(x), FixedArray(y)) =>
+      self.unify(x, y)
+    (Array(x), ArrayView(y)) | (ArrayView(x), Array(y)) => self.unify(x, y)
+    (Array(x), ArrayViewMut(y)) | (ArrayViewMut(x), Array(y)) =>
+      self.unify(x, y)
+    (FixedArray(x), ArrayViewMut(y)) | (ArrayViewMut(x), FixedArray(y)) =>
+      self.unify(x, y)
+    (Text, StringView) | (StringView, Text) => true
+    (Bytes, BytesView) | (BytesView, Bytes) => true
     (Ref(x), Ref(y)) => self.unify(x, y)
     (Option(x), Option(y)) => self.unify(x, y)
     (Map(k1, v1), Map(k2, v2)) => {

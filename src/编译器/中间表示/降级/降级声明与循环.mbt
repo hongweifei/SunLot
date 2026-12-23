@@ -223,6 +223,7 @@ fn new_lower_ctx(
     current_ret: @ir.TUnit,
     current_errors: [],
     error_captures: [],
+    fold_contexts: [],
     current_function_name: "",
     temp_id: 0,
   }

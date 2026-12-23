@@ -86,7 +86,7 @@ fn Checker::check_slice(
   let result_ty : Type = match object_ty {
     Array(elem) | FixedArray(elem) | ArrayView(elem) =>
       ArrayView(self.subst.apply(elem))
-    ArrayViewMut(elem) => ArrayViewMut(self.subst.apply(elem))
+    ArrayViewMut(elem) => ArrayView(self.subst.apply(elem))
     Text | StringView => StringView
     Bytes | BytesView => BytesView
     _ =>

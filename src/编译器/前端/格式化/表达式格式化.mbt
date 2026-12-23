@@ -448,5 +448,23 @@ fn expr_text(
     @ast.ExprKind::Conversion(conversion) =>
       expr_text(ctx, conversion.expr, level) + "的" + conversion.type_name +
       (if conversion.bit_pattern { "位模式" } else { "形式" })
+    @ast.ExprKind::ListComprehension(comp) =>
+      "列表推导：" + expr_text(ctx, comp.body, level)
+    @ast.ExprKind::ArraySpreadLiteral(lit) => {
+      let rendered : Array[String] = []
+      for item in lit.elements {
+        match item {
+          @ast.ArraySpreadElem::Item(value) =>
+            rendered.push(expr_text(ctx, value, level))
+          @ast.ArraySpreadElem::Spread(value) =>
+            rendered.push("展开" + expr_text(ctx, value, level))
+        }
+      }
+      "数组展开：［" + rendered.join("、") + "］"
+    }
+    @ast.ExprKind::RegexLiteral(pattern) => "正则：" + pattern
+    @ast.ExprKind::RegexMatch(rm) =>
+      expr_text(ctx, rm.expr, level) + "匹配正则：" + rm.pattern
+    @ast.ExprKind::FoldLoop(fold) => "折叠循环"
   }
 }

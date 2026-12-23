@@ -210,6 +210,7 @@ pub(all) enum PatternKind {
   RecordTyped(String, Array[FieldPattern])
   Tuple(Array[Pattern])
   Array(Array[Pattern], Bool)
+  ArrayRest(Array[Pattern], Array[Pattern], String?)
   Record(Array[FieldPattern], Bool)
   Range(Expr, Expr, RangeKind)
   Or(Pattern, Pattern)

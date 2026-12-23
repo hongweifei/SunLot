@@ -35,6 +35,7 @@ pub(all) enum StmtKind {
   Return(Expr?)
   Break
   Continue
+  ContinueValue(Array[Expr])
   ErrorPropagate(Expr)
   Raise(Expr)
   TryCatch(TryCatchStmt)

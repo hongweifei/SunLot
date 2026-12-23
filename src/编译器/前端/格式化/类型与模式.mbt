@@ -365,6 +365,20 @@ fn pattern_text(
       }
       "表：" + rendered.join("、")
     }
+    @ast.PatternKind::ArrayRest(before, after, binder) => {
+      let rendered : Array[String] = []
+      for item in before {
+        rendered.push(pattern_text(ctx, item, indent))
+      }
+      match binder {
+        Some(name) => rendered.push("其余记作" + name)
+        None => rendered.push("其余")
+      }
+      for item in after {
+        rendered.push(pattern_text(ctx, item, indent))
+      }
+      "表：" + rendered.join("、")
+    }
     @ast.PatternKind::Record(fields, has_rest) => {
       let rendered : Array[String] = []
       for field in fields {

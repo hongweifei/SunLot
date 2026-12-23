@@ -36,6 +36,72 @@ pub(all) enum ExprKind {
   EnumLiteral(EnumLiteralExpr)
   FunctionRef(Expr)
   Conversion(ConversionExpr)
+  ListComprehension(ListComprehensionExpr)
+  ArraySpreadLiteral(ArraySpreadLiteral)
+  RegexLiteral(String)
+  RegexMatch(RegexMatchExpr)
+  FoldLoop(FoldLoopExpr)
+}
+
+///|
+#derive(Debug, Eq)
+pub(all) struct ListComprehensionExpr {
+  patterns : Array[Pattern]
+  source : Expr
+  filter : Expr?
+  body : Expr
+  meta : NodeMeta
+}
+
+///|
+#derive(Debug, Eq)
+pub(all) enum ArraySpreadElem {
+  Item(Expr)
+  Spread(Expr)
+}
+
+///|
+#derive(Debug, Eq)
+pub(all) struct ArraySpreadLiteral {
+  elements : Array[ArraySpreadElem]
+  is_fixed : Bool
+  meta : NodeMeta
+}
+
+///|
+#derive(Debug, Eq)
+pub(all) struct RegexBinding {
+  label : String
+  binder : String?
+  meta : NodeMeta
+}
+
+///|
+#derive(Debug, Eq)
+pub(all) struct RegexMatchExpr {
+  expr : Expr
+  pattern : String
+  bindings : Array[RegexBinding]
+  meta : NodeMeta
+}
+
+///|
+#derive(Debug, Eq)
+pub(all) struct LoopAccumulator {
+  name : String
+  init : Expr
+  meta : NodeMeta
+}
+
+///|
+#derive(Debug, Eq)
+pub(all) struct FoldLoopExpr {
+  pattern : Pattern
+  source : Expr
+  accumulators : Array[LoopAccumulator]
+  body : Block
+  else_block : Block?
+  meta : NodeMeta
 }
 
 ///|

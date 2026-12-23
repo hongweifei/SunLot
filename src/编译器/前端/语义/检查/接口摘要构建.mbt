@@ -121,9 +121,12 @@ fn api_build_interface_summary(
             Some(found) => found
             None => abort("内部错误：函数信息缺失")
           }
-          let error_effects = if info.raise_polymorphic &&
-            info.inferred_errors.length() > 0 {
-            info.inferred_errors
+          let error_effects = if info.raise_polymorphic {
+            if info.inferred_errors.length() > 0 {
+              info.inferred_errors
+            } else {
+              [@sem.Type::GenericParam("__raise_polymorphic__")]
+            }
           } else {
             info.func_type.errors
           }

@@ -288,7 +288,7 @@ fn with_error_effect(
 /// 判断类型是否为错误类型（基础错误或命名错误）。
 fn is_error_type(ty : Type) -> Bool {
   match ty {
-    ErrorType | NamedError(_) | NamedErrorInst(_, _) => true
+    ErrorType | NamedError(_) | NamedErrorInst(_, _) | GenericParam(_) => true
     _ => false
   }
 }

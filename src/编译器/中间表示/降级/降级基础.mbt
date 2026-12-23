@@ -123,6 +123,13 @@ struct ErrorCapture {
   error_block : Int
 }
 
+struct FoldContext {
+  acc_slots : Array[Int]
+  acc_tys : Array[Ty]
+  continue_block : Int
+  cleanup_depth : Int
+}
+
 ///|
 /// 链接签名的字面量默认值。
 pub(all) enum LinkedDefaultValue {
@@ -202,6 +209,7 @@ struct LowerCtx {
   mut current_ret : Ty
   mut current_errors : Array[Int]
   error_captures : Array[ErrorCapture]
+  fold_contexts : Array[FoldContext]
   mut current_function_name : String
   mut temp_id : Int
 }
@@ -856,6 +864,11 @@ fn lower_coerce(
       b.emit(instr_convert(@ir.IntCast, v, value, true))
       v
     }
+    (@ir.TInt(_, _), @ir.TChar) => {
+      let v = b.new_value(to_ty)
+      b.emit(instr_convert(@ir.IntCast, v, value, true))
+      v
+    }
     (@ir.TInt(_, _), @ir.TFloat(_)) => {
       let v = b.new_value(to_ty)
       b.emit(instr_convert(@ir.IntToFloat, v, value, true))
@@ -900,6 +913,12 @@ fn lower_coerce(
         ctx.report(meta, "无法把原始指针转换为“" + ty_name(to_ty) + "”。")
         value
       }
+    }
+    (@ir.TFixedArray(elem, _), @ir.TArray(target)) if lower_ty_equal(elem, target) => {
+      let raw = ctx.runtime_call(
+        b, "运行库_定长数组转数组", [value], @ir.TRawPtr, meta,
+      )
+      lower_coerce(ctx, b, raw, @ir.TRawPtr, @ir.TArray(target), meta)
     }
     _ => {
       ctx.report(meta, "无法把“" + ty_name(from_ty) + "”转换为“" + ty_name(to_ty) + "”。")
@@ -1044,11 +1063,32 @@ fn LowerCtx::to_text(
       self.runtime_call(b, "运行库_长整数转文本", [i64], @ir.TText, meta)
     }
     _ => {
-      self.report(meta, "输出暂不支持类型“" + ty_name(ty) + "”。")
-      let idx = self.module.add_constant(@ir.CText(""))
-      let empty = b.new_value(@ir.TText)
-      b.emit(instr_const_text(empty, idx))
-      empty
+      let type_key = self.lower_value_type_key(ty)
+      let method_key = type_key + "::to_string"
+      match self.impl_methods.get(method_key) {
+        Some(symbol) => match self.find_sig(symbol) {
+          Some(sig) => {
+            let result = self.call_named(
+              b, sig.name, [value], [ty], meta, Some(@ir.TText),
+            )
+            result.0
+          }
+          None => {
+            self.report(meta, "输出缺少文本转换函数“" + symbol + "”。")
+            let idx = self.module.add_constant(@ir.CText(""))
+            let empty = b.new_value(@ir.TText)
+            b.emit(instr_const_text(empty, idx))
+            empty
+          }
+        }
+        None => {
+          self.report(meta, "输出暂不支持类型“" + ty_name(ty) + "”。")
+          let idx = self.module.add_constant(@ir.CText(""))
+          let empty = b.new_value(@ir.TText)
+          b.emit(instr_const_text(empty, idx))
+          empty
+        }
+      }
     }
   }
 }

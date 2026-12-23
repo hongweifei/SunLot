@@ -38,7 +38,7 @@ pub fn resolve_builtin_scalar_type(name : String) -> Type? {
     "128 位向量" | "128位向量" | "向量" | "V128" => Some(V128)
     "地址" | "Address" => Some(Address)
     "任意" | "Any" => Some(Any)
-    "错误" | "Error" => Some(ErrorType)
+    "错误" | "Error" | "Failure" => Some(ErrorType)
     "数据" | "Json" => Some(Json)
     "正则" | "Regex" => Some(Regex)
     "BigInt" => Some(BigInt)
@@ -52,7 +52,7 @@ pub fn resolve_builtin_generic(name : String) -> BuiltinGeneric? {
   match name {
     "表" | "Array" => Some(ArrayKind)
     "定长表" | "FixedArray" => Some(FixedArrayKind)
-    "数组视图" | "表视图" | "ArrayView" => Some(ArrayViewKind)
+    "数组视图" | "表视图" | "ArrayView" | "ReadOnlyArray" => Some(ArrayViewKind)
     "可变数组视图" | "可变表视图" | "ArrayViewMut" | "MutArrayView" =>
       Some(ArrayViewMutKind)
     "映射" | "Map" => Some(MapKind)

@@ -529,8 +529,9 @@ fn Checker::check_pattern(
     }
     @ast.PatternKind::Array(subpatterns, _) => {
       let elem_ty : Type = match self.subst.apply(expected) {
-        Array(elem) | FixedArray(elem) => elem
+        Array(elem) | FixedArray(elem) | ArrayView(elem) => elem
         Bytes => Byte
+        Text | StringView => Char
         TypeVar(_) => {
           let elem = self.fresh_var()
           let _ = self.subst.unify(expected, Array(elem))
@@ -547,6 +548,47 @@ fn Checker::check_pattern(
       for subpattern in subpatterns {
         let sub = self.check_pattern(subpattern, self.subst.apply(elem_ty))
         merge_pattern_bindings(bindings, sub)
+      }
+    }
+    @ast.PatternKind::ArrayRest(before, after, rest_binder) => {
+      let subject = self.subst.apply(expected)
+      let elem_ty : Type = match subject {
+        Array(elem) | FixedArray(elem) | ArrayView(elem) => elem
+        Bytes => Byte
+        Text | StringView => Char
+        TypeVar(_) => {
+          let elem = self.fresh_var()
+          let _ = self.subst.unify(expected, Array(elem))
+          elem
+        }
+        other => raise SemanticError(
+          meta_diagnostic(
+            pattern.meta, SE_PATTERN_TYPE,
+            "模式类型不匹配：展开表模式需要数组或文本类型，实际为“" +
+            type_text(other) + "”",
+          ),
+        )
+      }
+      for subpattern in before {
+        let sub = self.check_pattern(subpattern, self.subst.apply(elem_ty))
+        merge_pattern_bindings(bindings, sub)
+      }
+      for subpattern in after {
+        let sub = self.check_pattern(subpattern, self.subst.apply(elem_ty))
+        merge_pattern_bindings(bindings, sub)
+      }
+      match rest_binder {
+        Some(name) => {
+          let rest_ty = match subject {
+            Text | StringView => @sem.Type::Text
+            Array(elem) | FixedArray(elem) | ArrayView(elem) =>
+              @sem.Type::Array(elem)
+            _ => @sem.Type::Array(self.subst.apply(elem_ty))
+          }
+          let symbol = self.make_pattern_symbol(name, rest_ty, pattern.meta)
+          add_pattern_binding(bindings, symbol)
+        }
+        None => ()
       }
     }
     @ast.PatternKind::Range(start, end, _) => {
@@ -614,6 +656,56 @@ fn Checker::check_constructor_pattern(
   expected : Type,
   bindings : Array[Symbol],
 ) -> Unit raise SemanticError {
+      match self.table.resolve_type(self.current_pkg, name, surface_alias) {
+        Found(symbol) if symbol.kind == StructType => {
+          let id = NamedTypeId::{
+            pkg: symbol.pkg,
+            name: symbol.name,
+            display_name: symbol.display_name,
+          }
+          match self.structs.get(id.key()) {
+            Some(info) => {
+              let mut positional = info.fields.length() > 0
+              for index, field in info.fields {
+                if field.name != index.to_string() {
+                  positional = false
+                }
+              }
+              if positional {
+                if subpatterns.length() != info.fields.length() {
+                  raise SemanticError(
+                    meta_diagnostic(
+                      pattern.meta, SE_ARGUMENT_COUNT,
+                      "元组结构体模式“" + symbol.display_name + "”需要 " +
+                      info.fields.length().to_string() + " 个子模式，实际为 " +
+                      subpatterns.length().to_string() + " 个",
+                    ),
+                  )
+                }
+                let type_args : Array[Type] = match self.expected_named_args(Some(expected), id) {
+                  Some(found) => found
+                  None => self.fresh_type_args(info.type_params.length())
+                }
+                let fields = self.instantiate_struct_fields(info, type_args)
+                let required_ty = make_struct_type(id, type_args)
+                self.expect_pattern_type(
+                  expected, required_ty, pattern.meta,
+                  "元组结构体模式“" + symbol.display_name + "”",
+                )
+                for i in 0..<subpatterns.length() {
+                  let sub = self.check_pattern(
+                    subpatterns[i], self.subst.apply(fields[i].ty),
+                  )
+                  merge_pattern_bindings(bindings, sub)
+                }
+                return
+              }
+            }
+            None => ()
+          }
+        }
+        _ => ()
+      }
       let entity = self.resolve_ctor_entity(name, surface_alias, pattern.meta)
       match entity {
         UserCtor(ctor) => {

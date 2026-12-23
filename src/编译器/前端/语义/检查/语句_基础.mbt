@@ -59,6 +59,7 @@ fn stmt_kind_name(stmt : @ast.Stmt) -> String {
     @ast.StmtKind::Return(_) => "返回语句"
     @ast.StmtKind::Break => "跳出语句"
     @ast.StmtKind::Continue => "继续语句"
+    @ast.StmtKind::ContinueValue(_) => "带值继续语句"
     @ast.StmtKind::ErrorPropagate(_) => "错误传播语句"
     @ast.StmtKind::Raise(_) => "报错语句"
     @ast.StmtKind::TryCatch(_) => "错误捕获语句"
@@ -250,6 +251,20 @@ fn Checker::check_stmt_inner(
             "继续语句只能出现在循环内部",
           ),
         )
+      }
+      { ty: Bottom, effects: [] }
+    }
+    @ast.StmtKind::ContinueValue(values) => {
+      if self.loop_depth == 0 {
+        raise SemanticError(
+          meta_diagnostic(
+            stmt.meta, SE_LOOP_CONTROL,
+            "带值继续语句只能出现在循环内部",
+          ),
+        )
+      }
+      for value in values {
+        ignore(self.check_expr(value, None))
       }
       { ty: Bottom, effects: [] }
     }

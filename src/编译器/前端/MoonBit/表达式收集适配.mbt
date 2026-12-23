@@ -184,11 +184,19 @@ fn mb_collect_expr(
       None
     }
     @mb_ast.Expr::Continue(args~, label~, loc~) => {
-      if args.length() != 0 || label is Some(_) {
-        unsupported_node(file, source, loc, "带值或标签的继续语句")
+      if label is Some(_) {
+        unsupported_node(file, source, loc, "带标签的继续语句")
       }
       let meta = mb_meta(file, source, loc)
-      stmts.push({ kind: @ast.StmtKind::Continue, meta: meta })
+      if args.length() == 0 {
+        stmts.push({ kind: @ast.StmtKind::Continue, meta: meta })
+      } else {
+        let values : Array[@ast.Expr] = []
+        for arg in args.to_array() {
+          values.push(mb_expr(file, source, arg))
+        }
+        stmts.push({ kind: @ast.StmtKind::ContinueValue(values), meta: meta })
+      }
       None
     }
     @mb_ast.Expr::Raise(err_value~, loc~) => {
@@ -312,8 +320,78 @@ fn mb_collect_expr(
       None
     }
     @mb_ast.Expr::While(..) |
-    @mb_ast.Expr::For(..) |
-    @mb_ast.Expr::ForEach(..) => {
+    @mb_ast.Expr::For(..) => {
+      mb_collect_loop_expr(file, source, expr, stmts)
+      None
+    }
+    @mb_ast.Expr::ForEach(
+      patterns~,
+      expr=iterable,
+      init~,
+      continue_block~,
+      body~,
+      else_block~,
+      where_clause~,
+      label~,
+      loc~,
+    ) => {
+      if where_clause is Some(_) || label is Some(_) {
+        unsupported_node(file, source, loc, "带条件或标签的遍历循环")
+      }
+      let meta = mb_meta(file, source, loc)
+      if init.length() != 0 || continue_block.length() != 0 ||
+        else_block is Some(_) {
+        if continue_block.length() != 0 {
+          unsupported_node(file, source, loc, "带独立步进列表的折叠循环")
+        }
+        let pattern_list = patterns.to_array()
+        let pattern = match pattern_list.length() {
+          1 => mb_pattern(file, source, pattern_list[0])
+          2 => {
+            let first = mb_pattern(file, source, pattern_list[0])
+            let second = mb_pattern(file, source, pattern_list[1])
+            {
+              kind: @ast.PatternKind::Tuple([first, second]),
+              meta: meta,
+            }
+          }
+          _ => unsupported_node(file, source, loc, "异常数量的折叠循环模式")
+        }
+        let accumulators : Array[@ast.LoopAccumulator] = []
+        for binding in init.to_array() {
+          let (binder, init_expr) = binding
+          accumulators.push({
+            name: binder.name,
+            init: mb_expr(file, source, init_expr),
+            meta: mb_meta(file, source, binder.loc),
+          })
+        }
+        let body_block = mb_block_of_expr(file, source, body)
+        let else_block_ast = match else_block {
+          Some(value) => Some(mb_block_of_expr(file, source, value))
+          None => None
+        }
+        let fold : @ast.Expr = {
+          kind: @ast.ExprKind::FoldLoop({
+            pattern: pattern,
+            source: mb_expr(file, source, iterable),
+            accumulators: accumulators,
+            body: body_block,
+            else_block: else_block_ast,
+            meta: meta,
+          }),
+          meta: meta,
+        }
+        if allow_tail {
+          return Some(fold)
+        } else {
+          stmts.push({
+            kind: @ast.StmtKind::ExprStmt(fold),
+            meta: meta,
+          })
+          return None
+        }
+      }
       mb_collect_loop_expr(file, source, expr, stmts)
       None
     }

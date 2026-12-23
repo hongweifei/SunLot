@@ -303,6 +303,34 @@ fn LowerCtx::lower_stmts_inner(
           b.emit(instr_jump(loop_info.continue_block, []))
         }
       }
+      @ast.StmtKind::ContinueValue(values) => {
+        if self.fold_contexts.length() == 0 {
+          self.report(meta, "带值继续语句不在折叠循环内。")
+          b.emit(instr_unreachable())
+        } else {
+          let fold_ctx = self.fold_contexts[self.fold_contexts.length() - 1]
+          if values.length() != fold_ctx.acc_slots.length() {
+            self.report(
+              meta,
+              "折叠循环需要 " + fold_ctx.acc_slots.length().to_string() +
+              " 个累加值，实际为 " + values.length().to_string() + " 个。",
+            )
+          }
+          for i in 0..<values.length() {
+            if i < fold_ctx.acc_slots.length() {
+              let (v, vt) = self.lower_expr(b, env, values[i], Some(fold_ctx.acc_tys[i]))
+              let coerced = lower_coerce(
+                self, b, v, vt, fold_ctx.acc_tys[i], meta,
+              )
+              b.emit(instr_slot_write(fold_ctx.acc_slots[i], coerced))
+            }
+          }
+          if depth > fold_ctx.cleanup_depth {
+            b.emit(instr_cleanup_exit_to(fold_ctx.cleanup_depth))
+          }
+          b.emit(instr_jump(fold_ctx.continue_block, []))
+        }
+      }
       @ast.StmtKind::Raise(expr) => {
         let (v, vt) = self.lower_expr(b, env, expr, None)
         if !is_managed(vt) {

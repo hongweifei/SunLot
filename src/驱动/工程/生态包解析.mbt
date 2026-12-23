@@ -129,7 +129,7 @@ fn resolve_ecosystem_directory(
 /// 把 MoonBit 可见性映射为统一语法树可见性。
 fn mbti_visibility(visibility : @mbti_syntax.Visibility) -> @ast.Visibility {
   match visibility {
-    @mbti_syntax.Visibility::Default => @ast.Visibility::Private
+    @mbti_syntax.Visibility::Default => @ast.Visibility::Public
     @mbti_syntax.Visibility::Priv(_) => @ast.Visibility::Private
     @mbti_syntax.Visibility::Pub(attr~, ..) =>
       match attr {
@@ -224,6 +224,7 @@ fn MbtiCtx::register_local_type(
   kind : String,
   arity : Int,
 ) -> Unit {
+  self.local_arity[name] = arity
   if @sem.is_builtin_type_name(name) ||
     (self.package_path == "moonbitlang/core/builtin" &&
       (name == "Failure" || name == "Option" || name == "Result")) {
@@ -544,9 +545,10 @@ fn MbtiCtx::resolve_error_type(
     @mbti_syntax.ErrorType::ErrorType(ty~) => [
       self.as_error_type(self.resolve_type(ty, generics, self_type)),
     ]
-    @mbti_syntax.ErrorType::MaybeError(ty~) => [
-      self.as_error_type(self.resolve_type(ty, generics, self_type)),
-    ]
+    @mbti_syntax.ErrorType::MaybeError(ty~) => {
+      let _ = ty
+      [@sem.Type::GenericParam("__raise_polymorphic__")]
+    }
     @mbti_syntax.ErrorType::DefaultErrorType(_) => [@sem.Type::ErrorType]
   }
 }
@@ -966,10 +968,6 @@ fn mbti_to_summary(
               } else {
                 receiver_name
               }
-            }
-            if ctx.skip_types.get(last_name) is Some(_) ||
-              @sem.is_builtin_type_name(last_name) {
-              continue
             }
             let arity = match ctx.local_arity.get(last_name) {
               Some(found) => found
@@ -1461,19 +1459,65 @@ pub fn ecosystem_source_package(
   }
   let dependencies : Array[String] = []
   let mut has_builtin = false
+  let add_dependency = fn(dependency : String) -> Unit {
+    let mut seen = false
+    for existing in dependencies {
+      if existing == dependency {
+        seen = true
+      }
+    }
+    if !seen {
+      dependencies.push(dependency)
+    }
+    if dependency == "moonbitlang/core/builtin" {
+      has_builtin = true
+    }
+  }
   match load_ecosystem_binding(import_path, project_root) {
     Ok(binding) => {
       for dependency in binding.interface_summary.dependencies {
-        dependencies.push(dependency)
-        if dependency == "moonbitlang/core/builtin" {
-          has_builtin = true
-        }
+        add_dependency(dependency)
       }
     }
     Err(_) => ()
   }
+  let pkg_path = @pub.path_join(directory, "moon.pkg")
+  if @fs.path_exists(pkg_path) {
+    match @driver.read_text_file(pkg_path, @driver.SF_READ_CONFIG, "包清单") {
+      Ok(text) => {
+        let mut collecting = false
+        let mut block_paths : Array[String] = []
+        for line in @pub.text_split_char(text, '\n') {
+          let trimmed = line.trim().to_string()
+          if trimmed == "import {" || trimmed == "import{" {
+            collecting = true
+            block_paths = []
+            continue
+          }
+          if collecting {
+            let parts = @pub.text_split_char(trimmed, '"')
+            for i in 0..<parts.length() {
+              if i % 2 == 1 && parts[i].length() > 0 {
+                block_paths.push(parts[i])
+              }
+            }
+            if trimmed.contains("}") {
+              let is_test = trimmed.contains("for \"test\"")
+              if !is_test {
+                for path in block_paths {
+                  add_dependency(path)
+                }
+              }
+              collecting = false
+            }
+          }
+        }
+      }
+      Err(_) => ()
+    }
+  }
   if !has_builtin {
-    dependencies.push("moonbitlang/core/builtin")
+    add_dependency("moonbitlang/core/builtin")
   }
   Ok({ import_path, directory, files, dependencies })
 }

@@ -269,6 +269,97 @@ fn LowerCtx::resolve_pattern_variant(
   None
 }
 
+fn LowerCtx::lower_array_pattern_test(
+  self : LowerCtx,
+  b : FuncBuilder,
+  value : Int,
+  value_ty : Ty,
+  before : Array[@ast.Pattern],
+  after : Array[@ast.Pattern],
+  rest_binder : String?,
+  meta : @ast.NodeMeta,
+) -> (Int, Array[PatternBind]) {
+  let binds : Array[PatternBind] = []
+  let elem_ty : Ty = match value_ty {
+    @ir.TArray(elem) | @ir.TFixedArray(elem, _) => elem
+    @ir.TText => @ir.TChar
+    @ir.TBytes => @ir.TInt(@ir.I8, @ir.Unsigned)
+    _ => {
+      self.report(meta, "数组模式需要数组、文本或字节串类型。")
+      @ir.TRawPtr
+    }
+  }
+  let len64 = self.collection_len_i64(b, value, value_ty, meta)
+  let needed = before.length() + after.length()
+  let needed64 = self.int_const(b, ty_i64(), needed.to_int64())
+  let mut cond = b.new_value(@ir.TBool)
+  let predicate = if rest_binder is Some(_) || after.length() > 0 {
+    @ir.PGreaterEqual
+  } else {
+    @ir.PEqual
+  }
+  b.emit(instr_int_cmp(predicate, cond, len64, needed64))
+  for i in 0..<before.length() {
+    let idx = self.int_const(b, ty_i64(), i.to_int64())
+    let elem = self.collection_item_at(b, value, value_ty, idx, elem_ty, meta)
+    let (sub_cond, sub_binds) = self.lower_pattern_test(
+      b, elem, elem_ty, before[i], meta,
+    )
+    let combined = b.new_value(@ir.TBool)
+    b.emit(instr_bin(@ir.BoolAnd, combined, cond, sub_cond))
+    cond = combined
+    for item in sub_binds { binds.push(item) }
+  }
+  for j in 0..<after.length() {
+    let offset = self.int_const(
+      b, ty_i64(), (after.length() - j).to_int64(),
+    )
+    let idx = b.new_value(ty_i64())
+    b.emit(instr_bin(@ir.IntSub, idx, len64, offset))
+    let elem = self.collection_item_at(b, value, value_ty, idx, elem_ty, meta)
+    let (sub_cond, sub_binds) = self.lower_pattern_test(
+      b, elem, elem_ty, after[j], meta,
+    )
+    let combined = b.new_value(@ir.TBool)
+    b.emit(instr_bin(@ir.BoolAnd, combined, cond, sub_cond))
+    cond = combined
+    for item in sub_binds { binds.push(item) }
+  }
+  match rest_binder {
+    Some(name) => {
+      let start = self.int_const(b, ty_i64(), before.length().to_int64())
+      let after_len = self.int_const(b, ty_i64(), after.length().to_int64())
+      let end = b.new_value(ty_i64())
+      b.emit(instr_bin(@ir.IntSub, end, len64, after_len))
+      let length = b.new_value(ty_i64())
+      b.emit(instr_bin(@ir.IntSub, length, end, start))
+      match value_ty {
+        @ir.TText => {
+          let raw = self.runtime_call(
+            b, "运行库_文本切片", [value, start, length], @ir.TRawPtr, meta,
+          )
+          let sliced = lower_coerce(self, b, raw, @ir.TRawPtr, @ir.TText, meta)
+          binds.push({ name, value: sliced, ty: @ir.TText })
+        }
+        @ir.TArray(elem) => {
+          let raw = self.runtime_call(
+            b, "运行库_数组切片", [value, start, end], @ir.TRawPtr, meta,
+          )
+          let sliced = lower_coerce(
+            self, b, raw, @ir.TRawPtr, @ir.TArray(elem), meta,
+          )
+          binds.push({ name, value: sliced, ty: @ir.TArray(elem) })
+        }
+        _ => {
+          self.report(meta, "当前集合类型不支持展开模式绑定变量。")
+        }
+      }
+    }
+    None => ()
+  }
+  (cond, binds)
+}
+
 fn LowerCtx::lower_pattern_test(
   self : LowerCtx,
   b : FuncBuilder,
@@ -312,14 +403,84 @@ fn LowerCtx::lower_pattern_test(
     }
     @ast.PatternKind::Typed(inner, _) => self.lower_pattern_test(b, value, value_ty, inner, meta)
     @ast.PatternKind::Or(left, right) => {
+      let cond_slot = b.add_slot(self.fresh("或条件"), @ir.TBool, true, false)
       let (c1, b1) = self.lower_pattern_test(b, value, value_ty, left, meta)
-      let (c2, _) = self.lower_pattern_test(b, value, value_ty, right, meta)
+      let bind_slots : Array[Int] = []
+      let bind_tys : Array[Ty] = []
+      let bind_names : Array[String] = []
+      for item in b1 {
+        let slot = b.add_slot(self.fresh(item.name), item.ty, true, false)
+        bind_slots.push(slot)
+        bind_tys.push(item.ty)
+        bind_names.push(item.name)
+      }
+      let left_block = b.add_block(b.fresh_label("或左"))
+      let right_block = b.add_block(b.fresh_label("或右"))
+      let merge = b.add_block(b.fresh_label("或合"))
+      b.emit(instr_cond_jump(c1, left_block, [], right_block, []))
+      b.set_block(left_block)
+      let yes = self.bool_const(b, true)
+      b.emit(instr_slot_write(cond_slot, yes))
+      for i in 0..<b1.length() {
+        b.emit(instr_slot_write(bind_slots[i], b1[i].value))
+      }
+      b.emit(instr_jump(merge, []))
+      b.set_block(right_block)
+      let (c2, b2) = self.lower_pattern_test(b, value, value_ty, right, meta)
+      b.emit(instr_slot_write(cond_slot, c2))
+      for i in 0..<bind_names.length() {
+        let mut found_val = lower_default_value(self, b, bind_tys[i], meta)
+        let mut found = false
+        for item in b2 {
+          if item.name == bind_names[i] {
+            found_val = item.value
+            found = true
+          }
+        }
+        let _ = found
+        b.emit(instr_slot_write(bind_slots[i], found_val))
+      }
+      b.emit(instr_jump(merge, []))
+      b.set_block(merge)
       let out = b.new_value(@ir.TBool)
-      b.emit(instr_bin(@ir.BoolOr, out, c1, c2))
-      for item in b1 { binds.push(item) }
+      b.emit(instr_slot_read(out, cond_slot))
+      for i in 0..<bind_slots.length() {
+        let bind_value = b.new_value(bind_tys[i])
+        b.emit(instr_slot_read(bind_value, bind_slots[i]))
+        binds.push({
+          name: bind_names[i],
+          value: bind_value,
+          ty: bind_tys[i],
+        })
+      }
       (out, binds)
     }
     @ast.PatternKind::Constructor(name, _, args) => {
+      match value_ty {
+        @ir.TStruct(id) => {
+          let sname = self.struct_name_of(id)
+          let ftys = match self.struct_field_types.get(sname) {
+            Some(found) => found
+            None => []
+          }
+          if args.length() == ftys.length() && ftys.length() > 0 {
+            let mut cond = self.bool_const(b, true)
+            for i in 0..<args.length() {
+              let field = b.new_value(ftys[i])
+              b.emit(instr_struct_get(field, value, i))
+              let (sub_cond, sub_binds) = self.lower_pattern_test(
+                b, field, ftys[i], args[i], pat.meta,
+              )
+              let combined = b.new_value(@ir.TBool)
+              b.emit(instr_bin(@ir.BoolAnd, combined, cond, sub_cond))
+              cond = combined
+              for item in sub_binds { binds.push(item) }
+            }
+            return (cond, binds)
+          }
+        }
+        _ => ()
+      }
       if name == "Failure" && ty_equal(value_ty, @ir.TError(None)) {
         let mut cond = self.bool_const(b, true)
         if args.length() > 0 {
@@ -516,10 +677,14 @@ fn LowerCtx::lower_pattern_test(
       }
       (cond, binds)
     }
-    @ast.PatternKind::Array(_, _) => {
-      self.report(pat.meta, "数组模式尚未在降级中完全展开。")
-      (self.bool_const(b, true), binds)
-    }
+    @ast.PatternKind::Array(subpatterns, _) =>
+      self.lower_array_pattern_test(
+        b, value, value_ty, subpatterns, [], None, pat.meta,
+      )
+    @ast.PatternKind::ArrayRest(before, after, rest_binder) =>
+      self.lower_array_pattern_test(
+        b, value, value_ty, before, after, rest_binder, pat.meta,
+      )
   }
 }
 

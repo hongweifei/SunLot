@@ -854,5 +854,15 @@ fn LowerCtx::lower_expr(
       self.report(meta, "范围表达式只能用于范围循环。")
       (lower_default_value(self, b, @ir.TRawPtr, meta), @ir.TRawPtr)
     }
+    @ast.ExprKind::ListComprehension(comp) =>
+      self.lower_list_comprehension(b, env, comp, meta)
+    @ast.ExprKind::ArraySpreadLiteral(lit) =>
+      self.lower_array_spread_literal(b, env, lit, meta, expected)
+    @ast.ExprKind::RegexLiteral(pattern) =>
+      self.lower_regex_literal(b, pattern, meta)
+    @ast.ExprKind::RegexMatch(rm) =>
+      self.lower_regex_match(b, env, rm, meta)
+    @ast.ExprKind::FoldLoop(fold) =>
+      self.lower_fold_loop_expr(b, env, fold, meta, expected)
   }
 }

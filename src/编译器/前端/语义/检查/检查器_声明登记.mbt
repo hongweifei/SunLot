@@ -80,7 +80,7 @@ fn Checker::pass1_package(
   self.predeclare_package_types(pkg, package_node)
   for item in package_node.items {
     match item.kind {
-      @ast.TopItemKind::Import(_) => ()
+      @ast.TopItemKind::Import(_) | @ast.TopItemKind::Impl(_) => ()
       @ast.TopItemKind::Function(decl) => self.register_function_signature(pkg, decl)
       @ast.TopItemKind::Struct(decl) => self.register_struct_info(pkg, decl)
       @ast.TopItemKind::Enum(decl) => self.register_enum_info(
@@ -90,7 +90,6 @@ fn Checker::pass1_package(
         pkg, decl, true,
       )
       @ast.TopItemKind::Trait(decl) => self.register_trait_decl(pkg, decl)
-      @ast.TopItemKind::Impl(decl) => self.register_impl_decl(pkg, decl)
       @ast.TopItemKind::TypeAlias(decl) => self.register_type_alias(pkg, decl)
       @ast.TopItemKind::VarDecl(decl) => self.register_global_annotated(
         pkg, decl,
@@ -115,10 +114,67 @@ fn Checker::pass1_package(
       )
     }
   }
+  for item in package_node.items {
+    match item.kind {
+      @ast.TopItemKind::Impl(decl) => self.register_impl_decl(pkg, decl)
+      _ => ()
+    }
+  }
 }
 
 ///|
 /// 检查并登记函数签名。
+fn Checker::resolve_method_receiver_type(
+  self : Checker,
+  qualifier : String,
+  meta : @ast.NodeMeta,
+) -> Type? raise SemanticError {
+  let parts = split_text(qualifier, "::")
+  let (alias, type_name) = if parts.length() == 2 {
+    (Some(parts[0]), parts[1])
+  } else {
+    (None, qualifier)
+  }
+  let resolution = self.table.resolve_type(self.current_pkg, type_name, alias)
+  match resolution {
+    Found(symbol) => match symbol.kind {
+      StructType => {
+        let id = NamedTypeId::{
+          pkg: symbol.pkg,
+          name: symbol.name,
+          display_name: symbol.display_name,
+        }
+        match self.structs.get(id.key()) {
+          Some(info) =>
+            Some(make_struct_type(id, self.fresh_type_args(info.type_params.length())))
+          None => Some(make_struct_type(id, []))
+        }
+      }
+      EnumType | ErrorType => {
+        let id = NamedTypeId::{
+          pkg: symbol.pkg,
+          name: symbol.name,
+          display_name: symbol.display_name,
+        }
+        match self.enums.get(id.key()) {
+          Some(info) =>
+            Some(enum_value_type(info, self.fresh_type_args(info.type_params.length())))
+          None => Some(Enum(id))
+        }
+      }
+      TypeAlias => {
+        let target = match self.aliases.get(full_key(symbol.pkg, symbol.name)) {
+          Some(ty) => ty
+          None => Type::Unit
+        }
+        Some(target)
+      }
+      _ => None
+    }
+    _ => None
+  }
+}
+
 fn Checker::register_function_signature(
   self : Checker,
   pkg : String,
@@ -133,8 +189,29 @@ fn Checker::register_function_signature(
     )
   }
   let saved_type_params = self.current_type_params
+  let saved_self_type = self.current_self_type
   let type_param_names = self.enter_type_params(decl.type_params)
   self.current_self_type = None
+  let name_parts = split_text(decl.name, "::")
+  let mut method_qualifier : String? = None
+  let mut method_receiver : Type? = None
+  if name_parts.length() >= 2 {
+    let mut qualifier = ""
+    for i in 0..<(name_parts.length() - 1) {
+      if i > 0 {
+        qualifier = qualifier + "::"
+      }
+      qualifier = qualifier + name_parts[i]
+    }
+    method_qualifier = Some(qualifier)
+    match self.resolve_method_receiver_type(qualifier, decl.meta) {
+      Some(receiver_ty) => {
+        method_receiver = Some(receiver_ty)
+        self.current_self_type = Some(receiver_ty)
+      }
+      None => ()
+    }
+  }
   let param_types : Array[Type] = []
   for param in decl.params {
     match param.pattern {
@@ -264,6 +341,21 @@ fn Checker::register_function_signature(
   self.functions[full_key(pkg, decl.name)] = info
   self.result_functions[full_key(pkg, decl.name)] = func_type
   self.table.set_symbol_type(pkg, decl.name, Func(func_type))
+  match (method_qualifier, method_receiver) {
+    (Some(_), Some(receiver_ty)) => {
+      let method_name = name_parts[name_parts.length() - 1]
+      self.impl_methods[type_identity_key(receiver_ty) + "::" + method_name] = {
+        trait_id: None,
+        trait_arguments: [],
+        symbol_key: full_key(pkg, decl.name),
+        func_type: func_type,
+        param_specs: param_specs_of(decl.params),
+        type_params: type_param_names,
+      }
+    }
+    _ => ()
+  }
+  self.current_self_type = saved_self_type
 }
 
 ///|
@@ -275,6 +367,14 @@ fn type_identity_key(ty : Type) -> String {
     NamedError(id) | NamedErrorInst(id, _) => id.key()
     TraitObject(id) | TraitObjectInst(id, _) => id.key()
     Refined(id, _) => id.key()
+    Array(_) => "moonbitlang/core/builtin::Array"
+    FixedArray(_) => "moonbitlang/core/builtin::FixedArray"
+    ArrayView(_) => "moonbitlang/core/builtin::ArrayView"
+    ArrayViewMut(_) => "moonbitlang/core/builtin::ArrayViewMut"
+    Map(_, _) => "moonbitlang/core/builtin::Map"
+    Option(_) => "moonbitlang/core/builtin::Option"
+    Result(_, _) => "moonbitlang/core/builtin::Result"
+    Ref(_) => "moonbitlang/core/builtin::Ref"
     _ => type_text(ty)
   }
 }

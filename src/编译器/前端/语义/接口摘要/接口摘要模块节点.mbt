@@ -232,6 +232,12 @@ fn api_summary_effect(
 ) -> @ast.EffectSpec? raise SemanticError {
   if errors.length() == 0 {
     None
+  } else if errors.length() == 1 &&
+    (match errors[0] {
+      @sem.Type::GenericParam(name) => name == "__raise_polymorphic__"
+      _ => false
+    }) {
+    Some(@ast.EffectSpec::RaisePolymorphic)
   } else {
     let converted : Array[@ast.TypeExpr] = []
     for error_ty in errors {

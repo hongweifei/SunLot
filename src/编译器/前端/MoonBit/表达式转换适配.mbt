@@ -71,6 +71,28 @@ fn mb_method_type_argument(
   }
 }
 
+fn mb_regex_pattern_text(
+  file : String,
+  source : String,
+  pat : @mb_ast.RegexPattern,
+) -> String raise @pub.CompileError {
+  match pat {
+    @mb_ast.RegexPattern::Literal(lit~, ..) => lit
+    @mb_ast.RegexPattern::Sequence(pat1~, pat2~, ..) =>
+      mb_regex_pattern_text(file, source, pat1) +
+      mb_regex_pattern_text(file, source, pat2)
+    @mb_ast.RegexPattern::Alternation(pat1~, pat2~, ..) =>
+      "(" + mb_regex_pattern_text(file, source, pat1) + "|" +
+      mb_regex_pattern_text(file, source, pat2) + ")"
+    @mb_ast.RegexPattern::Alias(pat~, ..) =>
+      mb_regex_pattern_text(file, source, pat)
+    @mb_ast.RegexPattern::BytesLiteral(..) =>
+      unsupported_node(file, source, @mb_ast.no_location, "字节正则匹配")
+    @mb_ast.RegexPattern::Reference(..) =>
+      unsupported_node(file, source, @mb_ast.no_location, "命名正则引用")
+  }
+}
+
 ///|
 fn mb_expr(
   file : String,
@@ -79,12 +101,24 @@ fn mb_expr(
 ) -> @ast.Expr raise @pub.CompileError {
   match expr {
     @mb_ast.Expr::Constant(c~, loc~) => {
-      let literal = mb_constant_literal(file, source, c, loc)
-      let result : @ast.Expr = {
-        kind: @ast.ExprKind::Literal(literal),
-        meta: mb_meta(file, source, loc),
+      let meta = mb_meta(file, source, loc)
+      match c {
+        @mb_ast.Constant::Regex(lit) => {
+          let result : @ast.Expr = {
+            kind: @ast.ExprKind::RegexLiteral(lit),
+            meta: meta,
+          }
+          result
+        }
+        _ => {
+          let literal = mb_constant_literal(file, source, c, loc)
+          let result : @ast.Expr = {
+            kind: @ast.ExprKind::Literal(literal),
+            meta: meta,
+          }
+          result
+        }
       }
-      result
     }
     @mb_ast.Expr::Ident(id~, ..) => mb_var_to_expr(file, source, id)
     @mb_ast.Expr::Constr(constr~, loc~) =>
@@ -620,8 +654,30 @@ fn mb_expr(
       }
       result
     }
-    @mb_ast.Expr::ArraySpread(loc~, ..) =>
-      unsupported_node(file, source, loc, "数组展开字面量")
+    @mb_ast.Expr::ArraySpread(elems~, is_iter~, loc~) => {
+      if is_iter {
+        unsupported_node(file, source, loc, "迭代式数组展开字面量")
+      }
+      let converted : Array[@ast.ArraySpreadElem] = []
+      for elem in elems.to_array() {
+        match elem {
+          @mb_ast.SpreadableElem::Regular(value) =>
+            converted.push(@ast.ArraySpreadElem::Item(mb_expr(file, source, value)))
+          @mb_ast.SpreadableElem::Spread(expr~, ..) =>
+            converted.push(@ast.ArraySpreadElem::Spread(mb_expr(file, source, expr)))
+        }
+      }
+      let meta = mb_meta(file, source, loc)
+      let result : @ast.Expr = {
+        kind: @ast.ExprKind::ArraySpreadLiteral({
+          elements: converted,
+          is_fixed: false,
+          meta: meta,
+        }),
+        meta: meta,
+      }
+      result
+    }
     @mb_ast.Expr::ArrayGetSlice(
       array~,
       start_index~,
@@ -654,12 +710,77 @@ fn mb_expr(
       unsupported_node(file, source, loc, "字节串插值表达式")
     @mb_ast.Expr::LabelledBlock(loc~, ..) =>
       unsupported_node(file, source, loc, "标签块表达式")
-    @mb_ast.Expr::ListComprehension(loc~, ..) =>
-      unsupported_node(file, source, loc, "列表推导表达式")
+    @mb_ast.Expr::ListComprehension(kind~, guard_~, body~, is_iter~, loc~) => {
+      if is_iter {
+        unsupported_node(file, source, loc, "迭代式列表推导表达式")
+      }
+      let converted_patterns : Array[@ast.Pattern] = []
+      let mut iterable_expr : @mb_ast.Expr? = None
+      match kind {
+        @mb_ast.ListComprehensionKind::Foreach(
+          patterns~, expr~, init~, continue_block~,
+        ) => {
+          for pattern in patterns.to_array() {
+            converted_patterns.push(mb_pattern(file, source, pattern))
+          }
+          if init.length() != 0 || continue_block.length() != 0 {
+            unsupported_node(file, source, loc, "带累加器的列表推导表达式")
+          }
+          iterable_expr = Some(expr)
+        }
+        @mb_ast.ListComprehensionKind::For(..) =>
+          unsupported_node(file, source, loc, "计数式列表推导表达式")
+      }
+      let source_expr = match iterable_expr {
+        Some(found) => found
+        None => unsupported_node(file, source, loc, "缺少列表推导数据源")
+      }
+      let meta = mb_meta(file, source, loc)
+      let filter = match guard_ {
+        Some(value) => Some(mb_expr(file, source, value))
+        None => None
+      }
+      let result : @ast.Expr = {
+        kind: @ast.ExprKind::ListComprehension({
+          patterns: converted_patterns,
+          source: mb_expr(file, source, source_expr),
+          filter: filter,
+          body: mb_expr(file, source, body),
+          meta: meta,
+        }),
+        meta: meta,
+      }
+      result
+    }
     @mb_ast.Expr::Guard(loc~, ..) =>
       unsupported_node(file, source, loc, "守卫表达式")
-    @mb_ast.Expr::RegexMatch(loc~, ..) =>
-      unsupported_node(file, source, loc, "正则匹配表达式")
+    @mb_ast.Expr::RegexMatch(expr~, pat~, bindings~, loc~) => {
+      let meta = mb_meta(file, source, loc)
+      let pattern_text = mb_regex_pattern_text(file, source, pat)
+      let converted_bindings : Array[@ast.RegexBinding] = []
+      for binding in bindings.to_array() {
+        let (label, binder) = binding
+        let binder_name = match binder {
+          Some(found) => Some(found.name)
+          None => None
+        }
+        converted_bindings.push({
+          label: label.name,
+          binder: binder_name,
+          meta: mb_meta(file, source, label.loc),
+        })
+      }
+      let result : @ast.Expr = {
+        kind: @ast.ExprKind::RegexMatch({
+          expr: mb_expr(file, source, expr),
+          pattern: pattern_text,
+          bindings: converted_bindings,
+          meta: meta,
+        }),
+        meta: meta,
+      }
+      result
+    }
     @mb_ast.Expr::As(loc~, ..) =>
       unsupported_node(file, source, loc, "trait 转换表达式")
     @mb_ast.Expr::LexScan(loc~, ..) =>

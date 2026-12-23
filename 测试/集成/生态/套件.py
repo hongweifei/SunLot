@@ -46,6 +46,7 @@ CASES = [
     ("跨包类型", "跨包类型", "4\n5\n9\n4\n5\n11\n17\n7\n0\n0\n"),
     ("泛型派生", "泛型派生", "假\n-1\n假\n-1\nOne(5)\n"),
     ("泛型嵌套", "泛型嵌套", "真\n假\n-1\n{ 0: { 0: 1 } }\n"),
+    ("特性扩展", "特性扩展", "3\n5\n2\n2\n2\n2\n1\n0\n1\n"),
 ]
 
 CORE_IMPORTS = [
@@ -206,7 +207,7 @@ def _compare_source_result(reporter: Reporter, sun: Path, work: Path) -> None:
 
 def _source_blocker_checks(reporter: Reporter, sun: Path, work: Path, root: Path) -> None:
     cases = [
-        ("debug", "moonbitlang/core/debug", "package_debug", "fn main { println(@core.to_string(1)) }\n", {"SL2002"}),
+        ("debug", "moonbitlang/core/debug", "package_debug", "fn main { println(@core.to_string(1)) }\n", {"SE2017"}),
     ]
     for name, package, project_name, source, expected_codes in cases:
         project = _write_core_project(work, project_name, package)
@@ -402,6 +403,13 @@ def run(reporter: Reporter, sun: Path, work: Path) -> None:
     _compare_cmp_source(reporter, sun, work)
     _compare_source_call(reporter, sun, work)
     _compare_source_result(reporter, sun, work)
+    _moonc_compare(
+        reporter,
+        sun,
+        work,
+        "特性扩展",
+        (FIXTURES / "特性扩展" / "main.mbt").read_text(encoding="utf-8"),
+    )
     _source_blocker_checks(reporter, sun, work, work.parent)
     _core_import_checks(reporter, sun, work, work.parent)
 

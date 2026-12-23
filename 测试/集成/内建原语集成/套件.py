@@ -21,6 +21,7 @@ from 辅助 import (  # noqa: E402
     WorkDir,
     build_project,
     decode,
+    detail_of,
     make_project,
     parse_diagnostics,
     resolve_sun,
@@ -58,12 +59,6 @@ ILLEGAL = [
     ("数组视图", "数组视图.mbt"),
     ("128位向量", "128位向量.mbt"),
 ]
-
-
-def detail_of(completed) -> str:
-    diags = parse_diagnostics(completed)
-    text = decode(completed.stderr + completed.stdout).strip()
-    return f"退出码={completed.returncode} 诊断={diags[:1]} 输出={text[:200]!r}"
 
 
 def main() -> int:

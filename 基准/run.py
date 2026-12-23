@@ -16,8 +16,10 @@ from pathlib import Path
 BENCH_ROOT = Path(__file__).resolve().parent
 REPO_ROOT = BENCH_ROOT.parent
 sys.path.insert(0, str(BENCH_ROOT))
+sys.path.insert(0, str(REPO_ROOT / "测试"))
 
 import 测量  # noqa: E402
+from 辅助 import emit_result  # noqa: E402
 
 WORK_ROOT = BENCH_ROOT / "target" / f"工作-{os.getpid()}"
 DEFAULT_BASELINE = BENCH_ROOT / "基线.json"
@@ -681,6 +683,7 @@ def main() -> int:
     else:
         print("\n工作目录保留：" + str(WORK_ROOT))
     print(f"\n共 {passed + failed} 项，通过 {passed}，失败 {failed}")
+    emit_result("基准", passed, failed)
     skipped = sum(
         len(targets) for surfaces in unavailable.values() for targets in surfaces.values()
     )

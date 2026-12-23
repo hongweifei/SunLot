@@ -31,6 +31,9 @@ CASES = [
     ("标签参数", "标签参数", "3\n"),
     ("默认参数", "默认参数", "6\n"),
     ("方法分派", "方法分派", "点\n"),
+    ("字符串构建", "字符串构建", "Moon!Bit\n假\n真\n"),
+    ("特质对象", "特质对象", "hi Ann\n"),
+    ("守卫局部函数", "守卫局部函数", "5\n0\n2\n"),
     ("派生结构体", "派生结构体", "{ x: 1, y: 2 }\n真\n0\n33\n{ x: 0, y: 0 }\n"),
     ("派生枚举", "派生枚举", "Empty\nOther\n0\nCircle(3)\nNothing\n"),
     ("核心调用", "核心调用", "-1\n1\n0\n3\n3\n"),
@@ -207,7 +210,7 @@ def _compare_source_result(reporter: Reporter, sun: Path, work: Path) -> None:
 
 def _source_blocker_checks(reporter: Reporter, sun: Path, work: Path, root: Path) -> None:
     cases = [
-        ("debug", "moonbitlang/core/debug", "package_debug", "fn main { println(@core.to_string(1)) }\n", {"SE2017"}),
+        ("debug", "moonbitlang/core/debug", "package_debug", "fn main { println(@core.to_string(1)) }\n", {"SI1002"}),
     ]
     for name, package, project_name, source, expected_codes in cases:
         project = _write_core_project(work, project_name, package)

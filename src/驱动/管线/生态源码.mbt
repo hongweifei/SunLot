@@ -162,7 +162,8 @@ pub fn prefix_ecosystem_module(
   }
   let functions : Array[@ir.Function] = []
   for func in module.functions {
-    let mut preserved = @pub.text_starts_with(func.name, "__外部链接:")
+    let mut preserved = @pub.text_starts_with(func.name, "__外部链接:") ||
+      @pub.text_starts_with(func.name, "__外部取值:")
     for name in runtime_function_names {
       if name == func.name {
         preserved = true
@@ -197,12 +198,14 @@ pub fn lower_ecosystem_source(
   target_params : @lower.TargetParams,
   runtime_function_names : Array[String],
   linked_signatures : Map[String, @lower.LinkedFunctionSignature],
+  linked_values : Map[String, @lower.LinkedValueSignature],
 ) -> Result[@ir.Module, Array[@pub.Diagnostic]] {
-  let lowered = match lower_semantic_with_runtime_links(
+  let lowered = match lower_semantic_with_runtime_links_values(
     item.semantic,
     runtime_declarations,
     target_params,
     linked_signatures,
+    linked_values,
   ) {
     Ok(value) => value
     Err(diagnostics) => return Err(diagnostics)
@@ -263,4 +266,66 @@ pub fn link_signatures_from_analyzed(
     }
   }
   signatures
+}
+
+///|
+/// 由接口摘要构造生态包值的链接签名表。
+pub fn link_values_from_summary(
+  summary : @sem.InterfaceSummary,
+) -> Map[String, @lower.LinkedValueSignature] {
+  let values : Map[String, @lower.LinkedValueSignature] = Map([])
+  for item in summary.values {
+    values[summary.package_path + "::" + item.name] = {
+      ty: link_signature_ty(item.ty),
+      mutable: item.mutable,
+    }
+  }
+  values
+}
+
+///|
+/// 在程序入口前依次调用源码包初始化函数，确保包级全局值在用户代码前完成初始化。
+pub fn prepend_entry_initializers(
+  module : @ir.Module,
+  init_names : Array[String],
+) -> Result[@ir.Module, Array[@pub.Diagnostic]] {
+  if init_names.length() == 0 || module.entry_func < 0 {
+    return Ok(module)
+  }
+  let init_indices : Array[Int] = []
+  for name in init_names {
+    let index = module.find_function(name)
+    if index < 0 {
+      return Err([
+        @driver.config_error("找不到源码包初始化函数「" + name + "」。"),
+      ])
+    }
+    init_indices.push(index)
+  }
+  let original_index = module.entry_func
+  let original = module.functions[original_index]
+  module.functions[original_index] = {
+    ..original,
+    name: "__用户入口",
+    symbol: "sunlot___用户入口",
+  }
+  let builder = @ir.new_func_builder(
+    "程序入口",
+    "sunlot_程序入口",
+    @ir.CInternal,
+  )
+  builder.set_return_type(@ir.ty_i32())
+  for index in init_indices {
+    let result = builder.new_value(@ir.ty_i32())
+    builder.emit(@ir.instr_call(index, [], result))
+  }
+  let result = builder.new_value(original.ret_ty)
+  builder.emit(@ir.instr_call(original_index, [], result))
+  if @ir.ty_equal(original.ret_ty, @ir.TUnit) {
+    builder.emit(@ir.instr_return_unit())
+  } else {
+    builder.emit(@ir.instr_return(result))
+  }
+  let wrapper_index = module.add_function(builder.finish())
+  Ok({ ..module, entry_func: wrapper_index })
 }

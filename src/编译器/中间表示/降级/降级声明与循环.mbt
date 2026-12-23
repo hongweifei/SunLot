@@ -191,6 +191,8 @@ fn new_lower_ctx(
     funcs: Map([]),
     linked_signatures: Map([]),
     linked_stubs: Map([]),
+    linked_values: Map([]),
+    linked_value_stubs: Map([]),
     generic_params: Map([]),
     globals: Map([]),
     diagnostics: [],

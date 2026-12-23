@@ -185,6 +185,7 @@ fn load_dependency_signatures(
   project_root : String,
   source : @proj.EcosystemSourcePackage,
   link_signatures : Map[String, @lower.LinkedFunctionSignature],
+  link_values : Map[String, @lower.LinkedValueSignature],
   loaded : Map[String, Bool],
 ) -> Unit {
   for dependency in source.dependencies {
@@ -200,6 +201,14 @@ fn load_dependency_signatures(
         for key in signatures.keys() {
           if signatures.get(key) is Some(value) {
             link_signatures[key] = value
+          }
+        }
+        let values = @pipe.link_values_from_summary(
+          binding.interface_summary,
+        )
+        for key in values.keys() {
+          if values.get(key) is Some(value) {
+            link_values[key] = value
           }
         }
       }
@@ -289,6 +298,8 @@ fn compile_project(
   let mut merged = runtime_module
   let preserved_names = runtime_function_names(runtime_declarations)
   let link_signatures : Map[String, @lower.LinkedFunctionSignature] = Map([])
+  let link_values : Map[String, @lower.LinkedValueSignature] = Map([])
+  let source_initializers : Array[String] = []
   let source_queue : Array[String] = []
   let queued : Map[String, Bool] = Map([])
   let compiled_sources : Map[String, Bool] = Map([])
@@ -308,7 +319,7 @@ fn compile_project(
       Err(diagnostics) => return Err(diagnostics)
     }
     load_dependency_signatures(
-      project.root, source, link_signatures, loaded_signatures,
+      project.root, source, link_signatures, link_values, loaded_signatures,
     )
     let source_item = match @pipe.analyze_ecosystem_source(
       project.root, source, Map([]),
@@ -322,16 +333,29 @@ fn compile_project(
         link_signatures[key] = value
       }
     }
+    let values = @pipe.link_values_from_summary(
+      source_item.semantic.interface_summary,
+    )
+    for key in values.keys() {
+      if values.get(key) is Some(value) {
+        link_values[key] = value
+      }
+    }
     let source_ir = match @pipe.lower_ecosystem_source(
       source_item,
       runtime_declarations,
       target_params,
       preserved_names,
       link_signatures,
+      link_values,
     ) {
       Ok(value) => value
       Err(diagnostics) => return Err(diagnostics)
     }
+    let entry_name = "__生态包入口_" + @driver.safe_file_stem(source.import_path)
+    source_initializers.push(
+      @pipe.ecosystem_function_name(source.import_path, entry_name),
+    )
     merged = @ir.合并模块(merged, source_ir)
     compiled_sources[path] = true
     for dependency in @lower.缺失链接包(merged) {
@@ -344,11 +368,12 @@ fn compile_project(
     if item.spec.package_name == main_package {
       continue
     }
-    let lowered = match @pipe.lower_semantic_with_runtime_links(
+    let lowered = match @pipe.lower_semantic_with_runtime_links_values(
       item.semantic,
       runtime_declarations,
       target_params,
       link_signatures,
+      link_values,
     ) {
       Ok(value) => value
       Err(diagnostics) => return Err(diagnostics)
@@ -361,17 +386,24 @@ fn compile_project(
     Some(value) => value
     None => return Err([@driver.config_error("未找到主可执行包「" + main_package + "」。")])
   }
-  let main_ir = match @pipe.lower_semantic_with_runtime_links(
+  let main_ir = match @pipe.lower_semantic_with_runtime_links_values(
     main_item.semantic,
     runtime_declarations,
     target_params,
     link_signatures,
+    link_values,
   ) {
     Ok(value) => value
     Err(diagnostics) => return Err(diagnostics)
   }
   let merged = @ir.合并模块(merged, main_ir)
   let linked = match @lower.链接外部调用(merged) {
+    Ok(value) => value
+    Err(diagnostics) => return Err(diagnostics)
+  }
+  let linked = match @pipe.prepend_entry_initializers(
+    linked, source_initializers,
+  ) {
     Ok(value) => value
     Err(diagnostics) => return Err(diagnostics)
   }

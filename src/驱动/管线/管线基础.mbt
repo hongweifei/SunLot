@@ -328,3 +328,36 @@ pub fn lower_semantic_with_runtime_links(
     linked_signatures,
   )
 }
+
+///|
+/// 降级语义输出并携带生态源码包函数与值的链接签名。
+pub fn lower_semantic_with_runtime_links_values(
+  semantic_output : @sem.SemanticOutput,
+  runtime_declarations : Array[@ast.TopItem],
+  target_params : @lower.TargetParams,
+  linked_signatures : Map[String, @lower.LinkedFunctionSignature],
+  linked_values : Map[String, @lower.LinkedValueSignature],
+) -> Result[@ir.Module, Array[@pub.Diagnostic]] {
+  let package_node = semantic_output.typed_syntax_tree.package_node
+  let items : Array[@ast.TopItem] = []
+  for item in runtime_declarations {
+    items.push(item)
+  }
+  for item in package_node.items {
+    items.push(item)
+  }
+  let lowering_input : @sem.SemanticOutput = {
+    ..semantic_output,
+    typed_syntax_tree: {
+      ..semantic_output.typed_syntax_tree,
+      package_node: { ..package_node, items },
+    },
+  }
+  @lower.降级链接值(
+    lowering_input,
+    target_params,
+    @lower.default_lower_options(),
+    linked_signatures,
+    linked_values,
+  )
+}

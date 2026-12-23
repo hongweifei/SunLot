@@ -672,6 +672,53 @@ fn LowerCtx::lower_enum_name(
   (out, @ir.TText)
 }
 
+///|
+/// 通过取值链接桩读取外部源码包的全局值。
+fn LowerCtx::lower_linked_value(
+  self : LowerCtx,
+  b : FuncBuilder,
+  key : String,
+  decl : LinkedValueSignature,
+  meta : @ast.NodeMeta,
+) -> (Int, Ty) {
+  let sig = match self.linked_value_stubs.get(key) {
+    Some(found) => found
+    None => {
+      let name = "__外部取值:" + key
+      let stub_builder = new_func_builder(name, "sunlot_" + name, @ir.CInternal)
+      stub_builder.set_return_type(decl.ty)
+      let default_value = lower_default_value(self, stub_builder, decl.ty, meta)
+      if ty_equal(decl.ty, @ir.TUnit) {
+        stub_builder.emit(instr_return_unit())
+      } else {
+        stub_builder.emit(instr_return(default_value))
+      }
+      let index = self.module.add_function(stub_builder.finish())
+      let found : LowerSig = {
+        name,
+        index,
+        params: [],
+        ret: decl.ty,
+        fallible: false,
+        errors: [],
+        is_external: false,
+        external_index: -1,
+        is_syscall: false,
+        param_specs: [],
+      }
+      self.linked_value_stubs[key] = found
+      found
+    }
+  }
+  let result = if ty_equal(sig.ret, @ir.TUnit) {
+    -1
+  } else {
+    b.new_value(sig.ret)
+  }
+  b.emit(instr_call(sig.index, [], result))
+  (result, sig.ret)
+}
+
 fn LowerCtx::lower_member(
   self : LowerCtx,
   b : FuncBuilder,
@@ -679,6 +726,22 @@ fn LowerCtx::lower_member(
   member : @ast.MemberExpr,
   meta : @ast.NodeMeta,
 ) -> (Int, Ty) {
+  match member.object.kind {
+    @ast.ExprKind::PackageRef(alias) => {
+      match self.resolve_package_target(alias) {
+        Some(target) => {
+          let actual = self.resolve_package_member(alias, member.member_name)
+          let key = target + "::" + actual
+          match self.linked_values.get(key) {
+            Some(decl) => return self.lower_linked_value(b, key, decl, meta)
+            None => ()
+          }
+        }
+        None => ()
+      }
+    }
+    _ => ()
+  }
   match member.object.kind {
     @ast.ExprKind::Var(type_name) =>
       match self.enum_ids.get(type_name) {

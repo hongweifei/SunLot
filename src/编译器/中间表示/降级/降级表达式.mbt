@@ -299,9 +299,30 @@ fn LowerCtx::infer_expr_type(
   env : Array[LowerVar],
   expr : @ast.Expr,
 ) -> Ty? {
-  match self.checked_type_of(expr.meta) {
-    Some(ty) => return Some(ty)
-    None => ()
+  match expr.kind {
+    @ast.ExprKind::Var(name) => {
+      for item in env {
+        if item.name == name {
+          return Some(item.ty)
+        }
+      }
+      match self.globals.get(name) {
+        Some(ty) => return Some(ty)
+        None => ()
+      }
+      match self.find_sig(name) {
+        Some(sig) if sig.params.length() == 0 => return Some(sig.ret)
+        _ => ()
+      }
+      match self.checked_type_of(expr.meta) {
+        Some(ty) => return Some(ty)
+        None => ()
+      }
+    }
+    _ => match self.checked_type_of(expr.meta) {
+      Some(ty) => return Some(ty)
+      None => ()
+    }
   }
   match expr.kind {
     @ast.ExprKind::Literal(lit) => match lit {

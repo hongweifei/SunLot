@@ -134,6 +134,13 @@ pub(all) enum LinkedDefaultValue {
 }
 
 ///|
+/// 外部源码包值的链接签名。
+pub(all) struct LinkedValueSignature {
+  ty : Ty
+  mutable : Bool
+}
+
+///|
 /// 外部源码包函数的链接签名：参数与返回类型、是否带错误效应。
 pub(all) struct LinkedFunctionSignature {
   params : Array[Ty]
@@ -163,6 +170,8 @@ struct LowerCtx {
   funcs : Map[String, LowerSig]
   linked_signatures : Map[String, LinkedFunctionSignature]
   linked_stubs : Map[String, LowerSig]
+  linked_values : Map[String, LinkedValueSignature]
+  linked_value_stubs : Map[String, LowerSig]
   mut generic_params : Map[String, Bool]
   globals : Map[String, Ty]
   diagnostics : Array[@pub.Diagnostic]

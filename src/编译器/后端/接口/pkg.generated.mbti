@@ -21,6 +21,8 @@ pub fn 可用后端枚举() -> Array[String]
 
 pub fn 查找后端(String) -> Result[CompileBackend, @公共.Diagnostic]
 
+pub fn 校验并编译到目标(@中间表示.Module, @公共.Target) -> Result[Array[Byte], Array[@公共.Diagnostic]]
+
 pub fn 注册后端(CompileBackend) -> Result[Unit, @公共.Diagnostic]
 
 pub fn 生成产物(CompileBackend, BackendInput) -> Result[BackendArtifact, Array[@公共.Diagnostic]]

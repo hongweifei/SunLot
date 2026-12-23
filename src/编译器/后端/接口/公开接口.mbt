@@ -1,8 +1,9 @@
 /// 后端驱动统一公开接口。
 ///
-/// 消费已通过校验的中间表示模块，按公共目标枚举分派 x86_64 / AArch64 架构后端
-/// 与 ELF64 / PE32+ / Mach-O 64 / 裸机 ELF64 格式写出器。目标与后端标识来自
-/// `sunlot/公共`，本包解析当前目标别名，仅依赖公共接口。
+/// 消费已通过校验的中间表示模块，按公共目标枚举直接分派 x86_64 / AArch64
+/// 架构后端与 ELF64 / PE32+ / Mach-O 64 / 裸机 ELF64 格式写出器。目标与后端
+/// 标识均来自 `sunlot/公共`；校验由编译管线统一负责，直接调用方应先校验，
+/// 或使用 `校验并编译到目标`。
 
 fn backend_diag(code : String, message : String) -> @pub.Diagnostic {
   {
@@ -18,27 +19,32 @@ fn backend_diag(code : String, message : String) -> @pub.Diagnostic {
   }
 }
 
+fn target_is_windows(target : @pub.Target) -> Bool {
+  match target {
+    @pub.Target::WindowsX86_64 | @pub.Target::WindowsAarch64 => true
+    _ => false
+  }
+}
+
 fn compile_for_target(
   module : @ir.Module,
   target : @pub.Target,
 ) -> Result[@backend.CompiledCode, @pub.Diagnostic] {
-  if !@pub.target_is_native(target) {
-    return Err(
-      backend_diag(
-        "SB1001",
-        "后端驱动：目标“" + @pub.target_text(target) + "”未注册原生后端。",
-      ),
-    )
-  }
   let operating_system = @pub.target_operating_system(target)
-  match @pub.target_architecture(target) {
-    "aarch64" => Ok(@a64.compile_module(module, target=operating_system))
-    "x86_64" => Ok(@x64.compile_module(module, target=operating_system))
-    arch =>
+  match target {
+    @pub.Target::LinuxX86_64
+    | @pub.Target::WindowsX86_64
+    | @pub.Target::MacosX86_64
+    | @pub.Target::BareMetalX86_64 => Ok(@x64.compile_module(module, target=operating_system))
+    @pub.Target::LinuxAarch64
+    | @pub.Target::WindowsAarch64
+    | @pub.Target::MacosArm64
+    | @pub.Target::BareMetalAarch64 => Ok(@a64.compile_module(module, target=operating_system))
+    @pub.Target::Wasm32 =>
       Err(
         backend_diag(
           "SB1001",
-          "后端驱动：目标“" + @pub.target_text(target) + "”使用未知架构“" + arch + "”。",
+          "后端驱动：目标“" + @pub.target_text(target) + "”未注册原生后端。",
         ),
       )
   }
@@ -49,16 +55,16 @@ fn write_for_target(
   data : @backend.DataLayout,
   target : @pub.Target,
 ) -> Result[Array[Byte], @pub.Diagnostic] {
-  match (@pub.target_operating_system(target), @pub.target_architecture(target)) {
-    ("linux", "x86_64") => Ok(@fmt.write_elf64(compiled, data))
-    ("linux", "aarch64") => Ok(@fmt.write_elf64_aarch64(compiled, data))
-    ("windows", "x86_64") => Ok(@fmt.write_pe32plus(compiled, data))
-    ("windows", "aarch64") => Ok(@fmt.write_pe32plus_aarch64(compiled, data))
-    ("macos", "x86_64") => Ok(@fmt.write_macho64_x86_64(compiled, data))
-    ("macos", "aarch64") => Ok(@fmt.write_macho64_aarch64(compiled, data))
-    ("bare-metal", "x86_64") => Ok(@fmt.write_baremetal_elf64_x86_64(compiled, data))
-    ("bare-metal", "aarch64") => Ok(@fmt.write_baremetal_elf64_aarch64(compiled, data))
-    _ =>
+  match target {
+    @pub.Target::LinuxX86_64 => Ok(@fmt.write_elf64(compiled, data))
+    @pub.Target::LinuxAarch64 => Ok(@fmt.write_elf64_aarch64(compiled, data))
+    @pub.Target::WindowsX86_64 => Ok(@fmt.write_pe32plus(compiled, data))
+    @pub.Target::WindowsAarch64 => Ok(@fmt.write_pe32plus_aarch64(compiled, data))
+    @pub.Target::MacosX86_64 => Ok(@fmt.write_macho64_x86_64(compiled, data))
+    @pub.Target::MacosArm64 => Ok(@fmt.write_macho64_aarch64(compiled, data))
+    @pub.Target::BareMetalX86_64 => Ok(@fmt.write_baremetal_elf64_x86_64(compiled, data))
+    @pub.Target::BareMetalAarch64 => Ok(@fmt.write_baremetal_elf64_aarch64(compiled, data))
+    @pub.Target::Wasm32 =>
       Err(
         backend_diag(
           "SB1004",
@@ -68,19 +74,16 @@ fn write_for_target(
   }
 }
 
-/// 统一后端编译入口：从 IR 模块生成目标平台字节产物。
+/// 统一后端编译入口：从已校验的 IR 模块生成目标平台字节产物。
 ///
 /// 目标使用 `sunlot/公共` 的 `Target` 枚举；Wasm 与注册表外目标在生成前拒绝。
-/// 调用方应传入已合并运行库与平台适配层的中间表示模块。失败返回 SB1xxx 内部诊断列表。
+/// 校验由调用方负责，调用方应传入已通过校验并合并运行库与平台适配层的模块；
+/// 需要在此处校验时使用 `校验并编译到目标`。失败返回 SB1xxx 内部诊断列表。
 pub fn 编译到目标(
   module : @ir.Module,
   target : @pub.Target,
 ) -> Result[Array[Byte], Array[@pub.Diagnostic]] {
-  let validation = @verify.校验(module)
-  if !validation.通过 {
-    return Err(validation.诊断列表)
-  }
-  if @pub.target_operating_system(target) == "windows" {
+  if target_is_windows(target) {
     let mut has_exit = false
     for ext in module.externals {
       if ext.symbol == "ExitProcess" {
@@ -105,4 +108,19 @@ pub fn 编译到目标(
     Ok(bytes) => Ok(bytes)
     Err(diag) => Err([diag])
   }
+}
+
+/// 校验后编译入口：先校验 IR 模块，再生成目标平台字节产物。
+///
+/// 适用于尚未经过编译管线校验的直接调用方；编译管线已负责校验时应调用
+/// `编译到目标`，避免重复校验。
+pub fn 校验并编译到目标(
+  module : @ir.Module,
+  target : @pub.Target,
+) -> Result[Array[Byte], Array[@pub.Diagnostic]] {
+  let validation = @verify.校验(module)
+  if !validation.通过 {
+    return Err(validation.诊断列表)
+  }
+  编译到目标(module, target)
 }

@@ -33,6 +33,16 @@ test "后端接口：未注册的 Wasm 目标在生成前拒绝" {
   }
 }
 
+test "后端接口：显式校验入口拒绝非法模块" {
+  match 校验并编译到目标(@ir.new_module(""), @pub.Target::LinuxX86_64) {
+    Ok(_) => assert_true(false)
+    Err(diagnostics) => {
+      assert_true(diagnostics.length() == 1)
+      assert_true(diagnostics[0].code == "SI1001")
+    }
+  }
+}
+
 test "后端注册表：原生后端、能力矩阵与产物摘要" {
   assert_true(可用后端枚举() == [@pub.canonical_backend_name()])
   let backend = match 查找后端(@pub.canonical_backend_name()) {

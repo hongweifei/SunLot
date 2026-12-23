@@ -114,9 +114,9 @@ fn backend_target_info(target : @pub.Target) -> (String, String, UInt64, String,
 /// 构造内置原生后端对象。
 pub fn 原生后端() -> CompileBackend {
   let native_targets : Array[String] = []
-  for name in @pub.target_names() {
-    if name != "wasm32" {
-      native_targets.push(name)
+  for target in @pub.all_targets() {
+    if @pub.target_is_native(target) {
+      native_targets.push(@pub.target_text(target))
     }
   }
   let capabilities : BackendCapability = {
@@ -130,7 +130,7 @@ pub fn 原生后端() -> CompileBackend {
     能力版本: "1.0",
   }
   let generate = fn(input : BackendInput) -> Result[BackendArtifact, Array[@pub.Diagnostic]] {
-    match 编译到目标(input.模块, input.目标) {
+    match 校验并编译到目标(input.模块, input.目标) {
       Ok(bytes) => {
         let (format_name, arch, base, abi, stack_top, heap_start, heap_end) =
           backend_target_info(input.目标)

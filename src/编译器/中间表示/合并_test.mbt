@@ -99,16 +99,16 @@ test "模块合并：前向递归类型、表和指令重映射与确定性" {
   ignore(base.add_function(merge_const_func("基础函数", "sunlot_基础函数")))
 
   let extra = new_module("附加")
-  let type_a = extra.add_type(struct_type_desc(
+  ignore(extra.add_type(struct_type_desc(
     default_target_layout(), 10, "甲", [
       { name: "乙字段", ty: TStruct(20), mutable: false },
     ], "附加",
-  ))
-  let type_b = extra.add_type(struct_type_desc(
+  )))
+  ignore(extra.add_type(struct_type_desc(
     default_target_layout(), 20, "乙", [
       { name: "甲字段", ty: TStruct(10), mutable: false },
     ], "附加",
-  ))
+  )))
   let const_index = extra.add_constant(CText("附加文本"))
   let global_index = extra.add_global(merge_test_global("附加全局"))
   let cleanup_b = new_func_builder("清理动作", "sunlot_清理动作", CInternal)
@@ -196,6 +196,49 @@ test "模块合并：前向递归类型、表和指令重映射与确定性" {
   assert_eq(caller.cleanups[0].func_index, 1)
   assert_true(caller.slots[0].ty is TStruct(id) && id == mapped_a)
   assert_true(first.symbol_table_issues().length() == 0)
+}
+
+test "模块合并：规模化合成模块保持索引确定与可查找" {
+  let base = new_module("规模基础")
+  let extra = new_module("规模附加")
+  let function_count = 256
+  let constant_count = 256
+  let global_count = 64
+  for i in 0..<constant_count {
+    ignore(extra.add_constant(CText("常量" + i.to_string())))
+  }
+  for i in 0..<global_count {
+    ignore(extra.add_global(merge_test_global("全局" + i.to_string())))
+  }
+  for i in 0..<64 {
+    ignore(extra.add_type(struct_type_desc(
+      default_target_layout(), TypeId::from_int(i),
+      "类型" + i.to_string(), [], "规模",
+    )))
+  }
+  for i in 0..<function_count {
+    ignore(extra.add_function(merge_const_func(
+      "函数" + i.to_string(), "sunlot_规模_" + i.to_string(),
+    )))
+  }
+  let merged = match 合并模块(base, extra) {
+    Ok(value) => value
+    Err(message) => fail("规模化合并失败：" + message)
+  }
+  assert_eq(merged.functions.length(), function_count)
+  assert_eq(merged.constants.length(), constant_count)
+  assert_eq(merged.globals.length(), global_count)
+  assert_eq(merged.types.length(), 64)
+  assert_eq(merged.find_function("函数255").to_int(), 255)
+  assert_eq(merged.find_function_by_symbol("sunlot_规模_128").to_int(), 128)
+  assert_eq(merged.find_global("全局63").to_int(), 63)
+  assert_true(merged.find_type_by_name("类型63").to_int() == 63)
+  assert_true(merged.symbol_table_issues().length() == 0)
+  let second = match 合并模块(base, extra) {
+    Ok(value) => value
+    Err(message) => fail("规模化重复合并失败：" + message)
+  }
+  assert_eq(dump_module(merged), dump_module(second))
 }
 
 test "模块合并：类型重复与输入索引过期被拒绝" {

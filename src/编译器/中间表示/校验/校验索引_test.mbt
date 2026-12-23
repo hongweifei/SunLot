@@ -33,6 +33,20 @@ test "校验：模块索引过期时拒绝" {
   assert_true(renamed_result.诊断列表[0].message.contains("索引不一致"))
 }
 
+test "校验：指令类型表引用越界被拒绝" {
+  let b = new_func_builder("坏类型引用", "sunlot_坏类型引用", CInternal)
+  b.set_return_type(TUnit)
+  let bad_ty = TypeId::from_int(99)
+  let value = b.new_value(TStruct(bad_ty))
+  b.emit(instr_alloc(value, bad_ty))
+  b.emit(instr_return_unit())
+  let m = new_module("坏指令索引")
+  ignore(m.add_function(b.finish()))
+  let result = validate_module({ ..m, entry_func: 0 })
+  assert_true(!result.通过)
+  assert_true(result.诊断列表[0].message.contains("类型编号"))
+}
+
 test "校验：重复全局名、外部名与类型名被拒绝" {
   let m = new_module("重复声明")
   ignore(m.add_global({

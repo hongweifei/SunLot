@@ -641,7 +641,7 @@ pub fn fold_function(func : Function) -> Bool {
 pub fn fold_module(module : Module) -> Bool {
   let mut changed = false
   for func in module.functions {
-    if fold_function(func) {
+    if !func.is_runtime && fold_function(func) {
       changed = true
     }
   }

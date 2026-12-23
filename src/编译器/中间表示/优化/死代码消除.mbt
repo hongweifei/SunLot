@@ -230,7 +230,7 @@ pub fn eliminate_dead_function(func : Function) -> Bool {
 pub fn eliminate_dead_module(module : Module) -> Bool {
   let mut changed = false
   for func in module.functions {
-    if eliminate_dead_function(func) {
+    if !func.is_runtime && eliminate_dead_function(func) {
       changed = true
     }
   }

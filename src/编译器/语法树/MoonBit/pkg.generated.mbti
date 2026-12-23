@@ -7,8 +7,6 @@ import {
 }
 
 // Values
-pub fn derive_items_for_decl(String, Array[@语法树.TypeParam], Array[@语法树.FieldDecl], Array[@语法树.EnumVariantDecl], Array[String], @语法树.NodeMeta) -> Array[@语法树.TopItem] raise @公共.CompileError
-
 pub fn parse_mbt(String, String) -> @语法树.PackageNode raise @公共.CompileError
 
 // Errors

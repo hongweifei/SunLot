@@ -1,0 +1,133 @@
+/// 优化遍协议：遍标识、效应声明、配置与运行报告。
+///
+/// 遍顺序固定为常量折叠、值化简、可选局部公共子表达式、死代码删除、
+/// 控制流化简与可选内联；每遍完成后按效应声明失效分析缓存。
+
+/// 优化遍标识。
+#derive(Eq)
+pub(all) enum PassKind {
+  ConstantFolding
+  ValueSimplification
+  LocalCse
+  DeadCodeElimination
+  CfgSimplification
+  Inlining
+}
+
+/// 遍的中文名称，用于确定性追踪。
+pub fn pass_kind_name(kind : PassKind) -> String {
+  match kind {
+    ConstantFolding => "常量折叠与传播"
+    ValueSimplification => "复制传播与值化简"
+    LocalCse => "局部公共子表达式"
+    DeadCodeElimination => "死代码删除"
+    CfgSimplification => "控制流化简"
+    Inlining => "小函数内联"
+  }
+}
+
+/// 遍描述符：名称与效应声明。
+pub(all) struct PassDescriptor {
+  kind : PassKind
+  name : String
+  effects : PassEffects
+}
+
+/// 返回遍的效应声明。
+pub fn pass_effects_for(kind : PassKind) -> PassEffects {
+  match kind {
+    ConstantFolding => pass_effects(instructions=true)
+    ValueSimplification => pass_effects(instructions=true)
+    LocalCse => pass_effects(instructions=true)
+    DeadCodeElimination => pass_effects(
+      cfg=true, instructions=true, calls=true,
+    )
+    CfgSimplification => pass_effects(
+      cfg=true, instructions=true, calls=true,
+    )
+    Inlining => pass_effects(
+      cfg=true, instructions=true, slots=true, calls=true,
+    )
+  }
+}
+
+/// 构造遍描述符。
+pub fn pass_descriptor(kind : PassKind) -> PassDescriptor {
+  {
+    kind,
+    name: pass_kind_name(kind),
+    effects: pass_effects_for(kind),
+  }
+}
+
+/// 优化配置。
+pub(all) struct OptimizationConfig {
+  opt_level : Int
+  max_iterations : Int
+  verify_each_pass : Bool
+  enable_inlining : Bool
+  enable_cse : Bool
+  trace : Bool
+}
+
+/// 默认优化配置（等价于发布级别二）。
+pub fn default_optimization_config() -> OptimizationConfig {
+  {
+    opt_level: 2,
+    max_iterations: 8,
+    verify_each_pass: false,
+    enable_inlining: true,
+    enable_cse: true,
+    trace: true,
+  }
+}
+
+/// 按优化级别构造配置；级别零不运行任何遍，级别一运行基础标量与 CFG 遍，
+/// 级别二及以上额外启用局部公共子表达式与小函数内联。
+pub fn optimization_config_for_level(opt_level : Int) -> OptimizationConfig {
+  {
+    opt_level,
+    max_iterations: 8,
+    verify_each_pass: false,
+    enable_inlining: opt_level >= 2,
+    enable_cse: opt_level >= 2,
+    trace: true,
+  }
+}
+
+/// 单个遍的执行报告。
+pub(all) struct PassReport {
+  kind : PassKind
+  name : String
+  round : Int
+  changed : Bool
+}
+
+/// 优化管线执行报告。
+pub(all) struct OptimizationReport {
+  changed : Bool
+  rounds : Int
+  converged : Bool
+  verification_passed : Bool
+  passes : Array[PassReport]
+  trace : Array[String]
+}
+
+/// 根据配置返回固定顺序的遍列表。
+pub fn pipeline_descriptors(config : OptimizationConfig) -> Array[PassDescriptor] {
+  let out : Array[PassDescriptor] = []
+  if config.opt_level <= 0 {
+    return out
+  }
+  out.push(pass_descriptor(ConstantFolding))
+  out.push(pass_descriptor(ValueSimplification))
+  if config.enable_cse {
+    out.push(pass_descriptor(LocalCse))
+  }
+  out.push(pass_descriptor(DeadCodeElimination))
+  out.push(pass_descriptor(CfgSimplification))
+  if config.enable_inlining {
+    out.push(pass_descriptor(Inlining))
+  }
+  out
+}

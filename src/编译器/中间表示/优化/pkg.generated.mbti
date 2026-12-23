@@ -6,20 +6,239 @@ import {
 }
 
 // Values
+pub fn collect_function_branches(@中间表示.Function) -> Array[CfgBranch]
+
+pub fn compute_call_graph(@中间表示.Module) -> CallGraph
+
+pub fn compute_cfg(@中间表示.Function) -> CfgInfo
+
+pub fn compute_def_use(@中间表示.Function) -> DefUseInfo
+
+pub fn compute_dominators(@中间表示.Function) -> DominatorInfo
+
+pub fn compute_flow_depths(@中间表示.Function) -> FlowDepthInfo
+
+pub fn compute_function_facts(@中间表示.Function) -> FunctionFacts
+
+pub fn compute_liveness(@中间表示.Function) -> LivenessInfo
+
+pub fn default_optimization_config() -> OptimizationConfig
+
+pub fn eliminate_cse_module(@中间表示.Module) -> Bool
+
 pub fn eliminate_dead_function(@中间表示.Function) -> Bool
 
 pub fn eliminate_dead_module(@中间表示.Module) -> Bool
+
+pub fn execute_optimization_pass(@中间表示.Module, PassKind, AnalysisCache) -> Bool
 
 pub fn fold_function(@中间表示.Function) -> Bool
 
 pub fn fold_module(@中间表示.Module) -> Bool
 
+pub fn identity_map(Int32) -> Array[Int32]
+
+pub fn inline_module(@中间表示.Module) -> Bool
+
+pub fn is_dead_removable(@中间表示.Instr) -> Bool
+
+pub fn map_instr(@中间表示.Instr, Array[Int32], Array[Int32], Array[Int32], Array[Int32], Array[Int32]) -> @中间表示.Instr
+
+pub fn new_analysis_cache(@中间表示.Module) -> AnalysisCache
+
+pub fn optimization_config_for_level(Int32) -> OptimizationConfig
+
 pub fn optimize_module(@中间表示.Module) -> Unit
+
+pub fn optimize_module_with_config(@中间表示.Module, OptimizationConfig) -> Result[OptimizationReport, String]
+
+pub fn pass_descriptor(PassKind) -> PassDescriptor
+
+pub fn pass_effects(cfg? : Bool, instructions? : Bool, slots? : Bool, calls? : Bool, module? : Bool) -> PassEffects
+
+pub fn pass_effects_for(PassKind) -> PassEffects
+
+pub fn pass_kind_name(PassKind) -> String
+
+pub fn pipeline_descriptors(OptimizationConfig) -> Array[PassDescriptor]
+
+pub fn remove_unreachable_blocks(@中间表示.Function) -> Bool
+
+pub fn resolve_value_map(Array[Int32]) -> Array[Int32]
+
+pub fn rewrite_value_uses(@中间表示.Function, Array[Int32]) -> Unit
+
+pub fn run_optimization_pipeline(@中间表示.Module, OptimizationConfig) -> Result[OptimizationReport, String]
+
+pub fn simplify_cfg_function(@中间表示.Function) -> Bool
+
+pub fn simplify_cfg_module(@中间表示.Module) -> Bool
+
+pub fn simplify_values_function(@中间表示.Function) -> Bool
+
+pub fn simplify_values_module(@中间表示.Module) -> Bool
+
+pub fn terminator_edges(@中间表示.Instr) -> Array[@中间表示.BranchTarget]
 
 // Errors
 
 // Types and methods
+pub(all) struct AnalysisCache {
+  mut functions : Array[FunctionCache]
+  mut call_graph : CallGraph?
+  mut hits : Int32
+  mut misses : Int32
+}
+pub fn AnalysisCache::call_graph(Self, @中间表示.Module) -> CallGraph
+pub fn AnalysisCache::cfg(Self, @中间表示.Module, Int32) -> CfgInfo
+pub fn AnalysisCache::def_use(Self, @中间表示.Module, Int32) -> DefUseInfo
+pub fn AnalysisCache::depths(Self, @中间表示.Module, Int32) -> FlowDepthInfo
+pub fn AnalysisCache::dominators(Self, @中间表示.Module, Int32) -> DominatorInfo
+pub fn AnalysisCache::facts(Self, @中间表示.Module, Int32) -> FunctionFacts
+pub fn AnalysisCache::invalidate(Self, PassEffects) -> Unit
+pub fn AnalysisCache::liveness(Self, @中间表示.Module, Int32) -> LivenessInfo
+pub fn AnalysisCache::reset_stats(Self) -> Unit
+pub fn AnalysisCache::stats(Self) -> (Int32, Int32)
+
+pub(all) struct CallGraph {
+  callees : Array[Array[Int32]]
+  callers : Array[Array[Int32]]
+  recursive : Array[Bool]
+  may_call_indirect : Array[Bool]
+}
+
+pub(all) struct CfgBranch {
+  from : Int32
+  target : Int32
+  args : Array[Int32]
+}
+
+pub(all) struct CfgInfo {
+  block_count : Int32
+  successors : Array[Array[Int32]]
+  predecessors : Array[Array[Int32]]
+  reachable : Array[Bool]
+  reachable_blocks : Array[Int32]
+}
+
+type ConstFact
+
 type ConstVal
+
+pub(all) struct DefUseInfo {
+  def_block : Array[Int32]
+  def_index : Array[Int32]
+  uses : Array[Array[UseSite]]
+  use_count : Array[Int32]
+}
+
+pub(all) struct DominatorInfo {
+  reachable : Array[Bool]
+  dominators : Array[Array[Bool]]
+  immediate_dominator : Array[Int32]
+  children : Array[Array[Int32]]
+}
+pub fn DominatorInfo::dominates(Self, Int32, Int32) -> Bool
+
+pub(all) struct FlowDepthInfo {
+  cleanup_before : Array[Array[Int32]]
+  root_before : Array[Array[Int32]]
+  valid : Bool
+}
+
+pub(all) struct FunctionCache {
+  mut cfg : CfgInfo?
+  mut dominators : DominatorInfo?
+  mut def_use : DefUseInfo?
+  mut liveness : LivenessInfo?
+  mut facts : FunctionFacts?
+  mut depths : FlowDepthInfo?
+}
+
+pub(all) struct FunctionFacts {
+  slot_addressed : Array[Bool]
+  slot_reads : Array[Int32]
+  slot_writes : Array[Int32]
+  slot_replaced : Array[Bool]
+  slot_root : Array[Bool]
+  slot_written_same : Array[Int32]
+  has_cleanups : Bool
+  has_root_ops : Bool
+  has_refcount_ops : Bool
+  has_safepoint : Bool
+  has_raise : Bool
+  has_return_error : Bool
+  has_tail_call : Bool
+  has_addr_of_slot : Bool
+  has_calls : Bool
+  has_call_fallible : Bool
+  has_branch_error : Bool
+  has_indirect_call : Bool
+}
+
+pub(all) struct LivenessInfo {
+  value_live_in : Array[Array[Bool]]
+  value_live_out : Array[Array[Bool]]
+  live_before : Array[Array[Array[Bool]]]
+  live_after : Array[Array[Array[Bool]]]
+  slot_live_in : Array[Array[Bool]]
+  slot_live_out : Array[Array[Bool]]
+}
+
+pub(all) struct OptimizationConfig {
+  opt_level : Int32
+  max_iterations : Int32
+  verify_each_pass : Bool
+  enable_inlining : Bool
+  enable_cse : Bool
+  trace : Bool
+}
+
+pub(all) struct OptimizationReport {
+  changed : Bool
+  rounds : Int32
+  converged : Bool
+  verification_passed : Bool
+  passes : Array[PassReport]
+  trace : Array[String]
+}
+
+pub(all) struct PassDescriptor {
+  kind : PassKind
+  name : String
+  effects : PassEffects
+}
+
+pub(all) struct PassEffects {
+  changes_cfg : Bool
+  changes_instructions : Bool
+  changes_slots : Bool
+  changes_calls : Bool
+  changes_module : Bool
+}
+
+#derive(Eq)
+pub(all) enum PassKind {
+  ConstantFolding
+  ValueSimplification
+  LocalCse
+  DeadCodeElimination
+  CfgSimplification
+  Inlining
+}
+
+pub(all) struct PassReport {
+  kind : PassKind
+  name : String
+  round : Int32
+  changed : Bool
+}
+
+pub(all) struct UseSite {
+  block : Int32
+  index : Int32
+  cleanup_index : Int32
+}
 
 // Type aliases
 

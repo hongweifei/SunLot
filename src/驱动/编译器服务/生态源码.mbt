@@ -190,7 +190,10 @@ pub fn prefix_ecosystem_module(
       name: ecosystem_function_name(package_path, item.name),
     })
   }
-  { ..module, types, globals, externals, functions, exports }
+  let prefixed = { ..module, types, globals, externals, functions, exports }
+  // 前缀改写会改变类型、全局、外部声明与函数名称，必须同步重建模块索引。
+  prefixed.rebuild_symbols()
+  prefixed
 }
 
 ///|
@@ -541,6 +544,8 @@ pub fn prepend_entry_initializers(
     name: "__用户入口",
     symbol: "sunlot___用户入口",
   }
+  // 原入口改名后立即重建索引，避免旧入口名与新包装入口在索引中错位。
+  module.rebuild_symbols()
   let builder = @ir.new_func_builder(
     "程序入口",
     "sunlot_程序入口",

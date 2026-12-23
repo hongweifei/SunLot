@@ -265,3 +265,30 @@ test "模块合并：类型重复与输入索引过期被拒绝" {
     Ok(_) => fail("过期模块索引应被拒绝")
   }
 }
+
+test "模块合并：入口、初始化与导出按强类型函数编号重映射" {
+  let base = new_module("基础")
+  ignore(base.add_function(merge_const_func("基础函数", "sunlot_基础函数")))
+  let extra = new_module("附加")
+  let init_id = extra.add_function(merge_const_func("初始化", "sunlot_初始化"))
+  let export_id = extra.add_function(merge_const_func("导出", "sunlot_导出"))
+  let entry_id = extra.add_function(merge_const_func("程序入口", "sunlot_程序入口"))
+  let extra_module = {
+    ..extra,
+    initializers: [init_id],
+    exports: [{ name: "导出", func: export_id }],
+    entry_func: entry_id,
+  }
+  let merged = match 合并模块(base, extra_module) {
+    Ok(value) => value
+    Err(message) => fail("合并失败：" + message)
+  }
+  assert_eq(merged.functions.length(), 4)
+  assert_eq(merged.entry_func.to_int(), 3)
+  assert_eq(merged.initializers[0].to_int(), 1)
+  assert_eq(merged.exports[0].func.to_int(), 2)
+  assert_eq(merged.function_at(merged.entry_func).name, "程序入口")
+  assert_eq(merged.function_at(merged.initializers[0]).name, "初始化")
+  assert_eq(merged.function_at(merged.exports[0].func).name, "导出")
+  assert_true(merged.symbol_table_issues().length() == 0)
+}

@@ -47,6 +47,19 @@ pub(all) struct ArrayLiteral {
 }
 
 #derive(Eq, @debug.Debug)
+pub(all) enum ArraySpreadElem {
+  Item(Expr)
+  Spread(Expr)
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct ArraySpreadLiteral {
+  elements : Array[ArraySpreadElem]
+  is_fixed : Bool
+  meta : NodeMeta
+}
+
+#derive(Eq, @debug.Debug)
 pub(all) enum AssignOp {
   Assign
   AddAssign
@@ -265,6 +278,11 @@ pub(all) enum ExprKind {
   EnumLiteral(EnumLiteralExpr)
   FunctionRef(Expr)
   Conversion(ConversionExpr)
+  ListComprehension(ListComprehensionExpr)
+  ArraySpreadLiteral(ArraySpreadLiteral)
+  RegexLiteral(String)
+  RegexMatch(RegexMatchExpr)
+  FoldLoop(FoldLoopExpr)
 }
 
 #derive(Eq, @debug.Debug)
@@ -288,6 +306,16 @@ pub(all) struct FieldPattern {
   name : String
   pattern : Pattern?
   is_pun : Bool
+  meta : NodeMeta
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct FoldLoopExpr {
+  pattern : Pattern
+  source : Expr
+  accumulators : Array[LoopAccumulator]
+  body : Block
+  else_block : Block?
   meta : NodeMeta
 }
 
@@ -371,6 +399,15 @@ pub(all) struct IsExpr {
 }
 
 #derive(Eq, @debug.Debug)
+pub(all) struct ListComprehensionExpr {
+  patterns : Array[Pattern]
+  source : Expr
+  filter : Expr?
+  body : Expr
+  meta : NodeMeta
+}
+
+#derive(Eq, @debug.Debug)
 pub(all) enum Literal {
   Unit
   Bool(Bool)
@@ -381,6 +418,13 @@ pub(all) enum Literal {
   Char(Char)
   String(String)
   Bytes(String)
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct LoopAccumulator {
+  name : String
+  init : Expr
+  meta : NodeMeta
 }
 
 #derive(Eq, @debug.Debug)
@@ -521,6 +565,7 @@ pub(all) enum PatternKind {
   RecordTyped(String, Array[FieldPattern])
   Tuple(Array[Pattern])
   Array(Array[Pattern], Bool)
+  ArrayRest(Array[Pattern], Array[Pattern], String?)
   Record(Array[FieldPattern], Bool)
   Range(Expr, Expr, RangeKind)
   Or(Pattern, Pattern)
@@ -567,6 +612,21 @@ pub(all) struct RefinedTypeDecl {
 }
 
 #derive(Eq, @debug.Debug)
+pub(all) struct RegexBinding {
+  label : String
+  binder : String?
+  meta : NodeMeta
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct RegexMatchExpr {
+  expr : Expr
+  pattern : String
+  bindings : Array[RegexBinding]
+  meta : NodeMeta
+}
+
+#derive(Eq, @debug.Debug)
 pub(all) struct SliceExpr {
   object : Expr
   start_index : Expr?
@@ -604,6 +664,7 @@ pub(all) enum StmtKind {
   Return(Expr?)
   Break
   Continue
+  ContinueValue(Array[Expr])
   ErrorPropagate(Expr)
   Raise(Expr)
   TryCatch(TryCatchStmt)

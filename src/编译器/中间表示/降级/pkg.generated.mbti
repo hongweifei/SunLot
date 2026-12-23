@@ -40,6 +40,8 @@ pub fn 降级链接值泛型(@语义.SemanticOutput, TargetParams, LowerOptions,
 // Types and methods
 type ErrorCapture
 
+type FoldContext
+
 pub(all) enum LinkedDefaultValue {
   Unit
   Bool(Bool)

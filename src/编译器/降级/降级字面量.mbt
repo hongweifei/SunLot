@@ -123,7 +123,7 @@ fn LowerCtx::lower_struct_literal(
     Some(n) => n
     None => ""
   }
-  let mut type_id = -1
+  let mut type_id = @ir.TypeId::from_int(-1)
   if type_name.length() > 0 {
     match self.struct_ids.get(type_name) {
       Some(id) => type_id = id

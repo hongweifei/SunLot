@@ -56,11 +56,11 @@ pub fn empty_module_symbols() -> ModuleSymbols
 
 pub fn enum_layout_info(TargetLayout, Array[EnumCaseDesc]) -> TypeLayoutInfo
 
-pub fn enum_type_desc(TargetLayout, Int32, String, Array[EnumCaseDesc], String) -> TypeDesc
+pub fn enum_type_desc(TargetLayout, TypeId, String, Array[EnumCaseDesc], String) -> TypeDesc
 
 pub fn error_layout_info(TargetLayout, Array[EnumCaseDesc]) -> TypeLayoutInfo
 
-pub fn error_type_desc(TargetLayout, Int32, String, Array[EnumCaseDesc], String) -> TypeDesc
+pub fn error_type_desc(TargetLayout, TypeId, String, Array[EnumCaseDesc], String) -> TypeDesc
 
 pub fn float_bin_name(FloatBinOp) -> String
 
@@ -70,7 +70,7 @@ pub fn has_side_effect(Instr) -> Bool
 
 pub fn instr_addr_of(Int32, Int32) -> Instr
 
-pub fn instr_alloc(Int32, Int32) -> Instr
+pub fn instr_alloc(Int32, TypeId) -> Instr
 
 pub fn instr_array_get(Int32, Int32, Int32) -> Instr
 
@@ -134,7 +134,7 @@ pub fn instr_convert(ConvertOp, Int32, Int32) -> Instr
 
 pub fn instr_deref(Int32, Int32) -> Instr
 
-pub fn instr_enum_new(Int32, Int32, Int32, Array[Int32]) -> Instr
+pub fn instr_enum_new(Int32, TypeId, Int32, Array[Int32]) -> Instr
 
 pub fn instr_enum_payload(Int32, Int32, Int32) -> Instr
 
@@ -252,7 +252,7 @@ pub fn instr_string_new(Int32, Int32) -> Instr
 
 pub fn instr_struct_get(Int32, Int32, Int32) -> Instr
 
-pub fn instr_struct_new(Int32, Int32, Array[Int32]) -> Instr
+pub fn instr_struct_new(Int32, TypeId, Array[Int32]) -> Instr
 
 pub fn instr_struct_set(Int32, Int32, Int32) -> Instr
 
@@ -350,7 +350,7 @@ pub fn signedness_equal(Signedness, Signedness) -> Bool
 
 pub fn struct_layout_info(TargetLayout, Array[StructFieldDesc]) -> TypeLayoutInfo
 
-pub fn struct_type_desc(TargetLayout, Int32, String, Array[StructFieldDesc], String) -> TypeDesc
+pub fn struct_type_desc(TargetLayout, TypeId, String, Array[StructFieldDesc], String) -> TypeDesc
 
 pub fn switch_case(Int32, Int32, Array[Int32]) -> SwitchCase
 
@@ -430,6 +430,13 @@ pub(all) enum ConstPoolEntry {
   CTable(Array[(String, String)])
 }
 
+#derive(Compare, Eq, Hash)
+pub(all) struct ConstantId(Int32)
+pub fn ConstantId::from_int(Int32) -> Self
+pub fn ConstantId::is_valid(Self) -> Bool
+pub fn ConstantId::text(Self) -> String
+pub fn ConstantId::to_int(Self) -> Int32
+
 #derive(Eq)
 pub(all) enum ConvertOp {
   IntTrunc
@@ -472,6 +479,13 @@ pub(all) struct ExternDecl {
   is_syscall : Bool
 }
 
+#derive(Compare, Eq, Hash)
+pub(all) struct ExternalId(Int32)
+pub fn ExternalId::from_int(Int32) -> Self
+pub fn ExternalId::is_valid(Self) -> Bool
+pub fn ExternalId::text(Self) -> String
+pub fn ExternalId::to_int(Self) -> Int32
+
 #derive(Eq)
 pub(all) enum FloatBinOp {
   FloatAdd
@@ -511,7 +525,7 @@ pub(all) struct Function {
   is_value : Bool
   params : Array[Param]
   ret_ty : Ty
-  error_types : Array[Int32]
+  error_types : Array[TypeId]
   conv : CallConv
   blocks : Array[Block]
   slots : Array[Slot]
@@ -533,6 +547,13 @@ pub(all) struct Function {
   col : Int32
 }
 
+#derive(Compare, Eq, Hash)
+pub(all) struct FunctionId(Int32)
+pub fn FunctionId::from_int(Int32) -> Self
+pub fn FunctionId::is_valid(Self) -> Bool
+pub fn FunctionId::text(Self) -> String
+pub fn FunctionId::to_int(Self) -> Int32
+
 pub(all) struct Global {
   name : String
   ty : Ty
@@ -543,6 +564,13 @@ pub(all) struct Global {
   line : Int32
   col : Int32
 }
+
+#derive(Compare, Eq, Hash)
+pub(all) struct GlobalId(Int32)
+pub fn GlobalId::from_int(Int32) -> Self
+pub fn GlobalId::is_valid(Self) -> Bool
+pub fn GlobalId::text(Self) -> String
+pub fn GlobalId::to_int(Self) -> Int32
 
 pub(all) struct Instr {
   kind : InstrKind
@@ -589,9 +617,9 @@ pub(all) enum InstrKind {
   MemZero(dst~ : Int32, len~ : Int32)
   AddrOf(result~ : Int32, slot~ : Int32)
   Deref(result~ : Int32, ptr~ : Int32)
-  Alloc(result~ : Int32, type_id~ : Int32)
+  Alloc(result~ : Int32, type_id~ : TypeId)
   ObjectTypeId(result~ : Int32, object~ : Int32)
-  StructNew(result~ : Int32, type_id~ : Int32, fields~ : Array[Int32])
+  StructNew(result~ : Int32, type_id~ : TypeId, fields~ : Array[Int32])
   StructGet(result~ : Int32, object~ : Int32, field~ : Int32)
   StructSet(object~ : Int32, field~ : Int32, value~ : Int32)
   ArrayNew(result~ : Int32, len~ : Int32)
@@ -623,7 +651,7 @@ pub(all) enum InstrKind {
   TupleNew(result~ : Int32, elems~ : Array[Int32])
   TupleGet(result~ : Int32, tuple~ : Int32, index~ : Int32)
   TupleLen(result~ : Int32, tuple~ : Int32)
-  EnumNew(result~ : Int32, type_id~ : Int32, tag~ : Int32, payload~ : Array[Int32])
+  EnumNew(result~ : Int32, type_id~ : TypeId, tag~ : Int32, payload~ : Array[Int32])
   EnumTag(result~ : Int32, value~ : Int32)
   EnumPayload(result~ : Int32, value~ : Int32, index~ : Int32)
   EnumPayloadSet(object~ : Int32, index~ : Int32, value~ : Int32)
@@ -715,22 +743,22 @@ pub fn Module::add_constant(Self, ConstPoolEntry) -> Int32
 pub fn Module::add_external(Self, ExternDecl) -> Int32
 pub fn Module::add_function(Self, Function) -> Int32
 pub fn Module::add_global(Self, Global) -> Int32
-pub fn Module::add_type(Self, TypeDesc) -> Int32
+pub fn Module::add_type(Self, TypeDesc) -> TypeId
 pub fn Module::find_constant(Self, ConstPoolEntry) -> Int32
 pub fn Module::find_external(Self, String) -> Int32
 pub fn Module::find_function(Self, String) -> Int32
 pub fn Module::find_function_by_symbol(Self, String) -> Int32
 pub fn Module::find_global(Self, String) -> Int32
-pub fn Module::find_type(Self, Int32) -> TypeDesc?
-pub fn Module::find_type_by_name(Self, String) -> Int32
+pub fn Module::find_type(Self, TypeId) -> TypeDesc?
+pub fn Module::find_type_by_name(Self, String) -> TypeId
 pub fn Module::rebuild_symbols(Self) -> Unit
 pub fn Module::symbol_table_issues(Self) -> Array[String]
 
 pub(all) struct ModuleSymbols {
   function_by_name : Map[String, Int32]
   function_by_symbol : Map[String, Int32]
-  type_by_name : Map[String, Int32]
-  type_by_id : Map[Int32, Int32]
+  type_by_name : Map[String, TypeId]
+  type_by_id : Map[TypeId, Int32]
   global_by_name : Map[String, Int32]
   external_by_name : Map[String, Int32]
   constant_by_content : Map[String, Int32]
@@ -879,11 +907,11 @@ pub(all) enum Ty {
   TTable(Ty, Ty)
   TMap(Ty, Ty)
   TTuple(Array[Ty])
-  TStruct(Int32)
-  TEnum(Int32)
-  TError(Int32?)
-  TFunc(Array[Ty], Ty, Array[Int32])
-  TErrorResult(Ty, Array[Int32])
+  TStruct(TypeId)
+  TEnum(TypeId)
+  TError(TypeId?)
+  TFunc(Array[Ty], Ty, Array[TypeId])
+  TErrorResult(Ty, Array[TypeId])
   TOption(Ty)
   TArrayView(Ty, ViewMutability)
   TStringView
@@ -891,7 +919,7 @@ pub(all) enum Ty {
 }
 
 pub(all) struct TypeDesc {
-  id : Int32
+  id : TypeId
   name : String
   kind : ObjectKind
   size : Int32
@@ -902,6 +930,13 @@ pub(all) struct TypeDesc {
   error_name : String
   module_source : String
 }
+
+#derive(Compare, Eq, Hash)
+pub(all) struct TypeId(Int32)
+pub fn TypeId::from_int(Int32) -> Self
+pub fn TypeId::is_valid(Self) -> Bool
+pub fn TypeId::text(Self) -> String
+pub fn TypeId::to_int(Self) -> Int32
 
 pub(all) struct TypeLayoutInfo {
   size : Int32
@@ -933,6 +968,5 @@ pub(all) enum ViewMutability {
 }
 
 // Type aliases
-pub type TypeId = Int32
 
 // Traits

@@ -186,7 +186,7 @@ fn LowerCtx::raw_field_load(
   r
 }
 
-fn LowerCtx::enum_variant_names(self : LowerCtx, id : Int) -> Array[String] {
+fn LowerCtx::enum_variant_names(self : LowerCtx, id : @ir.TypeId) -> Array[String] {
   let enum_name = self.enum_name_of(id)
   match self.enum_variants.get(enum_name) {
     Some(names) => names
@@ -196,7 +196,7 @@ fn LowerCtx::enum_variant_names(self : LowerCtx, id : Int) -> Array[String] {
 
 fn LowerCtx::enum_payload_field(
   self : LowerCtx,
-  id : Int,
+  id : @ir.TypeId,
   field : String,
 ) -> (Int, Ty) {
   for variant in self.enum_variant_names(id) {
@@ -223,7 +223,7 @@ fn LowerCtx::enum_payload_field(
 fn LowerCtx::lower_enum_name(
   self : LowerCtx,
   b : FuncBuilder,
-  id : Int,
+  id : @ir.TypeId,
   obj : Int,
   meta : @sem.NodeMeta,
 ) -> (Int, Ty) {

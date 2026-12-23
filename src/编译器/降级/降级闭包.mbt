@@ -452,20 +452,20 @@ fn LowerCtx::build_capture_env(
 fn LowerCtx::closure_effect_info(
   self : LowerCtx,
   effect : @sem.EffectSpec?,
-) -> (Bool, Array[Int]) {
+) -> (Bool, Array[@ir.TypeId]) {
   match effect {
     Some(@sem.EffectSpec::RaiseAny) | Some(@sem.EffectSpec::RaisePolymorphic) =>
       (true, [])
     Some(@sem.EffectSpec::RaiseTypes(types)) => {
-      let ids : Array[Int] = []
+      let ids : Array[@ir.TypeId] = []
       for type_expr in types {
         match type_expr.kind {
           @sem.TypeKind::Named(name, _, _) =>
             match self.error_ids.get(name) {
               Some(id) => ids.push(id)
-              None => ids.push(0)
+              None => ids.push(@ir.TypeId::from_int(0))
             }
-          _ => ids.push(0)
+          _ => ids.push(@ir.TypeId::from_int(0))
         }
       }
       (true, ids)
@@ -481,7 +481,7 @@ fn LowerCtx::add_closure_stub(
   param_tys : Array[Ty],
   ret_ty : Ty,
   fallible : Bool,
-  errors : Array[Int],
+  errors : Array[@ir.TypeId],
 ) -> (LowerSig, Int) {
   let ir_ret = if fallible { @ir.TErrorResult(ret_ty, errors) } else { ret_ty }
   let stub = {
@@ -521,7 +521,7 @@ fn LowerCtx::compile_closure_body(
   body : @sem.Block,
   ret_ty : Ty,
   fallible : Bool,
-  errors : Array[Int],
+  errors : Array[@ir.TypeId],
   captures : Array[LowerCapture],
   direct_targets : Map[String, String],
   meta : @sem.NodeMeta,

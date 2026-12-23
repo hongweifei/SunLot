@@ -284,7 +284,7 @@ fn emit_instruction_memory(
       if type_id < 0 || type_id >= module.types.length() {
         abort("AArch64 后端：分配指令类型编号越界。")
       }
-      let desc = module.types[type_id]
+      let desc = module.types[type_id.to_int()]
       let payload = if desc.size > module.layout.object_header_size() {
         desc.size - module.layout.object_header_size()
       } else {

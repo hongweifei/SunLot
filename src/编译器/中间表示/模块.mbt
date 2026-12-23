@@ -41,7 +41,7 @@ pub(all) struct ModuleSymbols {
   function_by_name : Map[String, Int]
   function_by_symbol : Map[String, Int]
   type_by_name : Map[String, TypeId]
-  type_by_id : Map[Int, Int]
+  type_by_id : Map[TypeId, Int]
   global_by_name : Map[String, Int]
   external_by_name : Map[String, Int]
   constant_by_content : Map[String, Int]
@@ -104,7 +104,7 @@ fn map_type_key_count(map : Map[String, TypeId]) -> Int {
   count
 }
 
-fn map_int_key_count(map : Map[Int, Int]) -> Int {
+fn map_type_id_key_count(map : Map[TypeId, Int]) -> Int {
   let mut count = 0
   for _ in map.keys() {
     count = count + 1
@@ -268,8 +268,8 @@ pub fn Module::symbol_table_issues(self : Module) -> Array[String] {
       (Some(actual), Some(wanted)) =>
         if actual != wanted {
           issues.push(
-            "类型名 索引“" + name + "”指向类型#" + actual.to_string() +
-            "，期望类型#" + wanted.to_string() + "。",
+            "类型名 索引“" + name + "”指向类型#" + actual.text() +
+            "，期望类型#" + wanted.text() + "。",
           )
         }
       (None, Some(_)) =>
@@ -277,12 +277,12 @@ pub fn Module::symbol_table_issues(self : Module) -> Array[String] {
       _ => ()
     }
   }
-  if map_int_key_count(self.symbols.type_by_id) !=
-    map_int_key_count(expected.type_by_id) {
+  if map_type_id_key_count(self.symbols.type_by_id) !=
+    map_type_id_key_count(expected.type_by_id) {
     issues.push(
       "类型编号 索引数量不一致：实际 " +
-      map_int_key_count(self.symbols.type_by_id).to_string() + "，期望 " +
-      map_int_key_count(expected.type_by_id).to_string() + "。",
+      map_type_id_key_count(self.symbols.type_by_id).to_string() + "，期望 " +
+      map_type_id_key_count(expected.type_by_id).to_string() + "。",
     )
   }
   for id in expected.type_by_id.keys() {
@@ -293,12 +293,12 @@ pub fn Module::symbol_table_issues(self : Module) -> Array[String] {
       (Some(actual), Some(wanted)) =>
         if actual != wanted {
           issues.push(
-            "类型编号 索引“" + id.to_string() + "”指向表项 " +
+            "类型编号 索引“" + id.text() + "”指向表项 " +
             actual.to_string() + "，期望表项 " + wanted.to_string() + "。",
           )
         }
       (None, Some(_)) =>
-        issues.push("类型编号 缺少索引“" + id.to_string() + "”。")
+        issues.push("类型编号 缺少索引“" + id.text() + "”。")
       _ => ()
     }
   }
@@ -436,7 +436,7 @@ pub fn Module::find_type(self : Module, id : TypeId) -> TypeDesc? {
 pub fn Module::find_type_by_name(self : Module, name : String) -> TypeId {
   match self.symbols.type_by_name.get(name) {
     Some(id) => id
-    None => -1
+    None => TypeId::from_int(-1)
   }
 }
 

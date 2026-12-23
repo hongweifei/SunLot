@@ -143,7 +143,7 @@ fn check_get_error(
       }
       check(
         listed,
-        msg + "：取错误值结果错误类型#" + id.to_string() +
+        msg + "：取错误值结果错误类型#" + id.text() +
         " 未列于错误结果的错误集合中。",
       )
     }

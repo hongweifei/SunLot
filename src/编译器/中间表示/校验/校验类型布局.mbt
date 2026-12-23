@@ -5,16 +5,16 @@ fn check_error_type_ref(
   id : TypeId,
   msg : String,
 ) -> Unit raise ValidationError {
-  check(id >= 0, msg + "：错误类型编号不得为负。")
+  check(id.is_valid(), msg + "：错误类型编号不得为负。")
   match module.find_type(id) {
     Some(desc) =>
       check(
         desc.kind == KError,
-        msg + "：类型编号 " + id.to_string() + " 不是错误类型描述。",
+        msg + "：类型编号 " + id.text() + " 不是错误类型描述。",
       )
     None =>
       raise ValidationError(
-        msg + "：错误类型编号 " + id.to_string() + " 未在模块类型表中定义。",
+        msg + "：错误类型编号 " + id.text() + " 未在模块类型表中定义。",
       )
   }
 }
@@ -41,13 +41,13 @@ fn validate_ty_references(
     TStruct(id) => {
       check(
         module.find_type(id) is Some(_),
-        msg + "：结构体类型编号 " + id.to_string() + " 未在模块类型表中定义。",
+        msg + "：结构体类型编号 " + id.text() + " 未在模块类型表中定义。",
       )
       match module.find_type(id) {
         Some(desc) =>
           check(
             desc.kind == KStruct,
-            msg + "：类型编号 " + id.to_string() + " 不是结构体类型描述。",
+            msg + "：类型编号 " + id.text() + " 不是结构体类型描述。",
           )
         None => ()
       }
@@ -55,13 +55,13 @@ fn validate_ty_references(
     TEnum(id) => {
       check(
         module.find_type(id) is Some(_),
-        msg + "：枚举类型编号 " + id.to_string() + " 未在模块类型表中定义。",
+        msg + "：枚举类型编号 " + id.text() + " 未在模块类型表中定义。",
       )
       match module.find_type(id) {
         Some(desc) =>
           check(
             desc.kind == KEnum,
-            msg + "：类型编号 " + id.to_string() + " 不是枚举类型描述。",
+            msg + "：类型编号 " + id.text() + " 不是枚举类型描述。",
           )
         None => ()
       }
@@ -69,13 +69,13 @@ fn validate_ty_references(
     TError(Some(id)) => {
       check(
         module.find_type(id) is Some(_),
-        msg + "：错误类型编号 " + id.to_string() + " 未在模块类型表中定义。",
+        msg + "：错误类型编号 " + id.text() + " 未在模块类型表中定义。",
       )
       match module.find_type(id) {
         Some(desc) =>
           check(
             desc.kind == KError,
-            msg + "：类型编号 " + id.to_string() + " 不是错误类型描述。",
+            msg + "：类型编号 " + id.text() + " 不是错误类型描述。",
           )
         None => ()
       }
@@ -104,7 +104,7 @@ fn validate_type_desc(
   desc : TypeDesc,
 ) -> Unit raise ValidationError {
   let msg = "类型描述“" + desc.name + "”"
-  check(desc.id >= 0, "类型编号不得为负。")
+  check(desc.id.is_valid(), "类型编号不得为负。")
   check(desc.name.length() > 0, "类型名称不得为空。")
   let layout = module.layout
   match desc.kind {
@@ -243,7 +243,7 @@ fn validate_type_table(module : Module) -> Unit raise ValidationError {
     for j in (i + 1)..<module.types.length() {
       check(
         module.types[i].id != module.types[j].id,
-        "类型编号 " + module.types[i].id.to_string() + " 重复。",
+        "类型编号 " + module.types[i].id.text() + " 重复。",
       )
     }
     validate_type_desc(module, desc)

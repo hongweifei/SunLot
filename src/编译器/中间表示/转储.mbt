@@ -56,7 +56,7 @@ fn dump_type_id_list(ids : Array[TypeId]) -> String {
     if i > 0 {
       out = out + ","
     }
-    out = out + id.to_string()
+    out = out + id.to_int().to_string()
   }
   out + "]"
 }
@@ -276,11 +276,11 @@ pub fn dump_instr(instr : Instr) -> String {
       out = out + dump_def(result, []) + " 槽" + slot.to_string()
     Deref(result~, ptr~) => out = out + dump_def(result, [ptr])
     Alloc(result~, type_id~) =>
-      out = out + dump_def(result, []) + " 类型" + type_id.to_string()
+      out = out + dump_def(result, []) + " 类型" + type_id.to_int().to_string()
     ObjectTypeId(result~, object~) =>
       out = out + dump_def(result, [object])
     StructNew(result~, type_id~, fields~) =>
-      out = out + dump_def(result, fields) + " 类型" + type_id.to_string()
+      out = out + dump_def(result, fields) + " 类型" + type_id.to_int().to_string()
     StructGet(result~, object~, field~) =>
       out = out + dump_def(result, [object]) + " 字段" + field.to_string()
     StructSet(object~, field~, value~) =>
@@ -329,7 +329,7 @@ pub fn dump_instr(instr : Instr) -> String {
       out = out + dump_def(result, [tuple]) + " 字段" + index.to_string()
     TupleLen(result~, tuple~) => out = out + dump_def(result, [tuple])
     EnumNew(result~, type_id~, tag~, payload~) =>
-      out = out + dump_def(result, payload) + " 类型" + type_id.to_string() +
+      out = out + dump_def(result, payload) + " 类型" + type_id.to_int().to_string() +
         " 判别子" + tag.to_string()
     EnumTag(result~, value~) => out = out + dump_def(result, [value])
     EnumPayload(result~, value~, index~) =>
@@ -411,7 +411,7 @@ pub fn dump_instr(instr : Instr) -> String {
 }
 
 fn dump_type(desc : TypeDesc) -> String {
-  let mut out = "  类型#" + desc.id.to_string() + " " + desc.name + " 种类=" +
+  let mut out = "  类型#" + desc.id.to_int().to_string() + " " + desc.name + " 种类=" +
     object_kind_name(desc.kind) + " 大小=" + desc.size.to_string() + " 对齐=" +
     desc.align.to_string() + " 错误名=" + escape_text(desc.error_name) + " 模块来源=" +
     escape_text(desc.module_source) + "\n"

@@ -1,17 +1,17 @@
 ///|
 /// 降级语义类型映射：布局缓存与语义类型到中间表示类型的转换。
 
-fn LowerCtx::ensure_hasher_layout(self : LowerCtx) -> Int {
-  if self.hasher_layout >= 0 {
+fn LowerCtx::ensure_hasher_layout(self : LowerCtx) -> @ir.TypeId {
+  if self.hasher_layout.is_valid() {
     return self.hasher_layout
   }
   let mut next_id = 0
   for desc in self.module.types {
-    if desc.id >= next_id {
-      next_id = desc.id + 1
+    if desc.id.to_int() >= next_id {
+      next_id = desc.id.to_int() + 1
     }
   }
-  let id = next_id
+  let id = @ir.TypeId::from_int(next_id)
   let desc = struct_type_desc(
     self.module.layout,
     id,
@@ -24,17 +24,17 @@ fn LowerCtx::ensure_hasher_layout(self : LowerCtx) -> Int {
   id
 }
 
-fn LowerCtx::ensure_string_builder_layout(self : LowerCtx) -> Int {
-  if self.string_builder_layout >= 0 {
+fn LowerCtx::ensure_string_builder_layout(self : LowerCtx) -> @ir.TypeId {
+  if self.string_builder_layout.is_valid() {
     return self.string_builder_layout
   }
   let mut next_id = 0
   for desc in self.module.types {
-    if desc.id >= next_id {
-      next_id = desc.id + 1
+    if desc.id.to_int() >= next_id {
+      next_id = desc.id.to_int() + 1
     }
   }
-  let id = next_id
+  let id = @ir.TypeId::from_int(next_id)
   let desc = struct_type_desc(
     self.module.layout,
     id,
@@ -134,12 +134,12 @@ fn LowerCtx::semantic_ty_to_ir(self : LowerCtx, ty : @sem.Type) -> Ty {
       for p in func_ty.params {
         ps.push(self.semantic_ty_to_ir(p))
       }
-      let errs : Array[Int] = []
+      let errs : Array[@ir.TypeId] = []
       for e in func_ty.errors {
         match e {
           @sem.Type::NamedError(id) | @sem.Type::NamedErrorInst(id, _) =>
             errs.push(self.semantic_named_id(id))
-          @sem.Type::ErrorType => errs.push(0)
+          @sem.Type::ErrorType => errs.push(@ir.TypeId::from_int(0))
           _ => ()
         }
       }

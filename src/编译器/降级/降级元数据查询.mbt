@@ -36,20 +36,20 @@ fn LowerCtx::populate_checked_types(
 fn LowerCtx::decl_effect_info(
   self : LowerCtx,
   decl : @sem.FunctionDecl,
-) -> (Bool, Array[Int]) {
+) -> (Bool, Array[@ir.TypeId]) {
   match decl.effect {
     Some(@sem.EffectSpec::RaiseAny) | Some(@sem.EffectSpec::RaisePolymorphic) =>
       (true, [])
     Some(@sem.EffectSpec::RaiseTypes(types)) => {
-      let ids : Array[Int] = []
+      let ids : Array[@ir.TypeId] = []
       for te in types {
         match te.kind {
           @sem.TypeKind::Named(name, _, _) =>
             match self.error_ids.get(name) {
               Some(id) => ids.push(id)
-              None => ids.push(0)
+              None => ids.push(@ir.TypeId::from_int(0))
             }
-          _ => ids.push(0)
+          _ => ids.push(@ir.TypeId::from_int(0))
         }
       }
       (true, ids)
@@ -102,7 +102,7 @@ fn LowerCtx::field_index(self : LowerCtx, type_name : String, field : String) ->
   }
 }
 
-fn LowerCtx::struct_field_ty(self : LowerCtx, id : Int, index : Int) -> Ty {
+fn LowerCtx::struct_field_ty(self : LowerCtx, id : @ir.TypeId, index : Int) -> Ty {
   for name in self.struct_ids.keys() {
     if self.struct_ids.get(name) is Some(found) && found == id {
       match self.struct_field_types.get(name) {
@@ -114,7 +114,7 @@ fn LowerCtx::struct_field_ty(self : LowerCtx, id : Int, index : Int) -> Ty {
   @ir.TRawPtr
 }
 
-fn LowerCtx::struct_name_of(self : LowerCtx, id : Int) -> String {
+fn LowerCtx::struct_name_of(self : LowerCtx, id : @ir.TypeId) -> String {
   for name in self.struct_ids.keys() {
     if self.struct_ids.get(name) is Some(found) && found == id {
       return name
@@ -123,7 +123,7 @@ fn LowerCtx::struct_name_of(self : LowerCtx, id : Int) -> String {
   ""
 }
 
-fn LowerCtx::enum_name_of(self : LowerCtx, id : Int) -> String {
+fn LowerCtx::enum_name_of(self : LowerCtx, id : @ir.TypeId) -> String {
   for name in self.enum_ids.keys() {
     if self.enum_ids.get(name) is Some(found) && found == id {
       return name
@@ -139,10 +139,10 @@ fn LowerCtx::enum_case_fields(self : LowerCtx, ctor : String) -> Array[String] {
   }
 }
 
-fn LowerCtx::enum_case_owner(self : LowerCtx, ctor : String) -> Int {
+fn LowerCtx::enum_case_owner(self : LowerCtx, ctor : String) -> @ir.TypeId {
   match self.ctor_owner.get(ctor) {
     Some(id) => id
-    None => -1
+    None => @ir.TypeId::from_int(-1)
   }
 }
 

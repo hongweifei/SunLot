@@ -35,10 +35,13 @@ fn merge_remap_ty(ty : Ty, type_map : Map[Int, Int]) -> Ty {
       }
       TTuple(out)
     }
-    TStruct(id) => TStruct(merge_map_get(type_map, id))
-    TEnum(id) => TEnum(merge_map_get(type_map, id))
+    TStruct(id) =>
+      TStruct(TypeId::from_int(merge_map_get(type_map, id.to_int())))
+    TEnum(id) =>
+      TEnum(TypeId::from_int(merge_map_get(type_map, id.to_int())))
     TError(id_opt) => match id_opt {
-      Some(id) => TError(Some(merge_map_get(type_map, id)))
+      Some(id) =>
+        TError(Some(TypeId::from_int(merge_map_get(type_map, id.to_int()))))
       None => TError(None)
     }
     TFunc(params, ret, errors) => {
@@ -48,14 +51,14 @@ fn merge_remap_ty(ty : Ty, type_map : Map[Int, Int]) -> Ty {
       }
       let es : Array[TypeId] = []
       for item in errors {
-        es.push(merge_map_get(type_map, item))
+        es.push(TypeId::from_int(merge_map_get(type_map, item.to_int())))
       }
       TFunc(ps, merge_remap_ty(ret, type_map), es)
     }
     TErrorResult(ok, errors) => {
       let es : Array[TypeId] = []
       for item in errors {
-        es.push(merge_map_get(type_map, item))
+        es.push(TypeId::from_int(merge_map_get(type_map, item.to_int())))
       }
       TErrorResult(merge_remap_ty(ok, type_map), es)
     }
@@ -88,17 +91,20 @@ fn merge_remap_instr(
     FuncAddr(result~, func~) =>
       InstrKind::FuncAddr(result~, func=merge_map_get(func_map, func))
     Alloc(result~, type_id~) =>
-      InstrKind::Alloc(result~, type_id=merge_map_get(type_map, type_id))
+      InstrKind::Alloc(
+        result~,
+        type_id=TypeId::from_int(merge_map_get(type_map, type_id.to_int())),
+      )
     StructNew(result~, type_id~, fields~) =>
       InstrKind::StructNew(
         result~,
-        type_id=merge_map_get(type_map, type_id),
+        type_id=TypeId::from_int(merge_map_get(type_map, type_id.to_int())),
         fields~,
       )
     EnumNew(result~, type_id~, tag~, payload~) =>
       InstrKind::EnumNew(
         result~,
-        type_id=merge_map_get(type_map, type_id),
+        type_id=TypeId::from_int(merge_map_get(type_map, type_id.to_int())),
         tag~,
         payload~,
       )
@@ -164,7 +170,7 @@ fn merge_clone_function(
   }
   let error_types : Array[TypeId] = []
   for item in func.error_types {
-    error_types.push(merge_map_get(type_map, item))
+    error_types.push(TypeId::from_int(merge_map_get(type_map, item.to_int())))
   }
   {
     ..func,
@@ -196,13 +202,13 @@ fn check_no_duplicate_functions(module : Module, label : String) -> Result[Unit,
 
 fn check_no_duplicate_types(module : Module, label : String) -> Result[Unit, String] {
   let names : Map[String, Bool] = Map([])
-  let ids : Map[Int, Bool] = Map([])
+  let ids : Map[TypeId, Bool] = Map([])
   for desc in module.types {
     if names.get(desc.name) is Some(_) {
       return Err(label + "类型名“" + desc.name + "”重复。")
     }
     if ids.get(desc.id) is Some(_) {
-      return Err(label + "类型编号“" + desc.id.to_string() + "”重复。")
+      return Err(label + "类型编号“" + desc.id.text() + "”重复。")
     }
     names[desc.name] = true
     ids[desc.id] = true
@@ -259,11 +265,12 @@ fn check_merge_input(module : Module, label : String) -> Result[Unit, String] {
 fn merge_next_type_id(module : Module) -> TypeId {
   let mut max_id = -1
   for desc in module.types {
-    if desc.id > max_id {
-      max_id = desc.id
+    let id = desc.id.to_int()
+    if id > max_id {
+      max_id = id
     }
   }
-  max_id + 1
+  TypeId::from_int(max_id + 1)
 }
 
 /// 合并两个中间表示模块。
@@ -295,19 +302,21 @@ pub fn 合并模块(base : Module, extra : Module) -> Result[Module, String] {
   result.rebuild_symbols()
   // 类型编号先统一分配，确保字段与载荷可以引用任意顺序的附加类型。
   let type_map : Map[Int, Int] = Map([])
-  let mut next_type_id = merge_next_type_id(result)
+  let mut next_type_id = merge_next_type_id(result).to_int()
   for desc in extra.types {
     match result.find_type_by_name(desc.name) {
-      existing if existing >= 0 => type_map[desc.id] = existing
+      existing if existing.is_valid() =>
+        type_map[desc.id.to_int()] = existing.to_int()
       _ => {
-        type_map[desc.id] = next_type_id
+        type_map[desc.id.to_int()] = next_type_id
         next_type_id = next_type_id + 1
       }
     }
   }
   for desc in extra.types {
-    let mapped_id = merge_map_get(type_map, desc.id)
-    if result.find_type(mapped_id) is Some(_) {
+    let mapped_id = merge_map_get(type_map, desc.id.to_int())
+    let mapped_type_id = TypeId::from_int(mapped_id)
+    if result.find_type(mapped_type_id) is Some(_) {
       continue
     }
     let fields : Array[StructFieldDesc] = []
@@ -326,7 +335,7 @@ pub fn 合并模块(base : Module, extra : Module) -> Result[Module, String] {
       result.add_type(
         normalize_type_desc(result.layout, {
           ..desc,
-          id: mapped_id,
+          id: mapped_type_id,
           fields,
           cases,
         }),

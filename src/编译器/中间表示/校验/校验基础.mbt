@@ -184,27 +184,27 @@ fn ty_compatible(declared : Ty, actual : Ty) -> Bool {
   }
 }
 
-fn require_type_desc(module : Module, type_id : Int, msg : String) -> TypeDesc raise ValidationError {
-  check(type_id >= 0, msg + "：类型编号不得为负。")
+fn require_type_desc(module : Module, type_id : TypeId, msg : String) -> TypeDesc raise ValidationError {
+  check(type_id.is_valid(), msg + "：类型编号不得为负。")
   match module.find_type(type_id) {
     Some(desc) => desc
     None =>
       raise ValidationError(
-        msg + "：类型编号 " + type_id.to_string() + " 未在模块类型表中定义。",
+        msg + "：类型编号 " + type_id.text() + " 未在模块类型表中定义。",
       )
   }
 }
 
 fn require_type_kind(
   module : Module,
-  type_id : Int,
+  type_id : TypeId,
   kind : ObjectKind,
   msg : String,
 ) -> TypeDesc raise ValidationError {
   let desc = require_type_desc(module, type_id, msg)
   check(
     desc.kind == kind,
-    msg + "：类型#" + type_id.to_string() + " 的种类为" +
+    msg + "：类型#" + type_id.text() + " 的种类为" +
     object_kind_name(desc.kind) + "，期望" + object_kind_name(kind) + "。",
   )
   desc

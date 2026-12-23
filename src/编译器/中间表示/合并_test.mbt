@@ -36,7 +36,7 @@ test "模块索引：名称、符号与常量内容查找且直接改写后可�
       { name: "字段", ty: ty_i32(), mutable: false },
     ], "测试",
   ))
-  assert_eq(m.find_type_by_name("记录甲"), t0)
+  assert_true(m.find_type_by_name("记录甲") == t0)
   assert_true(m.find_type(t0) is Some(_))
   let c0 = m.add_constant(CText("同样"))
   assert_eq(m.add_constant(CText("同样")), c0)
@@ -157,8 +157,8 @@ test "模块合并：前向递归类型、表和指令重映射与确定性" {
   assert_eq(first.types.length(), 2)
   let mapped_a = first.find_type_by_name("甲")
   let mapped_b = first.find_type_by_name("乙")
-  assert_true(mapped_a >= 0)
-  assert_true(mapped_b >= 0)
+  assert_true(mapped_a.is_valid())
+  assert_true(mapped_b.is_valid())
   let desc_a = match first.find_type(mapped_a) {
     Some(desc) => desc
     None => abort("缺少类型甲")

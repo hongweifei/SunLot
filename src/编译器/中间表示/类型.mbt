@@ -4,9 +4,6 @@
 /// 受管理引用类型在机器层统一表示为指向堆对象的指针，由引用计数管理；
 /// 原始指针按目标机器字保存。大小与对齐由目标布局契约计算。
 
-/// 命名类型编号。
-pub type TypeId = Int
-
 /// 整数符号性。
 #derive(Eq)
 pub(all) enum Signedness {
@@ -244,10 +241,10 @@ pub fn ty_name(ty : Ty) -> String {
     TTable(k, v) => "表[" + ty_name(k) + "," + ty_name(v) + "]"
     TMap(k, v) => "映射[" + ty_name(k) + "," + ty_name(v) + "]"
     TTuple(items) => "元组[" + ty_list_name(items) + "]"
-    TStruct(id) => "结构体#" + id.to_string()
-    TEnum(id) => "枚举#" + id.to_string()
+    TStruct(id) => "结构体#" + id.text()
+    TEnum(id) => "枚举#" + id.text()
     TError(None) => "错误"
-    TError(Some(id)) => "错误#" + id.to_string()
+    TError(Some(id)) => "错误#" + id.text()
     TFunc(params, ret, _) => "函数[" + ty_list_name(params) + "]->" + ty_name(ret)
     TErrorResult(ok, _) => "错误结果[" + ty_name(ok) + "]"
     TOption(inner) => "可选[" + ty_name(inner) + "]"
@@ -289,9 +286,10 @@ pub fn ty_equal(a : Ty, b : Ty) -> Bool {
     (TError(None), TError(None)) => true
     (TError(Some(i)), TError(Some(j))) => i == j
     (TFunc(p1, r1, e1), TFunc(p2, r2, e2)) =>
-      ty_list_equal(p1, p2) && ty_equal(r1, r2) && int_list_equal(e1, e2)
+      ty_list_equal(p1, p2) && ty_equal(r1, r2) &&
+      type_id_list_equal(e1, e2)
     (TErrorResult(t1, e1), TErrorResult(t2, e2)) =>
-      ty_equal(t1, t2) && int_list_equal(e1, e2)
+      ty_equal(t1, t2) && type_id_list_equal(e1, e2)
     (TOption(x), TOption(y)) => ty_equal(x, y)
     (TArrayView(e1, m1), TArrayView(e2, m2)) => m1 == m2 && ty_equal(e1, e2)
     _ => false
@@ -310,7 +308,7 @@ fn ty_list_equal(xs : Array[Ty], ys : Array[Ty]) -> Bool {
   true
 }
 
-fn int_list_equal(xs : Array[Int], ys : Array[Int]) -> Bool {
+fn type_id_list_equal(xs : Array[TypeId], ys : Array[TypeId]) -> Bool {
   if xs.length() != ys.length() {
     return false
   }

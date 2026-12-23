@@ -66,8 +66,8 @@ fn new_lower_ctx(
     trait_function_decls: Map([]),
     trait_methods: Map([]),
     trait_specialized: Map([]),
-    string_builder_layout: -1,
-    hasher_layout: -1,
+    string_builder_layout: @ir.TypeId::from_int(-1),
+    hasher_layout: @ir.TypeId::from_int(-1),
     current_hidden_env: -1,
     current_function_name: "",
     active_loops: [],
@@ -76,7 +76,7 @@ fn new_lower_ctx(
   }
 }
 
-fn LowerCtx::is_error_owner(self : LowerCtx, id : Int) -> Bool {
+fn LowerCtx::is_error_owner(self : LowerCtx, id : @ir.TypeId) -> Bool {
   for name in self.error_ids.keys() {
     if self.error_ids.get(name) is Some(found) && found == id {
       return true
@@ -102,7 +102,7 @@ fn stable_error_name_hash(name : String) -> Int {
   }
 }
 
-fn LowerCtx::error_owner_name(self : LowerCtx, id : Int) -> String {
+fn LowerCtx::error_owner_name(self : LowerCtx, id : @ir.TypeId) -> String {
   let mut short = ""
   let mut canonical = ""
   for name in self.error_ids.keys() {
@@ -126,7 +126,7 @@ fn LowerCtx::error_owner_name(self : LowerCtx, id : Int) -> String {
   ""
 }
 
-fn LowerCtx::error_variant_code(self : LowerCtx, owner : Int, tag : Int) -> Int {
+fn LowerCtx::error_variant_code(self : LowerCtx, owner : @ir.TypeId, tag : Int) -> Int {
   let name = self.error_owner_name(owner)
   let base = stable_error_name_hash(name)
   base * 64 + tag

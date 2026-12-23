@@ -85,7 +85,7 @@ fn LowerCtx::lower_local_function_group(
   }
   let captures = self.collect_captures(b, env, used, Map([]), meta)
   let direct_targets : Map[String, String] = Map([])
-  let lifted : Array[(String, LowerSig, Array[@sem.Param], Array[Ty], Ty, Bool, Array[Int], @sem.Block?)] = []
+  let lifted : Array[(String, LowerSig, Array[@sem.Param], Array[Ty], Ty, Bool, Array[@ir.TypeId], @sem.Block?)] = []
   for decl in decls {
     let lifted_name = self.fresh("局部_" + decl.name)
     direct_targets[decl.name] = lifted_name

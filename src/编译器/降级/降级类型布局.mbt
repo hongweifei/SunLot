@@ -186,7 +186,7 @@ fn LowerCtx::specialize_struct_type(
   self : LowerCtx,
   base : String,
   args : Array[Ty],
-) -> Int {
+) -> @ir.TypeId {
   let key = self.spec_type_args_key(base, args)
   match self.specialized_structs.get(key) {
     Some(id) => return id
@@ -194,7 +194,7 @@ fn LowerCtx::specialize_struct_type(
   }
   let base_id = match self.struct_ids.get(base) {
     Some(id) => id
-    None => return 0
+    None => return @ir.TypeId::from_int(0)
   }
   let decl = match self.struct_decls.get(base) {
     Some(found) => found
@@ -203,7 +203,7 @@ fn LowerCtx::specialize_struct_type(
   if decl.type_params.length() != args.length() {
     return base_id
   }
-  let id = self.module.types.length()
+  let id = @ir.TypeId::from_int(self.module.types.length())
   let spec_name = self.spec_type_name(base, args)
   let saved = self.specialization_types
   let mapping : Map[String, Ty] = Map([])
@@ -239,7 +239,7 @@ fn LowerCtx::specialize_enum_type(
   self : LowerCtx,
   base : String,
   args : Array[Ty],
-) -> Int {
+) -> @ir.TypeId {
   let key = self.spec_type_args_key(base, args)
   match self.specialized_enums.get(key) {
     Some(id) => return id
@@ -247,7 +247,7 @@ fn LowerCtx::specialize_enum_type(
   }
   let base_id = match self.enum_ids.get(base) {
     Some(id) => id
-    None => return 0
+    None => return @ir.TypeId::from_int(0)
   }
   let decl = match self.enum_decls.get(base) {
     Some(found) => found
@@ -256,7 +256,7 @@ fn LowerCtx::specialize_enum_type(
   if decl.type_params.length() != args.length() {
     return base_id
   }
-  let id = self.module.types.length()
+  let id = @ir.TypeId::from_int(self.module.types.length())
   let spec_name = self.spec_type_name(base, args)
   let saved = self.specialization_types
   let mapping : Map[String, Ty] = Map([])
@@ -318,14 +318,14 @@ fn LowerCtx::ensure_imported_layout(
   self : LowerCtx,
   base : String,
   args : Array[Ty],
-) -> Int {
+) -> @ir.TypeId {
   let item = match self.imported_types.get(base) {
     Some(found) => found
     None => {
       self.diagnostics.push(lower_diag(
         "<类型布局>", 1, 1, "未找到导入类型“" + base + "”的声明。",
       ))
-      return 0
+      return @ir.TypeId::from_int(0)
     }
   }
   match item.kind {
@@ -342,9 +342,9 @@ fn LowerCtx::ensure_imported_layout(
           decl.type_params.length().to_string() + " 个类型实参，实际为 " +
           args.length().to_string() + " 个。",
         ))
-        return 0
+        return @ir.TypeId::from_int(0)
       }
-      let id = self.module.types.length()
+      let id = @ir.TypeId::from_int(self.module.types.length())
       let spec_name = if args.length() > 0 {
         self.spec_type_name(base, args)
       } else {
@@ -379,7 +379,7 @@ fn LowerCtx::ensure_imported_layout(
       self.type_context_package = saved_pkg
       self.struct_fields[spec_name] = field_names
       self.struct_field_types[spec_name] = field_tys
-      self.module.types[id] = struct_type_desc(
+      self.module.types[id.to_int()] = struct_type_desc(
         self.module.layout, id, spec_name, desc_fields, canonical_package_of(base),
       )
       id
@@ -442,7 +442,7 @@ fn LowerCtx::ensure_imported_layout(
       self.specialization_types = saved_spec
       self.type_context_package = saved_pkg
       self.enum_variants[spec_name] = variant_names
-      self.module.types[id] = enum_type_desc(
+      self.module.types[id.to_int()] = enum_type_desc(
         self.module.layout, id, spec_name, case_descs, canonical_package_of(base),
       )
       id
@@ -577,7 +577,7 @@ fn LowerCtx::imported_base_for_semantic(
 
 fn LowerCtx::enum_payload_types_for(
   self : LowerCtx,
-  id : Int,
+  id : @ir.TypeId,
   variant : String,
 ) -> Array[Ty] {
   let name = self.enum_name_of(id)

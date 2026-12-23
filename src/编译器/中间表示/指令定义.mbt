@@ -160,9 +160,9 @@ pub(all) enum InstrKind {
   AddrOf(result~ : Int, slot~ : Int)
   Deref(result~ : Int, ptr~ : Int)
   // 聚合与文本
-  Alloc(result~ : Int, type_id~ : Int)
+  Alloc(result~ : Int, type_id~ : TypeId)
   ObjectTypeId(result~ : Int, object~ : Int)
-  StructNew(result~ : Int, type_id~ : Int, fields~ : Array[Int])
+  StructNew(result~ : Int, type_id~ : TypeId, fields~ : Array[Int])
   StructGet(result~ : Int, object~ : Int, field~ : Int)
   StructSet(object~ : Int, field~ : Int, value~ : Int)
   ArrayNew(result~ : Int, len~ : Int)
@@ -195,7 +195,7 @@ pub(all) enum InstrKind {
   TupleGet(result~ : Int, tuple~ : Int, index~ : Int)
   TupleLen(result~ : Int, tuple~ : Int)
   // 枚举、错误与函数值
-  EnumNew(result~ : Int, type_id~ : Int, tag~ : Int, payload~ : Array[Int])
+  EnumNew(result~ : Int, type_id~ : TypeId, tag~ : Int, payload~ : Array[Int])
   EnumTag(result~ : Int, value~ : Int)
   EnumPayload(result~ : Int, value~ : Int, index~ : Int)
   EnumPayloadSet(object~ : Int, index~ : Int, value~ : Int)

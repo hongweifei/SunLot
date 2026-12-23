@@ -362,7 +362,7 @@ fn LowerCtx::is_error_type_name(self : LowerCtx, name : String) -> Bool {
 fn LowerCtx::semantic_named_id(
   self : LowerCtx,
   id : @sem.NamedTypeId,
-) -> Int {
+) -> @ir.TypeId {
   match self.struct_ids.get(id.name) {
     Some(found) => return found
     None => ()
@@ -387,7 +387,7 @@ fn LowerCtx::semantic_named_id(
     Some(found) => return found
     None => ()
   }
-  0
+  @ir.TypeId::from_int(0)
 }
 
 fn LowerCtx::local_specialized_base(

@@ -13,26 +13,27 @@ fn check_alloc(
   module : Module,
   func : Function,
   result : Int,
-  type_id : Int,
+  type_id : TypeId,
   msg : String,
 ) -> Unit raise ValidationError {
-  let desc = require_type_desc(module, type_id, msg)
+  let typed_id = type_id
+  let desc = require_type_desc(module, typed_id, msg)
   let result_ty = value_type(func, result, msg)
   check(is_managed(result_ty), msg + "：分配结果必须为受管理引用。")
   match desc.kind {
     KStruct =>
       check(
-        ty_equal(result_ty, TStruct(type_id)),
+        ty_equal(result_ty, TStruct(typed_id)),
         msg + "：结构体分配结果类型与类型编号不匹配。",
       )
     KEnum =>
       check(
-        ty_equal(result_ty, TEnum(type_id)),
+        ty_equal(result_ty, TEnum(typed_id)),
         msg + "：枚举分配结果类型与类型编号不匹配。",
       )
     KError =>
       check(
-        ty_equal(result_ty, TError(Some(type_id))),
+        ty_equal(result_ty, TError(Some(typed_id))),
         msg + "：错误分配结果类型与类型编号不匹配。",
       )
     _ => ()
@@ -54,12 +55,13 @@ fn check_struct_new(
   module : Module,
   func : Function,
   result : Int,
-  type_id : Int,
+  type_id : TypeId,
   fields : Array[Int],
   msg : String,
 ) -> Unit raise ValidationError {
-  let desc = require_type_kind(module, type_id, KStruct, msg)
-  require_result(func, result, TStruct(type_id), msg)
+  let typed_id = type_id
+  let desc = require_type_kind(module, typed_id, KStruct, msg)
+  require_result(func, result, TStruct(typed_id), msg)
   check(
     fields.length() == desc.fields.length(),
     msg + "：结构体“" + desc.name + "”构造字段数量应为 " +
@@ -531,13 +533,14 @@ fn check_enum_new(
   module : Module,
   func : Function,
   result : Int,
-  type_id : Int,
+  type_id : TypeId,
   tag : Int,
   payload : Array[Int],
   msg : String,
 ) -> Unit raise ValidationError {
-  let desc = require_type_kind(module, type_id, KEnum, msg)
-  require_result(func, result, TEnum(type_id), msg)
+  let typed_id = type_id
+  let desc = require_type_kind(module, typed_id, KEnum, msg)
+  require_result(func, result, TEnum(typed_id), msg)
   let item = find_enum_case(desc, tag, msg)
   check(
     payload.length() == item.payload.length(),

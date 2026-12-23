@@ -176,7 +176,7 @@ pub fn instr_deref(result : Int, ptr : Int) -> Instr {
   instr_of(InstrKind::Deref(result~, ptr~))
 }
 
-pub fn instr_alloc(result : Int, type_id : Int) -> Instr {
+pub fn instr_alloc(result : Int, type_id : TypeId) -> Instr {
   instr_of(InstrKind::Alloc(result~, type_id~))
 }
 
@@ -184,7 +184,7 @@ pub fn instr_object_type_id(result : Int, obj : Int) -> Instr {
   instr_of(InstrKind::ObjectTypeId(result~, object=obj))
 }
 
-pub fn instr_struct_new(result : Int, type_id : Int, fields : Array[Int]) -> Instr {
+pub fn instr_struct_new(result : Int, type_id : TypeId, fields : Array[Int]) -> Instr {
   instr_of(InstrKind::StructNew(result~, type_id~, fields~))
 }
 
@@ -314,7 +314,7 @@ pub fn instr_tuple_len(result : Int, tuple : Int) -> Instr {
 
 pub fn instr_enum_new(
   result : Int,
-  type_id : Int,
+  type_id : TypeId,
   tag : Int,
   payload : Array[Int],
 ) -> Instr {

@@ -16,7 +16,7 @@ fn LowerCtx::repr_text_constant(
 
 ///|
 /// 构造 Repr 的 Literal 节点。
-fn LowerCtx::make_repr_literal(self : LowerCtx, b : FuncBuilder, text : Int, repr_ty : Ty, repr_id : Int) -> Int {
+fn LowerCtx::make_repr_literal(self : LowerCtx, b : FuncBuilder, text : Int, repr_ty : Ty, repr_id : @ir.TypeId) -> Int {
   let tag = match self.ctor_tag.get("Literal") {
     Some(found) => found
     None => 0
@@ -33,7 +33,7 @@ fn LowerCtx::make_repr_ctor_args(
   b : FuncBuilder,
   items : Array[(String?, Int)],
   repr_ty : Ty,
-  repr_id : Int,
+  repr_id : @ir.TypeId,
   meta : @sem.NodeMeta,
 ) -> Int {
   let array_ty = @ir.TArray(repr_ty)
@@ -72,7 +72,7 @@ fn LowerCtx::make_repr_enum_node(
   name : String,
   items : Array[(String?, Int)],
   repr_ty : Ty,
-  repr_id : Int,
+  repr_id : @ir.TypeId,
   meta : @sem.NodeMeta,
 ) -> Int {
   let tag = match self.ctor_tag.get("Enum") {
@@ -94,7 +94,7 @@ fn LowerCtx::debug_repr_of_payload(
   value : Int,
   value_ty : Ty,
   repr_ty : Ty,
-  repr_id : Int,
+  repr_id : @ir.TypeId,
   meta : @sem.NodeMeta,
 ) -> Int {
   let result : (Int, Ty)? = self.lower_trait_dispatch_core(

@@ -108,7 +108,7 @@ struct LowerSig {
   params : Array[Ty]
   ret : Ty
   fallible : Bool
-  errors : Array[Int]
+  errors : Array[@ir.TypeId]
   is_external : Bool
   external_index : Int
   is_syscall : Bool
@@ -139,17 +139,17 @@ struct FoldContext {
 
 struct LowerCtx {
   module : Module
-  struct_ids : Map[String, Int]
-  enum_ids : Map[String, Int]
+  struct_ids : Map[String, @ir.TypeId]
+  enum_ids : Map[String, @ir.TypeId]
   aliases : Map[String, @sem.TypeExpr]
-  error_ids : Map[String, Int]
+  error_ids : Map[String, @ir.TypeId]
   struct_fields : Map[String, Array[String]]
   struct_field_types : Map[String, Array[Ty]]
   enum_variants : Map[String, Array[String]]
   enum_variant_tags : Map[String, Int]
-  enum_variant_owner : Map[String, Int]
+  enum_variant_owner : Map[String, @ir.TypeId]
   enum_variant_fields : Map[String, Array[String]]
-  ctor_owner : Map[String, Int]
+  ctor_owner : Map[String, @ir.TypeId]
   ctor_tag : Map[String, Int]
   ctor_fields : Map[String, Array[String]]
   impl_methods : Map[String, String]
@@ -160,10 +160,10 @@ struct LowerCtx {
   linked_value_stubs : Map[String, LowerSig]
   struct_decls : Map[String, @sem.StructDecl]
   enum_decls : Map[String, @sem.EnumDecl]
-  specialized_structs : Map[String, Int]
-  specialized_enums : Map[String, Int]
-  specialized_type_base : Map[Int, String]
-  specialized_type_args : Map[Int, Array[Ty]]
+  specialized_structs : Map[String, @ir.TypeId]
+  specialized_enums : Map[String, @ir.TypeId]
+  specialized_type_base : Map[@ir.TypeId, String]
+  specialized_type_args : Map[@ir.TypeId, Array[Ty]]
   specialized_enum_payload_types : Map[String, Array[Ty]]
   checked_semantic_types : Map[String, @sem.Type]
   checked_function_types : Map[String, @sem.FuncType]
@@ -187,7 +187,7 @@ struct LowerCtx {
   mut ignore_checked_metadata : Bool
   mut current_fallible : Bool
   mut current_ret : Ty
-  mut current_errors : Array[Int]
+  mut current_errors : Array[@ir.TypeId]
   error_captures : Array[ErrorCapture]
   fold_contexts : Array[FoldContext]
   mut boxed_vars : Map[Int, Bool]
@@ -196,8 +196,8 @@ struct LowerCtx {
   trait_function_decls : Map[String, @sem.FunctionDecl]
   trait_methods : Map[String, @sem.MethodSig]
   trait_specialized : Map[String, String]
-  mut string_builder_layout : Int
-  mut hasher_layout : Int
+  mut string_builder_layout : @ir.TypeId
+  mut hasher_layout : @ir.TypeId
   mut current_hidden_env : Int
   mut current_function_name : String
   mut active_loops : Array[LowerLoop]

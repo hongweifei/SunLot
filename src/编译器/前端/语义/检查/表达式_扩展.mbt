@@ -8,8 +8,21 @@ fn Checker::iterable_binding_types(
 ) -> Array[Type] raise SemanticError {
   match source_ty {
     Array(elem) | FixedArray(elem) | ArrayView(elem) | ArrayViewMut(elem) => {
-      let _ = pattern_count
-      [self.subst.apply(elem)]
+      if pattern_count == 2 {
+        [signed_int(Bits32), self.subst.apply(elem)]
+      } else {
+        [self.subst.apply(elem)]
+      }
+    }
+    Text | StringView => if pattern_count == 2 {
+      [signed_int(Bits32), Char]
+    } else {
+      [Char]
+    }
+    Bytes | BytesView => if pattern_count == 2 {
+      [signed_int(Bits32), Byte]
+    } else {
+      [Byte]
     }
     Map(key, value) => {
       if pattern_count == 2 {
@@ -18,6 +31,18 @@ fn Checker::iterable_binding_types(
         [self.subst.apply(Tuple([key, value]))]
       }
     }
+    EnumInst(id, args) if id.pkg == "moonbitlang/core/builtin" &&
+      (id.name == "Iter" || id.display_name == "Iter" ||
+        id.name == "Iterator" || id.display_name == "Iterator") =>
+      if args.length() > 0 {
+        [self.subst.apply(args[0])]
+      } else {
+        [self.fresh_var()]
+      }
+    Enum(id) if id.pkg == "moonbitlang/core/builtin" &&
+      (id.name == "Iter" || id.display_name == "Iter" ||
+        id.name == "Iterator" || id.display_name == "Iterator") =>
+      [self.fresh_var()]
     TypeVar(_) => {
       let elem = self.fresh_var()
       let _ = self.subst.unify(source_ty, Array(elem))
@@ -175,6 +200,93 @@ fn Checker::check_regex_match(
   { ty: Bool, effects: info.effects }
 }
 
+fn Checker::check_lex_match(
+  self : Checker,
+  lm : @ast.LexMatchExpr,
+  expected : Type?,
+) -> ExprInfo raise SemanticError {
+  let subject_info = self.check_expr(lm.subject, Some(Text))
+  let subject_ty = self.subst.apply(subject_info.ty)
+  let binding_ty = match subject_ty {
+    Text | StringView | TypeVar(_) => subject_ty
+    other => raise SemanticError(
+      meta_diagnostic(
+        lm.subject.meta, SE_TYPE_MISMATCH,
+        "词法扫描对象必须为文本类型，实际为“" + type_text(other) + "”",
+      ),
+    )
+  }
+  if lm.cases.length() == 0 {
+    raise SemanticError(
+      meta_diagnostic(lm.meta, SE_NON_EXHAUSTIVE, "词法扫描至少需要一个分支"),
+    )
+  }
+  let mut effects = subject_info.effects
+  let mut unified_ty : Type? = None
+  let mut all_bottom = true
+  for case in lm.cases {
+    self.scopes.push()
+    match case.after_name {
+      Some(name) => {
+        let symbol = self.make_pattern_symbol(name, binding_ty, case.meta)
+        if !self.scopes.define(symbol) {
+          raise SemanticError(
+            meta_diagnostic(
+              case.meta, SE_DUPLICATE_DEFINITION,
+              "词法扫描绑定“" + name + "”重复定义",
+            ),
+          )
+        }
+      }
+      None => ()
+    }
+    let body_expected : Type? = match expected {
+      Some(exp) => Some(exp)
+      None => unified_ty
+    }
+    let body_info = self.check_expr(case.body, body_expected)
+    self.scopes.pop()
+    effects = merge_effects(effects, body_info.effects)
+    let body_ty = self.subst.apply(body_info.ty)
+    match body_ty {
+      Bottom => ()
+      _ => {
+        all_bottom = false
+        match unified_ty {
+          None => unified_ty = Some(body_ty)
+          Some(previous) => {
+            let previous_ty = self.subst.apply(previous)
+            if !self.subst.unify(previous_ty, body_ty) {
+              raise SemanticError(
+                type_mismatch_diag(
+                  case.body.meta, previous_ty, body_ty, "词法扫描分支结果",
+                ),
+              )
+            }
+            unified_ty = Some(self.subst.apply(previous_ty))
+          }
+        }
+      }
+    }
+  }
+  let result_ty = match expected {
+    Some(exp) => if all_bottom {
+      Type::Bottom
+    } else {
+      self.subst.apply(exp)
+    }
+    None => if all_bottom {
+      Bottom
+    } else {
+      match unified_ty {
+        Some(ty) => self.subst.apply(ty)
+        None => Type::Bottom
+      }
+    }
+  }
+  { ty: result_ty, effects: effects }
+}
+
 fn Checker::check_fold_loop(
   self : Checker,
   fold : @ast.FoldLoopExpr,
@@ -182,7 +294,10 @@ fn Checker::check_fold_loop(
 ) -> ExprInfo raise SemanticError {
   let source_info = self.check_expr(fold.source, None)
   let source_ty = self.subst.apply(source_info.ty)
-  let binding_types = self.iterable_binding_types(source_ty, 1, fold.meta)
+  let pattern_count = if fold.indexed { 2 } else { 1 }
+  let binding_types = self.iterable_binding_types(
+    source_ty, pattern_count, fold.meta,
+  )
   self.scopes.push()
   let mut effects = source_info.effects
   for acc in fold.accumulators {
@@ -213,20 +328,57 @@ fn Checker::check_fold_loop(
   let pattern_ty = if binding_types.length() == 1 {
     binding_types[0]
   } else {
-    self.fresh_var()
+    Tuple(binding_types)
   }
   let bindings = self.check_pattern(fold.pattern, pattern_ty)
   self.define_pattern_bindings(bindings)
+  let result_target : Type = match expected {
+    Some(found) => self.subst.apply(found)
+    None => self.fresh_var()
+  }
+  self.loop_result_types.push(result_target)
+  self.break_value_flags.push(false)
   self.loop_depth = self.loop_depth + 1
   let body_info = self.check_block(fold.body, Some(Unit))
   self.loop_depth = self.loop_depth - 1
   effects = merge_effects(effects, body_info.effects)
-  let result_info = match fold.else_block {
-    Some(block) => self.check_block(block, expected)
-    None => { ty: Unit, effects: [] }
+  let mut result_ty = self.subst.apply(result_target)
+  match fold.else_block {
+    Some(block) => {
+      let result_info = self.check_block(block, Some(result_target))
+      effects = merge_effects(effects, result_info.effects)
+      let actual = self.subst.apply(result_info.ty)
+      let target = self.subst.apply(result_target)
+      if !type_equal(actual, Bottom) && !self.subst.unify(actual, target) {
+        raise SemanticError(
+          type_mismatch_diag(block.meta, target, actual, "折叠循环无跳出分支"),
+        )
+      }
+      result_ty = self.subst.apply(result_target)
+    }
+    None => {
+      let saw_break = match self.break_value_flags.pop() {
+        Some(flag) => flag
+        None => false
+      }
+      if !saw_break {
+        let target = self.subst.apply(result_target)
+        if !self.subst.unify(target, Unit) {
+          raise SemanticError(
+            type_mismatch_diag(fold.meta, target, Unit, "折叠循环结果"),
+          )
+        }
+        result_ty = self.subst.apply(result_target)
+      } else {
+        ignore(self.break_value_flags.pop())
+        result_ty = self.subst.apply(result_target)
+      }
+    }
   }
-  effects = merge_effects(effects, result_info.effects)
-  let result_ty = self.subst.apply(result_info.ty)
+  if fold.else_block is Some(_) {
+    ignore(self.break_value_flags.pop())
+  }
+  ignore(self.loop_result_types.pop())
   self.scopes.pop()
   { ty: result_ty, effects }
 }
@@ -237,4 +389,120 @@ fn Checker::check_literal_regex(
 ) -> ExprInfo {
   let _ = pattern
   { ty: Regex, effects: [] }
+}
+
+fn Checker::check_for_loop(
+  self : Checker,
+  state_loop : @ast.ForLoopExpr,
+  expected : Type?,
+) -> ExprInfo raise SemanticError {
+  self.scopes.push()
+  let mut effects : Array[ErrorEffect] = []
+  for binding in state_loop.bindings {
+    let init_info = self.check_expr(binding.init, None)
+    effects = merge_effects(effects, init_info.effects)
+    let init_ty = self.subst.apply(init_info.ty)
+    let symbol = make_symbol(
+      self.current_pkg,
+      binding.name,
+      binding.name,
+      LocalVariable(true),
+      @ast.Visibility::Public,
+      binding.meta,
+      Some(init_ty),
+    )
+    if !self.scopes.define(symbol) {
+      raise SemanticError(
+        meta_diagnostic(
+          binding.meta, SE_DUPLICATE_DEFINITION,
+          "循环绑定名称“" + binding.name + "”重复定义",
+        ),
+      )
+    }
+  }
+  match state_loop.condition {
+    Some(condition) => {
+      let cond_effects = self.check_condition(condition)
+      effects = merge_effects(effects, cond_effects)
+    }
+    None => ()
+  }
+  let result_ty = match expected {
+    Some(found) => self.subst.apply(found)
+    None => self.fresh_var()
+  }
+  self.loop_result_types.push(result_ty)
+  self.break_value_flags.push(false)
+  self.loop_depth = self.loop_depth + 1
+  let body_info = self.check_block(state_loop.body, Some(Unit))
+  self.loop_depth = self.loop_depth - 1
+  let saw_break = match self.break_value_flags.pop() {
+    Some(flag) => flag
+    None => false
+  }
+  ignore(self.loop_result_types.pop())
+  effects = merge_effects(effects, body_info.effects)
+  match state_loop.else_block {
+    Some(block) => {
+      let else_info = self.check_block(block, Some(result_ty))
+      effects = merge_effects(effects, else_info.effects)
+      let actual = self.subst.apply(else_info.ty)
+      let target = self.subst.apply(result_ty)
+      if !self.subst.unify(actual, target) {
+        raise SemanticError(
+          type_mismatch_diag(block.meta, target, actual, "无跳出分支"),
+        )
+      }
+    }
+    None => if !saw_break {
+      let target = self.subst.apply(result_ty)
+      if !self.subst.unify(target, Unit) {
+        raise SemanticError(
+          type_mismatch_diag(state_loop.meta, target, Unit, "循环结果"),
+        )
+      }
+    }
+  }
+  let final_ty = self.subst.apply(result_ty)
+  self.scopes.pop()
+  { ty: final_ty, effects }
+}
+
+fn Checker::check_iter_literal(
+  self : Checker,
+  elements : Array[@ast.Expr],
+  expected : Type?,
+  meta : @ast.NodeMeta,
+) -> ExprInfo raise SemanticError {
+  let elem_ty = match expected {
+    Some(found) => match self.subst.apply(found) {
+      EnumInst(id, args) if id.pkg == "moonbitlang/core/builtin" &&
+        (id.name == "Iter" || id.display_name == "Iter") =>
+        if args.length() > 0 { args[0] } else { self.fresh_var() }
+      Enum(id) if id.pkg == "moonbitlang/core/builtin" &&
+        (id.name == "Iter" || id.display_name == "Iter") =>
+        self.fresh_var()
+      _ => self.fresh_var()
+    }
+    None => self.fresh_var()
+  }
+  let mut effects : Array[ErrorEffect] = []
+  for element in elements {
+    let info = self.check_expr(element, Some(elem_ty))
+    let actual = self.subst.apply(info.ty)
+    if !self.subst.unify(actual, self.subst.apply(elem_ty)) {
+      raise SemanticError(
+        type_mismatch_diag(element.meta, self.subst.apply(elem_ty), actual, "迭代字面量"),
+      )
+    }
+    effects = merge_effects(effects, info.effects)
+  }
+  let iter_id = NamedTypeId::{
+    pkg: "moonbitlang/core/builtin",
+    name: "Iter",
+    display_name: "Iter",
+  }
+  let result_ty = Type::EnumInst(iter_id, [self.subst.apply(elem_ty)])
+  let _ = meta
+  { ty: result_ty, effects: effects }
 }

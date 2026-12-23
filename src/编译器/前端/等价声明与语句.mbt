@@ -49,6 +49,9 @@ fn eq_loop_stmt(left : LoopStmt, right : LoopStmt) -> Bool {
       eq_expr(lc, rc) && eq_block(lb, rb)
     (LoopStmtKind::ForIn(lp, le, lb), LoopStmtKind::ForIn(rp, re, rb)) =>
       eq_pattern(lp, rp) && eq_expr(le, re) && eq_block(lb, rb)
+    (LoopStmtKind::ForInPair(lip, lvp, le, lb), LoopStmtKind::ForInPair(rip, rvp, re, rb)) =>
+      eq_pattern(lip, rip) && eq_pattern(lvp, rvp) && eq_expr(le, re) &&
+      eq_block(lb, rb)
     (LoopStmtKind::ForRange(lp, ls, le, lk, lb), LoopStmtKind::ForRange(rp, rs, re, rk, rb)) =>
       lk == rk && eq_pattern(lp, rp) && eq_expr(ls, rs) &&
       eq_expr(le, re) && eq_block(lb, rb)

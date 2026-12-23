@@ -214,6 +214,10 @@ fn emit_instruction(
         _ => abort("x86_64 后端：浮点精度转换类型不匹配。")
       }
     }
+    @ir.Bitcast => {
+      load_value(asm, value_offsets, instr.operands[0])
+      store_value(asm, value_offsets, instr.result, RAX)
+    }
     @ir.FloatAdd | @ir.FloatSub | @ir.FloatMul | @ir.FloatDiv => {
       match func.values[instr.operands[0]] {
         @ir.TFloat(@ir.F64) => ()

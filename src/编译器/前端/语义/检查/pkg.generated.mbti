@@ -38,6 +38,8 @@ type Checker
 
 type ClosureCaptureFrame
 
+type CovSample
+
 type ErrorEffect
 
 type ExprInfo

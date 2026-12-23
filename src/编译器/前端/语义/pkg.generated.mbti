@@ -601,6 +601,7 @@ pub(all) struct ScopeStack {
   scopes : Array[Scope]
 }
 pub fn ScopeStack::define(Self, Symbol) -> Bool
+pub fn ScopeStack::define_shadow(Self, Symbol) -> Bool
 pub fn ScopeStack::depth(Self) -> Int32
 pub fn ScopeStack::lookup(Self, String) -> Symbol?
 pub fn ScopeStack::lookup_current(Self, String) -> Symbol?

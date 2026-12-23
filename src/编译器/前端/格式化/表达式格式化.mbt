@@ -465,6 +465,10 @@ fn expr_text(
     @ast.ExprKind::RegexLiteral(pattern) => "正则：" + pattern
     @ast.ExprKind::RegexMatch(rm) =>
       expr_text(ctx, rm.expr, level) + "匹配正则：" + rm.pattern
+    @ast.ExprKind::LexMatch(lm) =>
+      "词法扫描：" + expr_text(ctx, lm.subject, level)
+    @ast.ExprKind::IterLiteral(_) => "迭代字面量"
     @ast.ExprKind::FoldLoop(fold) => "折叠循环"
+    @ast.ExprKind::ForLoop(_) => "状态循环"
   }
 }

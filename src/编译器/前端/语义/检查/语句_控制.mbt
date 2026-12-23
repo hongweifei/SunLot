@@ -6,8 +6,10 @@ fn Checker::check_if_stmt(
   self : Checker,
   if_stmt : @ast.IfStmt,
 ) -> ExprInfo raise SemanticError {
+  self.scopes.push()
   let cond_effects = self.check_condition(if_stmt.condition)
   let then_info = self.check_block(if_stmt.then_block, Some(Unit))
+  self.scopes.pop()
   self.ensure_unit_result(then_info, if_stmt.then_block.meta, "条件语句的如果分支")
   let mut effects = merge_effects(cond_effects, then_info.effects)
   let then_bottom = match self.subst.apply(then_info.ty) {
@@ -54,8 +56,16 @@ fn Checker::check_loop_stmt(
         Array(elem) | FixedArray(elem) | ArrayView(elem) |
         ArrayViewMut(elem) => elem
         Map(key, value) => Tuple([key, value])
-        Text => Char
-        Bytes => Byte
+        Text | StringView => Char
+        Bytes | BytesView => Byte
+        EnumInst(id, args) if id.pkg == "moonbitlang/core/builtin" &&
+          (id.name == "Iter" || id.display_name == "Iter" ||
+            id.name == "Iterator" || id.display_name == "Iterator") =>
+          if args.length() > 0 { args[0] } else { self.fresh_var() }
+        Enum(id) if id.pkg == "moonbitlang/core/builtin" &&
+          (id.name == "Iter" || id.display_name == "Iter" ||
+            id.name == "Iterator" || id.display_name == "Iterator") =>
+          self.fresh_var()
         _ => raise SemanticError(
           meta_diagnostic(
             iterable.meta, SE_TYPE_MISMATCH,
@@ -66,6 +76,37 @@ fn Checker::check_loop_stmt(
       }
       self.loop_depth = self.loop_depth + 1
       self.scopes.push()
+      let bindings = self.check_pattern(pattern, elem_ty)
+      self.define_pattern_bindings(bindings)
+      let body_info = self.check_block(body, Some(Unit))
+      self.ensure_unit_result(body_info, body.meta, "遍历循环体")
+      self.scopes.pop()
+      self.loop_depth = self.loop_depth - 1
+      {
+        ty: Unit,
+        effects: merge_effects(iter_info.effects, body_info.effects),
+      }
+    }
+    @ast.LoopStmtKind::ForInPair(index_pattern, pattern, iterable, body) => {
+      let iter_info = self.check_expr(iterable, None)
+      let iter_ty = self.subst.apply(iter_info.ty)
+      let elem_ty = match iter_ty {
+        Array(elem) | FixedArray(elem) | ArrayView(elem) |
+        ArrayViewMut(elem) => elem
+        Text | StringView => Char
+        Bytes | BytesView => Byte
+        _ => raise SemanticError(
+          meta_diagnostic(
+            iterable.meta, SE_TYPE_MISMATCH,
+            "带索引遍历表达式类型必须为数组、定长数组、视图、文本或字节串，实际为“" +
+            type_text(iter_ty) + "”",
+          ),
+        )
+      }
+      self.loop_depth = self.loop_depth + 1
+      self.scopes.push()
+      let index_bindings = self.check_pattern(index_pattern, signed_int(Bits32))
+      self.define_pattern_bindings(index_bindings)
       let bindings = self.check_pattern(pattern, elem_ty)
       self.define_pattern_bindings(bindings)
       let body_info = self.check_block(body, Some(Unit))
@@ -270,7 +311,7 @@ fn block_has_break(block : @ast.Block) -> Bool {
 /// 判断单条语句是否包含跳出当前循环的语句。
 fn stmt_has_break(stmt : @ast.Stmt) -> Bool {
   match stmt.kind {
-    @ast.StmtKind::Break => true
+    @ast.StmtKind::Break | @ast.StmtKind::BreakValue(_) => true
     @ast.StmtKind::If(if_stmt) => {
       let then_break = block_has_break(if_stmt.then_block)
       match if_stmt.else_block {
@@ -408,7 +449,8 @@ fn block_has_control_transfer(block : @ast.Block) -> Bool {
 fn stmt_has_control_transfer(stmt : @ast.Stmt) -> Bool {
   match stmt.kind {
     @ast.StmtKind::Return(_) | @ast.StmtKind::Break |
-    @ast.StmtKind::Continue | @ast.StmtKind::Raise(_) => true
+    @ast.StmtKind::BreakValue(_) | @ast.StmtKind::Continue |
+    @ast.StmtKind::ContinueValue(_) | @ast.StmtKind::Raise(_) => true
     @ast.StmtKind::If(if_stmt) => {
       let then_has = block_has_control_transfer(if_stmt.then_block)
       match if_stmt.else_block {
@@ -420,6 +462,7 @@ fn stmt_has_control_transfer(stmt : @ast.Stmt) -> Bool {
       @ast.LoopStmtKind::While(_, body) | @ast.LoopStmtKind::Forever(body) =>
         block_has_control_transfer(body)
       @ast.LoopStmtKind::ForIn(_, _, body) |
+      @ast.LoopStmtKind::ForInPair(_, _, _, body) |
       @ast.LoopStmtKind::ForRange(_, _, _, _, body) =>
         block_has_control_transfer(body)
     }

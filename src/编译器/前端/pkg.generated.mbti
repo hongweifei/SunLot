@@ -282,7 +282,10 @@ pub(all) enum ExprKind {
   ArraySpreadLiteral(ArraySpreadLiteral)
   RegexLiteral(String)
   RegexMatch(RegexMatchExpr)
+  LexMatch(LexMatchExpr)
+  IterLiteral(Array[Expr])
   FoldLoop(FoldLoopExpr)
+  ForLoop(ForLoopExpr)
 }
 
 #derive(Eq, @debug.Debug)
@@ -314,6 +317,17 @@ pub(all) struct FoldLoopExpr {
   pattern : Pattern
   source : Expr
   accumulators : Array[LoopAccumulator]
+  body : Block
+  else_block : Block?
+  indexed : Bool
+  meta : NodeMeta
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct ForLoopExpr {
+  bindings : Array[LoopBinding]
+  condition : Expr?
+  steps : Array[LoopStep]
   body : Block
   else_block : Block?
   meta : NodeMeta
@@ -399,6 +413,21 @@ pub(all) struct IsExpr {
 }
 
 #derive(Eq, @debug.Debug)
+pub(all) struct LexMatchCase {
+  pattern : String?
+  after_name : String?
+  body : Expr
+  meta : NodeMeta
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct LexMatchExpr {
+  subject : Expr
+  cases : Array[LexMatchCase]
+  meta : NodeMeta
+}
+
+#derive(Eq, @debug.Debug)
 pub(all) struct ListComprehensionExpr {
   patterns : Array[Pattern]
   source : Expr
@@ -412,6 +441,8 @@ pub(all) enum Literal {
   Unit
   Bool(Bool)
   Int(Int32)
+  UInt(Int32)
+  Byte(Int32)
   Int64(Int64)
   UInt64(UInt64)
   Float(Double)
@@ -428,6 +459,21 @@ pub(all) struct LoopAccumulator {
 }
 
 #derive(Eq, @debug.Debug)
+pub(all) struct LoopBinding {
+  name : String
+  type_expr : TypeExpr?
+  init : Expr
+  meta : NodeMeta
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct LoopStep {
+  name : String
+  value : Expr
+  meta : NodeMeta
+}
+
+#derive(Eq, @debug.Debug)
 pub(all) struct LoopStmt {
   kind : LoopStmtKind
   meta : NodeMeta
@@ -437,6 +483,7 @@ pub(all) struct LoopStmt {
 pub(all) enum LoopStmtKind {
   While(Expr, Block)
   ForIn(Pattern, Expr, Block)
+  ForInPair(Pattern, Pattern, Expr, Block)
   ForRange(Pattern, Expr, Expr, RangeKind, Block)
   Forever(Block)
 }
@@ -567,7 +614,7 @@ pub(all) enum PatternKind {
   Array(Array[Pattern], Bool)
   ArrayRest(Array[Pattern], Array[Pattern], String?)
   Record(Array[FieldPattern], Bool)
-  Range(Expr, Expr, RangeKind)
+  Range(Expr?, Expr?, RangeKind)
   Or(Pattern, Pattern)
   As(Pattern, String)
   Typed(Pattern, TypeExpr)
@@ -598,6 +645,8 @@ pub(all) struct RangeExpr {
 pub(all) enum RangeKind {
   Exclusive
   Inclusive
+  ReverseExclusive
+  ReverseInclusive
 }
 
 #derive(Eq, @debug.Debug)
@@ -663,6 +712,7 @@ pub(all) enum StmtKind {
   Sequence(Array[Stmt])
   Return(Expr?)
   Break
+  BreakValue(Expr)
   Continue
   ContinueValue(Array[Expr])
   ErrorPropagate(Expr)

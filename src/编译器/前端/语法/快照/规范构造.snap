@@ -2497,22 +2497,26 @@
                 {
                   pattern: {
                     kind: Range(
-                      {
-                        kind: Literal(Int(2)),
-                        meta: {
-                          file: "快照.sun",
-                          span: { start: { line: 43, column: 6 }, end: { line: 43, column: 7 } },
-                          lang: SunLot,
+                      Some(
+                        {
+                          kind: Literal(Int(2)),
+                          meta: {
+                            file: "快照.sun",
+                            span: { start: { line: 43, column: 6 }, end: { line: 43, column: 7 } },
+                            lang: SunLot,
+                          },
                         },
-                      },
-                      {
-                        kind: Literal(Int(9)),
-                        meta: {
-                          file: "快照.sun",
-                          span: { start: { line: 43, column: 8 }, end: { line: 43, column: 9 } },
-                          lang: SunLot,
+                      ),
+                      Some(
+                        {
+                          kind: Literal(Int(9)),
+                          meta: {
+                            file: "快照.sun",
+                            span: { start: { line: 43, column: 8 }, end: { line: 43, column: 9 } },
+                            lang: SunLot,
+                          },
                         },
-                      },
+                      ),
                       Inclusive,
                     ),
                     meta: {
@@ -3873,7 +3877,7 @@
                       arms: [
                         {
                           pattern: {
-                            kind: Range({ kind: ..., meta: ... }, { kind: ..., meta: ... }, Inclusive),
+                            kind: Range(Some(...), Some(...), Inclusive),
                             meta: { file: "快照.sun", span: { start: ..., end: ... }, lang: SunLot },
                           },
                           guard_expr: None,

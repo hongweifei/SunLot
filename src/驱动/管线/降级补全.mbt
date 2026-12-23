@@ -32,8 +32,13 @@ fn semantic_type_to_ast(
       }
       Some(synthetic_type_expr(@ast.TypeKind::Named(name, None, []), meta))
     }
-    @sem.Type::Float(_) =>
-      Some(synthetic_type_expr(@ast.TypeKind::Named("数值", None, []), meta))
+    @sem.Type::Float(width) => {
+      let name = match width {
+        @sem.FloatWidth::Single => "Float"
+        @sem.FloatWidth::Double => "数值"
+      }
+      Some(synthetic_type_expr(@ast.TypeKind::Named(name, None, []), meta))
+    }
     @sem.Type::Char =>
       Some(synthetic_type_expr(@ast.TypeKind::Named("字符", None, []), meta))
     @sem.Type::Text =>
@@ -122,6 +127,54 @@ fn semantic_type_to_ast(
         @ast.TypeKind::Named(id.display_name, None, parsed), meta,
       ))
     }
+    @sem.Type::TraitObject(id) =>
+      Some(synthetic_type_expr(
+        @ast.TypeKind::Named(id.display_name, None, []), meta,
+      ))
+    @sem.Type::TraitObjectInst(id, args) => {
+      let parsed : Array[@ast.TypeExpr] = []
+      for arg in args {
+        match semantic_type_to_ast(arg, meta) {
+          Some(te) => parsed.push(te)
+          None => return None
+        }
+      }
+      Some(synthetic_type_expr(
+        @ast.TypeKind::Named(id.display_name, None, parsed), meta,
+      ))
+    }
+    @sem.Type::ArrayView(elem) =>
+      match semantic_type_to_ast(elem, meta) {
+        Some(inner) =>
+          Some(synthetic_type_expr(
+            @ast.TypeKind::Named("ArrayView", None, [inner]), meta,
+          ))
+        None => None
+      }
+    @sem.Type::ArrayViewMut(elem) =>
+      match semantic_type_to_ast(elem, meta) {
+        Some(inner) =>
+          Some(synthetic_type_expr(
+            @ast.TypeKind::Named("ArrayViewMut", None, [inner]), meta,
+          ))
+        None => None
+      }
+    @sem.Type::BytesView =>
+      Some(synthetic_type_expr(
+        @ast.TypeKind::Named("BytesView", None, []), meta,
+      ))
+    @sem.Type::StringView =>
+      Some(synthetic_type_expr(
+        @ast.TypeKind::Named("StringView", None, []), meta,
+      ))
+    @sem.Type::Ref(inner) =>
+      match semantic_type_to_ast(inner, meta) {
+        Some(found) => Some(synthetic_type_expr(
+          @ast.TypeKind::Named("Ref", None, [found]), meta,
+        ))
+        None => None
+      }
+    @sem.Type::Refined(_, base) => semantic_type_to_ast(base, meta)
     @sem.Type::Func(func) => {
       let params : Array[@ast.TypeExpr] = []
       for param in func.params {
@@ -251,6 +304,63 @@ fn function_return_expr(
   }
 }
 
+fn summary_impl_method_signature(
+  semantic : @sem.SemanticOutput,
+  type_name : String,
+  method_name : String,
+) -> @sem.FuncType? {
+  for impl_summary in semantic.interface_summary.impls {
+    let matches_base = match impl_summary.for_type {
+      @sem.Type::Struct(id) | @sem.Type::StructInst(id, _) |
+      @sem.Type::Enum(id) | @sem.Type::EnumInst(id, _) |
+      @sem.Type::Refined(id, _) =>
+        id.display_name == type_name || id.name == type_name
+      @sem.Type::Float(@sem.FloatWidth::Single) =>
+        type_name == "Float" || type_name == "单精度浮点数" ||
+        type_name == "单精度数值"
+      @sem.Type::Float(@sem.FloatWidth::Double) =>
+        type_name == "Double" || type_name == "数值" ||
+        type_name == "双精度浮点数"
+      @sem.Type::Int(info) => match (info.width, info.signedness) {
+        (@sem.IntWidth::Bits32, @sem.IntSignedness::Signed) =>
+          type_name == "Int32" || type_name == "Int" || type_name == "整数"
+        (@sem.IntWidth::Bits64, @sem.IntSignedness::Signed) =>
+          type_name == "Int64" || type_name == "长整数"
+        (@sem.IntWidth::Bits16, @sem.IntSignedness::Signed) =>
+          type_name == "Int16" || type_name == "整数16"
+        (@sem.IntWidth::Bits8, @sem.IntSignedness::Signed) =>
+          type_name == "Int8" || type_name == "整数8"
+        (@sem.IntWidth::Bits32, @sem.IntSignedness::Unsigned) =>
+          type_name == "UInt32" || type_name == "UInt" || type_name == "无符号整数32"
+        (@sem.IntWidth::Bits64, @sem.IntSignedness::Unsigned) =>
+          type_name == "UInt64" || type_name == "无符号整数64"
+        (@sem.IntWidth::Bits16, @sem.IntSignedness::Unsigned) =>
+          type_name == "UInt16" || type_name == "无符号整数16"
+        (@sem.IntWidth::Bits8, @sem.IntSignedness::Unsigned) =>
+          type_name == "UInt8" || type_name == "无符号整数8"
+      }
+      @sem.Type::Bool => type_name == "Bool" || type_name == "布尔"
+      @sem.Type::Char => type_name == "Char" || type_name == "字符"
+      @sem.Type::Text => type_name == "String" || type_name == "文本"
+      @sem.Type::Byte => type_name == "Byte" || type_name == "字节"
+      @sem.Type::Bytes => type_name == "Bytes" || type_name == "字节串"
+      _ => false
+    }
+    if matches_base {
+      for method in impl_summary.methods {
+        if method.name == method_name {
+          return Some({
+            params: method.param_types,
+            ret: method.return_type,
+            errors: method.error_effects,
+          })
+        }
+      }
+    }
+  }
+  None
+}
+
 ///|
 /// 按语义签名补全单个函数声明的返回类型与参数类型。
 fn patch_function_decl(
@@ -263,7 +373,12 @@ fn patch_function_decl(
       semantic, type_name, decl.name,
     ) {
       Some(value) => Some(value)
-      None => checked_function_signature(semantic, decl.name)
+      None => match summary_impl_method_signature(
+        semantic, type_name, decl.name,
+      ) {
+        Some(value) => Some(value)
+        None => checked_function_signature(semantic, decl.name)
+      }
     }
     None => checked_function_signature(semantic, decl.name)
   }

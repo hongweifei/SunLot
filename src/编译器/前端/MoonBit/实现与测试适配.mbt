@@ -82,14 +82,34 @@ fn mb_impl_decl(
       None => None
       Some(value) => Some(mb_type(file, source, value))
     }
+    let mut method_kind = @ast.FunctionKind::Normal
+    let mut extern_platform : String? = None
+    let mut extern_symbols : Array[String] = []
     let method_body : @ast.Block? = match body {
       None => None
       Some(decl_body) =>
         match decl_body {
           @mb_ast.DeclBody::DeclBody(expr~) => Some(mb_block_of_expr(file, source, expr))
           @mb_ast.DeclBody::DeclNone => None
-          @mb_ast.DeclBody::DeclStubs(_) =>
-            unsupported_node(file, source, loc, "实现方法的外部函数桩")
+          @mb_ast.DeclBody::DeclStubs(stubs) => {
+            match stubs {
+              @mb_ast.FuncStubs::Import(..) => {
+                method_kind = @ast.FunctionKind::Extern
+                let (platform, symbols) = mb_fun_stub_info(stubs)
+                extern_platform = platform
+                extern_symbols = symbols
+              }
+              @mb_ast.FuncStubs::Embedded(code=@mb_ast.EmbeddedCode::CodeString(_), ..) => {
+                method_kind = @ast.FunctionKind::Extern
+                let (platform, symbols) = mb_fun_stub_info(stubs)
+                extern_platform = platform
+                extern_symbols = symbols
+              }
+              @mb_ast.FuncStubs::Embedded(..) =>
+                unsupported_node(file, source, loc, "实现方法的多行内嵌代码函数桩")
+            }
+            None
+          }
         }
     }
     let method_type_params = mb_type_params(file, source, method_quantifiers)
@@ -99,7 +119,7 @@ fn mb_impl_decl(
     }
     methods.push({
       name: name,
-      kind: @ast.FunctionKind::Normal,
+      kind: method_kind,
       type_params: method_type_params,
       params: method_params,
       return_type: return_type,
@@ -107,8 +127,8 @@ fn mb_impl_decl(
       visibility: visibility,
       is_async: false,
       effect: effect,
-      extern_platform: None,
-      extern_symbols: [],
+      extern_platform: extern_platform,
+      extern_symbols: extern_symbols,
       meta: mb_meta(file, source, loc),
     })
   }
@@ -206,18 +226,26 @@ fn mb_impl_items(
       let _ = loc
     }
     @mb_ast.Impl::TopFuncDef(fun_decl~, decl_body~, where_clause~, loc~) => {
+      if !mb_attrs_target_enabled(fun_decl.attrs) {
+        return []
+      }
       if where_clause is Some(_) {
         unsupported_node(file, source, fun_decl.loc, "带 where 子句的函数定义")
       }
       let decl = mb_function_from_top(file, source, fun_decl, decl_body, loc)
       let meta = decl.meta
+      let aliases = mb_alias_names(fun_decl.attrs)
       match fun_decl.type_name {
         Some(type_name) => {
+          let methods : Array[@ast.FunctionDecl] = [decl]
+          for alias in aliases {
+            methods.push({ ..decl, name: alias })
+          }
           let impl_decl : @ast.ImplDecl = {
             type_params: [],
             trait_type: None,
             for_type: mb_type_name_expr(file, source, type_name),
-            methods: [decl],
+            methods: methods,
             meta: meta,
           }
           items.push({
@@ -225,14 +253,24 @@ fn mb_impl_items(
             meta: meta,
           })
         }
-        None =>
+        None => {
           items.push({
             kind: @ast.TopItemKind::Function(decl),
             meta: meta,
           })
+          for alias in aliases {
+            items.push({
+              kind: @ast.TopItemKind::Function({ ..decl, name: alias }),
+              meta: meta,
+            })
+          }
+        }
       }
     }
-    @mb_ast.Impl::TopLetDef(binder~, ty~, expr~, vis~, is_constant~, loc~, ..) => {
+    @mb_ast.Impl::TopLetDef(binder~, ty~, expr~, vis~, is_constant~, loc~, attrs~, ..) => {
+      if !mb_attrs_target_enabled(attrs) {
+        return []
+      }
       let meta = mb_meta(file, source, loc)
       let type_expr = match ty {
         None => None
@@ -269,6 +307,9 @@ fn mb_impl_items(
       }
     }
     @mb_ast.Impl::TopTypeDef(decl) => {
+      if !mb_attrs_target_enabled(decl.attrs) {
+        return []
+      }
       match mb_type_decl(file, source, decl) {
         Some(item) => items.push(item)
         None => ()
@@ -293,9 +334,13 @@ fn mb_impl_items(
       err_ty~,
       body~,
       vis~,
+      attrs~,
       loc~,
       ..
     ) => {
+      if !mb_attrs_target_enabled(attrs) {
+        return []
+      }
       let visibility = mb_visibility(vis)
       let impl_decl = mb_impl_decl(
         file,

@@ -119,6 +119,10 @@ fn LowerCtx::lower_stmts_inner(
   loops : Array[LowerLoop],
   cleanup_depth : Int,
 ) -> Unit {
+  let saved_active_loops = self.active_loops
+  let saved_active_depth = self.active_cleanup_depth
+  self.active_loops = loops
+  self.active_cleanup_depth = cleanup_depth
   let deferred : Array[Int] = []
   let mut depth = cleanup_depth
   let mut stmt_index = 0
@@ -294,6 +298,25 @@ fn LowerCtx::lower_stmts_inner(
           b.emit(instr_jump(loop_info.break_block, []))
         }
       }
+      @ast.StmtKind::BreakValue(value) => {
+        if loops.length() == 0 {
+          self.report(meta, "带值跳出语句不在循环内。")
+          b.emit(instr_unreachable())
+        } else {
+          let loop_info = loops[loops.length() - 1]
+          let (v, vt) = self.lower_expr(b, env, value, Some(loop_info.result_ty))
+          if loop_info.result_slot >= 0 {
+            let coerced = lower_coerce(
+              self, b, v, vt, loop_info.result_ty, meta,
+            )
+            b.emit(instr_slot_write(loop_info.result_slot, coerced))
+          }
+          if depth > loop_info.cleanup_depth {
+            b.emit(instr_cleanup_exit_to(loop_info.cleanup_depth))
+          }
+          b.emit(instr_jump(loop_info.break_block, []))
+        }
+      }
       @ast.StmtKind::Continue => {
         if loops.length() == 0 {
           self.report(meta, "继续语句不在循环内。")
@@ -422,14 +445,17 @@ fn LowerCtx::lower_stmts_inner(
         }
       }
       @ast.StmtKind::If(if_stmt) => {
-        let (cond, ct) = self.lower_expr(b, env, if_stmt.condition, Some(@ir.TBool))
+        let cond_env = env.copy()
+        let (cond, ct) = self.lower_expr(
+          b, cond_env, if_stmt.condition, Some(@ir.TBool),
+        )
         let c = lower_coerce(self, b, cond, ct, @ir.TBool, meta)
         let then_block = b.add_block(b.fresh_label("如果真"))
         let else_block = b.add_block(b.fresh_label("如果假"))
         let merge = b.add_block(b.fresh_label("如果合"))
         b.emit(instr_cond_jump(c, then_block, [], else_block, []))
         b.set_block(then_block)
-        self.lower_stmts_inner(b, env.copy(), if_stmt.then_block.stmts, loops, depth)
+        self.lower_stmts_inner(b, cond_env, if_stmt.then_block.stmts, loops, depth)
         if !b.current_terminated() { b.emit(instr_jump(merge, [])) }
         b.set_block(else_block)
         match if_stmt.else_block {
@@ -445,23 +471,22 @@ fn LowerCtx::lower_stmts_inner(
         let merge = b.add_block(b.fresh_label("匹配合"))
         for arm in match_stmt.arms {
           let (cond, binds) = self.lower_pattern_test(b, scrut, scrut_ty, arm.pattern, meta)
-          let mut final_cond = cond
-          match arm.guard_expr {
-            Some(g) => {
-              let (gv, gt) = self.lower_expr(b, env, g, Some(@ir.TBool))
-              let gc = lower_coerce(self, b, gv, gt, @ir.TBool, meta)
-              let both = b.new_value(@ir.TBool)
-              b.emit(instr_bin(@ir.BoolAnd, both, final_cond, gc))
-              final_cond = both
-            }
-            None => ()
-          }
           let arm_block = b.add_block(b.fresh_label("匹配臂"))
           let next_block = b.add_block(b.fresh_label("匹配下"))
-          b.emit(instr_cond_jump(final_cond, arm_block, [], next_block, []))
+          b.emit(instr_cond_jump(cond, arm_block, [], next_block, []))
           b.set_block(arm_block)
           let aenv = env.copy()
           self.bind_pattern_values(b, aenv, binds)
+          match arm.guard_expr {
+            Some(predicate) => {
+              let (gv, gt) = self.lower_expr(b, aenv, predicate, Some(@ir.TBool))
+              let gc = lower_coerce(self, b, gv, gt, @ir.TBool, meta)
+              let body_ok = b.add_block(b.fresh_label("守卫真"))
+              b.emit(instr_cond_jump(gc, body_ok, [], next_block, []))
+              b.set_block(body_ok)
+            }
+            None => ()
+          }
           let _ = self.lower_block_value(b, aenv, arm.body, None, loops, depth)
           if !b.current_terminated() { b.emit(instr_jump(merge, [])) }
           b.set_block(next_block)
@@ -508,6 +533,31 @@ fn LowerCtx::lower_stmts_inner(
       b.emit(instr_cleanup_pop())
       depth = depth - 1
     }
+  }
+  self.active_loops = saved_active_loops
+  self.active_cleanup_depth = saved_active_depth
+}
+
+fn LowerCtx::lower_assign_value(
+  self : LowerCtx,
+  b : FuncBuilder,
+  env : Array[LowerVar],
+  assign : @ast.AssignStmt,
+  binop : @ast.BinaryOp?,
+  target_ty : Ty,
+  meta : @ast.NodeMeta,
+) -> (Int, Ty) {
+  match binop {
+    Some(op) => {
+      let bin : @ast.BinaryExpr = {
+        op,
+        left: assign.target,
+        right: assign.value,
+        meta,
+      }
+      self.lower_binary(b, env, bin, meta, Some(target_ty))
+    }
+    None => self.lower_expr(b, env, assign.value, Some(target_ty))
   }
 }
 
@@ -556,19 +606,25 @@ fn LowerCtx::lower_assign(
       match obj_ty {
         @ir.TArray(elem) => {
           let i = lower_coerce(self, b, idx, idx_ty, ty_i64(), meta)
-          let (v, vt) = self.lower_expr(b, env, assign.value, Some(elem))
+          let (v, vt) = self.lower_assign_value(
+            b, env, assign, binop, elem, meta,
+          )
           let val = lower_coerce(self, b, v, vt, elem, meta)
           b.emit(instr_array_set(obj, i, val))
         }
         @ir.TFixedArray(elem, _) => {
           let i = lower_coerce(self, b, idx, idx_ty, ty_i64(), meta)
-          let (v, vt) = self.lower_expr(b, env, assign.value, Some(elem))
+          let (v, vt) = self.lower_assign_value(
+            b, env, assign, binop, elem, meta,
+          )
           let val = lower_coerce(self, b, v, vt, elem, meta)
           b.emit(instr_fixed_array_set(obj, i, val))
         }
         @ir.TMap(key_ty, value_ty) => {
           let k = lower_coerce(self, b, idx, idx_ty, key_ty, meta)
-          let (v, vt) = self.lower_expr(b, env, assign.value, Some(value_ty))
+          let (v, vt) = self.lower_assign_value(
+            b, env, assign, binop, value_ty, meta,
+          )
           let val = lower_coerce(self, b, v, vt, value_ty, meta)
           b.emit(instr_map_set(obj, k, val))
         }
@@ -585,7 +641,30 @@ fn LowerCtx::lower_assign(
             self.report(meta, "结构体“" + type_name + "”没有字段“" + member.member_name + "”。")
           } else {
             let fty = self.struct_field_ty(id, idx)
-            let (v, vt) = self.lower_expr(b, env, assign.value, Some(fty))
+            let (v, vt) = match binop {
+              Some(op) => {
+                let current = b.new_value(fty)
+                b.emit(instr_struct_get(current, obj, idx))
+                let temp_name = self.fresh("赋值旧值")
+                let temp_slot = b.add_slot(temp_name, fty, true, false)
+                b.emit(instr_slot_write(temp_slot, current))
+                let temp_env = env.copy()
+                temp_env.push({
+                  name: temp_name,
+                  slot: temp_slot,
+                  ty: fty,
+                  mutable: true,
+                })
+                let bin : @ast.BinaryExpr = {
+                  op,
+                  left: { kind: @ast.ExprKind::Var(temp_name), meta },
+                  right: assign.value,
+                  meta,
+                }
+                self.lower_binary(b, temp_env, bin, meta, Some(fty))
+              }
+              None => self.lower_expr(b, env, assign.value, Some(fty))
+            }
             let val = lower_coerce(self, b, v, vt, fty, meta)
             b.emit(instr_struct_set(obj, idx, val))
           }

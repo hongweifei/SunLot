@@ -69,6 +69,8 @@ pub(all) enum Literal {
   Unit
   Bool(Bool)
   Int(Int)
+  UInt(Int)
+  Byte(Int)
   Int64(Int64)
   UInt64(UInt64)
   Float(Double)
@@ -134,6 +136,8 @@ pub(all) enum AssignOp {
 pub(all) enum RangeKind {
   Exclusive
   Inclusive
+  ReverseExclusive
+  ReverseInclusive
 }
 
 ///|
@@ -212,7 +216,7 @@ pub(all) enum PatternKind {
   Array(Array[Pattern], Bool)
   ArrayRest(Array[Pattern], Array[Pattern], String?)
   Record(Array[FieldPattern], Bool)
-  Range(Expr, Expr, RangeKind)
+  Range(Expr?, Expr?, RangeKind)
   Or(Pattern, Pattern)
   As(Pattern, String)
   Typed(Pattern, TypeExpr)

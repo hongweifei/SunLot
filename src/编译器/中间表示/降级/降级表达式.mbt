@@ -118,6 +118,68 @@ fn LowerCtx::lower_semantic_builtin(
       let result = lower_coerce(self, b, raw, @ir.TRawPtr, result_ty, meta)
       (result, result_ty)
     }
+    @builtin.BuiltinFunction::FixedArrayMakeAndBlit => {
+      if args.length() < 4 {
+        self.report(meta, "定长数组分配复制至少需要四个实参。")
+        return (lower_default_value(self, b, @ir.TFixedArray(@ir.TRawPtr, 0), meta), @ir.TFixedArray(@ir.TRawPtr, 0))
+      }
+      let (src, src_ty) = self.lower_expr(b, env, args[0], None)
+      let elem_ty = match src_ty {
+        @ir.TFixedArray(elem, _) => elem
+        _ => @ir.TRawPtr
+      }
+      let (allocate_len, allocate_ty) = self.lower_expr(b, env, args[1], Some(ty_i32()))
+      let allocate_len = lower_coerce(self, b, allocate_len, allocate_ty, ty_i64(), meta)
+      let (init_value, init_ty) = self.lower_expr(b, env, args[2], Some(elem_ty))
+      let init_word = lower_coerce(self, b, init_value, init_ty, ty_i64(), meta)
+      let (copy_len, copy_ty) = self.lower_expr(b, env, args[3], Some(ty_i32()))
+      let copy_len = lower_coerce(self, b, copy_len, copy_ty, ty_i64(), meta)
+      let src_offset = if args.length() >= 5 {
+        let (v, vt) = self.lower_expr(b, env, args[4], Some(ty_i32()))
+        lower_coerce(self, b, v, vt, ty_i64(), meta)
+      } else {
+        self.int_const(b, ty_i64(), 0L)
+      }
+      let dst_offset = if args.length() >= 6 {
+        let (v, vt) = self.lower_expr(b, env, args[5], Some(ty_i32()))
+        lower_coerce(self, b, v, vt, ty_i64(), meta)
+      } else {
+        self.int_const(b, ty_i64(), 0L)
+      }
+      let raw = self.runtime_call(b, "运行库_定长数组新建", [allocate_len], @ir.TRawPtr, meta)
+      let zero = self.int_const(b, ty_i64(), 0L)
+      let _ = self.runtime_call(
+        b, "运行库_定长数组填充", [raw, zero, allocate_len, init_word], @ir.TUnit, meta,
+      )
+      let _ = self.runtime_call(
+        b, "运行库_定长数组复制",
+        [raw, dst_offset, src, src_offset, copy_len], @ir.TUnit, meta,
+      )
+      let result_ty = @ir.TFixedArray(elem_ty, 0)
+      let result = lower_coerce(self, b, raw, @ir.TRawPtr, result_ty, meta)
+      (result, result_ty)
+    }
+    @builtin.BuiltinFunction::BytesFromArray => {
+      if args.length() != 1 {
+        self.report(meta, "字节串自数组需要一个实参。")
+        return (lower_default_value(self, b, @ir.TBytes, meta), @ir.TBytes)
+      }
+      let (arr, arr_ty) = self.lower_expr(b, env, args[0], None)
+      let len32 = match arr_ty {
+        @ir.TArray(_) => self.runtime_call(b, "运行库_数组长度", [arr], ty_i32(), meta)
+        @ir.TFixedArray(_, _) => self.runtime_call(b, "运行库_定长数组长度", [arr], ty_i32(), meta)
+        _ => {
+          self.report(meta, "字节串自数组参数必须为数组视图。")
+          self.int_const(b, ty_i32(), 0L)
+        }
+      }
+      let len64 = lower_coerce(self, b, len32, ty_i32(), ty_i64(), meta)
+      let raw = self.runtime_call(
+        b, "运行库_字节串复制自数组", [arr, len64], @ir.TRawPtr, meta,
+      )
+      let result = lower_coerce(self, b, raw, @ir.TRawPtr, @ir.TBytes, meta)
+      (result, @ir.TBytes)
+    }
     @builtin.BuiltinFunction::V128Make => {
       for arg in args {
         let _ = self.lower_expr(b, env, arg, None)
@@ -149,9 +211,15 @@ fn LowerCtx::lower_semantic_builtin(
       (-1, @ir.TUnit)
     }
     @builtin.BuiltinFunction::Panic => {
-      let empty_index = self.module.add_constant(@ir.CText(""))
-      let text = b.new_value(@ir.TText)
-      b.emit(instr_const_text(text, empty_index))
+      let text = if args.length() == 1 {
+        let (value, value_ty) = self.lower_expr(b, env, args[0], Some(@ir.TText))
+        lower_coerce(self, b, value, value_ty, @ir.TText, meta)
+      } else {
+        let empty_index = self.module.add_constant(@ir.CText(""))
+        let empty = b.new_value(@ir.TText)
+        b.emit(instr_const_text(empty, empty_index))
+        empty
+      }
       let _ = self.runtime_call(b, "运行库_中止", [text], @ir.TUnit, meta)
       b.emit(instr_unreachable())
       (-1, @ir.TUnit)
@@ -329,6 +397,8 @@ fn LowerCtx::infer_expr_type(
       @ast.Literal::Unit => Some(@ir.TUnit)
       @ast.Literal::Bool(_) => Some(@ir.TBool)
       @ast.Literal::Int(_) => Some(ty_i32())
+      @ast.Literal::UInt(_) => Some(ty_u32())
+      @ast.Literal::Byte(_) => Some(@ir.TInt(@ir.I8, @ir.Unsigned))
       @ast.Literal::Int64(_) => Some(ty_i64())
       @ast.Literal::UInt64(_) => Some(ty_u64())
       @ast.Literal::Float(_) => Some(ty_f64())
@@ -528,8 +598,21 @@ fn LowerCtx::lower_slice_expr(
       self.runtime_call(b, "运行库_文本切片", [obj, start, diff], @ir.TRawPtr, meta)
     @ir.TBytes =>
       self.runtime_call(b, "运行库_字节串切片", [obj, start, end], @ir.TRawPtr, meta)
-    @ir.TArray(_) | @ir.TFixedArray(_, _) =>
+    @ir.TArray(_) =>
       self.runtime_call(b, "运行库_数组切片", [obj, start, end], @ir.TRawPtr, meta)
+    @ir.TFixedArray(_, _) => {
+      let converted = self.runtime_call(
+        b, "运行库_定长数组转数组", [obj], @ir.TRawPtr, meta,
+      )
+      let conflict = b.new_value(@ir.TRawPtr)
+      let _ = conflict
+      let arr_ty = match obj_ty {
+        @ir.TFixedArray(elem, _) => @ir.TArray(elem)
+        _ => obj_ty
+      }
+      let arr = lower_coerce(self, b, converted, @ir.TRawPtr, arr_ty, meta)
+      self.runtime_call(b, "运行库_数组切片", [arr, start, end], @ir.TRawPtr, meta)
+    }
     _ => {
       let idx = self.module.add_constant(@ir.CText(""))
       let empty = b.new_value(@ir.TText)
@@ -541,7 +624,7 @@ fn LowerCtx::lower_slice_expr(
     @ir.TText => @ir.TText
     @ir.TBytes => @ir.TBytes
     @ir.TArray(elem) => @ir.TArray(elem)
-    @ir.TFixedArray(elem, _) => @ir.TFixedArray(elem, 0)
+    @ir.TFixedArray(elem, _) => @ir.TArray(elem)
     _ => @ir.TText
   }
   let result = if ty_equal(result_ty, @ir.TText) && ty_equal(obj_ty, @ir.TText) {
@@ -581,6 +664,28 @@ fn LowerCtx::lower_expr(
           @ir.TFloat(_) => b.emit(instr_const_float(r, value.to_double()))
           _ => b.emit(instr_const_int(r, value.to_int64()))
         }
+        (r, ty)
+      }
+      @ast.Literal::UInt(value) => {
+        let ty = match expected {
+          Some(@ir.TInt(_, _) as t) => t
+          _ => ty_u32()
+        }
+        let r = b.new_value(ty)
+        b.emit(instr_const_int(r, value.to_int64()))
+        (r, ty)
+      }
+      @ast.Literal::Byte(value) => {
+        let ty = if expected is Some(@ir.TInt(_, _)) {
+          match expected {
+            Some(@ir.TInt(_, _) as t) => t
+            _ => @ir.TInt(@ir.I8, @ir.Unsigned)
+          }
+        } else {
+          @ir.TInt(@ir.I8, @ir.Unsigned)
+        }
+        let r = b.new_value(ty)
+        b.emit(instr_const_int(r, value.to_int64()))
         (r, ty)
       }
       @ast.Literal::Int64(value) => {
@@ -656,6 +761,16 @@ fn LowerCtx::lower_expr(
       (acc, @ir.TText)
     }
     @ast.ExprKind::Var(name) => {
+      if name == "None" || name == "无值" {
+        let ty = match expected {
+          Some(@ir.TErrorResult(_, _) as t) => t
+          _ => match self.checked_type_of(meta) {
+            Some(@ir.TErrorResult(_, _) as t) => t
+            _ => @ir.TErrorResult(@ir.TRawPtr, [])
+          }
+        }
+        return (self.lower_option_none(b, ty, meta), ty)
+      }
       match find_lower_var(env, name) {
         Some((_, item)) => return self.read_lower_var(b, item, meta)
         None => ()
@@ -727,7 +842,10 @@ fn LowerCtx::lower_expr(
       (r, rty)
     }
     @ast.ExprKind::IfExpr(ifexpr) => self.lower_if_expr(b, env, ifexpr, meta, expected)
-    @ast.ExprKind::BlockExpr(block) => self.lower_block_value(b, env, block, expected, [], 0)
+    @ast.ExprKind::BlockExpr(block) =>
+      self.lower_block_value(
+        b, env, block, expected, self.active_loops, self.active_cleanup_depth,
+      )
     @ast.ExprKind::MatchExpr(match_expr) => self.lower_match_expr(b, env, match_expr, meta, expected)
     @ast.ExprKind::Closure(cl) => self.lower_closure_with_captures(b, env, cl, meta)
     @ast.ExprKind::Conversion(conv) => {
@@ -871,7 +989,13 @@ fn LowerCtx::lower_expr(
       self.lower_regex_literal(b, pattern, meta)
     @ast.ExprKind::RegexMatch(rm) =>
       self.lower_regex_match(b, env, rm, meta)
+    @ast.ExprKind::LexMatch(lm) =>
+      self.lower_lex_match(b, env, lm, meta, expected)
+    @ast.ExprKind::IterLiteral(elements) =>
+      self.lower_iter_literal(b, env, elements, meta, expected)
     @ast.ExprKind::FoldLoop(fold) =>
       self.lower_fold_loop_expr(b, env, fold, meta, expected)
+    @ast.ExprKind::ForLoop(state_loop) =>
+      self.lower_for_loop_expr(b, env, state_loop, meta, expected)
   }
 }

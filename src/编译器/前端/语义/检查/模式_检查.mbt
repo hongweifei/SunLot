@@ -53,6 +53,27 @@ fn Checker::define_pattern_bindings(
 }
 
 ///|
+/// 在当前作用域定义或遮蔽模式绑定名称，拒绝同一模式内重复名称。
+fn Checker::define_pattern_bindings_shadow(
+  self : Checker,
+  bindings : Array[Symbol],
+) -> Unit raise SemanticError {
+  let seen : Map[String, Bool] = Map([])
+  for symbol in bindings {
+    if seen.get(symbol.name) is Some(_) {
+      raise SemanticError(
+        meta_diagnostic(
+          symbol.meta, SE_PATTERN_BINDING,
+          "模式绑定名称“" + symbol.display_name + "”在当前作用域重复定义",
+        ),
+      )
+    }
+    seen[symbol.name] = true
+    let _ = self.scopes.define_shadow(symbol)
+  }
+}
+
+///|
 /// 构造模式绑定符号。
 fn Checker::make_pattern_symbol(
   self : Checker,
@@ -213,6 +234,18 @@ fn Checker::check_literal_pattern(
         )
       }
     }
+    @ast.Literal::UInt(_) => self.expect_pattern_type(expected, unsigned_int(Bits32), meta, "数字模式")
+    @ast.Literal::Byte(value) =>
+      if value < 0 || value > 255 {
+        raise SemanticError(
+          meta_diagnostic(
+            meta, SE_LITERAL_RANGE,
+            "字节字面量“" + value.to_string() + "”超出取值范围",
+          ),
+        )
+      } else {
+        self.expect_pattern_type(expected, Byte, meta, "字节模式")
+      }
     @ast.Literal::Int(value) => {
       let e = self.subst.apply(expected)
       match e {
@@ -580,7 +613,7 @@ fn Checker::check_pattern(
       match rest_binder {
         Some(name) => {
           let rest_ty = match subject {
-            Text | StringView => @sem.Type::Text
+            Text | StringView => subject
             Array(elem) | FixedArray(elem) | ArrayView(elem) =>
               @sem.Type::Array(elem)
             _ => @sem.Type::Array(self.subst.apply(elem_ty))
@@ -604,24 +637,77 @@ fn Checker::check_pattern(
           ),
         )
       }
-      let start_info = self.check_expr(start, None)
-      let start_ty = self.subst.apply(start_info.ty)
-      let end_info = self.check_expr(end, Some(start_ty))
-      let end_ty = self.subst.apply(end_info.ty)
-      if !self.subst.unify(start_ty, end_ty) {
-        raise SemanticError(
+      let bound_expected = match subject {
+        Int(_) | Byte | Char => Some(subject)
+        _ => None
+      }
+      let numeric_subject = match subject {
+        Int(_) | Byte => true
+        _ => false
+      }
+      let mut bound_ty : Type? = None
+      let mut effects : Array[ErrorEffect] = []
+      let start_info = match start {
+        Some(start_expr) => {
+          let start_expected = if numeric_subject &&
+            start_expr.kind is @ast.ExprKind::Literal(@ast.Literal::Char(_)) {
+            Some(Type::Char)
+          } else {
+            bound_expected
+          }
+          let info = self.check_expr(start_expr, start_expected)
+          effects = merge_effects(effects, info.effects)
+          bound_ty = Some(self.subst.apply(info.ty))
+          Some(self.subst.apply(info.ty))
+        }
+        None => None
+      }
+      let end_info = match end {
+        Some(end_expr) => {
+          let expected_bound = match bound_ty {
+            Some(found) => Some(found)
+            None => if numeric_subject &&
+              end_expr.kind is @ast.ExprKind::Literal(@ast.Literal::Char(_)) {
+              Some(Type::Char)
+            } else {
+              bound_expected
+            }
+          }
+          let info = self.check_expr(end_expr, expected_bound)
+          effects = merge_effects(effects, info.effects)
+          let end_ty = self.subst.apply(info.ty)
+          match start_info {
+            Some(start_ty) => if !self.subst.unify(start_ty, end_ty) {
+              raise SemanticError(
+                meta_diagnostic(
+                  pattern.meta, SE_PATTERN_TYPE,
+                  "范围模式两端类型必须一致，实际为“" + type_text(start_ty) +
+                  "”与“" + type_text(end_ty) + "”",
+                ),
+              )
+            }
+            None => bound_ty = Some(end_ty)
+          }
+          Some(self.subst.apply(end_ty))
+        }
+        None => None
+      }
+      let resolved_bound = match bound_ty {
+        Some(found) => self.subst.apply(found)
+        None => raise SemanticError(
           meta_diagnostic(
             pattern.meta, SE_PATTERN_TYPE,
-            "范围模式两端类型必须一致，实际为“" + type_text(start_ty) +
-            "”与“" + type_text(end_ty) + "”",
+            "范围模式至少需要一个边界",
           ),
         )
       }
-      match start_ty {
+      match resolved_bound {
         Int(_) | Byte | Char => {
-          self.expect_pattern_type(
-            expected, start_ty, pattern.meta, "范围模式",
-          )
+          if !(numeric_subject && resolved_bound is Char) {
+            self.expect_pattern_type(
+              expected, resolved_bound, pattern.meta, "范围模式",
+            )
+          }
         }
         other => raise SemanticError(
           meta_diagnostic(
@@ -631,7 +717,8 @@ fn Checker::check_pattern(
           ),
         )
       }
-      if start_info.effects.length() > 0 || end_info.effects.length() > 0 {
+      let _ = end_info
+      if effects.length() > 0 {
         raise SemanticError(
           meta_diagnostic(
             pattern.meta, SE_PATTERN_TYPE,

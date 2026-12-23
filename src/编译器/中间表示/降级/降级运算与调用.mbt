@@ -101,6 +101,31 @@ fn LowerCtx::lower_binary(
       }
     }
   }
+  let arithmetic_op = match bin.op {
+    @ast.BinaryOp::Add | @ast.BinaryOp::Sub | @ast.BinaryOp::Mul |
+    @ast.BinaryOp::Div | @ast.BinaryOp::Mod |
+    @ast.BinaryOp::BitAnd | @ast.BinaryOp::BitOr |
+    @ast.BinaryOp::BitXor | @ast.BinaryOp::Shl |
+    @ast.BinaryOp::Shr => true
+    _ => false
+  }
+  if arithmetic_op {
+    let left_char = match inferred_left {
+      Some(@ir.TChar) => true
+      _ => false
+    }
+    let right_char = match inferred_right {
+      Some(@ir.TChar) => true
+      _ => false
+    }
+    if left_char || right_char {
+      operand_ty = match (inferred_left, inferred_right) {
+        (Some(@ir.TInt(_, _) as ty), _) => ty
+        (_, Some(@ir.TInt(_, _) as ty)) => ty
+        _ => ty_i32()
+      }
+    }
+  }
   if bin.op == @ast.BinaryOp::Add {
     match (inferred_left, inferred_right) {
       (Some(@ir.TText), _) | (_, Some(@ir.TText)) => operand_ty = @ir.TText
@@ -200,6 +225,13 @@ fn LowerCtx::lower_binary(
       return (out, @ir.TBool)
     }
     match operand_ty {
+      @ir.TFloat(@ir.F32) => {
+        let lwide = b.new_value(ty_f64())
+        b.emit(instr_convert(@ir.FloatCast, lwide, lv, true))
+        let rwide = b.new_value(ty_f64())
+        b.emit(instr_convert(@ir.FloatCast, rwide, rv, true))
+        b.emit(instr_float_cmp(lower_pred_of(bin.op), out, lwide, rwide))
+      }
       @ir.TFloat(_) => b.emit(instr_float_cmp(lower_pred_of(bin.op), out, lv, rv))
       @ir.TInt(_, _) => b.emit(instr_int_cmp(lower_pred_of(bin.op), out, lv, rv))
       @ir.TChar => b.emit(instr_int_cmp(lower_pred_of(bin.op), out, lv, rv))
@@ -251,6 +283,27 @@ fn LowerCtx::lower_binary(
   }
   match operand_ty {
     @ir.TFloat(_) => {
+      if bin.op == @ast.BinaryOp::Mod {
+        let left = if operand_ty is @ir.TFloat(@ir.F32) {
+          let wide = b.new_value(ty_f64())
+          b.emit(instr_convert(@ir.FloatCast, wide, lv, true))
+          wide
+        } else { lv }
+        let right = if operand_ty is @ir.TFloat(@ir.F32) {
+          let wide = b.new_value(ty_f64())
+          b.emit(instr_convert(@ir.FloatCast, wide, rv, true))
+          wide
+        } else { rv }
+        let result = self.runtime_call(
+          b, "运行库_数值取余", [left, right], ty_f64(), meta,
+        )
+        if operand_ty is @ir.TFloat(@ir.F32) {
+          let narrow = b.new_value(@ir.TFloat(@ir.F32))
+          b.emit(instr_convert(@ir.FloatCast, narrow, result, true))
+          return (narrow, operand_ty)
+        }
+        return (result, operand_ty)
+      }
       let op = match bin.op {
         @ast.BinaryOp::Add => @ir.FloatAdd
         @ast.BinaryOp::Sub => @ir.FloatSub
@@ -260,6 +313,17 @@ fn LowerCtx::lower_binary(
           self.report(meta, "浮点不支持该运算。")
           @ir.FloatAdd
         }
+      }
+      if operand_ty is @ir.TFloat(@ir.F32) {
+        let left = b.new_value(ty_f64())
+        b.emit(instr_convert(@ir.FloatCast, left, lv, true))
+        let right = b.new_value(ty_f64())
+        b.emit(instr_convert(@ir.FloatCast, right, rv, true))
+        let wide = b.new_value(ty_f64())
+        b.emit(instr_bin(op, wide, left, right))
+        let out = b.new_value(@ir.TFloat(@ir.F32))
+        b.emit(instr_convert(@ir.FloatCast, out, wide, true))
+        return (out, operand_ty)
       }
       let out = b.new_value(operand_ty)
       b.emit(instr_bin(op, out, lv, rv))
@@ -1275,6 +1339,15 @@ fn LowerCtx::lower_package_call(
     let _ = self.runtime_call(b, "写出换行", [], @ir.TUnit, meta)
     return (-1, @ir.TUnit)
   }
+  let constructor_key = target + "::#impl:" + actual_member + "::" +
+    actual_member
+  match self.linked_signatures.get(constructor_key) {
+    Some(decl) =>
+      return self.lower_linked_call(
+        b, env, constructor_key, decl, call, meta,
+      )
+    None => ()
+  }
   let key = target + "::" + actual_member
   match self.imported_types.get(key) {
     Some(item) => match item.kind {
@@ -1361,4 +1434,210 @@ pub fn 生态包使用运行库映射(pkg_path : String) -> Bool {
     "moonbitlang/core/readonlyarray" => true
     _ => false
   }
+}
+fn LowerCtx::try_lower_primitive_body(
+  self : LowerCtx,
+  b : FuncBuilder,
+  env : Array[LowerVar],
+  decl : @ast.FunctionDecl,
+  sig : LowerSig,
+) -> Bool {
+  if decl.body is Some(_) || decl.extern_symbols.length() == 0 {
+    return false
+  }
+  let symbol = decl.extern_symbols[0]
+  if !symbol.starts_with("%") {
+    return false
+  }
+  let meta = decl.meta
+  if env.length() == 0 {
+    if ty_equal(sig.ret, @ir.TUnit) {
+      b.emit(instr_return_unit())
+    } else {
+      b.emit(instr_return(lower_default_value(self, b, sig.ret, meta)))
+    }
+    return true
+  }
+  let first = match find_lower_var(env, decl.params[0].name) {
+    Some((_, item)) => self.read_lower_var(b, item, meta).0
+    None => -1
+  }
+  let first_ty = sig.params[0]
+  if env.length() == 2 {
+    let second = match find_lower_var(env, decl.params[1].name) {
+      Some((_, item)) => self.read_lower_var(b, item, meta).0
+      None => -1
+    }
+    let second_ty = if sig.params.length() > 1 { sig.params[1] } else { @ir.TRawPtr }
+    let suffix = lower_primitive_member(symbol)
+    let op_name = match suffix {
+      "add" => Some(@ir.FloatAdd)
+      "sub" => Some(@ir.FloatSub)
+      "mul" => Some(@ir.FloatMul)
+      "div" => Some(@ir.FloatDiv)
+      _ => None
+    }
+    match op_name {
+      Some(op) => {
+        let left = if first_ty is @ir.TFloat(@ir.F32) {
+          let v = b.new_value(ty_f64())
+          b.emit(instr_convert(@ir.FloatCast, v, first, true))
+          v
+        } else { first }
+        let right = if second_ty is @ir.TFloat(@ir.F32) {
+          let v = b.new_value(ty_f64())
+          b.emit(instr_convert(@ir.FloatCast, v, second, true))
+          v
+        } else { second }
+        let wide = b.new_value(ty_f64())
+        b.emit(instr_bin(op, wide, left, right))
+        let result = if sig.ret is @ir.TFloat(@ir.F32) {
+          let v = b.new_value(@ir.TFloat(@ir.F32))
+          b.emit(instr_convert(@ir.FloatCast, v, wide, true))
+          v
+        } else { wide }
+        b.emit(instr_return(result))
+        return true
+      }
+      None => ()
+    }
+    let pred = match suffix {
+      "eq" => Some(@ir.PEqual)
+      "ne" => Some(@ir.PNotEqual)
+      "lt" => Some(@ir.PLess)
+      "le" => Some(@ir.PLessEqual)
+      "gt" => Some(@ir.PGreater)
+      "ge" => Some(@ir.PGreaterEqual)
+      _ => None
+    }
+    match pred {
+      Some(found) => {
+        let left = if first_ty is @ir.TFloat(@ir.F32) {
+          let v = b.new_value(ty_f64())
+          b.emit(instr_convert(@ir.FloatCast, v, first, true))
+          v
+        } else { first }
+        let right = if second_ty is @ir.TFloat(@ir.F32) {
+          let v = b.new_value(ty_f64())
+          b.emit(instr_convert(@ir.FloatCast, v, second, true))
+          v
+        } else { second }
+        let cmp = b.new_value(@ir.TBool)
+        b.emit(instr_float_cmp(found, cmp, left, right))
+        b.emit(instr_return(cmp))
+        return true
+      }
+      None => ()
+    }
+    if suffix == "compare" {
+      let left = if first_ty is @ir.TFloat(@ir.F32) {
+        let v = b.new_value(ty_f64())
+        b.emit(instr_convert(@ir.FloatCast, v, first, true))
+        v
+      } else { first }
+      let right = if second_ty is @ir.TFloat(@ir.F32) {
+        let v = b.new_value(ty_f64())
+        b.emit(instr_convert(@ir.FloatCast, v, second, true))
+        v
+      } else { second }
+      let less = b.new_value(@ir.TBool)
+      b.emit(instr_float_cmp(@ir.PLess, less, left, right))
+      let greater = b.new_value(@ir.TBool)
+      b.emit(instr_float_cmp(@ir.PGreater, greater, left, right))
+      let result = self.lower_three_way(b, less, greater, meta)
+      b.emit(instr_return(result))
+      return true
+    }
+  }
+  if env.length() == 1 {
+    if symbol == "%identity" {
+      let result = lower_coerce(self, b, first, first_ty, sig.ret, meta)
+      b.emit(instr_return(result))
+      return true
+    }
+    if symbol == "%f32.neg" || symbol == "%f64.neg" {
+      let wide = if first_ty is @ir.TFloat(@ir.F32) {
+        let v = b.new_value(ty_f64())
+        b.emit(instr_convert(@ir.FloatCast, v, first, true))
+        v
+      } else { first }
+      let negated = b.new_value(ty_f64())
+      b.emit(instr_unary(@ir.FloatNeg, negated, wide))
+      let result = if sig.ret is @ir.TFloat(@ir.F32) {
+        let v = b.new_value(@ir.TFloat(@ir.F32))
+        b.emit(instr_convert(@ir.FloatCast, v, negated, true))
+        v
+      } else { negated }
+      b.emit(instr_return(result))
+      return true
+    }
+    if symbol == "%f32.abs" || symbol == "%f64.abs" {
+      if first_ty is @ir.TFloat(@ir.F32) && sig.ret is @ir.TFloat(@ir.F32) {
+        let bits = b.new_value(ty_i32())
+        b.emit(instr_convert(@ir.Bitcast, bits, first, false))
+        let mask = self.int_const(b, ty_i32(), 2147483647L)
+        let masked = b.new_value(ty_i32())
+        b.emit(instr_bin(@ir.IntAnd, masked, bits, mask))
+        let result = b.new_value(@ir.TFloat(@ir.F32))
+        b.emit(instr_convert(@ir.Bitcast, result, masked, false))
+        b.emit(instr_return(result))
+        return true
+      }
+      if first_ty is @ir.TFloat(@ir.F64) && sig.ret is @ir.TFloat(@ir.F64) {
+        let bits = b.new_value(ty_i64())
+        b.emit(instr_convert(@ir.Bitcast, bits, first, false))
+        let mask = self.int_const(b, ty_i64(), 9223372036854775807L)
+        let masked = b.new_value(ty_i64())
+        b.emit(instr_bin(@ir.IntAnd, masked, bits, mask))
+        let result = b.new_value(@ir.TFloat(@ir.F64))
+        b.emit(instr_convert(@ir.Bitcast, result, masked, false))
+        b.emit(instr_return(result))
+        return true
+      }
+    }
+    if symbol == "%f32.sqrt" || symbol == "%f64.sqrt" {
+      let wide = if first_ty is @ir.TFloat(@ir.F32) {
+        let v = b.new_value(ty_f64())
+        b.emit(instr_convert(@ir.FloatCast, v, first, true))
+        v
+      } else { first }
+      let root = self.runtime_call(b, "运行库_数值平方根", [wide], ty_f64(), meta)
+      let result = if sig.ret is @ir.TFloat(@ir.F32) {
+        let v = b.new_value(@ir.TFloat(@ir.F32))
+        b.emit(instr_convert(@ir.FloatCast, v, root, true))
+        v
+      } else { root }
+      b.emit(instr_return(result))
+      return true
+    }
+    if symbol.contains("reinterpret") {
+      let result = b.new_value(sig.ret)
+      b.emit(instr_convert(@ir.Bitcast, result, first, false))
+      b.emit(instr_return(result))
+      return true
+    }
+    match (first_ty, sig.ret) {
+      (@ir.TInt(_, _), @ir.TInt(_, _)) |
+      (@ir.TChar, @ir.TInt(_, _)) |
+      (@ir.TInt(_, _), @ir.TChar) |
+      (@ir.TInt(_, _), @ir.TFloat(_)) |
+      (@ir.TFloat(_), @ir.TInt(_, _)) |
+      (@ir.TFloat(_), @ir.TFloat(_)) => {
+        let result = lower_coerce(self, b, first, first_ty, sig.ret, meta)
+        b.emit(instr_return(result))
+        return true
+      }
+      _ => ()
+    }
+  }
+  self.report(
+    meta,
+    "原语函数“" + decl.name + "”的函数体“" + symbol + "”尚未实现对应降级。",
+  )
+  if ty_equal(sig.ret, @ir.TUnit) {
+    b.emit(instr_return_unit())
+  } else {
+    b.emit(instr_return(lower_default_value(self, b, sig.ret, meta)))
+  }
+  true
 }

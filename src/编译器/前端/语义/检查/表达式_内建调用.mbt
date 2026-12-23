@@ -276,6 +276,35 @@ fn Checker::check_builtin_call(
         effects: merge_effects(len_info.effects, value_info.effects),
       }
     }
+    FixedArrayMakeAndBlit => {
+      if args.length() < 4 || args.length() > 6 {
+        raise SemanticError(
+          meta_diagnostic(
+            meta, SE_ARGUMENT_COUNT,
+            "定长数组分配复制需要 4 到 6 个参数，实际为 " +
+            args.length().to_string() + " 个",
+          ),
+        )
+      }
+      let (elem, effects0) = self.check_fixed_array_arg(args[0], "定长数组分配复制")
+      let len_info = self.check_expr(args[1], Some(signed_int(Bits32)))
+      let init_info = self.check_expr(args[2], Some(self.subst.apply(elem)))
+      let copy_info = self.check_expr(args[3], Some(signed_int(Bits32)))
+      let mut effects = merge_effects(
+        merge_effects(effects0, len_info.effects),
+        merge_effects(init_info.effects, copy_info.effects),
+      )
+      for i in 4..<args.length() {
+        let info = self.check_expr(args[i], Some(signed_int(Bits32)))
+        effects = merge_effects(effects, info.effects)
+      }
+      { ty: FixedArray(self.subst.apply(elem)), effects: effects }
+    }
+    BytesFromArray => {
+      self.require_builtin_args(args, 1, "字节串自数组", meta)
+      let (_, effects) = self.check_array_view_arg(args[0], "字节串自数组")
+      { ty: Bytes, effects: effects }
+    }
     FixedArrayGet => {
       self.require_builtin_args(args, 2, "定长数组取值", meta)
       let (elem, effects0) = self.check_fixed_array_arg(args[0], "定长数组取值")
@@ -568,8 +597,13 @@ fn Checker::check_builtin_call(
       { ty: signed_int(Bits32), effects: info.effects }
     }
     Panic => {
-      self.require_builtin_args(args, 0, "恐慌", meta)
-      { ty: Bottom, effects: [] }
+      if args.length() == 1 {
+        let info = self.check_expr(args[0], Some(Text))
+        { ty: Bottom, effects: info.effects }
+      } else {
+        self.require_builtin_args(args, 0, "恐慌", meta)
+        { ty: Bottom, effects: [] }
+      }
     }
     Assert => {
       self.require_builtin_args(args, 1, "断言", meta)

@@ -1098,6 +1098,98 @@ test "语义错误诊断覆盖" {
   )
 }
 
+test "模式守卫、元组下标、标量转换与词法扫描语义" {
+  let meta = mb_meta(1)
+  let guard_arm = @ast.MatchArm::{
+    pattern: @ast.Pattern::{
+      kind: @ast.PatternKind::Var("值"),
+      meta: meta,
+    },
+    guard_expr: Some(expr_binary(
+      @ast.BinaryOp::Gt,
+      expr_var("值", meta),
+      expr_int(0, meta),
+      meta,
+    )),
+    body: expr_int(1, meta),
+    meta: meta,
+  }
+  let fallback_arm = @ast.MatchArm::{
+    pattern: @ast.Pattern::{
+      kind: @ast.PatternKind::Wildcard,
+      meta: meta,
+    },
+    guard_expr: None,
+    body: expr_int(0, meta),
+    meta: meta,
+  }
+  let guarded = @ast.expr(
+    @ast.ExprKind::MatchExpr(@ast.MatchExpr::{
+      scrutinee: expr_var("输入", meta),
+      arms: [guard_arm, fallback_arm],
+      meta: meta,
+    }),
+    meta,
+  )
+  let tuple_value = @ast.expr(
+    @ast.ExprKind::Tuple([expr_int(7, meta), expr_int(9, meta)]),
+    meta,
+  )
+  let tuple_field = @ast.expr(
+    @ast.ExprKind::Index(@ast.IndexExpr::{
+      object: tuple_value,
+      index: expr_int(0, meta),
+      meta: meta,
+    }),
+    meta,
+  )
+  let conversion = expr_call(
+    "UInt16", [expr_lit(@ast.Literal::Char('A'), meta)], meta,
+  )
+  let lex_match = @ast.expr(
+    @ast.ExprKind::LexMatch(@ast.LexMatchExpr::{
+      subject: expr_text("0x1A", meta),
+      cases: [
+        @ast.LexMatchCase::{
+          pattern: Some("^0[xX]"),
+          after_name: Some("余下"),
+          body: expr_text("前缀", meta),
+          meta: meta,
+        },
+        @ast.LexMatchCase::{
+          pattern: None,
+          after_name: None,
+          body: expr_text("无", meta),
+          meta: meta,
+        },
+      ],
+      meta: meta,
+    }),
+    meta,
+  )
+  let body = block(
+    [
+      stmt_var("判断值", false, None, guarded, meta),
+      stmt_var("元组字段", false, None, tuple_field, meta),
+      stmt_var("转换值", false, None, conversion, meta),
+      stmt_var("词法值", false, None, lex_match, meta),
+    ],
+    meta,
+  )
+  expect_ok(module_with([
+    fn_top(
+      "扩展检查",
+      @ast.FunctionKind::Normal,
+      [param("输入", "整数", meta)],
+      None,
+      Some(body),
+      @ast.Visibility::Public,
+      None,
+      meta,
+    ),
+  ]))
+}
+
 test "模块初始化输出推断返回类型的函数调用" {
   let meta = sun_meta(1)
   let sum_fn = fn_top(

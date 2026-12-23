@@ -225,6 +225,18 @@ pub fn ScopeStack::lookup_with_scope_index(
 
 ///|
 /// 在当前作用域定义名称。当前作用域存在同名绑定时返回 false，并保持该绑定。
+///|
+/// 在当前作用域定义或替换同名局部名称，用于局部变量遮蔽。
+pub fn ScopeStack::define_shadow(
+  self : ScopeStack,
+  symbol : Symbol,
+) -> Bool {
+  let current = self.scopes[self.scopes.length() - 1]
+  current.bindings[symbol.name] = symbol
+  true
+}
+
+///|
 pub fn ScopeStack::define(self : ScopeStack, symbol : Symbol) -> Bool {
   let current = self.scopes[self.scopes.length() - 1]
   match current.bindings.get(symbol.name) {

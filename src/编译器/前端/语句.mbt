@@ -34,6 +34,7 @@ pub(all) enum StmtKind {
   Sequence(Array[Stmt])
   Return(Expr?)
   Break
+  BreakValue(Expr)
   Continue
   ContinueValue(Array[Expr])
   ErrorPropagate(Expr)
@@ -116,6 +117,7 @@ pub(all) struct LoopStmt {
 pub(all) enum LoopStmtKind {
   While(Expr, Block)
   ForIn(Pattern, Expr, Block)
+  ForInPair(Pattern, Pattern, Expr, Block)
   ForRange(Pattern, Expr, Expr, RangeKind, Block)
   Forever(Block)
 }

@@ -260,6 +260,58 @@ fn mb_constr_variant(
 }
 
 ///|
+
+///|
+/// 从属性列表读取 #alias(...) 的替代名称。
+fn mb_alias_names(
+  attrs : @list.List[@mb_attribute.Attribute],
+) -> Array[String] {
+  let result : Array[String] = []
+  for attr in attrs.to_array() {
+    match attr.parsed {
+      Some(@mb_attribute.Expr::Apply(id, props)) =>
+        if id.qual is None && id.name == "alias" {
+          for prop in props.to_array() {
+            match prop {
+              @mb_attribute.Prop::Expr(expr) => match mb_derive_attribute_name(expr) {
+                Some(name) => result.push(name)
+                None => ()
+              }
+              @mb_attribute.Prop::Labeled(_, _) => ()
+            }
+          }
+        }
+      _ => ()
+    }
+  }
+  result
+}
+
+
+///|
+/// 判断属性列表中的 #cfg 条件是否适用于本机原生目标。
+fn mb_attrs_target_enabled(
+  attrs : @list.List[@mb_attribute.Attribute],
+) -> Bool {
+  for attr in attrs.to_array() {
+    if attr.name() is Some(name) && name == "cfg" {
+      let raw = attr.raw
+      let has_native = raw.contains("\"native\"")
+      let has_js_or_wasm = raw.contains("\"js\"") || raw.contains("\"wasm\"")
+      if has_native {
+        if raw.contains("not(") {
+          return false
+        }
+      } else if has_js_or_wasm {
+        if !raw.contains("not(") {
+          return false
+        }
+      }
+    }
+  }
+  true
+}
+
 fn mb_has_attribute(
   attrs : @list.List[@mb_attribute.Attribute],
   expected : String,

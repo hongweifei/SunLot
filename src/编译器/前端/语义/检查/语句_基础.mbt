@@ -58,6 +58,7 @@ fn stmt_kind_name(stmt : @ast.Stmt) -> String {
     @ast.StmtKind::Sequence(_) => "顺序语句组"
     @ast.StmtKind::Return(_) => "返回语句"
     @ast.StmtKind::Break => "跳出语句"
+    @ast.StmtKind::BreakValue(_) => "带值跳出语句"
     @ast.StmtKind::Continue => "继续语句"
     @ast.StmtKind::ContinueValue(_) => "带值继续语句"
     @ast.StmtKind::ErrorPropagate(_) => "错误传播语句"
@@ -241,7 +242,37 @@ fn Checker::check_stmt_inner(
           ),
         )
       }
+      if self.loop_result_types.length() > 0 {
+        let index = self.loop_result_types.length() - 1
+        let target = self.subst.apply(self.loop_result_types[index])
+        if !self.subst.unify(target, Unit) {
+          raise SemanticError(type_mismatch_diag(stmt.meta, target, Unit, ""))
+        }
+        self.break_value_flags[index] = true
+      }
       { ty: Bottom, effects: [] }
+    }
+    @ast.StmtKind::BreakValue(value) => {
+      if self.loop_depth == 0 || self.loop_result_types.length() == 0 {
+        raise SemanticError(
+          meta_diagnostic(
+            stmt.meta, SE_LOOP_CONTROL,
+            "带值跳出语句只能出现在支持结果值的循环内部",
+          ),
+        )
+      }
+      let index = self.loop_result_types.length() - 1
+      let target = self.loop_result_types[index]
+      let info = self.check_expr(value, Some(target))
+      let actual = self.subst.apply(info.ty)
+      let expected_ty = self.subst.apply(target)
+      if !self.subst.unify(actual, expected_ty) {
+        raise SemanticError(
+          type_mismatch_diag(value.meta, expected_ty, actual, ""),
+        )
+      }
+      self.break_value_flags[index] = true
+      { ty: Bottom, effects: info.effects }
     }
     @ast.StmtKind::Continue => {
       if self.loop_depth == 0 {
@@ -314,18 +345,6 @@ fn Checker::check_var_decl(
   decl : @ast.VarDecl,
 ) -> ExprInfo raise SemanticError {
   let pattern = decl.pattern
-  match pattern {
-    None => match self.scopes.lookup_current(decl.name) {
-      Some(_) => raise SemanticError(
-        meta_diagnostic(
-          decl.meta, SE_DUPLICATE_DEFINITION,
-          "当前作用域已定义名称“" + decl.name + "”",
-        ),
-      )
-      None => ()
-    }
-    Some(_) => ()
-  }
   let annotation : Type? = match decl.type_expr {
     Some(type_expr) => Some(self.resolve_type_expr(type_expr, true))
     None => match pattern {
@@ -364,7 +383,7 @@ fn Checker::check_var_decl(
   match pattern {
     Some(pat) => {
       let bindings = self.check_pattern(pat, var_ty)
-      self.define_pattern_bindings(bindings)
+      self.define_pattern_bindings_shadow(bindings)
     }
     None => {
       let symbol = make_symbol(
@@ -376,14 +395,7 @@ fn Checker::check_var_decl(
         decl.meta,
         Some(var_ty),
       )
-      if !self.scopes.define(symbol) {
-        raise SemanticError(
-          meta_diagnostic(
-            decl.meta, SE_DUPLICATE_DEFINITION,
-            "当前作用域已定义名称“" + decl.name + "”",
-          ),
-        )
-      }
+      let _ = self.scopes.define_shadow(symbol)
     }
   }
   { ty: Unit, effects: value_info.effects }

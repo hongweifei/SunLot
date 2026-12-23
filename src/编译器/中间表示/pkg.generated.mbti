@@ -616,6 +616,7 @@ pub(all) enum Opcode {
   FloatToInt
   IntToFloat
   FloatCast
+  Bitcast
   RefIsNull
   RefNonNull
   RefToPtr

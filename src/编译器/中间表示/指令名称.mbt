@@ -14,7 +14,7 @@ pub fn has_side_effect(op : Opcode) -> Bool {
     | IntMul | IntAnd | IntOr | IntXor | IntShl | IntShr | IntNeg | IntCmp
     | IntTrunc | IntExtend | IntZext | IntCast | BoolNot | BoolAnd | BoolOr
     | FloatAdd | FloatSub | FloatMul | FloatDiv | FloatNeg | FloatCmp
-    | FloatToInt | IntToFloat | FloatCast | RefIsNull | RefNonNull | RefToPtr
+    | FloatToInt | IntToFloat | FloatCast | Bitcast | RefIsNull | RefNonNull | RefToPtr
     | PtrToRef | PtrOffset | PtrToInt | IntToPtr | StructGet | ArrayLen
     | FixedArrayLen | TextLen | TextCodeUnitAt | BytesLen | BytesByteAt
     | TupleLen | EnumTag | EnumPayload | ErrorTypeId | ErrorMessage
@@ -31,7 +31,7 @@ pub fn is_pure_deletable(op : Opcode) -> Bool {
     | IntMul | IntAnd | IntOr | IntXor | IntShl | IntShr | IntNeg | IntCmp
     | IntTrunc | IntExtend | IntZext | IntCast | BoolNot | BoolAnd | BoolOr
     | FloatAdd | FloatSub | FloatMul | FloatDiv | FloatNeg | FloatCmp
-    | FloatCast | RefIsNull | RefNonNull | RefToPtr | PtrToRef | PtrOffset
+    | FloatCast | Bitcast | RefIsNull | RefNonNull | RefToPtr | PtrToRef | PtrOffset
     | PtrToInt | IntToPtr | StructGet | ArrayLen | FixedArrayLen | TextLen
     | TextCodeUnitAt | BytesLen | BytesByteAt | TupleLen | EnumTag
     | EnumPayload | ErrorTypeId | ErrorMessage | ErrorPayload | ClosureEntry
@@ -134,6 +134,7 @@ pub fn opcode_name(op : Opcode) -> String {
     FloatToInt => "浮点到整数"
     IntToFloat => "整数到浮点"
     FloatCast => "浮点精度转换"
+    Bitcast => "位重解释"
     RefIsNull => "引用为空"
     RefNonNull => "引用非空"
     RefToPtr => "引用转原始指针"

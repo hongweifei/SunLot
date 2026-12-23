@@ -152,7 +152,7 @@ fn eq_pattern(left : Pattern, right : Pattern) -> Bool {
     (PatternKind::Record(lf, lr), PatternKind::Record(rf, rr)) =>
       lr == rr && eq_field_patterns(lf, rf)
     (PatternKind::Range(ls, le, lk), PatternKind::Range(rs, re, rk)) =>
-      lk == rk && eq_expr(ls, rs) && eq_expr(le, re)
+      lk == rk && eq_opt_expr(ls, rs) && eq_opt_expr(le, re)
     (PatternKind::Or(ll, lr), PatternKind::Or(rl, rr)) =>
       eq_pattern(ll, rl) && eq_pattern(lr, rr)
     (PatternKind::As(lp, ln), PatternKind::As(rp, rn)) =>

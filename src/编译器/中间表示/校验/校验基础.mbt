@@ -135,6 +135,20 @@ fn check_compare(
   require_result(func, instr, TBool, msg)
 }
 
+fn scalar_width_bits(ty : Ty) -> Int {
+  match ty {
+    TInt(I8, _) => 8
+    TInt(I16, _) => 16
+    TInt(I32, _) => 32
+    TInt(I64, _) => 64
+    TFloat(F32) => 32
+    TFloat(F64) => 64
+    TChar => 32
+    TRawPtr => 64
+    _ => -1
+  }
+}
+
 fn check_conversion(func : Function, instr : Instr, msg : String) -> Unit raise ValidationError {
   operand_count(instr, 1, msg)
   let src = operand(func, instr, 0, msg)
@@ -146,7 +160,10 @@ fn check_conversion(func : Function, instr : Instr, msg : String) -> Unit raise 
         is_integer(src) || ty_equal(src, TChar),
         msg + "：源类型必须为整数或字符类型。",
       )
-      check(is_integer(dst), msg + "：目标类型必须为整数类型。")
+      check(
+        is_integer(dst) || ty_equal(dst, TChar),
+        msg + "：目标类型必须为整数或字符类型。",
+      )
     }
     FloatToInt => {
       check(is_float(src), msg + "：源类型必须为浮点类型。")
@@ -159,6 +176,11 @@ fn check_conversion(func : Function, instr : Instr, msg : String) -> Unit raise 
     FloatCast => {
       check(is_float(src), msg + "：源类型必须为浮点类型。")
       check(is_float(dst), msg + "：目标类型必须为浮点类型。")
+    }
+    Bitcast => {
+      let sw = scalar_width_bits(src)
+      let dw = scalar_width_bits(dst)
+      check(sw > 0 && sw == dw, msg + "：位重解释两端必须为等宽标量类型。")
     }
     _ => ()
   }

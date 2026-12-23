@@ -561,6 +561,112 @@ test "MoonBit 元组结构体、关联函数、extend 与模板写入转换" {
   }
 }
 
+test "MoonBit 词法扫描、反向范围、索引遍历与模式守卫转换" {
+  let source =
+    "fn syntax(n : Int) -> Int {\n" +
+    "  let pair = (1, 2)\n" +
+    "  let first = pair.0\n" +
+    "  let mut total = 0\n" +
+    "  for i in n>..0 {\n" +
+    "    total += i\n" +
+    "  }\n" +
+    "  for index, value in [1, 2] {\n" +
+    "    total += index + value\n" +
+    "  }\n" +
+    "  let found = for index, value in [1, 2] {\n" +
+    "    if index == 1 { break value }\n" +
+    "  } nobreak { 0 }\n" +
+    "  let text : StringView = \"0xFF\"\n" +
+    "  let parsed = lexmatch text with longest {\n" +
+    "    (re\"^0[xX]\", after=rest) => 1\n" +
+    "    _ => 0\n" +
+    "  }\n" +
+    "  let guarded = match total {\n" +
+    "    x if x > 0 => 1\n" +
+    "    _ => 0\n" +
+    "  }\n" +
+    "  let code = UInt16('A')\n" +
+    "  total + first + found + parsed + guarded + code.to_int()\n" +
+    "}\n"
+  let pkg = mbt_parse_ok("语法扩展.mbt", source)
+  assert_eq(pkg.items.length(), 1)
+  match pkg.items[0].kind {
+    @ast.TopItemKind::Function(decl) =>
+      match decl.body {
+        Some(body) => {
+          let mut saw_reverse = false
+          let mut saw_indexed_loop = false
+          let mut saw_fold_indexed = false
+          let mut saw_lexmatch = false
+          let mut saw_guard = false
+          let mut saw_conversion = false
+          let mut saw_tuple_index = false
+          for stmt in body.stmts {
+            match stmt.kind {
+              @ast.StmtKind::Loop(loop_stmt) =>
+                match loop_stmt.kind {
+                  @ast.LoopStmtKind::ForRange(_, _, _, kind, _) =>
+                    if kind == @ast.RangeKind::ReverseExclusive {
+                      saw_reverse = true
+                    }
+                  @ast.LoopStmtKind::ForInPair(_, _, _, _) =>
+                    saw_indexed_loop = true
+                  _ => ()
+                }
+              @ast.StmtKind::VarDecl(variable) =>
+                match variable.value {
+                  Some(value) => match value.kind {
+                    @ast.ExprKind::FoldLoop(fold) =>
+                      if fold.indexed {
+                        saw_fold_indexed = true
+                      }
+                    @ast.ExprKind::BlockExpr(block) =>
+                      match block.tail {
+                        Some(tail) => match tail.kind {
+                          @ast.ExprKind::FoldLoop(fold) =>
+                            if fold.indexed {
+                              saw_fold_indexed = true
+                            }
+                          _ => ()
+                        }
+                        None => ()
+                      }
+                    @ast.ExprKind::LexMatch(lm) =>
+                      if lm.cases.length() == 2 &&
+                        lm.cases[0].after_name == Some("rest") {
+                        saw_lexmatch = true
+                      }
+                    @ast.ExprKind::MatchExpr(me) =>
+                      if me.arms.length() > 0 &&
+                        me.arms[0].guard_expr is Some(_) {
+                        saw_guard = true
+                      }
+                    @ast.ExprKind::Call(call) => match call.callee.kind {
+                      @ast.ExprKind::Var(name) if name == "UInt16" =>
+                        saw_conversion = true
+                      _ => ()
+                    }
+                    @ast.ExprKind::Index(_) => saw_tuple_index = true
+                    _ => ()
+                  }
+                  None => ()
+                }
+              _ => ()
+            }
+          }
+          assert_eq(saw_reverse, true)
+          assert_eq(saw_indexed_loop, true)
+          assert_eq(saw_fold_indexed, true)
+          assert_eq(saw_lexmatch, true)
+          assert_eq(saw_guard, true)
+          assert_eq(saw_conversion, true)
+          assert_eq(saw_tuple_index, true)
+        }
+        None => assert_true(false)
+      }
+    _ => assert_true(false)
+  }
+}
 test "MoonBit 守卫、内建抽象类型与十六进制字面量转换" {
   let source =
     "#builtin\n" +

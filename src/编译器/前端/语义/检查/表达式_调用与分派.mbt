@@ -612,29 +612,56 @@ fn Checker::check_call_var(
           symbol, call.args, call.arg_labels, call.meta,
         )
       }
-      NotFound => match resolve_builtin_constructor(name) {
-        Some(ctor) => self.check_prelude_constructor_call(
-          ctor, call.args, call.meta, expected,
-        )
-        None => match resolve_builtin_function(name) {
-          Some(func) => {
-            let callee_key = match lookup_builtin_type_rule(name) {
-              Some(_) => name
-              None => builtin_function_rule_name(func)
-            }
-            self.check_builtin_call(
-              func, callee_key, call.args, call.meta, expected,
+      NotFound => match resolve_builtin_scalar_type(name) {
+        Some(target_ty) if call.args.length() == 1 &&
+          scalar_conversion_allowed(target_ty) => {
+          let info = self.check_expr(call.args[0], None)
+          let actual = self.subst.apply(info.ty)
+          let ok = match actual {
+            Int(_) | Float(_) | Char | Byte | Bool => true
+            _ => false
+          }
+          if !ok {
+            raise SemanticError(
+              meta_diagnostic(
+                call.meta, SE_TYPE_MISMATCH,
+                "标量类型转换不能接受类型“" + type_text(actual) + "”",
+              ),
             )
           }
-          None => raise SemanticError(
-            meta_diagnostic(
-              call.meta, SE_UNDEFINED_NAME,
-              "未定义的函数或构造子：“" + name + "”",
-            ),
+          { ty: target_ty, effects: info.effects }
+        }
+        _ => match resolve_builtin_constructor(name) {
+          Some(ctor) => self.check_prelude_constructor_call(
+            ctor, call.args, call.meta, expected,
           )
+          None => match resolve_builtin_function(name) {
+            Some(func) => {
+              let callee_key = match lookup_builtin_type_rule(name) {
+                Some(_) => name
+                None => builtin_function_rule_name(func)
+              }
+              self.check_builtin_call(
+                func, callee_key, call.args, call.meta, expected,
+              )
+            }
+            None => raise SemanticError(
+              meta_diagnostic(
+                call.meta, SE_UNDEFINED_NAME,
+                "未定义的函数或构造子：“" + name + "”",
+              ),
+            )
+          }
         }
       }
     }
+  }
+}
+
+fn scalar_conversion_allowed(ty : Type) -> Bool {
+  match ty {
+    Int(_) | Float(_) | Char | Byte | Bool => true
+    _ => false
   }
 }
 
@@ -774,6 +801,15 @@ fn Checker::check_call_member(
   call : @ast.CallExpr,
   expected : Type?,
 ) -> ExprInfo raise SemanticError {
+  match member_expr.object.kind {
+    @ast.ExprKind::Var(qualifier) =>
+      if qualifier == "Failure" && member_expr.member_name == "Failure" {
+        return self.check_prelude_constructor_call(
+          FailureCtor, call.args, call.meta, expected,
+        )
+      }
+    _ => ()
+  }
   match member_expr.object.kind {
     @ast.ExprKind::PackageRef(surface_alias) => {
       let target = match self.table.resolve_package_alias(self.current_pkg, surface_alias) {

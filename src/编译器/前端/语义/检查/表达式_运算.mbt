@@ -163,6 +163,8 @@ fn Checker::binary_result_type(
     @ast.BinaryOp::Add => match (left, right) {
       (Text, Text) => Text
       (Address, Int(_)) | (Int(_), Address) => Address
+      (Char, Char) => signed_int(Bits32)
+      (Char, Int(width)) | (Int(width), Char) => Int(width)
       (Int(a), Int(b)) => match promote_integers(a, b) {
         Some(promoted) => Int(promoted)
         None => raise SemanticError(
@@ -204,6 +206,8 @@ fn Checker::binary_result_type(
     @ast.BinaryOp::Mod => match (left, right) {
       (Address, Int(_)) if op == @ast.BinaryOp::Sub => Address
       (Address, Address) if op == @ast.BinaryOp::Sub => signed_int(Bits64)
+      (Char, Char) => signed_int(Bits32)
+      (Char, Int(width)) | (Int(width), Char) => Int(width)
       (Int(a), Int(b)) => match promote_integers(a, b) {
         Some(promoted) => Int(promoted)
         None => raise SemanticError(
@@ -410,13 +414,44 @@ fn Checker::binary_result_type(
 
 ///|
 /// 检查二元表达式。
+fn expr_is_flexible_number_literal(expr : @ast.Expr) -> Bool {
+  match expr.kind {
+    @ast.ExprKind::Literal(@ast.Literal::Int(_)) |
+    @ast.ExprKind::Literal(@ast.Literal::Float(_)) => true
+    _ => false
+  }
+}
+
 fn Checker::check_binary(
   self : Checker,
   binary : @ast.BinaryExpr,
   meta : @ast.NodeMeta,
 ) -> ExprInfo raise SemanticError {
-  let left_info = self.check_expr(binary.left, None)
-  let right_info = self.check_expr(binary.right, None)
+  let left_literal = expr_is_flexible_number_literal(binary.left)
+  let right_literal = expr_is_flexible_number_literal(binary.right)
+  let (left_info, right_info) = if left_literal && !right_literal {
+    let right_info = self.check_expr(binary.right, None)
+    let right_ty = self.subst.apply(right_info.ty)
+    let expected_left = match right_ty {
+      Int(_) | Float(_) | Byte => Some(right_ty)
+      _ => None
+    }
+    let left_info = self.check_expr(binary.left, expected_left)
+    (left_info, right_info)
+  } else if right_literal && !left_literal {
+    let left_info = self.check_expr(binary.left, None)
+    let left_ty = self.subst.apply(left_info.ty)
+    let expected_right = match left_ty {
+      Int(_) | Float(_) | Byte => Some(left_ty)
+      _ => None
+    }
+    let right_info = self.check_expr(binary.right, expected_right)
+    (left_info, right_info)
+  } else {
+    let left_info = self.check_expr(binary.left, None)
+    let right_info = self.check_expr(binary.right, None)
+    (left_info, right_info)
+  }
   let result_ty = self.binary_result_type(
     binary.op, left_info.ty, right_info.ty, meta,
   )

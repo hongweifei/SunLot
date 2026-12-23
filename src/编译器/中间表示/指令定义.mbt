@@ -83,6 +83,7 @@ pub(all) enum Opcode {
   FloatToInt
   IntToFloat
   FloatCast
+  Bitcast
   // 指针与引用
   RefIsNull
   RefNonNull

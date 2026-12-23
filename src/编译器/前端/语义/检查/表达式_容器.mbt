@@ -44,6 +44,32 @@ fn Checker::check_index(
       }
     _ => ()
   }
+  match object_ty {
+    Tuple(elements) => match index.index.kind {
+      @ast.ExprKind::Literal(@ast.Literal::Int(field_index)) => {
+        if field_index >= 0 && field_index < elements.length() {
+          return {
+            ty: self.subst.apply(elements[field_index]),
+            effects: object_info.effects,
+          }
+        }
+        raise SemanticError(
+          meta_diagnostic(
+            index.index.meta, SE_TYPE_MISMATCH,
+            "元组下标“" + field_index.to_string() + "”超出长度 " +
+            elements.length().to_string(),
+          ),
+        )
+      }
+      _ => raise SemanticError(
+        meta_diagnostic(
+          index.index.meta, SE_TYPE_MISMATCH,
+          "元组字段下标必须为常量整数",
+        ),
+      )
+    }
+    _ => ()
+  }
   let expected_index : Type = match object_ty {
     Array(_) | FixedArray(_) | ArrayView(_) | ArrayViewMut(_) | Text | Bytes |
     BytesView | StringView => signed_int(Bits32)
@@ -129,6 +155,7 @@ fn Checker::check_array_literal(
     Some(exp) => match self.subst.apply(exp) {
       Array(elem) => Some(elem)
       FixedArray(elem) => Some(elem)
+      Bytes => Some(Byte)
       TypeVar(_) => {
         let elem = self.fresh_var()
         let container = if array_lit.is_fixed {
@@ -164,7 +191,13 @@ fn Checker::check_array_literal(
       self.subst.apply(inferred)
     }
   }
-  let result_ty = if array_lit.is_fixed {
+  let expected_is_bytes = match expected {
+    Some(exp) => self.subst.apply(exp) is Bytes
+    None => false
+  }
+  let result_ty = if expected_is_bytes {
+    Type::Bytes
+  } else if array_lit.is_fixed {
     Type::FixedArray(elem_ty)
   } else {
     Type::Array(elem_ty)

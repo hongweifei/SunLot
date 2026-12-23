@@ -125,7 +125,7 @@ fn check_instr(
       require_result(func, instr, TBool, msg)
     }
     IntTrunc | IntExtend | IntZext | IntCast | FloatToInt | IntToFloat
-    | FloatCast => check_conversion(func, instr, msg)
+    | FloatCast | Bitcast => check_conversion(func, instr, msg)
     FloatAdd | FloatSub | FloatMul | FloatDiv => check_float_binary(func, instr, msg)
     FloatNeg => {
       operand_count(instr, 1, msg)

@@ -34,7 +34,10 @@ fn expr_kind_name(expr : @ast.Expr) -> String {
     @ast.ExprKind::ArraySpreadLiteral(_) => "数组展开字面量"
     @ast.ExprKind::RegexLiteral(_) => "正则字面量"
     @ast.ExprKind::RegexMatch(_) => "正则匹配"
+    @ast.ExprKind::LexMatch(_) => "词法扫描匹配"
+    @ast.ExprKind::IterLiteral(_) => "迭代字面量"
     @ast.ExprKind::FoldLoop(_) => "折叠循环"
+    @ast.ExprKind::ForLoop(_) => "状态循环"
   }
 }
 
@@ -299,9 +302,14 @@ fn Checker::check_expr_inner(
     @ast.ExprKind::RegexLiteral(pattern) =>
       self.check_literal_regex(pattern)
     @ast.ExprKind::RegexMatch(rm) => self.check_regex_match(rm)
+    @ast.ExprKind::LexMatch(lm) => self.check_lex_match(lm, expected)
+    @ast.ExprKind::IterLiteral(elements) => self.check_iter_literal(
+      elements, expected, expr.meta,
+    )
     @ast.ExprKind::FoldLoop(fold_loop) => self.check_fold_loop(
       fold_loop, expected,
     )
+    @ast.ExprKind::ForLoop(state_loop) => self.check_for_loop(state_loop, expected)
   }
   self.enforce_expected(info, expected, expr.meta)
 }

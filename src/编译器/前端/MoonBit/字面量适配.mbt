@@ -7,32 +7,36 @@ fn mb_constant_literal(
 ) -> @ast.Literal raise @pub.CompileError {
   match constant {
     @mb_ast.Constant::Bool(value) => @ast.Literal::Bool(value)
-    @mb_ast.Constant::Int(text) =>
-      @ast.Literal::Int(parse_int_text(file, source, loc, text))
-    @mb_ast.Constant::Int64(text) => {
-      let value = parse_int64_text(file, source, loc, text)
-      if value >= -2147483648L && value <= 2147483647L {
-        @ast.Literal::Int(value.to_int())
+    @mb_ast.Constant::Int(text) => {
+      let chars = text.to_array()
+      if chars.length() >= 2 && chars[0] == '0' &&
+        (chars[1] == 'x' || chars[1] == 'X' ||
+          chars[1] == 'o' || chars[1] == 'O' ||
+          chars[1] == 'b' || chars[1] == 'B') {
+        let value = parse_unsigned_base_u64(file, source, loc, text)
+        if value <= 2147483647UL {
+          @ast.Literal::Int(value.to_int())
+        } else if value <= 4294967295UL {
+          @ast.Literal::UInt(value.to_int())
+        } else {
+          unsupported_node(file, source, loc, "超出 32 位范围的整数字面量")
+        }
       } else {
-        unsupported_node(file, source, loc, "超出 32 位范围的长整数字面量")
+        @ast.Literal::Int(parse_int_text(file, source, loc, text))
       }
     }
+    @mb_ast.Constant::Int64(text) =>
+      @ast.Literal::Int64(parse_int64_text(file, source, loc, text))
     @mb_ast.Constant::UInt(text) => {
       let value = parse_unsigned_base_u64(file, source, loc, text)
       if value <= 4294967295UL {
-        @ast.Literal::Int(value.to_int())
+        @ast.Literal::UInt(value.to_int())
       } else {
         unsupported_node(file, source, loc, "超出 32 位范围的无符号整数字面量")
       }
     }
-    @mb_ast.Constant::UInt64(text) => {
-      let value = parse_uint64_text(file, source, loc, text)
-      if value <= 2147483647UL {
-        @ast.Literal::Int(value.to_int())
-      } else {
-        unsupported_node(file, source, loc, "超出 32 位范围的无符号长整数字面量")
-      }
-    }
+    @mb_ast.Constant::UInt64(text) =>
+      @ast.Literal::UInt64(parse_uint64_text(file, source, loc, text))
     @mb_ast.Constant::Float(text) =>
       @ast.Literal::Float(parse_double_text(file, source, loc, text))
     @mb_ast.Constant::Double(text) =>
@@ -50,8 +54,15 @@ fn mb_constant_literal(
       let decoded = decode_string_escapes(file, source, loc, text)
       @ast.Literal::String(decoded)
     }
-    @mb_ast.Constant::Byte(text) =>
-      @ast.Literal::String(decode_string_escapes(file, source, loc, text))
+    @mb_ast.Constant::Byte(text) => {
+      let decoded = decode_string_escapes(file, source, loc, text)
+      let chars = decoded.to_array()
+      if chars.length() == 1 {
+        @ast.Literal::Byte(chars[0].to_int() & 0xFF)
+      } else {
+        unsupported_node(file, source, loc, "多字节或空字节字面量")
+      }
+    }
     @mb_ast.Constant::Bytes(text) =>
       @ast.Literal::Bytes(decode_string_escapes(file, source, loc, text))
     @mb_ast.Constant::Regex(_) |
@@ -67,6 +78,17 @@ fn parse_int_text(
   loc : @mb_basic.Location,
   text : String,
 ) -> Int raise @pub.CompileError {
+  let chars = text.to_array()
+  if chars.length() >= 2 && chars[0] == '0' &&
+    (chars[1] == 'x' || chars[1] == 'X' ||
+      chars[1] == 'o' || chars[1] == 'O' ||
+      chars[1] == 'b' || chars[1] == 'B') {
+    let value = parse_unsigned_base_u64(file, source, loc, text)
+    if value <= 4294967295UL {
+      return value.to_int()
+    }
+    unsupported_node(file, source, loc, "超出 32 位范围的整数字面量")
+  }
   let value = parse_int64_text(file, source, loc, text)
   if value < -2147483648L || value > 2147483647L {
     unsupported_node(file, source, loc, "超出 32 位范围的整数字面量")
@@ -229,6 +251,13 @@ fn parse_double_text(
 ) -> Double raise @pub.CompileError {
   let chars = text.to_array()
   let mut index = 0
+  let mut negative = false
+  if chars.length() > 0 && chars[0] == '-' {
+    negative = true
+    index = 1
+  } else if chars.length() > 0 && chars[0] == '+' {
+    index = 1
+  }
   let mut value = 0.0
   while index < chars.length() {
     let ch = chars[index]
@@ -292,7 +321,11 @@ fn parse_double_text(
       exponent = exponent + 1
     }
   }
-  value
+  if negative {
+    -value
+  } else {
+    value
+  }
 }
 
 ///|

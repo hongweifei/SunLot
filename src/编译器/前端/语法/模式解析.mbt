@@ -230,8 +230,8 @@ fn Parser::parse_pattern_atom(self : Parser) -> @ast.Pattern raise @pub.CompileE
       let end_expr = self.parse_expression()
       let result : @ast.Pattern = {
         kind: @ast.PatternKind::Range(
-          start_expr,
-          end_expr,
+          Some(start_expr),
+          Some(end_expr),
           @ast.RangeKind::Inclusive,
         ),
         meta: self.meta_from(start),

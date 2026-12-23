@@ -173,7 +173,16 @@ fn simple_statement_content(
     @ast.StmtKind::ExprStmt(value) =>
       Some(expr_text(ctx, value, level))
     @ast.StmtKind::Break => Some("跳出")
+    @ast.StmtKind::BreakValue(value) =>
+      Some("跳出" + expr_text(ctx, value, level))
     @ast.StmtKind::Continue => Some("继续")
+    @ast.StmtKind::ContinueValue(values) => {
+      let rendered : Array[String] = []
+      for value in values {
+        rendered.push(expr_text(ctx, value, level))
+      }
+      Some("继续" + rendered.join("、"))
+    }
     @ast.StmtKind::ErrorPropagate(value) =>
       Some("将" + expr_text(ctx, value, level) + "报出")
     @ast.StmtKind::Cleanup(cleanup) => {
@@ -240,6 +249,24 @@ fn append_loop_lines(
     @ast.LoopStmtKind::While(condition, body) => {
       lines.push(
         line_text(level, "当" + expr_text(ctx, condition, level) + "时："),
+      )
+      append_block_lines(ctx, body, level + 1, lines)
+    }
+    @ast.LoopStmtKind::ForInPair(index_pattern, pattern, iterable, body) => {
+      let index_name = match index_pattern.kind {
+        @ast.PatternKind::Var(value) => value
+        _ => pattern_text(ctx, index_pattern, level)
+      }
+      let name = match pattern.kind {
+        @ast.PatternKind::Var(value) => value
+        _ => pattern_text(ctx, pattern, level)
+      }
+      lines.push(
+        line_text(
+          level,
+          "对于" + expr_text(ctx, iterable, level) + "中的每一个" + index_name +
+          "、" + name + "：",
+        ),
       )
       append_block_lines(ctx, body, level + 1, lines)
     }

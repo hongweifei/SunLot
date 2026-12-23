@@ -40,7 +40,41 @@ pub(all) enum ExprKind {
   ArraySpreadLiteral(ArraySpreadLiteral)
   RegexLiteral(String)
   RegexMatch(RegexMatchExpr)
+  LexMatch(LexMatchExpr)
+  IterLiteral(Array[Expr])
   FoldLoop(FoldLoopExpr)
+  ForLoop(ForLoopExpr)
+}
+
+///|
+/// 状态循环的绑定变量。
+#derive(Debug, Eq)
+pub(all) struct LoopBinding {
+  name : String
+  type_expr : TypeExpr?
+  init : Expr
+  meta : NodeMeta
+}
+
+///|
+/// 状态循环的步进更新。
+#derive(Debug, Eq)
+pub(all) struct LoopStep {
+  name : String
+  value : Expr
+  meta : NodeMeta
+}
+
+///|
+/// 状态循环表达式：绑定初始化、可选条件、步进更新、循环体与无跳出分支。
+#derive(Debug, Eq)
+pub(all) struct ForLoopExpr {
+  bindings : Array[LoopBinding]
+  condition : Expr?
+  steps : Array[LoopStep]
+  body : Block
+  else_block : Block?
+  meta : NodeMeta
 }
 
 ///|
@@ -86,6 +120,25 @@ pub(all) struct RegexMatchExpr {
 }
 
 ///|
+/// 词法扫描匹配分支。
+#derive(Debug, Eq)
+pub(all) struct LexMatchCase {
+  pattern : String?
+  after_name : String?
+  body : Expr
+  meta : NodeMeta
+}
+
+///|
+/// 词法扫描匹配表达式：按最长前缀选择分支。
+#derive(Debug, Eq)
+pub(all) struct LexMatchExpr {
+  subject : Expr
+  cases : Array[LexMatchCase]
+  meta : NodeMeta
+}
+
+///|
 #derive(Debug, Eq)
 pub(all) struct LoopAccumulator {
   name : String
@@ -101,6 +154,7 @@ pub(all) struct FoldLoopExpr {
   accumulators : Array[LoopAccumulator]
   body : Block
   else_block : Block?
+  indexed : Bool
   meta : NodeMeta
 }
 

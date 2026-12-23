@@ -116,6 +116,8 @@ struct LowerLoop {
   break_block : Int
   continue_block : Int
   cleanup_depth : Int
+  result_slot : Int
+  result_ty : Ty
 }
 
 struct ErrorCapture {
@@ -210,14 +212,17 @@ struct LowerCtx {
   mut current_errors : Array[Int]
   error_captures : Array[ErrorCapture]
   fold_contexts : Array[FoldContext]
-  boxed_vars : Map[Int, Bool]
+  mut boxed_vars : Map[Int, Bool]
   local_call_targets : Array[Map[String, String]]
   trait_names : Map[String, Bool]
   trait_function_decls : Map[String, @ast.FunctionDecl]
   trait_specialized : Map[String, String]
   mut string_builder_layout : Int
+  mut hasher_layout : Int
   mut current_hidden_env : Int
   mut current_function_name : String
+  mut active_loops : Array[LowerLoop]
+  mut active_cleanup_depth : Int
   mut temp_id : Int
 }
 
@@ -317,6 +322,16 @@ fn LowerCtx::resolve_type(self : LowerCtx, te : @ast.TypeExpr) -> Ty {
       if name == "字节串" || name == "Bytes" {
         return @ir.TBytes
       }
+      if name == "文本视图" || name == "StringView" {
+        return @ir.TText
+      }
+      if name == "字节视图" || name == "BytesView" {
+        return @ir.TBytes
+      }
+      if name == "表视图" || name == "只读表视图" || name == "ArrayView" {
+        let elem = if args.length() > 0 { self.resolve_type(args[0]) } else { @ir.TRawPtr }
+        return @ir.TArray(elem)
+      }
       if name == "地址" || name == "原始指针" || name == "RawPtr" || name == "Address" {
         return @ir.TRawPtr
       }
@@ -332,6 +347,10 @@ fn LowerCtx::resolve_type(self : LowerCtx, te : @ast.TypeExpr) -> Ty {
         let key = if args.length() > 0 { self.resolve_type(args[0]) } else { @ir.TRawPtr }
         let value = if args.length() > 1 { self.resolve_type(args[1]) } else { @ir.TRawPtr }
         return @ir.TMap(key, value)
+      }
+      if name == "Iter" || name == "Iterator" {
+        let elem = if args.length() > 0 { self.resolve_type(args[0]) } else { @ir.TRawPtr }
+        return @ir.TFunc([], @ir.TErrorResult(elem, []), [])
       }
       if name == "选项" || name == "Option" {
         let elem = if args.length() > 0 { self.resolve_type(args[0]) } else { @ir.TRawPtr }
@@ -467,6 +486,9 @@ fn LowerCtx::resolve_type(self : LowerCtx, te : @ast.TypeExpr) -> Ty {
       if name == "StringBuilder" {
         return @ir.TStruct(self.ensure_string_builder_layout())
       }
+      if name == "Hasher" {
+        return @ir.TStruct(self.ensure_hasher_layout())
+      }
       if self.trait_names.get(name) is Some(_) {
         return @ir.TRawPtr
       }
@@ -579,9 +601,42 @@ fn LowerCtx::type_args_concrete(self : LowerCtx, args : Array[Ty]) -> Bool {
   concrete
 }
 
+fn is_builtin_iter(id : @sem.NamedTypeId) -> Bool {
+  id.pkg == "moonbitlang/core/builtin" &&
+    (id.name == "Iter" || id.display_name == "Iter" ||
+      id.name == "Iterator" || id.display_name == "Iterator")
+}
+
+fn is_builtin_hasher(id : @sem.NamedTypeId) -> Bool {
+  id.pkg == "moonbitlang/core/builtin" &&
+    (id.name == "Hasher" || id.display_name == "Hasher")
+}
+
 fn is_builtin_string_builder(id : @sem.NamedTypeId) -> Bool {
   id.pkg == "moonbitlang/core/builtin" &&
     (id.name == "StringBuilder" || id.display_name == "StringBuilder")
+}
+
+fn LowerCtx::ensure_hasher_layout(self : LowerCtx) -> Int {
+  if self.hasher_layout >= 0 {
+    return self.hasher_layout
+  }
+  let mut next_id = 0
+  for desc in self.module.types {
+    if desc.id >= next_id {
+      next_id = desc.id + 1
+    }
+  }
+  let id = next_id
+  let desc = struct_type_desc(
+    id,
+    "Hasher",
+    [{ name: "状态", ty: @ir.TInt(@ir.I64, @ir.Signed), mutable: true }],
+    "",
+  )
+  ignore(self.module.add_type(desc))
+  self.hasher_layout = id
+  id
 }
 
 fn LowerCtx::ensure_string_builder_layout(self : LowerCtx) -> Int {
@@ -604,6 +659,21 @@ fn LowerCtx::ensure_string_builder_layout(self : LowerCtx) -> Int {
   ignore(self.module.add_type(desc))
   self.string_builder_layout = id
   id
+}
+
+fn LowerCtx::imported_layout_ty(
+  self : LowerCtx,
+  base : String,
+  args : Array[Ty],
+) -> Ty {
+  let layout_id = self.ensure_imported_layout(base, args)
+  match self.imported_types.get(base) {
+    Some(item) => match item.kind {
+      @ast.TopItemKind::Struct(_) => @ir.TStruct(layout_id)
+      _ => @ir.TEnum(layout_id)
+    }
+    None => @ir.TEnum(layout_id)
+  }
 }
 
 fn LowerCtx::semantic_ty_to_ir(self : LowerCtx, ty : @sem.Type) -> Ty {
@@ -673,10 +743,7 @@ fn LowerCtx::semantic_ty_to_ir(self : LowerCtx, ty : @sem.Type) -> Ty {
     }
     @sem.Type::Struct(id) => {
       match self.imported_base_for_semantic(id) {
-        Some(base) => {
-          let layout_id = self.ensure_imported_layout(base, [])
-          @ir.TStruct(layout_id)
-        }
+        Some(base) => self.imported_layout_ty(base, [])
         None => @ir.TStruct(self.semantic_named_id(id))
       }
     }
@@ -688,7 +755,7 @@ fn LowerCtx::semantic_ty_to_ir(self : LowerCtx, ty : @sem.Type) -> Ty {
       match self.imported_base_for_semantic(id) {
         Some(base) => {
           if self.type_args_concrete(ir_args) {
-            @ir.TStruct(self.ensure_imported_layout(base, ir_args))
+            self.imported_layout_ty(base, ir_args)
           } else {
             self.diagnostics.push(lower_diag(
               "<类型布局>", 1, 1,
@@ -710,20 +777,34 @@ fn LowerCtx::semantic_ty_to_ir(self : LowerCtx, ty : @sem.Type) -> Ty {
       }
     }
     @sem.Type::Enum(id) => {
+      if is_builtin_iter(id) {
+        return @ir.TFunc([], @ir.TErrorResult(@ir.TRawPtr, []), [])
+      }
       if is_builtin_string_builder(id) {
         return @ir.TStruct(self.ensure_string_builder_layout())
       }
+      if is_builtin_hasher(id) {
+        return @ir.TStruct(self.ensure_hasher_layout())
+      }
       match self.imported_base_for_semantic(id) {
-        Some(base) => {
-          let layout_id = self.ensure_imported_layout(base, [])
-          @ir.TEnum(layout_id)
-        }
+        Some(base) => self.imported_layout_ty(base, [])
         None => @ir.TEnum(self.semantic_named_id(id))
       }
     }
     @sem.Type::EnumInst(id, args) => {
+      if is_builtin_iter(id) {
+        let elem = if args.length() > 0 {
+          self.semantic_ty_to_ir(args[0])
+        } else {
+          @ir.TRawPtr
+        }
+        return @ir.TFunc([], @ir.TErrorResult(elem, []), [])
+      }
       if is_builtin_string_builder(id) {
         return @ir.TStruct(self.ensure_string_builder_layout())
+      }
+      if is_builtin_hasher(id) {
+        return @ir.TStruct(self.ensure_hasher_layout())
       }
       let ir_args : Array[Ty] = []
       for arg in args {
@@ -732,7 +813,7 @@ fn LowerCtx::semantic_ty_to_ir(self : LowerCtx, ty : @sem.Type) -> Ty {
       match self.imported_base_for_semantic(id) {
         Some(base) => {
           if self.type_args_concrete(ir_args) {
-            @ir.TEnum(self.ensure_imported_layout(base, ir_args))
+            self.imported_layout_ty(base, ir_args)
           } else {
             self.diagnostics.push(lower_diag(
               "<类型布局>", 1, 1,
@@ -915,9 +996,16 @@ fn lower_coerce(
       b.emit(instr_convert(@ir.IntCast, v, value, true))
       v
     }
-    (@ir.TInt(_, _), @ir.TFloat(_)) => {
+    (@ir.TInt(fw, fs), @ir.TFloat(_)) => {
       let v = b.new_value(to_ty)
-      b.emit(instr_convert(@ir.IntToFloat, v, value, true))
+      if !is_signed(fs) && int_width_bits(fw) < 64 {
+        let wide_ty = @ir.TInt(@ir.I64, @ir.Signed)
+        let widened = b.new_value(wide_ty)
+        b.emit(instr_convert(@ir.IntZext, widened, value, false))
+        b.emit(instr_convert(@ir.IntToFloat, v, widened, true))
+      } else {
+        b.emit(instr_convert(@ir.IntToFloat, v, value, is_signed(fs)))
+      }
       v
     }
     (@ir.TFloat(_), @ir.TInt(_, _)) => {

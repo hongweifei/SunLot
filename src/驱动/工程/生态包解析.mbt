@@ -1469,6 +1469,86 @@ fn ecosystem_source_files(directory : String) -> Array[String] {
 
 ///|
 /// 解析生态包目录与源码清单；依赖取接口摘要声明的导入包并补入 builtin。
+fn moonbit_target_file_excluded(pkg_text : String, file_name : String) -> Bool {
+  let mut in_targets = false
+  for line in @pub.text_split_char(pkg_text, '\n') {
+    let trimmed = line.trim().to_string()
+    if trimmed.contains("targets:") {
+      in_targets = true
+      continue
+    }
+    if !in_targets {
+      continue
+    }
+    if trimmed.starts_with("}") {
+      in_targets = false
+      continue
+    }
+    let quote_positions : Array[Int] = []
+    let chars = trimmed.to_array()
+    for i in 0..<chars.length() {
+      if chars[i] == '"' {
+        quote_positions.push(i)
+      }
+    }
+    if quote_positions.length() >= 2 {
+      let start = quote_positions[0] + 1
+      let end = quote_positions[1]
+      if start <= end && end <= chars.length() {
+        let candidate = String::from_array(chars[start:end])
+        if candidate == file_name {
+          let mut bracket_start = -1
+          let mut bracket_end = -1
+          for i in 0..<chars.length() {
+            if chars[i] == '[' && bracket_start < 0 {
+              bracket_start = i
+            }
+            if chars[i] == ']' {
+              bracket_end = i
+            }
+          }
+          let tokens : Array[String] = []
+          if bracket_start >= 0 && bracket_end > bracket_start {
+            let inner_chars = chars[(bracket_start + 1):bracket_end]
+            let mut token_chars : Array[Char] = []
+            let mut inside = false
+            for ch in inner_chars {
+              if ch == '"' {
+                if inside {
+                  tokens.push(String::from_array(token_chars))
+                  token_chars = []
+                }
+                inside = !inside
+              } else if inside {
+                token_chars.push(ch)
+              }
+            }
+          }
+          if tokens.length() > 0 {
+            if tokens[0] == "not" {
+              let mut has_native = false
+              for token in tokens {
+                if token == "native" {
+                  has_native = true
+                }
+              }
+              return has_native
+            }
+            let mut has_native_or_any = false
+            for token in tokens {
+              if token == "native" || token == "any" {
+                has_native_or_any = true
+              }
+            }
+            return !has_native_or_any
+          }
+        }
+      }
+    }
+  }
+  false
+}
+
 pub fn ecosystem_source_package(
   import_path : String,
   project_root : String?,
@@ -1482,7 +1562,26 @@ pub fn ecosystem_source_package(
         ),
       ])
   }
-  let files = ecosystem_source_files(directory)
+  let pkg_path = @pub.path_join(directory, "moon.pkg")
+  let mut pkg_text : String? = None
+  if @fs.path_exists(pkg_path) {
+    match @driver.read_text_file(pkg_path, @driver.SF_READ_CONFIG, "包清单") {
+      Ok(text) => pkg_text = Some(text)
+      Err(_) => ()
+    }
+  }
+  let all_files = ecosystem_source_files(directory)
+  let files : Array[String] = []
+  for file in all_files {
+    let base = @pub.path_last_segment(@pub.normalize_slashes(file))
+    let excluded = match pkg_text {
+      Some(text) => moonbit_target_file_excluded(text, base)
+      None => false
+    }
+    if !excluded {
+      files.push(file)
+    }
+  }
   if files.length() == 0 {
     return Err([
       @driver.config_error(
@@ -1514,40 +1613,46 @@ pub fn ecosystem_source_package(
     }
     Err(_) => ()
   }
-  let pkg_path = @pub.path_join(directory, "moon.pkg")
-  if @fs.path_exists(pkg_path) {
-    match @driver.read_text_file(pkg_path, @driver.SF_READ_CONFIG, "包清单") {
-      Ok(text) => {
-        let mut collecting = false
-        let mut block_paths : Array[String] = []
-        for line in @pub.text_split_char(text, '\n') {
-          let trimmed = line.trim().to_string()
-          if trimmed == "import {" || trimmed == "import{" {
-            collecting = true
-            block_paths = []
-            continue
+  match pkg_text {
+    Some(text) => {
+      let mut collecting = false
+      let mut block_paths : Array[String] = []
+      let normal_imports : Map[String, Bool] = Map([])
+      for line in @pub.text_split_char(text, '\n') {
+        let trimmed = line.trim().to_string()
+        if trimmed == "import {" || trimmed == "import{" {
+          collecting = true
+          block_paths = []
+          continue
+        }
+        if collecting {
+          let parts = @pub.text_split_char(trimmed, '"')
+          for i in 0..<parts.length() {
+            if i % 2 == 1 && parts[i].length() > 0 {
+              block_paths.push(parts[i])
+            }
           }
-          if collecting {
-            let parts = @pub.text_split_char(trimmed, '"')
-            for i in 0..<parts.length() {
-              if i % 2 == 1 && parts[i].length() > 0 {
-                block_paths.push(parts[i])
+          if trimmed.contains("}") {
+            let is_test = trimmed.contains("for \"test\"") ||
+              trimmed.contains("for \"wbtest\"")
+            if !is_test {
+              for path in block_paths {
+                normal_imports[path] = true
               }
             }
-            if trimmed.contains("}") {
-              let is_test = trimmed.contains("for \"test\"")
-              if !is_test {
-                for path in block_paths {
-                  add_dependency(path)
-                }
-              }
-              collecting = false
-            }
+            collecting = false
           }
         }
       }
-      Err(_) => ()
+      if normal_imports.keys().length() > 0 {
+        dependencies.clear()
+        has_builtin = false
+        for path in normal_imports.keys() {
+          add_dependency(path)
+        }
+      }
     }
+    None => ()
   }
   if !has_builtin {
     add_dependency("moonbitlang/core/builtin")

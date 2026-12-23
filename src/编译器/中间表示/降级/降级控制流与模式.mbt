@@ -6,7 +6,10 @@ fn LowerCtx::lower_if_expr(
   meta : @ast.NodeMeta,
   expected : Ty?,
 ) -> (Int, Ty) {
-  let (cond, cond_ty) = self.lower_expr(b, env, ifexpr.condition, Some(@ir.TBool))
+  let cond_env = env.copy()
+  let (cond, cond_ty) = self.lower_expr(
+    b, cond_env, ifexpr.condition, Some(@ir.TBool),
+  )
   let cond_val = lower_coerce(self, b, cond, cond_ty, @ir.TBool, meta)
   let mut result_ty = match expected {
     Some(t) => t
@@ -32,12 +35,17 @@ fn LowerCtx::lower_if_expr(
   if ty_equal(result_ty, @ir.TUnit) {
     b.emit(instr_cond_jump(cond_val, then_block, [], else_block, []))
     b.set_block(then_block)
-    let _ = self.lower_block_value(b, env, ifexpr.then_block, None, [], 0)
+    let _ = self.lower_block_value(
+      b, cond_env, ifexpr.then_block, None,
+      self.active_loops, self.active_cleanup_depth,
+    )
     if !b.current_terminated() { b.emit(instr_jump(merge_block, [])) }
     b.set_block(else_block)
     match ifexpr.else_block {
       Some(eb) => {
-        let _ = self.lower_block_value(b, env, eb, None, [], 0)
+        let _ = self.lower_block_value(
+          b, env, eb, None, self.active_loops, self.active_cleanup_depth,
+        )
       }
       None => ()
     }
@@ -50,7 +58,10 @@ fn LowerCtx::lower_if_expr(
   b.emit(instr_slot_write(slot, init))
   b.emit(instr_cond_jump(cond_val, then_block, [], else_block, []))
   b.set_block(then_block)
-  let (tv, tt) = self.lower_block_value(b, env, ifexpr.then_block, Some(result_ty), [], 0)
+  let (tv, tt) = self.lower_block_value(
+    b, cond_env, ifexpr.then_block, Some(result_ty),
+    self.active_loops, self.active_cleanup_depth,
+  )
   if !b.current_terminated() {
     let coerced = lower_coerce(self, b, tv, tt, result_ty, meta)
     b.emit(instr_slot_write(slot, coerced))
@@ -59,7 +70,10 @@ fn LowerCtx::lower_if_expr(
   b.set_block(else_block)
   match ifexpr.else_block {
     Some(eb) => {
-      let (ev, et) = self.lower_block_value(b, env, eb, Some(result_ty), [], 0)
+      let (ev, et) = self.lower_block_value(
+        b, env, eb, Some(result_ty),
+        self.active_loops, self.active_cleanup_depth,
+      )
       if !b.current_terminated() {
         let coerced = lower_coerce(self, b, ev, et, result_ty, meta)
         b.emit(instr_slot_write(slot, coerced))
@@ -107,6 +121,16 @@ fn LowerCtx::lower_match_expr(
       b.set_block(arm_block)
       let arm_env = env.copy()
       self.bind_pattern_values(b, arm_env, binds)
+      match arm.guard_expr {
+        Some(predicate) => {
+          let (gv, gt) = self.lower_expr(b, arm_env, predicate, Some(@ir.TBool))
+          let gc = lower_coerce(self, b, gv, gt, @ir.TBool, meta)
+          let body_ok = b.add_block(b.fresh_label("守卫真"))
+          b.emit(instr_cond_jump(gc, body_ok, [], next_block, []))
+          b.set_block(body_ok)
+        }
+        None => ()
+      }
       let _ = self.lower_expr(b, arm_env, arm.body, Some(@ir.TUnit))
       if !b.current_terminated() {
         b.emit(instr_jump(merge, []))
@@ -129,6 +153,16 @@ fn LowerCtx::lower_match_expr(
     b.set_block(arm_block)
     let arm_env = env.copy()
     self.bind_pattern_values(b, arm_env, binds)
+    match arm.guard_expr {
+      Some(predicate) => {
+        let (gv, gt) = self.lower_expr(b, arm_env, predicate, Some(@ir.TBool))
+        let gc = lower_coerce(self, b, gv, gt, @ir.TBool, meta)
+        let body_ok = b.add_block(b.fresh_label("守卫真"))
+        b.emit(instr_cond_jump(gc, body_ok, [], next_block, []))
+        b.set_block(body_ok)
+      }
+      None => ()
+    }
     let (v, vt) = self.lower_expr(b, arm_env, arm.body, Some(result_ty))
     if !b.current_terminated() {
       let coerced = lower_coerce(self, b, v, vt, result_ty, meta)
@@ -584,34 +618,52 @@ fn LowerCtx::lower_pattern_test(
       (cond, binds)
     }
     @ast.PatternKind::Range(start, end, kind) => {
-      let (sv, st) = self.lower_expr(b, [], start, Some(value_ty))
-      let (ev, et) = self.lower_expr(b, [], end, Some(value_ty))
-      let start_val = lower_coerce(self, b, sv, st, value_ty, meta)
-      let end_val = lower_coerce(self, b, ev, et, value_ty, meta)
-      let ge = b.new_value(@ir.TBool)
-      let le = b.new_value(@ir.TBool)
-      match value_ty {
-        @ir.TFloat(_) => {
-          b.emit(instr_float_cmp(@ir.PGreaterEqual, ge, value, start_val))
-          b.emit(
-            instr_float_cmp(
-              if kind == @ast.RangeKind::Inclusive { @ir.PLessEqual } else { @ir.PLess },
-              le, value, end_val,
-            ),
-          )
+      let mut condition : Int? = None
+      match start {
+        Some(start_expr) => {
+          let (sv, st) = self.lower_expr(b, [], start_expr, Some(value_ty))
+          let start_val = lower_coerce(self, b, sv, st, value_ty, meta)
+          let ge = b.new_value(@ir.TBool)
+          match value_ty {
+            @ir.TFloat(_) =>
+              b.emit(instr_float_cmp(@ir.PGreaterEqual, ge, value, start_val))
+            _ =>
+              b.emit(instr_int_cmp(@ir.PGreaterEqual, ge, value, start_val))
+          }
+          condition = Some(ge)
         }
-        _ => {
-          b.emit(instr_int_cmp(@ir.PGreaterEqual, ge, value, start_val))
-          b.emit(
-            instr_int_cmp(
-              if kind == @ast.RangeKind::Inclusive { @ir.PLessEqual } else { @ir.PLess },
-              le, value, end_val,
-            ),
-          )
-        }
+        None => ()
       }
-      let cond = b.new_value(@ir.TBool)
-      b.emit(instr_bin(@ir.BoolAnd, cond, ge, le))
+      match end {
+        Some(end_expr) => {
+          let (ev, et) = self.lower_expr(b, [], end_expr, Some(value_ty))
+          let end_val = lower_coerce(self, b, ev, et, value_ty, meta)
+          let le = b.new_value(@ir.TBool)
+          let pred = if kind == @ast.RangeKind::Inclusive {
+            @ir.PLessEqual
+          } else {
+            @ir.PLess
+          }
+          match value_ty {
+            @ir.TFloat(_) =>
+              b.emit(instr_float_cmp(pred, le, value, end_val))
+            _ => b.emit(instr_int_cmp(pred, le, value, end_val))
+          }
+          condition = match condition {
+            Some(found) => {
+              let combined = b.new_value(@ir.TBool)
+              b.emit(instr_bin(@ir.BoolAnd, combined, found, le))
+              Some(combined)
+            }
+            None => Some(le)
+          }
+        }
+        None => ()
+      }
+      let cond = match condition {
+        Some(found) => found
+        None => self.bool_const(b, true)
+      }
       (cond, binds)
     }
     @ast.PatternKind::ConstructorFields(name, _, fields) => {
@@ -710,6 +762,10 @@ fn LowerCtx::lower_block_value(
   loops : Array[LowerLoop],
   cleanup_depth : Int,
 ) -> (Int, Ty) {
+  let saved_active_loops = self.active_loops
+  let saved_active_depth = self.active_cleanup_depth
+  self.active_loops = loops
+  self.active_cleanup_depth = cleanup_depth
   let block_env = env.copy()
   self.lower_stmts_inner(b, block_env, block.stmts, loops, cleanup_depth)
   if b.current_terminated() {
@@ -717,17 +773,20 @@ fn LowerCtx::lower_block_value(
       Some(t) => t
       None => @ir.TUnit
     }
+    self.active_loops = saved_active_loops
+    self.active_cleanup_depth = saved_active_depth
     return (-1, ty)
   }
-  match block.tail {
+  let outcome = match block.tail {
     Some(tail) => self.lower_expr(b, block_env, tail, expected)
     None => match expected {
       Some(@ir.TUnit) | None => (-1, @ir.TUnit)
       Some(ty) => (lower_default_value(self, b, ty, block.meta), ty)
     }
-
-
   }
+  self.active_loops = saved_active_loops
+  self.active_cleanup_depth = saved_active_depth
+  outcome
 }
 
 fn LowerCtx::lower_stmts(
@@ -753,4 +812,136 @@ fn LowerCtx::lower_cleanup_function(
     cb.emit(instr_return_unit())
   }
   self.module.add_function(cb.finish())
+}
+
+fn LowerCtx::lower_for_loop_expr(
+  self : LowerCtx,
+  b : FuncBuilder,
+  env : Array[LowerVar],
+  state_loop : @ast.ForLoopExpr,
+  meta : @ast.NodeMeta,
+  expected : Ty?,
+) -> (Int, Ty) {
+  let result_ty = match self.checked_type_of(meta) {
+    Some(found) => found
+    None => match expected {
+      Some(found) => found
+      None => @ir.TUnit
+    }
+  }
+  let loop_env = env.copy()
+  let binding_slots : Array[Int] = []
+  let binding_tys : Array[Ty] = []
+  for binding in state_loop.bindings {
+    let (init_val, init_ty) = self.lower_expr(b, loop_env, binding.init, None)
+    let slot = b.add_slot(self.fresh(binding.name), init_ty, true, false)
+    b.emit(instr_slot_write(slot, init_val))
+    binding_slots.push(slot)
+    binding_tys.push(init_ty)
+    loop_env.push({
+      name: binding.name,
+      slot,
+      ty: init_ty,
+      mutable: true,
+    })
+  }
+  let cond_block = b.add_block(b.fresh_label("状态条件"))
+  let body_block = b.add_block(b.fresh_label("状态体"))
+  let step_block = b.add_block(b.fresh_label("状态步"))
+  let normal_block = b.add_block(b.fresh_label("状态常出"))
+  let exit_block = b.add_block(b.fresh_label("状态出"))
+  let result_slot = if ty_equal(result_ty, @ir.TUnit) {
+    -1
+  } else {
+    let slot = b.add_slot(self.fresh("状态结果"), result_ty, true, false)
+    let init = lower_default_value(self, b, result_ty, meta)
+    b.emit(instr_slot_write(slot, init))
+    slot
+  }
+  b.emit(instr_jump(cond_block, []))
+  b.set_block(cond_block)
+  match state_loop.condition {
+    Some(condition) => {
+      let (cv, ct) = self.lower_expr(b, loop_env, condition, Some(@ir.TBool))
+      let cond = lower_coerce(self, b, cv, ct, @ir.TBool, meta)
+      b.emit(instr_cond_jump(cond, body_block, [], normal_block, []))
+    }
+    None => b.emit(instr_jump(body_block, []))
+  }
+  b.set_block(body_block)
+  self.fold_contexts.push({
+    acc_slots: binding_slots,
+    acc_tys: binding_tys,
+    continue_block: step_block,
+    cleanup_depth: 0,
+  })
+  let inner_loops : Array[LowerLoop] = [{
+    break_block: exit_block,
+    continue_block: step_block,
+    cleanup_depth: 0,
+    result_slot,
+    result_ty,
+  }]
+  let body_env = loop_env.copy()
+  self.lower_stmts_inner(b, body_env, state_loop.body.stmts, inner_loops, 0)
+  match state_loop.body.tail {
+    Some(tail) => if !b.current_terminated() {
+      let _ = self.lower_expr(b, body_env, tail, None)
+    }
+    None => ()
+  }
+  if !b.current_terminated() {
+    b.emit(instr_jump(step_block, []))
+  }
+  ignore(self.fold_contexts.pop())
+  b.set_block(step_block)
+  for step in state_loop.steps {
+    let mut target_slot = -1
+    let mut target_ty = @ir.TUnit
+    for binding in state_loop.bindings {
+      if binding.name == step.name {
+        for i in 0..<binding_slots.length() {
+          if state_loop.bindings[i].name == step.name {
+            target_slot = binding_slots[i]
+            target_ty = binding_tys[i]
+          }
+        }
+      }
+    }
+    if target_slot < 0 {
+      self.report(step.meta, "循环步进目标“" + step.name + "”未定义。")
+    } else {
+      let (sv, st) = self.lower_expr(b, loop_env, step.value, Some(target_ty))
+      let coerced = lower_coerce(self, b, sv, st, target_ty, step.meta)
+      b.emit(instr_slot_write(target_slot, coerced))
+    }
+  }
+  b.emit(instr_jump(cond_block, []))
+  b.set_block(normal_block)
+  match state_loop.else_block {
+    Some(block) => {
+      let (ev, et) = self.lower_block_value(
+        b, loop_env.copy(), block, Some(result_ty), [], 0,
+      )
+      if result_slot >= 0 && !b.current_terminated() {
+        let coerced = lower_coerce(self, b, ev, et, result_ty, meta)
+        b.emit(instr_slot_write(result_slot, coerced))
+      }
+    }
+    None => if result_slot >= 0 {
+      let def = lower_default_value(self, b, result_ty, meta)
+      b.emit(instr_slot_write(result_slot, def))
+    }
+  }
+  if !b.current_terminated() {
+    b.emit(instr_jump(exit_block, []))
+  }
+  b.set_block(exit_block)
+  if result_slot < 0 {
+    (-1, @ir.TUnit)
+  } else {
+    let out = b.new_value(result_ty)
+    b.emit(instr_slot_read(out, result_slot))
+    (out, result_ty)
+  }
 }

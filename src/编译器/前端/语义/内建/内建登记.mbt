@@ -185,6 +185,7 @@ pub(all) enum BuiltinFunction {
   ArraySet
   FixedArrayLength
   FixedArrayMake
+  FixedArrayMakeAndBlit
   FixedArrayGet
   FixedArraySet
   ArrayViewLength
@@ -201,6 +202,7 @@ pub(all) enum BuiltinFunction {
   TextCompare
   BytesLength
   BytesGet
+  BytesFromArray
   RefNew
   RefGet
   ToInt16
@@ -251,6 +253,7 @@ pub fn resolve_builtin_function(name : String) -> BuiltinFunction? {
     "%fixedarray.get" => Some(FixedArrayGet)
     "%fixedarray.set" => Some(FixedArraySet)
     "FixedArray::make" => Some(FixedArrayMake)
+    "FixedArray::make_and_blit" => Some(FixedArrayMakeAndBlit)
     "%arrayview.length" | "ArrayView::length" |
     "%mutarrayview.length" | "MutArrayView::length" => Some(ArrayViewLength)
     "%arrayview.get" | "ArrayView::get" | "%arrayview.unsafe_get" |
@@ -268,6 +271,7 @@ pub fn resolve_builtin_function(name : String) -> BuiltinFunction? {
     "%string_get" => Some(TextCharAt)
     "String::compare" => Some(TextCompare)
     "%bytes_length" => Some(BytesLength)
+    "Bytes::from_array" => Some(BytesFromArray)
     "%bytes_get" => Some(BytesGet)
     "Ref::Ref" | "Ref" => Some(RefNew)
     "Ref.val" => Some(RefGet)
@@ -319,6 +323,7 @@ pub fn builtin_function_rule_name(func : BuiltinFunction) -> String {
     ArraySet => "%array.set"
     FixedArrayLength => "%fixedarray.length"
     FixedArrayMake => "%fixedarray.make"
+    FixedArrayMakeAndBlit => "FixedArray::make_and_blit"
     FixedArrayGet => "%fixedarray.get"
     FixedArraySet => "%fixedarray.set"
     ArrayViewLength => "%arrayview.length"
@@ -334,6 +339,7 @@ pub fn builtin_function_rule_name(func : BuiltinFunction) -> String {
     TextCharAt => "%string_get"
     TextCompare => "String::compare"
     BytesLength => "%bytes_length"
+    BytesFromArray => "Bytes::from_array"
     BytesGet => "%bytes_get"
     RefNew => "Ref::Ref"
     RefGet => "Ref.val"
@@ -385,6 +391,8 @@ pub fn resolve_builtin_method(receiver_name : String, method_name : String) -> B
     ("表", "push") => Some(ArrayPush)
     ("表", "pop") => Some(ArrayPop)
     ("定长表", "length") => Some(FixedArrayLength)
+    ("定长表", "unsafe_get") => Some(FixedArrayGet)
+    ("定长表", "unsafe_set") => Some(FixedArraySet)
     ("表视图", "length") => Some(ArrayViewLength)
     ("表视图", "get") => Some(ArrayViewGet)
     ("可变表视图", "length") => Some(ArrayViewLength)

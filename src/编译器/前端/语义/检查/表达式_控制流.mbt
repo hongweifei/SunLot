@@ -224,10 +224,12 @@ fn Checker::check_if_expr(
   expected : Type?,
   meta : @ast.NodeMeta,
 ) -> ExprInfo raise SemanticError {
+  self.scopes.push()
   let cond_effects = self.check_condition(if_expr.condition)
   match if_expr.else_block {
     None => {
       let then_info = self.check_block(if_expr.then_block, Some(Unit))
+      self.scopes.pop()
       self.ensure_unit_result(
         then_info, if_expr.then_block.meta, "条件表达式的如果分支",
       )
@@ -254,6 +256,7 @@ fn Checker::check_if_expr(
     Some(else_block) => match expected {
       Some(exp) => {
         let then_info = self.check_block(if_expr.then_block, Some(exp))
+        self.scopes.pop()
         let else_info = self.check_block(else_block, Some(exp))
         let then_ty = self.subst.apply(then_info.ty)
         let else_ty = self.subst.apply(else_info.ty)
@@ -275,6 +278,7 @@ fn Checker::check_if_expr(
       }
       None => {
         let then_info = self.check_block(if_expr.then_block, None)
+        self.scopes.pop()
         let then_ty = self.subst.apply(then_info.ty)
         let else_expected : Type? = if type_equal(then_ty, Bottom) {
           None

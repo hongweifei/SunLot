@@ -175,12 +175,17 @@ fn mb_collect_expr(
       None
     }
     @mb_ast.Expr::Break(arg~, label~, loc~) => {
-      match (arg, label) {
-        (None, None) => ()
-        _ => unsupported_node(file, source, loc, "带值或标签的跳出语句")
+      if label is Some(_) {
+        unsupported_node(file, source, loc, "带标签的跳出语句")
       }
       let meta = mb_meta(file, source, loc)
-      stmts.push({ kind: @ast.StmtKind::Break, meta: meta })
+      match arg {
+        None => stmts.push({ kind: @ast.StmtKind::Break, meta: meta })
+        Some(value) => stmts.push({
+          kind: @ast.StmtKind::BreakValue(mb_expr(file, source, value)),
+          meta: meta,
+        })
+      }
       None
     }
     @mb_ast.Expr::Continue(args~, label~, loc~) => {
@@ -319,10 +324,15 @@ fn mb_collect_expr(
       })
       None
     }
-    @mb_ast.Expr::While(..) |
-    @mb_ast.Expr::For(..) => {
-      mb_collect_loop_expr(file, source, expr, stmts)
+    @mb_ast.Expr::While(..) => {
+      ignore(mb_collect_loop_expr(file, source, expr, stmts, false))
       None
+    }
+    @mb_ast.Expr::For(..) => {
+      match mb_collect_loop_expr(file, source, expr, stmts, allow_tail) {
+        Some(loop_expr) => Some(loop_expr)
+        None => None
+      }
     }
     @mb_ast.Expr::ForEach(
       patterns~,
@@ -345,6 +355,7 @@ fn mb_collect_expr(
           unsupported_node(file, source, loc, "带独立步进列表的折叠循环")
         }
         let pattern_list = patterns.to_array()
+        let indexed = pattern_list.length() == 2
         let pattern = match pattern_list.length() {
           1 => mb_pattern(file, source, pattern_list[0])
           2 => {
@@ -378,6 +389,7 @@ fn mb_collect_expr(
             accumulators: accumulators,
             body: body_block,
             else_block: else_block_ast,
+            indexed: indexed,
             meta: meta,
           }),
           meta: meta,
@@ -392,7 +404,7 @@ fn mb_collect_expr(
           return None
         }
       }
-      mb_collect_loop_expr(file, source, expr, stmts)
+      ignore(mb_collect_loop_expr(file, source, expr, stmts, false))
       None
     }
     @mb_ast.Expr::If(cond~, ifso~, ifnot~, loc~) => {

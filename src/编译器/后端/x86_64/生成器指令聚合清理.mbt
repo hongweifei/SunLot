@@ -26,7 +26,7 @@ fn emit_instruction_control_b(
     }
     @ir.TupleGet => {
       load_value(asm, value_offsets, instr.operands[0])
-      asm.load_mem(RAX, RAX, @ir.PAYLOAD_OFFSET + instr.field_index * 8, @ir.W64, true)
+      asm.load_mem(RAX, RAX, @ir.TUPLE_DATA_OFFSET + instr.field_index * 8, @ir.W64, true)
       store_value(asm, value_offsets, instr.result, RAX)
     }
     @ir.ArrayLen => {

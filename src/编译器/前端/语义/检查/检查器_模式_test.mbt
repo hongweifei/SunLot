@@ -170,8 +170,8 @@ test "范围表达式、范围模式与表模式检查" {
         @ast.MatchArm::{
           pattern: @ast.Pattern::{
             kind: @ast.PatternKind::Range(
-              expr_int(1, meta),
-              expr_int(5, meta),
+              Some(expr_int(1, meta)),
+              Some(expr_int(5, meta)),
               @ast.RangeKind::Inclusive,
             ),
             meta: meta,

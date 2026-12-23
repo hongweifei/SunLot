@@ -243,23 +243,20 @@ fn mb_pattern_bound_expr(
   file : String,
   source : String,
   pat : @mb_ast.Pattern,
-) -> @ast.Expr raise @pub.CompileError {
+) -> @ast.Expr? raise @pub.CompileError {
   match pat {
+    @mb_ast.Pattern::Any(_) => None
     @mb_ast.Pattern::Constant(c~, loc~) => {
       let literal = mb_constant_literal(file, source, c, loc)
-      let result : @ast.Expr = {
+      Some({
         kind: @ast.ExprKind::Literal(literal),
         meta: mb_meta(file, source, loc),
-      }
-      result
+      })
     }
-    @mb_ast.Pattern::Var(binder) => {
-      let result : @ast.Expr = {
-        kind: @ast.ExprKind::Var(binder.name),
-        meta: mb_meta(file, source, binder.loc),
-      }
-      result
-    }
+    @mb_ast.Pattern::Var(binder) => Some({
+      kind: @ast.ExprKind::Var(binder.name),
+      meta: mb_meta(file, source, binder.loc),
+    })
     _ => unsupported_node(file, source, @mb_ast.no_location, "范围模式边界")
   }
 }

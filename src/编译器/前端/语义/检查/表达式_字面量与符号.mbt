@@ -61,6 +61,30 @@ fn Checker::check_literal(
         _ => signed_int(Bits32)
       }
     }
+    @ast.Literal::UInt(value) => match expected {
+      None => unsigned_int(Bits32)
+      Some(expected_ty) => match self.subst.apply(expected_ty) {
+        Int(int_type) => Int(int_type)
+        Byte => Byte
+        Float(width) => Float(width)
+        TypeVar(_) => {
+          let ty = signed_int(Bits32)
+          let _ = self.subst.unify(expected_ty, ty)
+          ty
+        }
+        _ => signed_int(Bits32)
+      }
+    }
+    @ast.Literal::Byte(value) => if value >= 0 && value <= 255 {
+      Byte
+    } else {
+      raise SemanticError(
+        meta_diagnostic(
+          meta, SE_LITERAL_RANGE,
+          "字节字面量“" + value.to_string() + "”超出取值范围",
+        ),
+      )
+    }
     @ast.Literal::Int64(value) => match expected {
       None => signed_int(Bits64)
       Some(expected_ty) => match self.subst.apply(expected_ty) {

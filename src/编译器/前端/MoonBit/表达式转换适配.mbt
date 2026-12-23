@@ -172,11 +172,13 @@ fn mb_expr(
     @mb_ast.Expr::Infix(op~, lhs~, rhs~, loc~) => {
       let op_name = mb_operator_name(op)
       let meta = mb_meta(file, source, loc)
-      if op_name == "..<" || op_name == "..<=" || op_name == "..=" {
-        let kind = if op_name == "..<" {
-          @ast.RangeKind::Exclusive
-        } else {
-          @ast.RangeKind::Inclusive
+      if op_name == "..<" || op_name == "..<=" || op_name == "..=" ||
+        op_name == ">.." || op_name == ">=.." {
+        let kind = match op_name {
+          "..<" => @ast.RangeKind::Exclusive
+          ">.." => @ast.RangeKind::ReverseExclusive
+          ">=.." => @ast.RangeKind::ReverseInclusive
+          _ => @ast.RangeKind::Inclusive
         }
         let range : @ast.RangeExpr = {
           start: Some(mb_expr(file, source, lhs)),
@@ -226,23 +228,30 @@ fn mb_expr(
       result
     }
     @mb_ast.Expr::Array(exprs~, is_iter~, loc~) => {
-      if is_iter {
-        unsupported_node(file, source, loc, "迭代式数组字面量")
-      }
       let elements : Array[@ast.Expr] = []
       for item in exprs.to_array() {
         elements.push(mb_expr(file, source, item))
       }
       let meta = mb_meta(file, source, loc)
-      let result : @ast.Expr = {
-        kind: @ast.ExprKind::ArrayLiteral({
-          elements: elements,
-          is_fixed: false,
+      if is_iter {
+        if elements.length() == 0 {
+          {
+            kind: @ast.ExprKind::IterLiteral(elements),
+            meta: meta,
+          }
+        } else {
+          unsupported_node(file, source, loc, "非空迭代式数组字面量")
+        }
+      } else {
+        {
+          kind: @ast.ExprKind::ArrayLiteral({
+            elements: elements,
+            is_fixed: false,
+            meta: meta,
+          }),
           meta: meta,
-        }),
-        meta: meta,
+        }
       }
-      result
     }
     @mb_ast.Expr::ArrayGet(array~, index~, loc~) => {
       let meta = mb_meta(file, source, loc)
@@ -822,8 +831,70 @@ fn mb_expr(
     }
     @mb_ast.Expr::As(loc~, ..) =>
       unsupported_node(file, source, loc, "trait 转换表达式")
-    @mb_ast.Expr::LexScan(loc~, ..) =>
-      unsupported_node(file, source, loc, "词法扫描匹配表达式")
+    @mb_ast.Expr::LexScan(
+      streaming~,
+      strategy~,
+      expr~,
+      cases~,
+      loc~,
+      ..
+    ) => {
+      if streaming {
+        unsupported_node(file, source, loc, "流式词法扫描匹配")
+      }
+      match strategy {
+        Some(label) =>
+          if label.name != "longest" {
+            unsupported_node(file, source, loc, "词法扫描策略「" + label.name + "」")
+          }
+        None => ()
+      }
+      let meta = mb_meta(file, source, loc)
+      let converted_cases : Array[@ast.LexMatchCase] = []
+      for item in cases.to_array() {
+        let case_meta = mb_meta(file, source, item.arrow_loc)
+        let mut after_name : String? = None
+        for binding in item.bindings.to_array() {
+          let (label, binder) = binding
+          if label.name != "after" {
+            unsupported_node(
+              file, source, item.arrow_loc, "词法扫描绑定「" + label.name + "」",
+            )
+          }
+          match binder {
+            Some(found) => after_name = Some(found.name)
+            None => unsupported_node(file, source, item.arrow_loc, "缺少词法扫描绑定名称")
+          }
+        }
+        let pattern : String? = match item.pat {
+          @mb_ast.LexScanCasePattern::Pattern(pat) =>
+            Some(mb_regex_pattern_text(file, source, pat))
+          @mb_ast.LexScanCasePattern::Wildcard(..) => {
+            if after_name is Some(_) {
+              unsupported_node(file, source, item.arrow_loc, "通配词法分支的 after 绑定")
+            }
+            None
+          }
+          @mb_ast.LexScanCasePattern::Binder(_) =>
+            unsupported_node(file, source, item.arrow_loc, "词法扫描整体绑定")
+        }
+        converted_cases.push({
+          pattern: pattern,
+          after_name: after_name,
+          body: mb_expr(file, source, item.body),
+          meta: case_meta,
+        })
+      }
+      let result : @ast.Expr = {
+        kind: @ast.ExprKind::LexMatch({
+          subject: mb_expr(file, source, expr),
+          cases: converted_cases,
+          meta: meta,
+        }),
+        meta: meta,
+      }
+      result
+    }
     @mb_ast.Expr::Pipe(loc~, ..) => unsupported_node(file, source, loc, "管道表达式")
     @mb_ast.Expr::RevPipe(loc~, ..) => unsupported_node(file, source, loc, "反向管道表达式")
     @mb_ast.Expr::Hole(loc~, ..) => unsupported_node(file, source, loc, "空缺表达式")

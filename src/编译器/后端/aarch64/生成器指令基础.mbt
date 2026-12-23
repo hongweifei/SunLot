@@ -229,6 +229,10 @@ fn emit_instruction(
         _ => abort("AArch64 后端：浮点精度转换类型不匹配。")
       }
     }
+    @ir.Bitcast => {
+      load_value(asm, value_offsets, instr.operands[0], 9)
+      store_value(asm, value_offsets, instr.result, 9)
+    }
     @ir.FloatAdd | @ir.FloatSub | @ir.FloatMul | @ir.FloatDiv => {
       load_float(asm, value_offsets, instr.operands[0], 0)
       load_float(asm, value_offsets, instr.operands[1], 1)

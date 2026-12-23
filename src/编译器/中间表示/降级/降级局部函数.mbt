@@ -44,8 +44,14 @@ fn collect_pattern_vars(pattern : @ast.Pattern, names : Map[String, Bool]) -> Un
       for item in after { collect_pattern_vars(item, names) }
     }
     @ast.PatternKind::Range(start, end, _) => {
-      collect_expr_vars(start, names)
-      collect_expr_vars(end, names)
+      match start {
+        Some(value) => collect_expr_vars(value, names)
+        None => ()
+      }
+      match end {
+        Some(value) => collect_expr_vars(value, names)
+        None => ()
+      }
     }
     @ast.PatternKind::Or(left, right) => {
       collect_pattern_vars(left, names)
@@ -156,6 +162,10 @@ fn collect_expr_vars(expr : @ast.Expr, names : Map[String, Bool]) -> Unit {
       }
     }
     @ast.ExprKind::RegexMatch(rm) => collect_expr_vars(rm.expr, names)
+    @ast.ExprKind::LexMatch(lm) => {
+      collect_expr_vars(lm.subject, names)
+      for case in lm.cases { collect_expr_vars(case.body, names) }
+    }
     @ast.ExprKind::FoldLoop(fold) => {
       collect_pattern_vars(fold.pattern, names)
       collect_expr_vars(fold.source, names)
@@ -207,6 +217,12 @@ fn collect_stmt_vars(stmt : @ast.Stmt, names : Map[String, Bool]) -> Unit {
         collect_block_vars(body, names)
       }
       @ast.LoopStmtKind::ForIn(pattern, src, body) => {
+        collect_pattern_vars(pattern, names)
+        collect_expr_vars(src, names)
+        collect_block_vars(body, names)
+      }
+      @ast.LoopStmtKind::ForInPair(index_pattern, pattern, src, body) => {
+        collect_pattern_vars(index_pattern, names)
         collect_pattern_vars(pattern, names)
         collect_expr_vars(src, names)
         collect_block_vars(body, names)
@@ -493,6 +509,8 @@ fn LowerCtx::compile_closure_body(
   let saved_ret = self.current_ret
   let saved_errors = self.current_errors
   let saved_env = self.current_hidden_env
+  let saved_boxed = self.boxed_vars
+  self.boxed_vars = Map([])
   self.current_function_name = sig.name
   self.current_fallible = fallible
   self.current_ret = ret_ty
@@ -566,6 +584,7 @@ fn LowerCtx::compile_closure_body(
   self.current_ret = saved_ret
   self.current_fallible = saved_fallible
   self.current_function_name = saved_name
+  self.boxed_vars = saved_boxed
   let finished = cb.finish()
   self.module.functions[sig.index] = finished
 }
@@ -702,7 +721,10 @@ fn LowerCtx::lower_closure_with_captures(
   }
   let ret_ty = match cl.return_type {
     Some(te) => self.resolve_type(te)
-    None => @ir.TUnit
+    None => match self.checked_type_of(meta) {
+      Some(@ir.TFunc(_, ret, _)) => ret
+      _ => @ir.TUnit
+    }
   }
   let (fallible, errors) = self.closure_effect_info(cl.effect)
   let name = self.fresh("闭包")
@@ -719,6 +741,30 @@ fn LowerCtx::lower_closure_with_captures(
   b.emit(instr_closure_new(result, sig.index, env_ptr))
   (result, closure_ty)
 }
+fn lower_name_prefix(name : String) -> String {
+  let chars = name.to_array()
+  let mut i = chars.length() - 2
+  while i >= 0 {
+    if chars[i] == ':' && chars[i + 1] == ':' {
+      return String::from_array(chars[0:i])
+    }
+    i = i - 1
+  }
+  ""
+}
+
+fn lower_primitive_member(name : String) -> String {
+  let chars = name.to_array()
+  let mut i = chars.length() - 1
+  while i >= 0 {
+    if chars[i] == '.' || chars[i] == ':' {
+      return String::from_array(chars[(i + 1):chars.length()])
+    }
+    i = i - 1
+  }
+  name
+}
+
 fn lower_last_name_segment(name : String) -> String {
   let chars = name.to_array()
   let mut i = chars.length() - 2

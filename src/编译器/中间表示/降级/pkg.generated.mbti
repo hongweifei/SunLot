@@ -44,6 +44,12 @@ type ErrorCapture
 
 type FoldContext
 
+type LexCandidate
+
+type LexPatternExpansion
+
+type LexRegexParser
+
 pub(all) enum LinkedDefaultValue {
   Unit
   Bool(Bool)

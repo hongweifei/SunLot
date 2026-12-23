@@ -33,6 +33,7 @@ fn infer_const_literal_type(decl : @ast.ConstDecl) -> Type? {
     @ast.ExprKind::Literal(@ast.Literal::Unit) => Some(Unit)
     @ast.ExprKind::Literal(@ast.Literal::Bool(_)) => Some(Bool)
     @ast.ExprKind::Literal(@ast.Literal::Int(_)) => Some(signed_int(Bits32))
+    @ast.ExprKind::Literal(@ast.Literal::UInt(_)) => Some(unsigned_int(Bits32))
     @ast.ExprKind::Literal(@ast.Literal::Int64(_)) => Some(signed_int(Bits64))
     @ast.ExprKind::Literal(@ast.Literal::UInt64(_)) => Some(unsigned_int(Bits64))
     @ast.ExprKind::Literal(@ast.Literal::Float(_)) => Some(Float(Double))

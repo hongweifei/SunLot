@@ -276,6 +276,486 @@ fn array_pattern_coverage(
   }
 }
 
+enum CovSample {
+  CovUnit
+  CovBool(Bool)
+  CovInt(Int64)
+  CovChar(Char)
+  CovList(Array[CovSample])
+  CovOther
+}
+
+fn cov_contains_int(items : Array[Int64], value : Int64) -> Bool {
+  let mut found = false
+  for item in items {
+    if item == value {
+      found = true
+    }
+  }
+  found
+}
+
+fn cov_contains_char(items : Array[Char], value : Char) -> Bool {
+  let mut found = false
+  for item in items {
+    if item == value {
+      found = true
+    }
+  }
+  found
+}
+
+fn cov_contains_len(items : Array[Int], value : Int) -> Bool {
+  let mut found = false
+  for item in items {
+    if item == value {
+      found = true
+    }
+  }
+  found
+}
+
+fn cov_collect_bound_expr(
+  expr : @ast.Expr?,
+  ints : Array[Int64],
+  chars : Array[Char],
+) -> Unit {
+  match expr {
+    Some(value) => match value.kind {
+      @ast.ExprKind::Literal(@ast.Literal::Int(number)) =>
+        ints.push(number.to_int64())
+      @ast.ExprKind::Literal(@ast.Literal::Char(ch)) => chars.push(ch)
+      _ => ()
+    }
+    None => ()
+  }
+}
+
+fn cov_collect_pattern_values(
+  pattern : @ast.Pattern,
+  ints : Array[Int64],
+  chars : Array[Char],
+  lengths : Array[Int],
+  mins : Array[Int],
+) -> Unit {
+  match pattern.kind {
+    @ast.PatternKind::Literal(@ast.Literal::Int(value)) =>
+      ints.push(value.to_int64())
+    @ast.PatternKind::Literal(@ast.Literal::Int64(value)) =>
+      ints.push(value)
+    @ast.PatternKind::Literal(@ast.Literal::UInt(value)) =>
+      ints.push(value.to_int64())
+    @ast.PatternKind::Literal(@ast.Literal::UInt64(value)) =>
+      ints.push(value.reinterpret_as_int64())
+    @ast.PatternKind::Literal(@ast.Literal::Byte(value)) =>
+      ints.push(value.to_int64())
+    @ast.PatternKind::Literal(@ast.Literal::Char(ch)) => chars.push(ch)
+    @ast.PatternKind::Range(start, finish, _) => {
+      cov_collect_bound_expr(start, ints, chars)
+      cov_collect_bound_expr(finish, ints, chars)
+    }
+    @ast.PatternKind::Tuple(subpatterns) =>
+      for sub in subpatterns {
+        cov_collect_pattern_values(sub, ints, chars, lengths, mins)
+      }
+    @ast.PatternKind::Array(subpatterns, has_rest) => {
+      if has_rest {
+        mins.push(subpatterns.length())
+      } else {
+        lengths.push(subpatterns.length())
+      }
+      for sub in subpatterns {
+        cov_collect_pattern_values(sub, ints, chars, lengths, mins)
+      }
+    }
+    @ast.PatternKind::ArrayRest(before, after, _) => {
+      mins.push(before.length() + after.length())
+      for sub in before {
+        cov_collect_pattern_values(sub, ints, chars, lengths, mins)
+      }
+      for sub in after {
+        cov_collect_pattern_values(sub, ints, chars, lengths, mins)
+      }
+    }
+    @ast.PatternKind::Or(left, right) => {
+      cov_collect_pattern_values(left, ints, chars, lengths, mins)
+      cov_collect_pattern_values(right, ints, chars, lengths, mins)
+    }
+    @ast.PatternKind::As(inner, _) | @ast.PatternKind::Typed(inner, _) =>
+      cov_collect_pattern_values(inner, ints, chars, lengths, mins)
+    _ => ()
+  }
+}
+
+fn cov_match_list_elements(
+  patterns : Array[@ast.Pattern],
+  samples : Array[CovSample],
+  offset : Int,
+) -> Bool {
+  if offset + patterns.length() > samples.length() {
+    return false
+  }
+  let mut index = 0
+  while index < patterns.length() {
+    if !cov_sample_matches(patterns[index], samples[offset + index]) {
+      return false
+    }
+    index = index + 1
+  }
+  true
+}
+
+fn cov_bound_i64(expr : @ast.Expr?) -> Int64? {
+  match expr {
+    Some(value) => match value.kind {
+      @ast.ExprKind::Literal(@ast.Literal::Int(number)) =>
+        Some(number.to_int64())
+      @ast.ExprKind::Literal(@ast.Literal::Int64(number)) => Some(number)
+      @ast.ExprKind::Literal(@ast.Literal::Byte(number)) =>
+        Some(number.to_int64())
+      _ => None
+    }
+    None => None
+  }
+}
+
+fn cov_bound_char(expr : @ast.Expr?) -> Char? {
+  match expr {
+    Some(value) => match value.kind {
+      @ast.ExprKind::Literal(@ast.Literal::Char(ch)) => Some(ch)
+      _ => None
+    }
+    None => None
+  }
+}
+
+fn cov_sample_matches(
+  pattern : @ast.Pattern,
+  sample : CovSample,
+) -> Bool {
+  match pattern.kind {
+    @ast.PatternKind::Wildcard | @ast.PatternKind::Var(_) => true
+    @ast.PatternKind::As(inner, _) | @ast.PatternKind::Typed(inner, _) =>
+      cov_sample_matches(inner, sample)
+    @ast.PatternKind::Or(left, right) =>
+      cov_sample_matches(left, sample) || cov_sample_matches(right, sample)
+    @ast.PatternKind::Literal(lit) => match (lit, sample) {
+      (@ast.Literal::Unit, CovUnit) => true
+      (@ast.Literal::Bool(left), CovBool(right)) => left == right
+      (@ast.Literal::Char(left), CovChar(right)) => left == right
+      (@ast.Literal::Int(left), CovInt(right)) => left.to_int64() == right
+      (@ast.Literal::Int64(left), CovInt(right)) => left == right
+      (@ast.Literal::UInt(left), CovInt(right)) =>
+        left.to_int64() == right
+      (@ast.Literal::UInt64(left), CovInt(right)) =>
+        left.reinterpret_as_int64() == right
+      (@ast.Literal::Byte(left), CovInt(right)) => left.to_int64() == right
+      _ => false
+    }
+    @ast.PatternKind::Range(start, finish, _) => match sample {
+      CovInt(value) => {
+        let mut ok = true
+        match cov_bound_i64(start) {
+          Some(bound) => if value < bound {
+            ok = false
+          }
+          None => ok = false
+        }
+        match cov_bound_i64(finish) {
+          Some(bound) => if value > bound {
+            ok = false
+          }
+          None => ok = false
+        }
+        ok
+      }
+      CovChar(value) => {
+        let mut ok = true
+        match cov_bound_char(start) {
+          Some(bound) => if value < bound {
+            ok = false
+          }
+          None => ok = false
+        }
+        match cov_bound_char(finish) {
+          Some(bound) => if value > bound {
+            ok = false
+          }
+          None => ok = false
+        }
+        ok
+      }
+      _ => false
+    }
+    @ast.PatternKind::Tuple(subpatterns) => match sample {
+      CovList(elements) =>
+        elements.length() == subpatterns.length() &&
+        cov_match_list_elements(subpatterns, elements, 0)
+      _ => false
+    }
+    @ast.PatternKind::Array(subpatterns, has_rest) => match sample {
+      CovList(elements) =>
+        if has_rest {
+          elements.length() >= subpatterns.length() &&
+          cov_match_list_elements(subpatterns, elements, 0)
+        } else {
+          elements.length() == subpatterns.length() &&
+          cov_match_list_elements(subpatterns, elements, 0)
+        }
+      _ => false
+    }
+    @ast.PatternKind::ArrayRest(before, after, _) => match sample {
+      CovList(elements) =>
+        elements.length() >= before.length() + after.length() &&
+        cov_match_list_elements(before, elements, 0) &&
+        cov_match_list_elements(
+          after, elements, elements.length() - after.length(),
+        )
+      _ => false
+    }
+    _ => false
+  }
+}
+
+fn cov_tuple_components(
+  pattern : @ast.Pattern,
+  count : Int,
+) -> Array[@ast.Pattern]? {
+  match pattern.kind {
+    @ast.PatternKind::Tuple(subpatterns) =>
+      if subpatterns.length() == count {
+        Some(subpatterns)
+      } else {
+        None
+      }
+    @ast.PatternKind::As(inner, _) | @ast.PatternKind::Typed(inner, _) =>
+      cov_tuple_components(inner, count)
+    _ => None
+  }
+}
+
+fn Checker::cov_samples_for_type(
+  self : Checker,
+  ty : Type,
+  patterns : Array[@ast.Pattern],
+) -> Array[CovSample] {
+  let resolved = self.subst.apply(ty)
+  let ints : Array[Int64] = [0L, 1L, -1L]
+  let chars : Array[Char] = ['x']
+  let lengths : Array[Int] = [0, 1, 2]
+  let mins : Array[Int] = []
+  for pattern in patterns {
+    cov_collect_pattern_values(pattern, ints, chars, lengths, mins)
+  }
+  match resolved {
+    Unit => [CovUnit]
+    Bool => [CovBool(true), CovBool(false)]
+    Int(_) | Byte => {
+      let result : Array[CovSample] = []
+      for value in ints {
+        result.push(CovInt(value))
+      }
+      result
+    }
+    Char => {
+      let candidates : Array[Char] = ['x', 'y', '0', 'a', '_']
+      for ch in chars {
+        if !cov_contains_char(candidates, ch) {
+          candidates.push(ch)
+        }
+      }
+      let result : Array[CovSample] = []
+      for ch in candidates {
+        result.push(CovChar(ch))
+      }
+      result
+    }
+    Text | StringView | Bytes | BytesView | Array(_) | FixedArray(_) |
+    ArrayView(_) | ArrayViewMut(_) => {
+      let elem_ty : Type = match resolved {
+        Text | StringView => Char
+        Bytes | BytesView => Byte
+        Array(elem) | FixedArray(elem) | ArrayView(elem) |
+        ArrayViewMut(elem) => elem
+        _ => Char
+      }
+      let elem_ints : Array[Int64] = [0L, 1L]
+      let elem_chars : Array[Char] = ['x', 'y', '0', '_']
+      let ignored_lengths : Array[Int] = []
+      let ignored_mins : Array[Int] = []
+      for pattern in patterns {
+        cov_collect_pattern_values(
+          pattern, elem_ints, elem_chars, ignored_lengths, ignored_mins,
+        )
+      }
+      let elem_samples : Array[CovSample] = match self.subst.apply(elem_ty) {
+        Char => {
+          let values : Array[CovSample] = []
+          for ch in elem_chars {
+            values.push(CovChar(ch))
+          }
+          values
+        }
+        Int(_) | Byte => {
+          let values : Array[CovSample] = []
+          for value in elem_ints {
+            values.push(CovInt(value))
+          }
+          values
+        }
+        _ => [CovOther]
+      }
+      let all_lengths : Array[Int] = [0, 1, 2]
+      for len in lengths {
+        if !cov_contains_len(all_lengths, len) {
+          all_lengths.push(len)
+        }
+      }
+      let mut max_min = 0
+      for min_len in mins {
+        if min_len > max_min {
+          max_min = min_len
+        }
+        if !cov_contains_len(all_lengths, min_len) {
+          all_lengths.push(min_len)
+        }
+      }
+      if !cov_contains_len(all_lengths, max_min + 1) {
+        all_lengths.push(max_min + 1)
+      }
+      let result : Array[CovSample] = []
+      for len in all_lengths {
+        if len == 0 {
+          result.push(CovList([]))
+        } else {
+          for elem_sample in elem_samples {
+            let elements : Array[CovSample] = []
+            for _ in 0..<len {
+              elements.push(elem_sample)
+            }
+            result.push(CovList(elements))
+          }
+        }
+      }
+      result
+    }
+    Tuple(elements) => {
+      let component_patterns : Array[Array[@ast.Pattern]] = []
+      for _ in 0..<elements.length() {
+        component_patterns.push([])
+      }
+      for pattern in patterns {
+        match cov_tuple_components(pattern, elements.length()) {
+          Some(parts) => for index in 0..<parts.length() {
+            component_patterns[index].push(parts[index])
+          }
+          None => ()
+        }
+      }
+      let sample_sets : Array[Array[CovSample]] = []
+      for index in 0..<elements.length() {
+        let samples = self.cov_samples_for_type(
+          elements[index], component_patterns[index],
+        )
+        if samples.length() == 0 {
+          return []
+        }
+        sample_sets.push(samples)
+      }
+      let mut current : Array[Array[CovSample]] = [[]]
+      for samples in sample_sets {
+        let next : Array[Array[CovSample]] = []
+        for prefix in current {
+          for sample in samples {
+            if next.length() < 64 {
+              let combined = prefix.copy()
+              combined.push(sample)
+              next.push(combined)
+            }
+          }
+        }
+        current = next
+      }
+      let result : Array[CovSample] = []
+      for items in current {
+        result.push(CovList(items))
+      }
+      result
+    }
+    _ => []
+  }
+}
+
+fn Checker::tuple_coverage_missing(
+  self : Checker,
+  ty : Type,
+  patterns : Array[@ast.Pattern],
+) -> Array[String]? {
+  let elements = match self.subst.apply(ty) {
+    Tuple(elements) => elements
+    _ => []
+  }
+  if elements.length() == 0 {
+    return Some(["元组模式需要通配分支"])
+  }
+  let component_patterns : Array[Array[@ast.Pattern]] = []
+  for _ in 0..<elements.length() {
+    component_patterns.push([])
+  }
+  let tuple_patterns : Array[@ast.Pattern] = []
+  for pattern in patterns {
+    match cov_tuple_components(pattern, elements.length()) {
+      Some(parts) => {
+        tuple_patterns.push(pattern)
+        for index in 0..<parts.length() {
+          component_patterns[index].push(parts[index])
+        }
+      }
+      None => ()
+    }
+  }
+  if tuple_patterns.length() == 0 {
+    return Some(["元组模式需要通配分支"])
+  }
+  let sample_sets : Array[Array[CovSample]] = []
+  for index in 0..<elements.length() {
+    let samples = self.cov_samples_for_type(
+      elements[index], component_patterns[index],
+    )
+    if samples.length() == 0 {
+      return Some(["元组模式缺少覆盖"])
+    }
+    sample_sets.push(samples)
+  }
+  let mut current : Array[Array[CovSample]] = [[]]
+  for samples in sample_sets {
+    let next : Array[Array[CovSample]] = []
+    for prefix in current {
+      for sample in samples {
+        if next.length() < 256 {
+          let combined = prefix.copy()
+          combined.push(sample)
+          next.push(combined)
+        }
+      }
+    }
+    current = next
+  }
+  for items in current {
+    let tuple_sample = CovList(items)
+    let mut covered = false
+    for pattern in tuple_patterns {
+      if !covered && cov_sample_matches(pattern, tuple_sample) {
+        covered = true
+      }
+    }
+    if !covered {
+      return Some(["元组模式缺少覆盖"])
+    }
+  }
+  None
+}
+
 ///|
 /// 计算模式覆盖缺失描述；全覆盖时返回 None。
 fn Checker::missing_coverage(
@@ -418,7 +898,9 @@ fn Checker::missing_coverage(
         Some(["错误值匹配需要“报错”分支或通配分支"])
       }
     }
-    Array(_) | FixedArray(_) | Bytes => {
+    Tuple(_) => self.tuple_coverage_missing(resolved, patterns)
+    Array(_) | FixedArray(_) | Bytes | Text | StringView | ArrayView(_) |
+    ArrayViewMut(_) | BytesView => {
       let mut has_open = false
       let mut min_open = 0
       let exact : Array[Int] = []
@@ -516,15 +998,6 @@ fn Checker::check_match_expr(
   let mut unified_ty : Type? = None
   let mut all_bottom = true
   for arm in match_expr.arms {
-    match arm.guard_expr {
-      Some(_) => raise SemanticError(
-        meta_diagnostic(
-          arm.meta, SE_UNSUPPORTED,
-          "当前版本尚未支持模式守卫",
-        ),
-      )
-      None => ()
-    }
     let saved_collector = self.pattern_case_collector
     self.pattern_case_collector = Some([])
     let bindings = self.check_pattern(arm.pattern, scrutinee_ty)
@@ -537,13 +1010,23 @@ fn Checker::check_match_expr(
     arm_index = arm_index + 1
     self.scopes.push()
     self.define_pattern_bindings(bindings)
+    let mut guard_effects : Array[ErrorEffect] = []
+    match arm.guard_expr {
+      Some(predicate) => {
+        let guard_info = self.check_expr(predicate, Some(Bool))
+        guard_effects = guard_info.effects
+      }
+      None => ()
+    }
     let body_expected : Type? = match expected {
       Some(exp) => Some(exp)
       None => unified_ty
     }
     let body_info = self.check_expr(arm.body, body_expected)
     self.scopes.pop()
-    effects = merge_effects(effects, body_info.effects)
+    effects = merge_effects(
+      effects, merge_effects(guard_effects, body_info.effects),
+    )
     let body_ty = self.subst.apply(body_info.ty)
     match body_ty {
       Bottom => ()
@@ -565,7 +1048,9 @@ fn Checker::check_match_expr(
         }
       }
     }
-    patterns.push(arm.pattern)
+    if arm.guard_expr is None {
+      patterns.push(arm.pattern)
+    }
   }
   self.ensure_exhaustive(scrutinee_ty, patterns, meta)
   self.record_pattern_match_resolution({
@@ -612,15 +1097,6 @@ fn Checker::check_match_stmt(
   let mut arm_index = 0
   let mut all_bottom = true
   for arm in match_stmt.arms {
-    match arm.guard_expr {
-      Some(_) => raise SemanticError(
-        meta_diagnostic(
-          arm.meta, SE_UNSUPPORTED,
-          "当前版本尚未支持模式守卫",
-        ),
-      )
-      None => ()
-    }
     let saved_collector = self.pattern_case_collector
     self.pattern_case_collector = Some([])
     let bindings = self.check_pattern(arm.pattern, scrutinee_ty)
@@ -633,15 +1109,27 @@ fn Checker::check_match_stmt(
     arm_index = arm_index + 1
     self.scopes.push()
     self.define_pattern_bindings(bindings)
+    let mut guard_effects : Array[ErrorEffect] = []
+    match arm.guard_expr {
+      Some(predicate) => {
+        let guard_info = self.check_expr(predicate, Some(Bool))
+        guard_effects = guard_info.effects
+      }
+      None => ()
+    }
     let body_info = self.check_block(arm.body, Some(Unit))
     self.ensure_unit_result(body_info, arm.body.meta, "模式分支")
     self.scopes.pop()
-    effects = merge_effects(effects, body_info.effects)
+    effects = merge_effects(
+      effects, merge_effects(guard_effects, body_info.effects),
+    )
     match self.subst.apply(body_info.ty) {
       Bottom => ()
       _ => all_bottom = false
     }
-    patterns.push(arm.pattern)
+    if arm.guard_expr is None {
+      patterns.push(arm.pattern)
+    }
   }
   self.ensure_exhaustive(scrutinee_ty, patterns, match_stmt.meta)
   self.record_pattern_match_resolution({

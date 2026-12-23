@@ -19,8 +19,15 @@ fn LowerCtx::lower_loop(
       b.emit(instr_cond_jump(cond, body_block, [], exit_block, []))
       b.set_block(body_block)
       let inner_loops = loops.copy()
-      inner_loops.push({ break_block: exit_block, continue_block: cond_block, cleanup_depth: depth })
-      self.lower_stmts_inner(b, env.copy(), body.stmts, inner_loops, depth)
+      inner_loops.push({ break_block: exit_block, continue_block: cond_block, cleanup_depth: depth, result_slot: -1, result_ty: @ir.TUnit })
+      let body_env = env.copy()
+      self.lower_stmts_inner(b, body_env, body.stmts, inner_loops, depth)
+      match body.tail {
+        Some(tail) => if !b.current_terminated() {
+          let _ = self.lower_expr(b, body_env, tail, None)
+        }
+        None => ()
+      }
       if !b.current_terminated() { b.emit(instr_jump(cond_block, [])) }
       b.set_block(exit_block)
     }
@@ -30,8 +37,15 @@ fn LowerCtx::lower_loop(
       b.emit(instr_jump(body_block, []))
       b.set_block(body_block)
       let inner_loops = loops.copy()
-      inner_loops.push({ break_block: exit_block, continue_block: body_block, cleanup_depth: depth })
-      self.lower_stmts_inner(b, env.copy(), body.stmts, inner_loops, depth)
+      inner_loops.push({ break_block: exit_block, continue_block: body_block, cleanup_depth: depth, result_slot: -1, result_ty: @ir.TUnit })
+      let body_env = env.copy()
+      self.lower_stmts_inner(b, body_env, body.stmts, inner_loops, depth)
+      match body.tail {
+        Some(tail) => if !b.current_terminated() {
+          let _ = self.lower_expr(b, body_env, tail, None)
+        }
+        None => ()
+      }
       if !b.current_terminated() { b.emit(instr_jump(body_block, [])) }
       b.set_block(exit_block)
     }
@@ -52,8 +66,18 @@ fn LowerCtx::lower_loop(
       let start_val = lower_coerce(self, b, sv, st, loop_ty, meta)
       let (ev, et) = self.lower_expr(b, env, end_expr, Some(loop_ty))
       let end_val = lower_coerce(self, b, ev, et, loop_ty, meta)
+      let reverse = kind == @ast.RangeKind::ReverseExclusive ||
+        kind == @ast.RangeKind::ReverseInclusive
+      let initial = if kind == @ast.RangeKind::ReverseExclusive {
+        let one = self.int_const(b, loop_ty, 1L)
+        let shifted = b.new_value(loop_ty)
+        b.emit(instr_bin(@ir.IntSub, shifted, start_val, one))
+        shifted
+      } else {
+        start_val
+      }
       let var_slot = b.add_slot(var_name, loop_ty, true, false)
-      b.emit(instr_slot_write(var_slot, start_val))
+      b.emit(instr_slot_write(var_slot, initial))
       let cond_block = b.add_block(b.fresh_label("范围条件"))
       let body_block = b.add_block(b.fresh_label("范围体"))
       let step_block = b.add_block(b.fresh_label("范围步"))
@@ -62,7 +86,13 @@ fn LowerCtx::lower_loop(
       b.set_block(cond_block)
       let cur = b.new_value(loop_ty)
       b.emit(instr_slot_read(cur, var_slot))
-      let pred = if kind == @ast.RangeKind::Inclusive { @ir.PLessEqual } else { @ir.PLess }
+      let pred = if reverse {
+        @ir.PGreaterEqual
+      } else if kind == @ast.RangeKind::Inclusive {
+        @ir.PLessEqual
+      } else {
+        @ir.PLess
+      }
       let cmp = b.new_value(@ir.TBool)
       b.emit(instr_int_cmp(pred, cmp, cur, end_val))
       b.emit(instr_cond_jump(cmp, body_block, [], exit_block, []))
@@ -70,15 +100,25 @@ fn LowerCtx::lower_loop(
       let body_env = env.copy()
       body_env.push({ name: var_name, slot: var_slot, ty: loop_ty, mutable: true })
       let inner_loops = loops.copy()
-      inner_loops.push({ break_block: exit_block, continue_block: step_block, cleanup_depth: depth })
+      inner_loops.push({ break_block: exit_block, continue_block: step_block, cleanup_depth: depth, result_slot: -1, result_ty: @ir.TUnit })
       self.lower_stmts_inner(b, body_env, body.stmts, inner_loops, depth)
+      match body.tail {
+        Some(tail) => if !b.current_terminated() {
+          let _ = self.lower_expr(b, body_env, tail, None)
+        }
+        None => ()
+      }
       if !b.current_terminated() { b.emit(instr_jump(step_block, [])) }
       b.set_block(step_block)
       let cur2 = b.new_value(loop_ty)
       b.emit(instr_slot_read(cur2, var_slot))
       let one = self.int_const(b, loop_ty, 1L)
       let next = b.new_value(loop_ty)
-      b.emit(instr_bin(@ir.IntAdd, next, cur2, one))
+      if reverse {
+        b.emit(instr_bin(@ir.IntSub, next, cur2, one))
+      } else {
+        b.emit(instr_bin(@ir.IntAdd, next, cur2, one))
+      }
       b.emit(instr_slot_write(var_slot, next))
       b.emit(instr_jump(cond_block, []))
       b.set_block(exit_block)
@@ -89,6 +129,54 @@ fn LowerCtx::lower_loop(
         _ => "元素"
       }
       let (coll, coll_ty) = self.lower_expr(b, env, coll_expr, None)
+      match coll_ty {
+        @ir.TFunc([], @ir.TErrorResult(elem_ty, _), _) => {
+          let cond_block = b.add_block(b.fresh_label("迭代条件"))
+          let step_block = b.add_block(b.fresh_label("迭代步"))
+          let exit_block = b.add_block(b.fresh_label("迭代出"))
+          b.emit(instr_jump(cond_block, []))
+          b.set_block(cond_block)
+          let option_ty = @ir.TErrorResult(elem_ty, [])
+          let option_val = b.new_value(option_ty)
+          b.emit(instr_call_indirect(coll, [], option_val))
+          let some_block = b.add_block(b.fresh_label("迭代有值"))
+          let none_block = b.add_block(b.fresh_label("迭代无值"))
+          b.emit(instr_branch_error(option_val, some_block, none_block))
+          b.set_block(some_block)
+          let item = b.new_value(elem_ty)
+          b.emit(instr_unwrap_normal(item, option_val))
+          let body_env = env.copy()
+          let pat_test = self.lower_pattern_test(b, item, elem_ty, pattern, meta)
+          for bind in pat_test.1 {
+            body_env.push({
+              name: bind.name,
+              slot: self.bind_pattern_slot(b, bind),
+              ty: bind.ty,
+              mutable: false,
+            })
+          }
+          let body_ok = b.add_block(b.fresh_label("迭代匹配"))
+          b.emit(instr_cond_jump(pat_test.0, body_ok, [], step_block, []))
+          b.set_block(body_ok)
+          let inner_loops = loops.copy()
+          inner_loops.push({ break_block: exit_block, continue_block: step_block, cleanup_depth: depth, result_slot: -1, result_ty: @ir.TUnit })
+          self.lower_stmts_inner(b, body_env, body.stmts, inner_loops, depth)
+          match body.tail {
+            Some(tail) => if !b.current_terminated() {
+              let _ = self.lower_expr(b, body_env, tail, None)
+            }
+            None => ()
+          }
+          if !b.current_terminated() { b.emit(instr_jump(step_block, [])) }
+          b.set_block(step_block)
+          b.emit(instr_jump(cond_block, []))
+          b.set_block(none_block)
+          b.emit(instr_jump(exit_block, []))
+          b.set_block(exit_block)
+          return
+        }
+        _ => ()
+      }
       let (elem_ty, len_val) = match coll_ty {
         @ir.TArray(elem) => {
           let l = b.new_value(ty_i32())
@@ -150,8 +238,122 @@ fn LowerCtx::lower_loop(
       let body_env = env.copy()
       body_env.push({ name: var_name, slot: var_slot, ty: elem_ty, mutable: true })
       let inner_loops = loops.copy()
-      inner_loops.push({ break_block: exit_block, continue_block: step_block, cleanup_depth: depth })
+      inner_loops.push({ break_block: exit_block, continue_block: step_block, cleanup_depth: depth, result_slot: -1, result_ty: @ir.TUnit })
       self.lower_stmts_inner(b, body_env, body.stmts, inner_loops, depth)
+      match body.tail {
+        Some(tail) => if !b.current_terminated() {
+          let _ = self.lower_expr(b, body_env, tail, None)
+        }
+        None => ()
+      }
+      if !b.current_terminated() { b.emit(instr_jump(step_block, [])) }
+      b.set_block(step_block)
+      let idx2 = b.new_value(ty_i64())
+      b.emit(instr_slot_read(idx2, idx_slot))
+      let one = self.int_const(b, ty_i64(), 1L)
+      let next = b.new_value(ty_i64())
+      b.emit(instr_bin(@ir.IntAdd, next, idx2, one))
+      b.emit(instr_slot_write(idx_slot, next))
+      b.emit(instr_jump(cond_block, []))
+      b.set_block(exit_block)
+    }
+    @ast.LoopStmtKind::ForInPair(index_pattern, value_pattern, coll_expr, body) => {
+      let (coll, coll_ty) = self.lower_expr(b, env, coll_expr, None)
+      let (elem_ty, len_val) = match coll_ty {
+        @ir.TArray(elem) => {
+          let l = b.new_value(ty_i32())
+          b.emit(instr_array_len(l, coll))
+          (elem, l)
+        }
+        @ir.TFixedArray(elem, _) => {
+          let l = b.new_value(ty_i32())
+          b.emit(instr_fixed_array_len(l, coll))
+          (elem, l)
+        }
+        @ir.TText => {
+          let l = b.new_value(ty_i32())
+          b.emit(instr_text_len(l, coll))
+          (ty_i32(), l)
+        }
+        @ir.TBytes => {
+          let l = b.new_value(ty_i32())
+          b.emit({ ..new_instr(@ir.BytesLen), result: l, operands: [coll] })
+          (ty_i32(), l)
+        }
+        _ => {
+          self.report(meta, "带索引遍历循环暂不支持该集合类型。")
+          (@ir.TRawPtr, self.int_const(b, ty_i32(), 0L))
+        }
+      }
+      let idx_slot = b.add_slot(self.fresh("索引"), ty_i64(), true, false)
+      let zero = self.int_const(b, ty_i64(), 0L)
+      b.emit(instr_slot_write(idx_slot, zero))
+      let cond_block = b.add_block(b.fresh_label("遍历条件"))
+      let body_block = b.add_block(b.fresh_label("遍历体"))
+      let step_block = b.add_block(b.fresh_label("遍历步"))
+      let exit_block = b.add_block(b.fresh_label("遍历出"))
+      b.emit(instr_jump(cond_block, []))
+      b.set_block(cond_block)
+      let idx_v = b.new_value(ty_i64())
+      b.emit(instr_slot_read(idx_v, idx_slot))
+      let len64 = lower_coerce(self, b, len_val, b.value_ty(len_val), ty_i64(), meta)
+      let cmp = b.new_value(@ir.TBool)
+      b.emit(instr_int_cmp(@ir.PLess, cmp, idx_v, len64))
+      b.emit(instr_cond_jump(cmp, body_block, [], exit_block, []))
+      b.set_block(body_block)
+      let elem_val = b.new_value(elem_ty)
+      match coll_ty {
+        @ir.TArray(_) => b.emit(instr_array_get(elem_val, coll, idx_v))
+        @ir.TFixedArray(_, _) => b.emit(instr_fixed_array_get(elem_val, coll, idx_v))
+        @ir.TText => {
+          let i32v = lower_coerce(self, b, idx_v, ty_i64(), ty_i32(), meta)
+          b.emit(instr_text_code_unit_at(elem_val, coll, i32v))
+        }
+        @ir.TBytes => {
+          let i32v = lower_coerce(self, b, idx_v, ty_i64(), ty_i32(), meta)
+          b.emit(instr_bytes_byte_at(elem_val, coll, i32v))
+        }
+        _ => ()
+      }
+      let idx_i32 = lower_coerce(self, b, idx_v, ty_i64(), ty_i32(), meta)
+      let idx_test = self.lower_pattern_test(
+        b, idx_i32, ty_i32(), index_pattern, meta,
+      )
+      let value_test_block = b.add_block(b.fresh_label("遍历匹配"))
+      b.emit(instr_cond_jump(idx_test.0, value_test_block, [], step_block, []))
+      b.set_block(value_test_block)
+      let value_test = self.lower_pattern_test(
+        b, elem_val, elem_ty, value_pattern, meta,
+      )
+      let body_ok = b.add_block(b.fresh_label("遍历体就绪"))
+      b.emit(instr_cond_jump(value_test.0, body_ok, [], step_block, []))
+      b.set_block(body_ok)
+      let body_env = env.copy()
+      for bind in idx_test.1 {
+        body_env.push({
+          name: bind.name,
+          slot: self.bind_pattern_slot(b, bind),
+          ty: bind.ty,
+          mutable: false,
+        })
+      }
+      for bind in value_test.1 {
+        body_env.push({
+          name: bind.name,
+          slot: self.bind_pattern_slot(b, bind),
+          ty: bind.ty,
+          mutable: false,
+        })
+      }
+      let inner_loops = loops.copy()
+      inner_loops.push({ break_block: exit_block, continue_block: step_block, cleanup_depth: depth, result_slot: -1, result_ty: @ir.TUnit })
+      self.lower_stmts_inner(b, body_env, body.stmts, inner_loops, depth)
+      match body.tail {
+        Some(tail) => if !b.current_terminated() {
+          let _ = self.lower_expr(b, body_env, tail, None)
+        }
+        None => ()
+      }
       if !b.current_terminated() { b.emit(instr_jump(step_block, [])) }
       b.set_block(step_block)
       let idx2 = b.new_value(ty_i64())
@@ -230,8 +432,11 @@ fn new_lower_ctx(
     trait_function_decls: Map([]),
     trait_specialized: Map([]),
     string_builder_layout: -1,
+    hasher_layout: -1,
     current_hidden_env: -1,
     current_function_name: "",
+    active_loops: [],
+    active_cleanup_depth: 0,
     temp_id: 0,
   }
 }
@@ -258,6 +463,8 @@ fn LowerCtx::lower_function_impl(
   let saved_fallible = self.current_fallible
   let saved_ret = self.current_ret
   let saved_errors = self.current_errors
+  let saved_boxed = self.boxed_vars
+  self.boxed_vars = Map([])
   self.current_fallible = sig.fallible
   self.current_ret = sig.ret
   self.current_errors = sig.errors
@@ -292,7 +499,9 @@ fn LowerCtx::lower_function_impl(
         }
       }
     }
-    None => {
+    None => if self.try_lower_primitive_body(b, env, decl, sig) {
+      ()
+    } else {
       if sig.fallible {
         let dummy = b.new_value(ty_i32())
         b.emit(instr_const_int(dummy, 0L))
@@ -312,6 +521,7 @@ fn LowerCtx::lower_function_impl(
   self.current_ret = saved_ret
   self.current_errors = saved_errors
   self.current_function_name = saved_name
+  self.boxed_vars = saved_boxed
   let finished = b.finish()
   self.module.functions[sig.index] = finished
 }
@@ -1074,12 +1284,34 @@ fn LowerCtx::collect_functions(
       }
       @ast.TopItemKind::Impl(impl_decl) => if impl_decl.type_params.length() == 0 {
         let type_key = lower_impl_type_key(impl_decl.for_type)
+        let inherent_names : Map[String, Bool] = Map([])
+        for candidate in items {
+          match candidate.kind {
+            @ast.TopItemKind::Impl(other) =>
+              if other.type_params.length() == 0 &&
+                other.trait_type is None {
+                let other_key = lower_impl_type_key(other.for_type)
+                for method in other.methods {
+                  inherent_names[other_key + "::" + method.name] = true
+                }
+              }
+            _ => ()
+          }
+        }
         for method in impl_decl.methods {
           if method.type_params.length() > 0 {
             continue
           }
+          let method_key = type_key + "::" + method.name
+          if impl_decl.trait_type is Some(_) &&
+            inherent_names.get(method_key) is Some(_) {
+            continue
+          }
           let symbol = "#impl:" + type_key + "::" + method.name
-          self.impl_methods[type_key + "::" + method.name] = symbol
+          if impl_decl.trait_type is None ||
+            self.impl_methods.get(method_key) is None {
+            self.impl_methods[method_key] = symbol
+          }
           let bound = lower_bind_impl_self(method, impl_decl.for_type)
           decls.push({ ..bound, name: symbol, type_params: [] })
         }
@@ -1110,6 +1342,29 @@ fn LowerCtx::collect_functions(
         decl.extern_symbols[0]
       } else {
         decl.name
+      }
+      if symbol.starts_with("%") {
+        let ir_ret = if fallible { @ir.TErrorResult(ret, errors) } else { ret }
+        let stub = { ..new_function(decl.name, "sunlot_" + decl.name, @ir.CInternal), ret_ty: ir_ret, error_types: errors }
+        for i in 0..<params.length() {
+          let pname = if i < decl.params.length() { decl.params[i].name } else { "参数" + i.to_string() }
+          stub.params.push({ name: pname, slot: i, ty: params[i] })
+        }
+        let index = self.module.add_function(stub)
+        self.funcs[decl.name] = {
+          name: decl.name,
+          index,
+          params,
+          ret,
+          fallible,
+          errors,
+          is_external: false,
+          external_index: -1,
+          is_syscall: false,
+          param_specs: lower_param_specs(decl.params),
+        }
+        normal.push(decl)
+        continue
       }
       let is_syscall = symbol == "__syscall"
       let conv = if is_syscall { @ir.CSyscall } else { @ir.CExternal }

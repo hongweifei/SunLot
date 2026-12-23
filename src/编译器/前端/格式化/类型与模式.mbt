@@ -71,6 +71,8 @@ fn literal_text(literal : @ast.Literal) -> String {
     @ast.Literal::Unit => "空"
     @ast.Literal::Bool(value) => if value { "真" } else { "假" }
     @ast.Literal::Int(value) => signed_decimal_text(value)
+    @ast.Literal::UInt(value) => value.to_string()
+    @ast.Literal::Byte(value) => value.to_string() + "字节"
     @ast.Literal::Int64(value) =>
       if value < 0L {
         "负" + (0L - value).to_string()
@@ -135,8 +137,8 @@ fn assign_op_surface(op : @ast.AssignOp) -> String {
 ///|
 fn range_kind_text(kind : @ast.RangeKind) -> String {
   match kind {
-    @ast.RangeKind::Inclusive => "到"
-    @ast.RangeKind::Exclusive => "到"
+    @ast.RangeKind::Inclusive | @ast.RangeKind::Exclusive => "到"
+    @ast.RangeKind::ReverseInclusive | @ast.RangeKind::ReverseExclusive => "到"
   }
 }
 
@@ -389,9 +391,17 @@ fn pattern_text(
       }
       "记录：" + rendered.join("、")
     }
-    @ast.PatternKind::Range(start, end, _) =>
-      "从" + expr_text(ctx, start, indent) + "到" +
-      expr_text(ctx, end, indent)
+    @ast.PatternKind::Range(start, end, _) => {
+      let start_text = match start {
+        Some(value) => expr_text(ctx, value, indent)
+        None => "起点"
+      }
+      let end_text = match end {
+        Some(value) => expr_text(ctx, value, indent)
+        None => "终点"
+      }
+      "从" + start_text + "到" + end_text
+    }
     @ast.PatternKind::Or(left, right) =>
       pattern_text(ctx, left, indent) + "或" + pattern_text(ctx, right, indent)
     @ast.PatternKind::As(inner, name) =>

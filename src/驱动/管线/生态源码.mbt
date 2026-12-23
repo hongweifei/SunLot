@@ -352,6 +352,69 @@ fn link_default_literal(expr : @ast.Expr) -> @lower.LinkedDefaultValue? {
 
 ///|
 /// 由接口摘要与源码声明构造链接签名，补入字面量默认参数值。
+fn checked_source_signature(
+  semantic : @sem.SemanticOutput,
+  decl : @ast.FunctionDecl,
+  type_name : String?,
+) -> @lower.LinkedFunctionSignature? {
+  let signature = match type_name {
+    Some(base) => {
+      let suffix = base + "::" + decl.name
+      let mut found : @sem.FuncType? = None
+      for body in semantic.checked_declarations.functions {
+        if body.name == decl.name &&
+          @pub.text_ends_with(body.symbol_name, suffix) {
+          found = Some(body.signature)
+        }
+      }
+      found
+    }
+    None => {
+      let mut found : @sem.FuncType? = None
+      for body in semantic.checked_declarations.functions {
+        if body.name == decl.name {
+          found = Some(body.signature)
+        }
+      }
+      found
+    }
+  }
+  let signature = match signature {
+    Some(found) => found
+    None => return None
+  }
+  let labels : Array[String?] = []
+  let kinds : Array[String] = []
+  let defaults : Array[@lower.LinkedDefaultValue?] = []
+  for param in decl.params {
+    labels.push(@ast.param_label(param))
+    let kind = match param.kind {
+      @ast.ParamKind::Positional => "positional"
+      @ast.ParamKind::Labelled => "labelled"
+      @ast.ParamKind::Default => "default"
+      @ast.ParamKind::Optional => "optional"
+    }
+    kinds.push(kind)
+    let value = if param.kind == @ast.ParamKind::Default {
+      match param.default_value {
+        Some(expr) => link_default_literal(expr)
+        None => None
+      }
+    } else {
+      None
+    }
+    defaults.push(value)
+  }
+  Some({
+    params: signature.params,
+    ret: signature.ret,
+    fallible: signature.errors.length() > 0,
+    param_labels: labels,
+    param_kinds: kinds,
+    param_defaults: defaults,
+  })
+}
+
 pub fn link_signatures_from_analyzed(
   item : AnalyzedPackage,
 ) -> Map[String, @lower.LinkedFunctionSignature] {
@@ -376,7 +439,30 @@ pub fn link_signatures_from_analyzed(
             }
             signatures[key] = { ..signature, param_defaults: defaults }
           }
-          None => ()
+          None => match checked_source_signature(
+            item.semantic, decl, None,
+          ) {
+            Some(signature) => signatures[key] = signature
+            None => ()
+          }
+        }
+      }
+      @ast.TopItemKind::Impl(impl_decl) => {
+        let type_base = match impl_decl.for_type.kind {
+          @ast.TypeKind::Named(name, _, _) => name
+          _ => ""
+        }
+        if type_base.length() > 0 {
+          for method in impl_decl.methods {
+            let key = item.spec.package_name + "::#impl:" + type_base +
+              "::" + method.name
+            match checked_source_signature(
+              item.semantic, method, Some(type_base),
+            ) {
+              Some(signature) => signatures[key] = signature
+              None => ()
+            }
+          }
         }
       }
       _ => ()

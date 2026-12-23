@@ -77,7 +77,7 @@ fn lower_runtime_package(
   target_params : @lower.TargetParams,
 ) -> Result[@ir.Module, Array[@pub.Diagnostic]] {
   @lower.降级(
-    semantic_output,
+    @sem.lowering_input(semantic_output),
     target_params,
     @lower.default_lower_options(),
   )

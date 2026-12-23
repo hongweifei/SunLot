@@ -27,6 +27,22 @@ test "SunLot 格式化幂等且往返 AST 结构等价" {
 }
 
 ///|
+test "格式化公开接口输出规范文本并校验差异" {
+  let source = "甲（整数）为三。\n输出“合计为［甲］。”\n"
+  let formatted = "甲（整数）为3。\n输出“合计为［甲］。”\n"
+  assert_eq(format_source_text("格式.sun", source), Ok(formatted))
+  assert_eq(format_check_text("格式.sun", formatted), Ok(""))
+  let diff = match format_check_text("格式.sun", source) {
+    Ok(text) => text
+    Err(diag) => abort(@pub.format_diagnostic(diag))
+  }
+  assert_true(diff.contains("存在规范格式差异"))
+  let moon = "fn add(a : Int, b : Int) -> Int {\n    a + b\n}\n"
+  assert_eq(format_source_text("格式.mbt", moon), Ok(moon))
+  assert_eq(format_check_text("格式.mbt", moon), Ok(""))
+}
+
+///|
 test "MoonBit 格式化保留原始排版并统一换行" {
   let source = "fn f() {\r\n  // 注释\r\n}\r\n"
   let expected = "fn f() {\n  // 注释\n}\n"

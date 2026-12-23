@@ -1,0 +1,10 @@
+import {
+  "sunlot/编译器/语法树" @ast,
+  "sunlot/公共" @pub,
+}
+
+import {
+  "moonbitlang/x/fs" @fs,
+  "sunlot/编译器/语法树/语法" @parse,
+  "sunlot/编译器/语法树/MoonBit" @mbt,
+} for "test"

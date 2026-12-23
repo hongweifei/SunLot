@@ -4,8 +4,8 @@ package "sunlot/驱动/工程"
 import {
   "moonbitlang/core/debug",
   "sunlot/公共",
-  "sunlot/编译器/前端",
-  "sunlot/编译器/前端/语义/接口摘要",
+  "sunlot/编译器/语义/接口摘要",
+  "sunlot/编译器/语法树",
   "sunlot/驱动",
 }
 
@@ -36,7 +36,7 @@ pub fn find_section(ManifestDocument, String, String?) -> ManifestSection?
 
 pub fn find_sections_named(ManifestDocument, String) -> Array[ManifestSection]
 
-pub fn inject_manifest_imports(@前端.PackageNode, ProjectConfig) -> @前端.PackageNode
+pub fn inject_manifest_imports(@语法树.PackageNode, ProjectConfig) -> @语法树.PackageNode
 
 pub fn is_absolute_path(String) -> Bool
 
@@ -100,7 +100,7 @@ pub fn split_top_level(String, Char) -> Array[String]
 
 pub fn strip_manifest_comments(String) -> String
 
-pub fn summary_meta(String, Int32) -> @前端.NodeMeta
+pub fn summary_meta(String, Int32) -> @语法树.NodeMeta
 
 pub fn upsert_dependency_block(String, String, String) -> String
 

@@ -1,0 +1,180 @@
+// SunLot 语义模型 · 职责：向降级层暴露统一语法树模型类型与声明式降级输入契约。
+
+///|
+/// 降级层消费的语法树模型符号：仅作为语义模型的一部分转出，不暴露检查器或前端适配包。
+pub using @ast {
+  type ArrayLiteral,
+  type ArraySpreadElem,
+  type ArraySpreadLiteral,
+  type AssignOp,
+  type AssignStmt,
+  type BinaryExpr,
+  type BinaryOp,
+  type Block,
+  type CallExpr,
+  type CallStyle,
+  type ClosureExpr,
+  type EffectSpec,
+  type EnumDecl,
+  type EnumLiteralExpr,
+  type EnumPayload,
+  type EnumVariantDecl,
+  type Expr,
+  type ExprKind,
+  type FieldDecl,
+  type FieldPattern,
+  type FoldLoopExpr,
+  type ForLoopExpr,
+  type FunctionDecl,
+  type FunctionKind,
+  type IfExpr,
+  type ImportDecl,
+  type ImportKind,
+  type IndexExpr,
+  type LexMatchCase,
+  type LexMatchExpr,
+  type ListComprehensionExpr,
+  type Literal,
+  type LoopBinding,
+  type LoopStmt,
+  type LoopStmtKind,
+  type MapLiteral,
+  type MatchExpr,
+  type MemberExpr,
+  type MethodSig,
+  type ModuleNode,
+  type NodeMeta,
+  type PackageNode,
+  type Param,
+  type ParamKind,
+  type Pattern,
+  type PatternKind,
+  type RangeKind,
+  type RegexMatchExpr,
+  type SliceExpr,
+  type SourceLang,
+  type Stmt,
+  type StmtKind,
+  type StringPart,
+  type StructDecl,
+  type StructLiteral,
+  type TestDecl,
+  type TopItem,
+  type TopItemKind,
+  type TypeExpr,
+  type TypeKind,
+  type UnaryExpr,
+  type UnaryOp,
+  type Visibility,
+  meta,
+  param_label,
+}
+
+///|
+/// 链接签名的字面量默认值。
+pub(all) enum LinkedDefaultValue {
+  Unit
+  Bool(Bool)
+  Int(Int64)
+  Float(Double)
+  Text(String)
+}
+
+///|
+/// 外部源码包值的链接签名。
+pub(all) struct LinkedValueSignature {
+  ty : Type
+  mutable : Bool
+}
+
+///|
+/// 外部源码包函数的链接签名：参数与返回类型、是否带错误效应。
+pub(all) struct LinkedFunctionSignature {
+  params : Array[Type]
+  ret : Type
+  fallible : Bool
+  errors : Array[Type]
+  param_labels : Array[String?]
+  param_kinds : Array[String]
+  param_defaults : Array[LinkedDefaultValue?]
+}
+
+///|
+/// 降级输入契约：语义分析产物、额外声明、链接签名与测试选择。
+pub(all) struct LoweringInput {
+  semantic : SemanticOutput
+  runtime_declarations : Array[@ast.TopItem]
+  selected_test : String?
+  linked_signatures : Map[String, LinkedFunctionSignature]
+  linked_values : Map[String, LinkedValueSignature]
+  generic_sources : Map[String, @ast.TopItem]
+  imported_types : Map[String, @ast.TopItem]
+}
+
+///|
+/// 从语义输出构造默认降级输入。
+pub fn lowering_input(semantic : SemanticOutput) -> LoweringInput {
+  {
+    semantic,
+    runtime_declarations: [],
+    selected_test: None,
+    linked_signatures: Map([]),
+    linked_values: Map([]),
+    generic_sources: Map([]),
+    imported_types: Map([]),
+  }
+}
+
+///|
+/// 附加以运行库声明为代表的额外顶层声明。
+pub fn LoweringInput::with_runtime_declarations(
+  self : LoweringInput,
+  declarations : Array[@ast.TopItem],
+) -> LoweringInput {
+  { ..self, runtime_declarations: declarations }
+}
+
+///|
+/// 指定仅降级单个测试声明并规范化为普通测试。
+pub fn LoweringInput::with_selected_test(
+  self : LoweringInput,
+  name : String,
+) -> LoweringInput {
+  { ..self, selected_test: Some(name) }
+}
+
+///|
+/// 附加外部源码包函数链接签名。
+pub fn LoweringInput::with_linked_signatures(
+  self : LoweringInput,
+  signatures : Map[String, LinkedFunctionSignature],
+) -> LoweringInput {
+  { ..self, linked_signatures: signatures }
+}
+
+///|
+/// 附加外部源码包值链接签名。
+pub fn LoweringInput::with_linked_values(
+  self : LoweringInput,
+  values : Map[String, LinkedValueSignature],
+) -> LoweringInput {
+  { ..self, linked_values: values }
+}
+
+///|
+/// 附加供单态化使用的泛型源码仓库。
+pub fn LoweringInput::with_generic_sources(
+  self : LoweringInput,
+  sources : Map[String, @ast.TopItem],
+) -> LoweringInput {
+  { ..self, generic_sources: sources }
+}
+
+///|
+/// 附加导入类型源码仓库。
+pub fn LoweringInput::with_imported_types(
+  self : LoweringInput,
+  types : Map[String, @ast.TopItem],
+) -> LoweringInput {
+  { ..self, imported_types: types }
+}

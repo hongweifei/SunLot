@@ -1,0 +1,46 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "sunlot/编译器/语法树/入口"
+
+import {
+  "sunlot/公共",
+  "sunlot/编译器/语法树",
+}
+
+// Values
+pub fn default_parse_config() -> ParseConfig
+
+pub fn parse_package(String, Array[SourceFileInput], ParseConfig) -> ParseOutput
+
+pub fn parse_source(String, String) -> @语法树.PackageNode raise @公共.CompileError
+
+pub fn source_lang_of(String) -> @语法树.SourceLang?
+
+// Errors
+
+// Types and methods
+pub(all) struct ParseConfig {
+  max_diagnostics_per_file : Int32
+  continue_on_error : Bool
+}
+
+pub(all) struct ParseOutput {
+  package : @语法树.PackageNode
+  diagnostics : Array[@公共.Diagnostic]
+  files : Array[ParsedSource]
+  success : Bool
+}
+
+pub(all) struct ParsedSource {
+  file : String
+  lang : @语法树.SourceLang
+  package : @语法树.PackageNode
+}
+
+pub(all) struct SourceFileInput {
+  file : String
+  source : String
+}
+
+// Type aliases
+
+// Traits

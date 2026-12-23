@@ -6,8 +6,8 @@
 /// 由接口摘要构造源码包函数的链接签名表。
 pub fn link_signatures_from_summary(
   summary : @sem.InterfaceSummary,
-) -> Map[String, @lower.LinkedFunctionSignature] {
-  let signatures : Map[String, @lower.LinkedFunctionSignature] = Map([])
+) -> Map[String, @sem.LinkedFunctionSignature] {
+  let signatures : Map[String, @sem.LinkedFunctionSignature] = Map([])
   for fn_summary in summary.functions {
     let params : Array[@sem.Type] = []
     for ty in fn_summary.param_types {
@@ -33,7 +33,7 @@ pub fn link_signatures_from_summary(
         labels.push(None)
       }
     }
-    let defaults : Array[@lower.LinkedDefaultValue?] = []
+    let defaults : Array[@sem.LinkedDefaultValue?] = []
     for _ in fn_summary.param_types {
       defaults.push(None)
     }
@@ -74,7 +74,7 @@ pub fn link_signatures_from_summary(
       for _ in method.param_types {
         labels.push(None)
       }
-      let defaults : Array[@lower.LinkedDefaultValue?] = []
+      let defaults : Array[@sem.LinkedDefaultValue?] = []
       for _ in method.param_types {
         defaults.push(None)
       }
@@ -285,7 +285,7 @@ pub fn collect_generic_sources(
               let type_expr = match param.type_expr {
                 Some(existing) => Some(existing)
                 None => if i < param_typs.length() {
-                  match semantic_type_to_ast(param_typs[i], param.meta) {
+                  match @sem.semantic_type_to_ast(param_typs[i], param.meta) {
                     Some(found) => Some(found)
                     None => None
                   }
@@ -298,7 +298,7 @@ pub fn collect_generic_sources(
             let new_ret = match method.return_type {
               Some(existing) => Some(existing)
               None => match ret_ty {
-                Some(found) => match semantic_type_to_ast(found, method.meta) {
+                Some(found) => match @sem.semantic_type_to_ast(found, method.meta) {
                   Some(te) => Some(te)
                   None => None
                 }
@@ -334,8 +334,8 @@ pub fn lower_ecosystem_source(
   runtime_declarations : Array[@ast.TopItem],
   target_params : @lower.TargetParams,
   runtime_function_names : Array[String],
-  linked_signatures : Map[String, @lower.LinkedFunctionSignature],
-  linked_values : Map[String, @lower.LinkedValueSignature],
+  linked_signatures : Map[String, @sem.LinkedFunctionSignature],
+  linked_values : Map[String, @sem.LinkedValueSignature],
   generic_sources : Map[String, @ast.TopItem],
   imported_types : Map[String, @ast.TopItem],
 ) -> Result[@ir.Module, Array[@pub.Diagnostic]] {
@@ -358,18 +358,18 @@ pub fn lower_ecosystem_source(
 
 ///|
 /// 把默认参数的字面量初值转换为链接默认值；非字面量保持为空。
-fn link_default_literal(expr : @ast.Expr) -> @lower.LinkedDefaultValue? {
+fn link_default_literal(expr : @ast.Expr) -> @sem.LinkedDefaultValue? {
   match expr.kind {
-    @ast.ExprKind::Literal(@ast.Literal::Unit) => Some(@lower.LinkedDefaultValue::Unit)
-    @ast.ExprKind::Literal(@ast.Literal::Bool(value)) => Some(@lower.LinkedDefaultValue::Bool(value))
+    @ast.ExprKind::Literal(@ast.Literal::Unit) => Some(@sem.LinkedDefaultValue::Unit)
+    @ast.ExprKind::Literal(@ast.Literal::Bool(value)) => Some(@sem.LinkedDefaultValue::Bool(value))
     @ast.ExprKind::Literal(@ast.Literal::Int(value)) =>
-      Some(@lower.LinkedDefaultValue::Int(value.to_int64()))
+      Some(@sem.LinkedDefaultValue::Int(value.to_int64()))
     @ast.ExprKind::Literal(@ast.Literal::Int64(value)) =>
-      Some(@lower.LinkedDefaultValue::Int(value))
+      Some(@sem.LinkedDefaultValue::Int(value))
     @ast.ExprKind::Literal(@ast.Literal::Float(value)) =>
-      Some(@lower.LinkedDefaultValue::Float(value))
+      Some(@sem.LinkedDefaultValue::Float(value))
     @ast.ExprKind::Literal(@ast.Literal::String(value)) =>
-      Some(@lower.LinkedDefaultValue::Text(value))
+      Some(@sem.LinkedDefaultValue::Text(value))
     _ => None
   }
 }
@@ -380,7 +380,7 @@ fn checked_source_signature(
   semantic : @sem.SemanticOutput,
   decl : @ast.FunctionDecl,
   type_name : String?,
-) -> @lower.LinkedFunctionSignature? {
+) -> @sem.LinkedFunctionSignature? {
   let signature = match type_name {
     Some(base) => {
       let suffix = base + "::" + decl.name
@@ -409,7 +409,7 @@ fn checked_source_signature(
   }
   let labels : Array[String?] = []
   let kinds : Array[String] = []
-  let defaults : Array[@lower.LinkedDefaultValue?] = []
+  let defaults : Array[@sem.LinkedDefaultValue?] = []
   for param in decl.params {
     labels.push(@ast.param_label(param))
     let kind = match param.kind {
@@ -446,7 +446,7 @@ fn checked_source_signature(
 
 pub fn link_signatures_from_analyzed(
   item : AnalyzedPackage,
-) -> Map[String, @lower.LinkedFunctionSignature] {
+) -> Map[String, @sem.LinkedFunctionSignature] {
   let signatures = link_signatures_from_summary(item.semantic.interface_summary)
   for top_item in item.package_node.items {
     match top_item.kind {
@@ -454,7 +454,7 @@ pub fn link_signatures_from_analyzed(
         let key = item.spec.package_name + "::" + decl.name
         match signatures.get(key) {
           Some(signature) => {
-            let defaults : Array[@lower.LinkedDefaultValue?] = []
+            let defaults : Array[@sem.LinkedDefaultValue?] = []
             for param in decl.params {
               let value = if param.kind == @ast.ParamKind::Default {
                 match param.default_value {
@@ -504,8 +504,8 @@ pub fn link_signatures_from_analyzed(
 /// 由接口摘要构造生态包值的链接签名表。
 pub fn link_values_from_summary(
   summary : @sem.InterfaceSummary,
-) -> Map[String, @lower.LinkedValueSignature] {
-  let values : Map[String, @lower.LinkedValueSignature] = Map([])
+) -> Map[String, @sem.LinkedValueSignature] {
+  let values : Map[String, @sem.LinkedValueSignature] = Map([])
   for item in summary.values {
     values[summary.package_path + "::" + item.name] = {
       ty: item.ty,

@@ -185,7 +185,6 @@ pub fn analyze_project_package(
     Ok(output) => output
     Err(diagnostics) => return Err(diagnostics)
   }
-  let semantic = patch_semantic_signatures(semantic)
   Ok({ spec: pkg, package_node, semantic })
 }
 
@@ -323,29 +322,25 @@ pub fn compile_runtime_for_target(
 }
 
 ///|
-/// 将语义输出降级为中间表示模块；降级前把运行库函数声明并入包语法树以解析调用签名。
+/// 构造携带运行库声明的降级输入契约。
+fn lowering_input_with_runtime(
+  semantic_output : @sem.SemanticOutput,
+  runtime_declarations : Array[@ast.TopItem],
+) -> @sem.LoweringInput {
+  @sem.lowering_input(semantic_output).with_runtime_declarations(
+    runtime_declarations,
+  )
+}
+
+///|
+/// 将语义输出降级为中间表示模块，运行库声明经降级输入契约并入。
 pub fn lower_semantic_with_runtime(
   semantic_output : @sem.SemanticOutput,
   runtime_declarations : Array[@ast.TopItem],
   target_params : @lower.TargetParams,
 ) -> Result[@ir.Module, Array[@pub.Diagnostic]] {
-  let package_node = semantic_output.typed_syntax_tree.package_node
-  let items : Array[@ast.TopItem] = []
-  for item in runtime_declarations {
-    items.push(item)
-  }
-  for item in package_node.items {
-    items.push(item)
-  }
-  let lowering_input : @sem.SemanticOutput = {
-    ..semantic_output,
-    typed_syntax_tree: {
-      ..semantic_output.typed_syntax_tree,
-      package_node: { ..package_node, items },
-    },
-  }
   @lower.降级(
-    lowering_input,
+    lowering_input_with_runtime(semantic_output, runtime_declarations),
     target_params,
     @lower.default_lower_options(),
   )
@@ -357,28 +352,13 @@ pub fn lower_semantic_with_runtime_links(
   semantic_output : @sem.SemanticOutput,
   runtime_declarations : Array[@ast.TopItem],
   target_params : @lower.TargetParams,
-  linked_signatures : Map[String, @lower.LinkedFunctionSignature],
+  linked_signatures : Map[String, @sem.LinkedFunctionSignature],
 ) -> Result[@ir.Module, Array[@pub.Diagnostic]] {
-  let package_node = semantic_output.typed_syntax_tree.package_node
-  let items : Array[@ast.TopItem] = []
-  for item in runtime_declarations {
-    items.push(item)
-  }
-  for item in package_node.items {
-    items.push(item)
-  }
-  let lowering_input : @sem.SemanticOutput = {
-    ..semantic_output,
-    typed_syntax_tree: {
-      ..semantic_output.typed_syntax_tree,
-      package_node: { ..package_node, items },
-    },
-  }
-  @lower.降级链接(
-    lowering_input,
+  @lower.降级(
+    lowering_input_with_runtime(semantic_output, runtime_declarations)
+    .with_linked_signatures(linked_signatures),
     target_params,
     @lower.default_lower_options(),
-    linked_signatures,
   )
 }
 
@@ -388,8 +368,8 @@ pub fn lower_semantic_with_runtime_links_values(
   semantic_output : @sem.SemanticOutput,
   runtime_declarations : Array[@ast.TopItem],
   target_params : @lower.TargetParams,
-  linked_signatures : Map[String, @lower.LinkedFunctionSignature],
-  linked_values : Map[String, @lower.LinkedValueSignature],
+  linked_signatures : Map[String, @sem.LinkedFunctionSignature],
+  linked_values : Map[String, @sem.LinkedValueSignature],
 ) -> Result[@ir.Module, Array[@pub.Diagnostic]] {
   lower_semantic_with_runtime_links_values_generic(
     semantic_output,
@@ -408,33 +388,18 @@ pub fn lower_semantic_with_runtime_links_values_generic(
   semantic_output : @sem.SemanticOutput,
   runtime_declarations : Array[@ast.TopItem],
   target_params : @lower.TargetParams,
-  linked_signatures : Map[String, @lower.LinkedFunctionSignature],
-  linked_values : Map[String, @lower.LinkedValueSignature],
+  linked_signatures : Map[String, @sem.LinkedFunctionSignature],
+  linked_values : Map[String, @sem.LinkedValueSignature],
   generic_sources : Map[String, @ast.TopItem],
   imported_types : Map[String, @ast.TopItem],
 ) -> Result[@ir.Module, Array[@pub.Diagnostic]] {
-  let package_node = semantic_output.typed_syntax_tree.package_node
-  let items : Array[@ast.TopItem] = []
-  for item in runtime_declarations {
-    items.push(item)
-  }
-  for item in package_node.items {
-    items.push(item)
-  }
-  let lowering_input : @sem.SemanticOutput = {
-    ..semantic_output,
-    typed_syntax_tree: {
-      ..semantic_output.typed_syntax_tree,
-      package_node: { ..package_node, items },
-    },
-  }
-  @lower.降级链接值泛型(
-    lowering_input,
+  @lower.降级(
+    lowering_input_with_runtime(semantic_output, runtime_declarations)
+    .with_linked_signatures(linked_signatures)
+    .with_linked_values(linked_values)
+    .with_generic_sources(generic_sources)
+    .with_imported_types(imported_types),
     target_params,
     @lower.default_lower_options(),
-    linked_signatures,
-    linked_values,
-    generic_sources,
-    imported_types,
   )
 }

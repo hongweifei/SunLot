@@ -1,10 +1,10 @@
 import {
-  "sunlot/编译器/前端/入口" @entry,
-  "sunlot/编译器/前端" @ast,
+  "sunlot/编译器/语法树/入口" @entry,
+  "sunlot/编译器/语法树" @ast,
   "sunlot/公共" @pub,
-  "sunlot/编译器/前端/语义" @sem,
-  "sunlot/编译器/前端/语义/内建" @builtin,
-  "sunlot/编译器/前端/语义/检查" @check,
+  "sunlot/编译器/语义" @sem,
+  "sunlot/编译器/语义/内建" @builtin,
+  "sunlot/编译器/语义/检查" @check,
   "moonbitlang/core/debug" @debug,
 }
 

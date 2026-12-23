@@ -1,9 +1,0 @@
-import {
-  "sunlot/编译器/中间表示" @ir,
-  "sunlot/编译器/中间表示/校验" @verify,
-  "sunlot/公共" @pub,
-  "sunlot/编译器/前端" @ast,
-  "sunlot/编译器/前端/语义" @sem,
-  "sunlot/编译器/前端/语义/内建" @builtin,
-  "sunlot/编译器/前端/语义/检查" @check,
-}

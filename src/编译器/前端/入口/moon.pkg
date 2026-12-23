@@ -1,7 +1,0 @@
-import {
-  "sunlot/公共" @pub,
-  "sunlot/编译器/前端" @ast,
-  "sunlot/编译器/前端/语法" @parse,
-  "sunlot/编译器/前端/MoonBit" @mbt,
-  "sunlot/编译器/前端/格式化" @fmt,
-}

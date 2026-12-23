@@ -58,43 +58,6 @@ fn collect_test_records(
 }
 
 ///|
-/// 构造只包含指定测试声明且去掉期望失败标记的语义输出，使测试体正常结束表示退出码为 0。
-fn semantic_for_single_test(
-  semantic : @sem.SemanticOutput,
-  runtime_declarations : Array[@ast.TopItem],
-  test_name : String,
-) -> @sem.SemanticOutput {
-  let package_node = semantic.typed_syntax_tree.package_node
-  let items : Array[@ast.TopItem] = []
-  for item in runtime_declarations {
-    items.push(item)
-  }
-  for item in package_node.items {
-    match item.kind {
-      @ast.TopItemKind::Test(decl) =>
-        if decl.name == test_name {
-          let normalized : @ast.TestDecl = {
-            ..decl,
-            filter: { ignored: false, expects_failure: false },
-          }
-          items.push({
-            kind: @ast.TopItemKind::Test(normalized),
-            meta: item.meta,
-          })
-        }
-      _ => items.push(item)
-    }
-  }
-  {
-    ..semantic,
-    typed_syntax_tree: {
-      ..semantic.typed_syntax_tree,
-      package_node: { ..package_node, items },
-    },
-  }
-}
-
-///|
 /// 计算单个测试可执行文件路径。
 fn test_executable_path(
   project : @proj.SunProject,
@@ -126,13 +89,11 @@ fn compile_single_test(
   target_params : @lower.TargetParams,
   index : Int,
 ) -> Result[String, Array[@pub.Diagnostic]] {
-  let filtered = semantic_for_single_test(
-    analyzed.semantic,
-    runtime_declarations,
-    record.name,
-  )
+  let lowering_input = @sem.lowering_input(analyzed.semantic)
+    .with_runtime_declarations(runtime_declarations)
+    .with_selected_test(record.name)
   let lowered = match @lower.降级测试(
-    filtered,
+    lowering_input,
     target_params,
     @lower.default_lower_options(),
     [],

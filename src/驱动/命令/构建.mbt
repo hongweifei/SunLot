@@ -184,8 +184,8 @@ fn ecosystem_source_imports(
 fn load_dependency_signatures(
   project_root : String,
   source : @proj.EcosystemSourcePackage,
-  link_signatures : Map[String, @lower.LinkedFunctionSignature],
-  link_values : Map[String, @lower.LinkedValueSignature],
+  link_signatures : Map[String, @sem.LinkedFunctionSignature],
+  link_values : Map[String, @sem.LinkedValueSignature],
   imported_types : Map[String, @ast.TopItem],
   loaded : Map[String, Bool],
 ) -> Unit {
@@ -305,8 +305,8 @@ fn run_ir_pipeline(
   }
   let mut merged = runtime_module
   let preserved_names = runtime_function_names(runtime_declarations)
-  let link_signatures : Map[String, @lower.LinkedFunctionSignature] = Map([])
-  let link_values : Map[String, @lower.LinkedValueSignature] = Map([])
+  let link_signatures : Map[String, @sem.LinkedFunctionSignature] = Map([])
+  let link_values : Map[String, @sem.LinkedValueSignature] = Map([])
   let generic_sources : Map[String, @ast.TopItem] = Map([])
   let imported_types : Map[String, @ast.TopItem] = Map([])
   let source_initializers : Array[String] = []

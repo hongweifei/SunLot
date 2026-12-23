@@ -1,0 +1,18 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "sunlot/编译器/语法树/语法"
+
+import {
+  "sunlot/公共",
+  "sunlot/编译器/语法树",
+}
+
+// Values
+pub fn parse_program(String, String) -> @语法树.PackageNode raise @公共.CompileError
+
+// Errors
+
+// Types and methods
+
+// Type aliases
+
+// Traits

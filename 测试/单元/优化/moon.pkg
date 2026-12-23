@@ -1,11 +1,12 @@
 import {
   "sunlot/编译器/中间表示" @ir,
-  "sunlot/编译器/中间表示/降级" @lower,
+  "sunlot/编译器/语义" @sem,
+  "sunlot/编译器/降级" @lower,
   "sunlot/编译器/中间表示/校验" @verify,
   "sunlot/编译器/中间表示/优化" @opt,
-  "sunlot/编译器/前端/入口" @entry,
-  "sunlot/编译器/前端/语义/检查" @check,
-  "sunlot/编译器/前端/语义/内建" @builtin,
+  "sunlot/编译器/语法树/入口" @entry,
+  "sunlot/编译器/语义/检查" @check,
+  "sunlot/编译器/语义/内建" @builtin,
 }
 
 warnings = "-test_unqualified_package"

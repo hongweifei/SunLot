@@ -72,7 +72,7 @@ test "优化：真实前端程序降级后开启优化保持校验与幂等" {
     }
   }
   let module = match @lower.降级(
-    semantic,
+    @sem.lowering_input(semantic),
     @lower.default_target_params(),
     @lower.default_lower_options(),
   ) {

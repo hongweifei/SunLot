@@ -1,0 +1,103 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "sunlot/编译器/语法树/词法"
+
+import {
+  "moonbitlang/core/debug",
+  "sunlot/公共",
+}
+
+// Values
+pub fn collect_function_arities(String) -> Array[(String, Int32)]
+
+pub fn collect_registered_function_names(String) -> Array[String]
+
+pub fn default_name_stops() -> Array[String]
+
+pub fn is_ascii_digit(Char) -> Bool
+
+pub fn is_ascii_ident_continue(Char) -> Bool
+
+pub fn is_ascii_letter(Char) -> Bool
+
+pub fn is_chinese_numeral_char(Char) -> Bool
+
+pub fn is_han(Char) -> Bool
+
+pub fn is_inline_space(Char) -> Bool
+
+pub fn parse_chinese_integer(String) -> Int64?
+
+pub fn parse_chinese_number_literal(String, String, @公共.SourcePos, String) -> NumberLiteral raise @公共.CompileError
+
+// Errors
+
+// Types and methods
+#derive(Eq, @debug.Debug)
+pub(all) enum NumberLiteral {
+  Int(Int32)
+  Int64(Int64)
+  UInt64(UInt64)
+  Float(Double)
+}
+
+pub struct Scanner {
+  file : String
+  source : String
+  chars : Array[Char]
+  mut index : Int32
+  mut line : Int32
+  mut column : Int32
+  registered : Array[String]
+  function_names : Array[String]
+  mut stop_direction : Bool
+  mut stop_at_function_name : Bool
+}
+pub fn Scanner::advance_count(Self, Int32) -> Unit
+pub fn Scanner::advance_raw(Self) -> Char?
+pub fn Scanner::at_char(Self, Char) -> Bool
+pub fn Scanner::at_char_raw(Self, Char) -> Bool
+pub fn Scanner::at_end(Self) -> Bool
+pub fn Scanner::at_end_trivia(Self) -> Bool
+pub fn Scanner::at_text(Self, String) -> Bool
+pub fn Scanner::at_text_no_trivia(Self, String) -> Bool
+pub fn Scanner::char_at(Self, Int32) -> Char?
+pub fn Scanner::char_count(Self) -> Int32
+pub fn Scanner::consume_char_if(Self, Char) -> Bool
+pub fn Scanner::consume_char_raw(Self, Char) -> Bool
+pub fn Scanner::consume_text(Self, String) -> Bool
+pub fn Scanner::expect_text(Self, String, String, String) -> Unit raise @公共.CompileError
+pub fn Scanner::line_indent(Self, Int32) -> Int32
+pub fn Scanner::mark(Self) -> ScannerState
+pub fn Scanner::new(String, String) -> Self
+pub fn Scanner::next_line_indent(Self) -> (Bool, Int32)
+pub fn Scanner::offset(Self) -> Int32
+pub fn Scanner::parse_any_name(Self, Array[String]) -> String
+pub fn Scanner::parse_ascii_identifier(Self) -> String
+pub fn Scanner::parse_escape(Self) -> Char raise @公共.CompileError
+pub fn Scanner::parse_identifier(Self, Array[String]) -> String
+pub fn Scanner::parse_long_name(Self, Array[String]) -> String
+pub fn Scanner::peek_raw(Self) -> Char?
+pub fn Scanner::position(Self) -> @公共.SourcePos
+pub fn Scanner::register_function_name(Self, String) -> Unit
+pub fn Scanner::register_name(Self, String) -> Unit
+pub fn Scanner::registered_prefix(Self) -> String?
+pub fn Scanner::restore(Self, ScannerState) -> Unit
+pub fn Scanner::set_direction_stop(Self, Bool) -> Unit
+pub fn Scanner::set_function_name_stop(Self, Bool) -> Unit
+pub fn Scanner::skip_space(Self) -> Unit
+pub fn Scanner::skip_trivia(Self) -> Unit
+pub fn Scanner::starts_text_at(Self, Int32, String) -> Bool
+pub fn Scanner::starts_text_raw(Self, String) -> Bool
+pub fn Scanner::substring(Self, Int32, Int32) -> String
+pub fn Scanner::try_parse_number(Self) -> NumberLiteral? raise @公共.CompileError
+
+#derive(Eq, @debug.Debug)
+pub struct ScannerState {
+  index : Int32
+  line : Int32
+  column : Int32
+}
+
+// Type aliases
+
+// Traits

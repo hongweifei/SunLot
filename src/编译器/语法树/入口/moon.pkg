@@ -1,0 +1,6 @@
+import {
+  "sunlot/公共" @pub,
+  "sunlot/编译器/语法树" @ast,
+  "sunlot/编译器/语法树/语法" @parse,
+  "sunlot/编译器/语法树/MoonBit" @mbt,
+}

@@ -1,0 +1,9 @@
+import {
+  "sunlot/编译器/语义" @sem,
+}
+
+import {
+  "sunlot/编译器/语义" @sem,
+} for "test"
+
+warnings = "-test_unqualified_package"

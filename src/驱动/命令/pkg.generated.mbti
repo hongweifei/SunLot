@@ -67,6 +67,8 @@ pub(all) struct CommandOutcome {
   stdout_text : String
 }
 
+type FormatDiff
+
 // Type aliases
 
 // Traits

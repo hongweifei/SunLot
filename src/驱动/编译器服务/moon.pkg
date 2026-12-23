@@ -1,6 +1,7 @@
 import {
   "sunlot/驱动" @driver,
   "sunlot/驱动/工程" @proj,
+  "sunlot/驱动/生态接口" @ecoiface,
   "sunlot/编译器/语法树/入口" @entry,
   "sunlot/公共" @pub,
   "sunlot/编译器/语法树" @ast,
@@ -15,6 +16,7 @@ import {
   "sunlot/编译器/后端/接口" @biface,
   "moonbitlang/core/env" @env,
   "moonbitlang/core/encoding/utf8" @utf8,
+  "moonbitlang/x/fs" @fs,
 }
 
 warnings = "-test_unqualified_package"

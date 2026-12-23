@@ -1,0 +1,35 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "sunlot/驱动/生态接口"
+
+import {
+  "sunlot/公共",
+  "sunlot/编译器/语义/接口摘要",
+  "sunlot/驱动/工程",
+}
+
+// Values
+pub fn ecosystem_source_package(String, String?) -> Result[EcosystemSourcePackage, Array[@公共.Diagnostic]]
+
+pub fn load_ecosystem_binding(String, String?) -> Result[@接口摘要.LoadedModuleBinding, Array[@公共.Diagnostic]]
+
+// Errors
+type MbtiFailure
+
+// Types and methods
+pub(all) struct EcosystemSourcePackage {
+  import_path : String
+  directory : String
+  files : Array[String]
+  dependencies : Array[String]
+  imports : Array[@工程.SunPkgImport]
+}
+
+type MbtiCtx
+
+type MbtiMethodGroup
+
+type MbtiParams
+
+// Type aliases
+
+// Traits

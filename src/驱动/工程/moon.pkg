@@ -2,19 +2,12 @@ import {
   "sunlot/驱动" @driver,
   "sunlot/公共" @pub,
   "moonbitlang/core/debug" @debug,
-  "sunlot/编译器/语法树" @ast,
-  "sunlot/编译器/语义/内建" @builtin,
-  "sunlot/编译器/语义/检查" @check,
-  "sunlot/编译器/语义/接口摘要" @iface,
-  "sunlot/编译器/语义" @sem,
-  "moonbitlang/parser/mbti_parser" @mbti_parser,
-  "moonbitlang/parser/mbti_ast" @mbti_ast,
-  "moonbitlang/parser/syntax" @mbti_syntax,
-  "moonbitlang/lexer/basic" @mbti_basic,
-  "moonbitlang/core/list" @list,
   "moonbitlang/core/env" @env,
-  "moonbitlang/core/random" @random,
   "moonbitlang/x/fs" @fs,
 }
+
+import {
+  "moonbitlang/core/random" @random,
+} for "test"
 
 warnings = "-test_unqualified_package"

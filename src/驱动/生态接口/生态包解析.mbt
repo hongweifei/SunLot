@@ -1,4 +1,6 @@
-// SunLot 驱动 · 职责：生态包目录解析与 MoonBit 接口摘要（pkg.generated.mbti）装载。
+// SunLot 生态接口 · 职责：生态包目录解析与 MoonBit 接口摘要（pkg.generated.mbti）装载。
+
+using @proj { type SunPkgImport, strip_manifest_comments, split_top_level, parse_import_item }
 
 ///|
 /// 生态包接口装载失败。
@@ -127,15 +129,15 @@ fn resolve_ecosystem_directory(
 
 ///|
 /// 把 MoonBit 可见性映射为统一语法树可见性。
-fn mbti_visibility(visibility : @mbti_syntax.Visibility) -> @ast.Visibility {
+fn mbti_visibility(visibility : @mbti_syntax.Visibility) -> @sem.Visibility {
   match visibility {
-    @mbti_syntax.Visibility::Default => @ast.Visibility::Public
-    @mbti_syntax.Visibility::Priv(_) => @ast.Visibility::Private
+    @mbti_syntax.Visibility::Default => @sem.Visibility::Public
+    @mbti_syntax.Visibility::Priv(_) => @sem.Visibility::Private
     @mbti_syntax.Visibility::Pub(attr~, ..) =>
       match attr {
-        Some("all") => @ast.Visibility::PublicAll
-        Some("open") => @ast.Visibility::PublicOpen
-        _ => @ast.Visibility::Public
+        Some("all") => @sem.Visibility::PublicAll
+        Some("open") => @sem.Visibility::PublicOpen
+        _ => @sem.Visibility::Public
       }
   }
 }
@@ -285,7 +287,7 @@ fn MbtiCtx::opaque_type(
         kind: "不透明类型",
         type_params: params,
         derives: [],
-        visibility: @ast.Visibility::Public,
+        visibility: @sem.Visibility::Public,
         fields: [],
         variants: [],
         base_type: None,
@@ -322,7 +324,7 @@ fn MbtiCtx::opaque_trait(
         symbol_name: local_name,
         type_params: [],
         methods: [],
-        visibility: @ast.Visibility::Public,
+        visibility: @sem.Visibility::Public,
         signature: "特质 " + local_name + " 来自 " + full_pkg + "::" + name,
       })
       id
@@ -755,7 +757,7 @@ fn MbtiCtx::resolve_fields(
       name: field.name.label,
       ty,
       mutable: field.mut_,
-      visibility: @ast.Visibility::Public,
+      visibility: @sem.Visibility::Public,
       type_text: @sem.type_text(ty),
     })
   }
@@ -832,7 +834,7 @@ fn MbtiCtx::resolve_variants(
                 name: label,
                 ty,
                 mutable: param.mut_,
-                visibility: @ast.Visibility::Public,
+                visibility: @sem.Visibility::Public,
                 type_text: @sem.type_text(ty),
               })
             }
@@ -854,7 +856,7 @@ fn MbtiCtx::resolve_variants(
                 name,
                 ty,
                 mutable: param.mut_,
-                visibility: @ast.Visibility::Public,
+                visibility: @sem.Visibility::Public,
                 type_text: @sem.type_text(ty),
               })
             }
@@ -1097,7 +1099,7 @@ fn mbti_to_summary(
                 name: index.to_string(),
                 ty: field_ty,
                 mutable: false,
-                visibility: @ast.Visibility::Public,
+                visibility: @sem.Visibility::Public,
                 type_text: @sem.type_text(field_ty),
               })
               index = index + 1
@@ -1256,7 +1258,7 @@ fn mbti_to_summary(
           kind: "常量",
           ty,
           mutable: false,
-          visibility: @ast.Visibility::Public,
+          visibility: @sem.Visibility::Public,
           signature: "常量 " + item.name.name + ": " + @sem.type_text(ty),
         })
       }
@@ -1268,7 +1270,7 @@ fn mbti_to_summary(
           kind: "值",
           ty,
           mutable: false,
-          visibility: @ast.Visibility::Public,
+          visibility: @sem.Visibility::Public,
           signature: "值 " + item.name.name + ": " + @sem.type_text(ty),
         })
       }

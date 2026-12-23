@@ -1,20 +1,5 @@
 ///|
-/// 工程与包清单读取：解析 `sun.mod`、`src/sun.pkg`，注入包导入声明，
-/// 并按包路径解析 `moonbitlang/core/env` 等生态包目录的接口摘要。
-
-///|
-/// 构造合成源位置元信息（用于接口摘要与清单辅助节点）。
-pub fn summary_meta(file : String, line : Int) -> @ast.NodeMeta {
-  let safe_line = if line < 1 { 1 } else { line }
-  @ast.meta(
-    file,
-    @ast.SourceLang::SunLot,
-    safe_line,
-    1,
-    safe_line,
-    1,
-  )
-}
+/// 工程与包清单读取：解析 `sun.mod` 与 `src/sun.pkg`。
 
 ///|
 /// `sun.pkg` 中的一条包导入声明。
@@ -221,7 +206,7 @@ fn parse_member_aliases(
 
 ///|
 /// 解析单条包导入项：`"包路径" @别名` 与可选成员别名块。
-fn parse_import_item(
+pub fn parse_import_item(
   item_text : String,
   line : Int,
 ) -> Result[SunPkgImport, String] {

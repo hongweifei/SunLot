@@ -1,5 +1,5 @@
 // Generated using `moon info`, DON'T EDIT IT
-package "sunlot/驱动/管线"
+package "sunlot/驱动/编译器服务"
 
 import {
   "sunlot/公共",
@@ -8,15 +8,27 @@ import {
   "sunlot/编译器/语义/接口摘要",
   "sunlot/编译器/语法树",
   "sunlot/编译器/降级",
+  "sunlot/驱动",
   "sunlot/驱动/工程",
+  "sunlot/驱动/生态接口",
 }
 
 // Values
-pub fn analyze_ecosystem_source(String, @工程.EcosystemSourcePackage, Map[String, @接口摘要.LoadedModuleBinding]) -> Result[AnalyzedPackage, Array[@公共.Diagnostic]]
+pub fn analyze_ecosystem_source(String, @生态接口.EcosystemSourcePackage, Map[String, @接口摘要.LoadedModuleBinding]) -> Result[AnalyzedPackage, Array[@公共.Diagnostic]]
 
 pub fn analyze_package_node(String, @语法树.PackageNode, Array[@语法树.ModuleNode]) -> Result[@语义.SemanticOutput, Array[@公共.Diagnostic]]
 
 pub fn analyze_project_package(String, @工程.PackageSpec, Map[String, @接口摘要.LoadedModuleBinding], Map[String, String]) -> Result[AnalyzedPackage, Array[@公共.Diagnostic]]
+
+pub fn build_output_path(@工程.SunProject, @驱动.Options) -> String
+
+pub fn build_output_path_for(@工程.SunProject, @驱动.Options, String) -> String
+
+pub fn build_profile_name(@驱动.Options) -> String
+
+pub fn build_project(@驱动.Options) -> ServiceReport
+
+pub fn check_project(@驱动.Options) -> ServiceReport
 
 pub fn collect_generic_sources(String, Array[@语法树.TopItem], Array[@语义.InterfaceImplSummary], Map[String, @语法树.TopItem]) -> Unit
 
@@ -30,11 +42,17 @@ pub fn compile_runtime_for_target(@公共.Target, @降级.TargetParams) -> Resul
 
 pub fn compile_runtime_module(@公共.Target, String, @降级.TargetParams) -> Result[(@中间表示.Module, Array[@语法树.TopItem]), Array[@公共.Diagnostic]]
 
+pub fn default_output_path(@工程.SunProject, @驱动.Options) -> String
+
+pub fn default_output_path_for(@工程.SunProject, @驱动.Options, String) -> String
+
 pub fn detach_module_entry(@中间表示.Module, String) -> @中间表示.Module
 
 pub fn ecosystem_function_name(String, String) -> String
 
 pub fn ensure_supported_target(@公共.Target) -> Result[Unit, Array[@公共.Diagnostic]]
+
+pub fn inject_manifest_imports(@语法树.PackageNode, @工程.ProjectConfig) -> @语法树.PackageNode
 
 pub fn interface_text_from_output(@语义.SemanticOutput) -> String
 
@@ -74,6 +92,10 @@ pub fn run_host_command(String, Bool) -> Int32
 
 pub fn run_host_process(String, Array[String]) -> Int32
 
+pub fn run_project(@驱动.Options, String, Array[String]) -> ServiceReport
+
+pub fn run_tests(@驱动.Options) -> ServiceReport
+
 pub fn target_params_for(@公共.Target, Bool) -> @降级.TargetParams
 
 pub fn write_interface_summary(String, @语义.SemanticOutput) -> Result[Unit, @公共.Diagnostic]
@@ -85,6 +107,19 @@ pub(all) struct AnalyzedPackage {
   spec : @工程.PackageSpec
   package_node : @语法树.PackageNode
   semantic : @语义.SemanticOutput
+}
+
+pub(all) struct BuildOutput {
+  bytes : Bytes
+  output_path : String
+  contents : Map[String, String]
+}
+
+pub(all) struct ServiceReport {
+  exit_code : Int32
+  diagnostics : Array[@公共.Diagnostic]
+  stdout_text : String
+  contents : Map[String, String]
 }
 
 // Type aliases

@@ -105,7 +105,7 @@ pub fn load_import_modules(
     let binding : @iface.LoadedModuleBinding? = match compiled_bindings.get(path) {
       Some(found) => Some(found)
       None =>
-        match @proj.load_ecosystem_binding(path, Some(project_root)) {
+        match @ecoiface.load_ecosystem_binding(path, Some(project_root)) {
           Ok(found) => Some(found)
           Err(items) => {
             for item in items {
@@ -156,7 +156,7 @@ pub fn analyze_project_package(
     Ok(node) => node
     Err(diagnostics) => return Err(diagnostics)
   }
-  let package_node = @proj.inject_manifest_imports(package_node, pkg.config)
+  let package_node = inject_manifest_imports(package_node, pkg.config)
   let package_node = if pkg.external {
     let kept : Array[@ast.TopItem] = []
     for item in package_node.items {

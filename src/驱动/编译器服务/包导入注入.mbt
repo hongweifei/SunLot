@@ -1,11 +1,11 @@
 ///|
-/// 包清单导入声明注入与 `sun.pkg` 文件读取。
+/// 编译服务层包清单导入注入：将 `sun.pkg` 导入声明合并进统一语法树。
 
 ///|
 /// 将包清单中的导入声明注入统一语法树包节点。
 pub fn inject_manifest_imports(
   package_node : @ast.PackageNode,
-  config : ProjectConfig,
+  config : @proj.ProjectConfig,
 ) -> @ast.PackageNode {
   if config.imports.length() == 0 {
     return package_node
@@ -47,34 +47,4 @@ pub fn inject_manifest_imports(
     items.push(existing)
   }
   { ..package_node, items }
-}
-
-///|
-/// 读取并解析单个 `sun.pkg` 文件；解析失败按配置错误报告。
-pub fn load_sun_pkg_file(
-  path : String,
-) -> Result[SunPkgData, @pub.Diagnostic] {
-  let text = match @driver.read_text_file(path, @driver.SF_READ_CONFIG, "包清单") {
-    Ok(value) => value
-    Err(diag) => return Err(diag)
-  }
-  match parse_sun_pkg_text(text) {
-    Ok(data) => Ok(data)
-    Err(message) =>
-      if message.contains("后端") {
-        Err(
-          @driver.backend_selection_error(
-            "无法解析包清单「" + path + "」：" + message,
-          ),
-        )
-      } else {
-        Err(
-          @driver.input_error(
-            path,
-            @driver.SF_CONFIG_ERROR,
-            "无法解析包清单「" + path + "」：" + message,
-          ),
-        )
-      }
-  }
 }

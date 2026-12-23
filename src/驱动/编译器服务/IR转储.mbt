@@ -95,18 +95,17 @@ fn ir_dump_sections_text(sections : Array[String]) -> String {
 }
 
 ///|
-/// 按 `--ir-out` 写出或从标准输出返回 IR 转储文本。
-fn finish_ir_dump_outcome(
+/// 按 `--ir-out` 写出或返回 IR 转储文本。
+fn finish_ir_dump(
   options : @driver.Options,
   sections : Array[String],
-) -> CommandOutcome {
+) -> Result[String, @pub.Diagnostic] {
   let text = ir_dump_sections_text(sections)
   match options.ir_out {
-    Some(path) =>
-      match @driver.write_text_file(path, text) {
-        Ok(_) => success_outcome("")
-        Err(diag) => finalize_outcome(failure_outcome(diag), Map([]))
-      }
-    None => success_outcome(text)
+    Some(path) => match @driver.write_text_file(path, text) {
+      Ok(_) => Ok("")
+      Err(diag) => Err(diag)
+    }
+    None => Ok(text)
   }
 }

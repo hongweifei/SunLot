@@ -4,20 +4,9 @@ package "sunlot/驱动/命令"
 import {
   "sunlot/公共",
   "sunlot/驱动",
-  "sunlot/驱动/工程",
 }
 
 // Values
-pub fn build_output_path(@工程.SunProject, @驱动.Options) -> String
-
-pub fn build_output_path_for(@工程.SunProject, @驱动.Options, String) -> String
-
-pub fn build_profile_name(@驱动.Options) -> String
-
-pub fn default_output_path(@工程.SunProject, @驱动.Options) -> String
-
-pub fn default_output_path_for(@工程.SunProject, @驱动.Options, String) -> String
-
 pub fn failure_outcome(@公共.Diagnostic) -> CommandOutcome
 
 pub fn finalize_outcome(CommandOutcome, Map[String, String]) -> CommandOutcome
@@ -55,12 +44,6 @@ pub fn success_outcome(String) -> CommandOutcome
 // Errors
 
 // Types and methods
-pub(all) struct BuildOutput {
-  bytes : Bytes
-  output_path : String
-  contents : Map[String, String]
-}
-
 pub(all) struct CommandOutcome {
   exit_code : Int32
   diagnostics : Array[@公共.Diagnostic]

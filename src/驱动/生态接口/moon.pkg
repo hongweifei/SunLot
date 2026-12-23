@@ -1,0 +1,15 @@
+import {
+  "sunlot/驱动" @driver,
+  "sunlot/公共" @pub,
+  "sunlot/驱动/工程" @proj,
+  "sunlot/编译器/语义" @sem,
+  "sunlot/编译器/语义/接口摘要" @iface,
+  "moonbitlang/parser/mbti_parser" @mbti_parser,
+  "moonbitlang/parser/mbti_ast" @mbti_ast,
+  "moonbitlang/parser/syntax" @mbti_syntax,
+  "moonbitlang/core/list" @list,
+  "moonbitlang/core/env" @env,
+  "moonbitlang/x/fs" @fs,
+}
+
+warnings = "-test_unqualified_package"

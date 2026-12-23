@@ -4,8 +4,6 @@ package "sunlot/驱动/工程"
 import {
   "moonbitlang/core/debug",
   "sunlot/公共",
-  "sunlot/编译器/语义/接口摘要",
-  "sunlot/编译器/语法树",
   "sunlot/驱动",
 }
 
@@ -24,8 +22,6 @@ pub fn choose_main_package(Array[PackageSpec], String) -> String
 
 pub fn discover_module_packages(String, String, String, String, Bool, PackageType) -> Result[Array[PackageSpec], @公共.Diagnostic]
 
-pub fn ecosystem_source_package(String, String?) -> Result[EcosystemSourcePackage, Array[@公共.Diagnostic]]
-
 pub fn empty_project_config() -> ProjectConfig
 
 pub fn expand_local_dependency_packages(Array[PackageSpec], Array[LocalDependency], String) -> Result[Unit, @公共.Diagnostic]
@@ -36,15 +32,11 @@ pub fn find_section(ManifestDocument, String, String?) -> ManifestSection?
 
 pub fn find_sections_named(ManifestDocument, String) -> Array[ManifestSection]
 
-pub fn inject_manifest_imports(@语法树.PackageNode, ProjectConfig) -> @语法树.PackageNode
-
 pub fn is_absolute_path(String) -> Bool
 
 pub fn is_alias_char(Char) -> Bool
 
 pub fn load_current_project() -> Result[SunProject, @公共.Diagnostic]
-
-pub fn load_ecosystem_binding(String, String?) -> Result[@接口摘要.LoadedModuleBinding, Array[@公共.Diagnostic]]
 
 pub fn load_module_manifest(String) -> Result[ModuleManifest, @公共.Diagnostic]
 
@@ -69,6 +61,8 @@ pub fn manifest_field_value(String, String) -> String?
 pub fn order_packages_by_dependencies(Array[PackageSpec]) -> Result[Array[PackageSpec], @公共.Diagnostic]
 
 pub fn package_type_text(PackageType) -> String
+
+pub fn parse_import_item(String, Int32) -> Result[SunPkgImport, String]
 
 pub fn parse_manifest_text(String, String) -> Result[ManifestDocument, ManifestError]
 
@@ -100,8 +94,6 @@ pub fn split_top_level(String, Char) -> Array[String]
 
 pub fn strip_manifest_comments(String) -> String
 
-pub fn summary_meta(String, Int32) -> @语法树.NodeMeta
-
 pub fn upsert_dependency_block(String, String, String) -> String
 
 pub fn verify_lock_file(SunProject) -> Result[Unit, @公共.Diagnostic]
@@ -109,7 +101,6 @@ pub fn verify_lock_file(SunProject) -> Result[Unit, @公共.Diagnostic]
 pub fn write_lock_file(SunProject) -> Result[String, @公共.Diagnostic]
 
 // Errors
-type MbtiFailure
 
 // Types and methods
 pub(all) struct DependencyManifest {
@@ -118,14 +109,6 @@ pub(all) struct DependencyManifest {
   features : Array[String]
   line : Int32
   column : Int32
-}
-
-pub(all) struct EcosystemSourcePackage {
-  import_path : String
-  directory : String
-  files : Array[String]
-  dependencies : Array[String]
-  imports : Array[SunPkgImport]
 }
 
 pub(all) struct LocalDependency {
@@ -172,12 +155,6 @@ pub(all) enum ManifestValue {
   BoolValue(Bool)
   StringArrayValue(Array[String])
 }
-
-type MbtiCtx
-
-type MbtiMethodGroup
-
-type MbtiParams
 
 pub(all) struct ModuleManifest {
   file : String

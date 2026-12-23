@@ -102,7 +102,7 @@ pub fn link_signatures_from_summary(
 /// 构造生态包的工程包规格；导入别名取包路径末段。
 fn ecosystem_package_spec(
   project_root : String,
-  source : @proj.EcosystemSourcePackage,
+  source : @ecoiface.EcosystemSourcePackage,
 ) -> @proj.PackageSpec {
   let imports : Array[@proj.SunPkgImport] = []
   for import_item in source.imports {
@@ -130,7 +130,7 @@ fn ecosystem_package_spec(
 /// 解析并分析生态包源码，依赖通过接口摘要装载。
 pub fn analyze_ecosystem_source(
   project_root : String,
-  source : @proj.EcosystemSourcePackage,
+  source : @ecoiface.EcosystemSourcePackage,
   compiled_bindings : Map[String, @iface.LoadedModuleBinding],
 ) -> Result[AnalyzedPackage, Array[@pub.Diagnostic]] {
   let spec = ecosystem_package_spec(project_root, source)

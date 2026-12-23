@@ -124,3 +124,66 @@ test "包边界：语义模型不反向依赖检查器与各子包" {
     ["sunlot/编译器/语义"],
   )
 }
+
+///|
+test "包边界：工程模型不依赖任何编译器层" {
+  boundary_assert_manifest(
+    "src/驱动/工程/moon.pkg",
+    ["sunlot/驱动", "sunlot/公共", "moonbitlang/"],
+    ["sunlot/编译器", "sunlot/驱动/生态接口", "sunlot/驱动/编译器服务"],
+  )
+}
+
+///|
+test "包边界：生态接口层不依赖检查器、降级、中间表示与后端" {
+  boundary_assert_manifest(
+    "src/驱动/生态接口/moon.pkg",
+    [
+      "sunlot/驱动",
+      "sunlot/公共",
+      "sunlot/编译器/语义",
+      "moonbitlang/",
+    ],
+    [
+      "sunlot/编译器/语义/检查",
+      "sunlot/编译器/语法树",
+      "sunlot/编译器/降级",
+      "sunlot/编译器/中间表示",
+      "sunlot/编译器/后端",
+    ],
+  )
+}
+
+///|
+test "包边界：命令层仅依赖驱动、编译服务与工程模型" {
+  boundary_assert_manifest(
+    "src/驱动/命令/moon.pkg",
+    [
+      "sunlot/驱动",
+      "sunlot/公共",
+      "sunlot/编译器/语法树",
+      "moonbitlang/",
+    ],
+    [
+      "sunlot/编译器/语义",
+      "sunlot/编译器/降级",
+      "sunlot/编译器/中间表示",
+      "sunlot/编译器/后端",
+      "sunlot/编译器/前端",
+    ],
+  )
+}
+
+///|
+test "包边界：驱动入口与可执行层不依赖编译器层" {
+  boundary_assert_manifest(
+    "src/驱动/moon.pkg",
+    ["sunlot/公共", "moonbitlang/"],
+    ["sunlot/编译器"],
+  )
+  boundary_assert_manifest(
+    "src/驱动/sun/moon.pkg",
+    ["sunlot/驱动", "sunlot/公共", "moonbitlang/"],
+    ["sunlot/编译器"],
+  )
+}

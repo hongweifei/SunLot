@@ -11,78 +11,77 @@ fn emit_instruction(
   target : String,
   cleanup_stack : Array[Int],
 ) -> Unit {
-  let op = instr.op
-  match op {
-    @ir.ConstInt => {
-      asm.mov_reg_imm64(RAX, instr.int_value.reinterpret_as_uint64())
-      canonicalize_ty(asm, func.values[instr.result])
-      store_value(asm, value_offsets, instr.result, RAX)
+  match instr.kind {
+    @ir.ConstInt(result~, value~) => {
+      asm.mov_reg_imm64(RAX, value.reinterpret_as_uint64())
+      canonicalize_ty(asm, func.values[result])
+      store_value(asm, value_offsets, result, RAX)
     }
-    @ir.ConstFloat => {
-      asm.mov_reg_imm64(RAX, instr.float_value.reinterpret_as_uint64())
-      store_value(asm, value_offsets, instr.result, RAX)
+    @ir.ConstFloat(result~, value~) => {
+      asm.mov_reg_imm64(RAX, value.reinterpret_as_uint64())
+      store_value(asm, value_offsets, result, RAX)
     }
-    @ir.ConstBool => {
-      asm.mov_reg_imm64(RAX, if instr.bool_value { 1UL } else { 0UL })
-      store_value(asm, value_offsets, instr.result, RAX)
+    @ir.ConstBool(result~, value~) => {
+      asm.mov_reg_imm64(RAX, if value { 1UL } else { 0UL })
+      store_value(asm, value_offsets, result, RAX)
     }
-    @ir.ConstChar => {
-      asm.mov_reg_imm64(RAX, instr.char_value.to_int64().reinterpret_as_uint64())
-      store_value(asm, value_offsets, instr.result, RAX)
+    @ir.ConstChar(result~, value~) => {
+      asm.mov_reg_imm64(RAX, value.to_int64().reinterpret_as_uint64())
+      store_value(asm, value_offsets, result, RAX)
     }
-    @ir.ConstText | @ir.ConstBytes | @ir.ConstTable => {
+    @ir.ConstText(result~, index~) | @ir.ConstBytes(result~, index~)
+    | @ir.ConstTable(result~, index~) => {
       let start = asm.pos()
       asm.mov_reg_imm64(RAX, 0UL)
-      asm.add_fixup(start + 2, @backend.FAbs64, @backend.FConst(instr.const_index), 0)
-      store_value(asm, value_offsets, instr.result, RAX)
+      asm.add_fixup(start + 2, @backend.FAbs64, @backend.FConst(index), 0)
+      store_value(asm, value_offsets, result, RAX)
     }
-    @ir.GetGlobal => {
+    @ir.GetGlobal(result~, global~) => {
       let start = asm.pos()
       asm.mov_reg_imm64(RAX, 0UL)
-      asm.add_fixup(start + 2, @backend.FAbs64, @backend.FGlobal(instr.global), 0)
+      asm.add_fixup(start + 2, @backend.FAbs64, @backend.FGlobal(global), 0)
       asm.load_mem(RAX, RAX, 0, @ir.W64, true)
-      store_value(asm, value_offsets, instr.result, RAX)
+      store_value(asm, value_offsets, result, RAX)
     }
-    @ir.SetGlobal => {
+    @ir.SetGlobal(global~, value~) => {
       let start = asm.pos()
       asm.mov_reg_imm64(RDX, 0UL)
-      asm.add_fixup(start + 2, @backend.FAbs64, @backend.FGlobal(instr.global), 0)
-      load_value(asm, value_offsets, instr.operands[0])
+      asm.add_fixup(start + 2, @backend.FAbs64, @backend.FGlobal(global), 0)
+      load_value(asm, value_offsets, value)
       asm.store_mem(RDX, 0, RAX, @ir.W64)
     }
-    @ir.GlobalAddr => {
+    @ir.GlobalAddr(result~, global~) => {
       let start = asm.pos()
       asm.mov_reg_imm64(RAX, 0UL)
-      asm.add_fixup(start + 2, @backend.FAbs64, @backend.FGlobal(instr.global), 0)
-      store_value(asm, value_offsets, instr.result, RAX)
+      asm.add_fixup(start + 2, @backend.FAbs64, @backend.FGlobal(global), 0)
+      store_value(asm, value_offsets, result, RAX)
     }
-    @ir.SlotRead => {
-      asm.mov_reg_mem_rbp(RAX, slot_offsets[instr.slot])
-      store_value(asm, value_offsets, instr.result, RAX)
+    @ir.SlotRead(result~, slot~) => {
+      asm.mov_reg_mem_rbp(RAX, slot_offsets[slot])
+      store_value(asm, value_offsets, result, RAX)
     }
-    @ir.SlotWrite => {
-      load_value(asm, value_offsets, instr.operands[0])
-      asm.mov_mem_rbp_reg(slot_offsets[instr.slot], RAX)
+    @ir.SlotWrite(slot~, value~) => {
+      load_value(asm, value_offsets, value)
+      asm.mov_mem_rbp_reg(slot_offsets[slot], RAX)
     }
-    @ir.SlotAddr => {
-      asm.lea_reg_rbp(RAX, slot_offsets[instr.slot])
-      store_value(asm, value_offsets, instr.result, RAX)
+    @ir.SlotAddr(result~, slot~) => {
+      asm.lea_reg_rbp(RAX, slot_offsets[slot])
+      store_value(asm, value_offsets, result, RAX)
     }
-    @ir.FuncAddr => {
+    @ir.FuncAddr(result~, func=target_func) => {
       let start = asm.pos()
       asm.mov_reg_imm64(RAX, 0UL)
-      asm.add_fixup(start + 2, @backend.FAbs64, @backend.FFunc(instr.func_index), 0)
-      store_value(asm, value_offsets, instr.result, RAX)
+      asm.add_fixup(start + 2, @backend.FAbs64, @backend.FFunc(target_func), 0)
+      store_value(asm, value_offsets, result, RAX)
     }
-    @ir.IntAdd | @ir.IntSub | @ir.IntMul | @ir.IntAnd | @ir.IntOr | @ir.IntXor
-    | @ir.IntDiv | @ir.IntRem | @ir.IntShl | @ir.IntShr => {
-      load_value(asm, value_offsets, instr.operands[0])
+    @ir.IntBin(op~, result~, lhs~, rhs~) => {
+      load_value(asm, value_offsets, lhs)
       asm.mov_reg_reg(RCX, RAX)
-      load_value(asm, value_offsets, instr.operands[1])
+      load_value(asm, value_offsets, rhs)
       asm.mov_reg_reg(RDX, RAX)
       // rax = 左，rdx = 右；将左移回 rax。
       asm.mov_reg_reg(RAX, RCX)
-      let signed = match func.values[instr.result] {
+      let signed = match func.values[result] {
         @ir.TInt(_, sign) => @ir.is_signed(sign)
         _ => true
       }
@@ -103,7 +102,7 @@ fn emit_instruction(
             asm.xor_reg_reg(RDX, RDX)
             asm.div_reg(RCX)
           }
-          if op == @ir.IntRem {
+          if op is @ir.IntRem {
             asm.mov_reg_reg(RAX, RDX)
           }
         }
@@ -119,137 +118,140 @@ fn emit_instruction(
             asm.shift_reg_cl(5, RAX)
           }
         }
-        _ => ()
       }
-      canonicalize_ty(asm, func.values[instr.result])
-      store_value(asm, value_offsets, instr.result, RAX)
+      canonicalize_ty(asm, func.values[result])
+      store_value(asm, value_offsets, result, RAX)
     }
-    @ir.IntNeg => {
-      load_value(asm, value_offsets, instr.operands[0])
+    @ir.IntNeg(result~, src~) => {
+      load_value(asm, value_offsets, src)
       asm.neg_reg(RAX)
-      canonicalize_ty(asm, func.values[instr.result])
-      store_value(asm, value_offsets, instr.result, RAX)
+      canonicalize_ty(asm, func.values[result])
+      store_value(asm, value_offsets, result, RAX)
     }
-    @ir.IntCmp => {
-      load_value(asm, value_offsets, instr.operands[0])
+    @ir.IntCmp(pred~, result~, lhs~, rhs~) => {
+      load_value(asm, value_offsets, lhs)
       asm.mov_reg_reg(RCX, RAX)
-      load_value(asm, value_offsets, instr.operands[1])
+      load_value(asm, value_offsets, rhs)
       asm.mov_reg_reg(RDX, RAX)
       asm.cmp_reg_reg(RCX, RDX)
-      let signed = match func.values[instr.operands[0]] {
+      let signed = match func.values[lhs] {
         @ir.TInt(_, sign) => @ir.is_signed(sign)
         _ => true
       }
-      asm.setcc_al(pred_cond(instr.pred, signed))
+      asm.setcc_al(pred_cond(pred, signed))
       asm.movzx_rax_al()
-      store_value(asm, value_offsets, instr.result, RAX)
+      store_value(asm, value_offsets, result, RAX)
     }
-    @ir.BoolNot => {
-      load_value(asm, value_offsets, instr.operands[0])
+    @ir.BoolNot(result~, src~) => {
+      load_value(asm, value_offsets, src)
       asm.mov_reg_imm64(RCX, 1UL)
       asm.xor_reg_reg(RAX, RCX)
-      store_value(asm, value_offsets, instr.result, RAX)
+      store_value(asm, value_offsets, result, RAX)
     }
-    @ir.BoolAnd | @ir.BoolOr => {
-      load_value(asm, value_offsets, instr.operands[0])
+    @ir.BoolBin(op~, result~, lhs~, rhs~) => {
+      load_value(asm, value_offsets, lhs)
       asm.mov_reg_reg(RCX, RAX)
-      load_value(asm, value_offsets, instr.operands[1])
-      if op == @ir.BoolAnd {
+      load_value(asm, value_offsets, rhs)
+      if op is @ir.BoolAnd {
         asm.and_reg_reg(RCX, RAX)
       } else {
         asm.or_reg_reg(RCX, RAX)
       }
-      store_value(asm, value_offsets, instr.result, RCX)
+      store_value(asm, value_offsets, result, RCX)
     }
-    @ir.IntTrunc | @ir.IntExtend | @ir.IntZext | @ir.IntCast => {
-      load_value(asm, value_offsets, instr.operands[0])
-      let src_ty = func.values[instr.operands[0]]
-      let dst_ty = func.values[instr.result]
+    @ir.Convert(op~, result~, src~) => {
       match op {
-        @ir.IntExtend => match src_ty {
-          @ir.TInt(@ir.I8, _) => asm.movsx_rax_al()
-          @ir.TInt(@ir.I16, _) => asm.movsx_rax_ax()
-          @ir.TInt(@ir.I32, _) => asm.movsxd_rax_eax()
-          _ => ()
+        @ir.IntTrunc | @ir.IntExtend | @ir.IntZext | @ir.IntCast => {
+          load_value(asm, value_offsets, src)
+          let src_ty = func.values[src]
+          let dst_ty = func.values[result]
+          match op {
+            @ir.IntExtend => match src_ty {
+              @ir.TInt(@ir.I8, _) => asm.movsx_rax_al()
+              @ir.TInt(@ir.I16, _) => asm.movsx_rax_ax()
+              @ir.TInt(@ir.I32, _) => asm.movsxd_rax_eax()
+              _ => ()
+            }
+            @ir.IntZext => match src_ty {
+              @ir.TInt(@ir.I8, _) => asm.movzx_rax_al()
+              @ir.TInt(@ir.I16, _) => asm.movzx_rax_ax()
+              @ir.TInt(@ir.I32, _) => asm.movzx_rax_eax()
+              _ => ()
+            }
+            _ => ()
+          }
+          canonicalize_ty(asm, dst_ty)
+          store_value(asm, value_offsets, result, RAX)
         }
-        @ir.IntZext => match src_ty {
-          @ir.TInt(@ir.I8, _) => asm.movzx_rax_al()
-          @ir.TInt(@ir.I16, _) => asm.movzx_rax_ax()
-          @ir.TInt(@ir.I32, _) => asm.movzx_rax_eax()
-          _ => ()
-        }
-        _ => ()
-      }
-      canonicalize_ty(asm, dst_ty)
-      store_value(asm, value_offsets, instr.result, RAX)
-    }
-    @ir.IntToFloat => {
-      load_value(asm, value_offsets, instr.operands[0])
-      asm.cvtsi2sd(0, RAX)
-      asm.movq_reg_xmm(RAX, 0)
-      store_value(asm, value_offsets, instr.result, RAX)
-    }
-    @ir.FloatToInt => {
-      load_float(asm, value_offsets, instr.operands[0], 0)
-      asm.cvttsd2si(RAX, 0)
-      canonicalize_ty(asm, func.values[instr.result])
-      store_value(asm, value_offsets, instr.result, RAX)
-    }
-    @ir.FloatCast => {
-      match (func.values[instr.operands[0]], func.values[instr.result]) {
-        (@ir.TFloat(@ir.F32), @ir.TFloat(@ir.F64)) => {
-          load_value(asm, value_offsets, instr.operands[0])
-          asm.movq_xmm_reg(0, RAX)
-          asm.cvtss2sd(0, 0)
+        @ir.IntToFloat => {
+          load_value(asm, value_offsets, src)
+          asm.cvtsi2sd(0, RAX)
           asm.movq_reg_xmm(RAX, 0)
-          store_value(asm, value_offsets, instr.result, RAX)
+          store_value(asm, value_offsets, result, RAX)
         }
-        (@ir.TFloat(@ir.F64), @ir.TFloat(@ir.F32)) => {
-          load_value(asm, value_offsets, instr.operands[0])
-          asm.movq_xmm_reg(0, RAX)
-          asm.cvtsd2ss(0, 0)
-          asm.movq_reg_xmm(RAX, 0)
-          store_value(asm, value_offsets, instr.result, RAX)
+        @ir.FloatToInt => {
+          load_float(asm, value_offsets, src, 0)
+          asm.cvttsd2si(RAX, 0)
+          canonicalize_ty(asm, func.values[result])
+          store_value(asm, value_offsets, result, RAX)
         }
-        _ => abort("x86_64 后端：浮点精度转换类型不匹配。")
+        @ir.FloatCast => {
+          match (func.values[src], func.values[result]) {
+            (@ir.TFloat(@ir.F32), @ir.TFloat(@ir.F64)) => {
+              load_value(asm, value_offsets, src)
+              asm.movq_xmm_reg(0, RAX)
+              asm.cvtss2sd(0, 0)
+              asm.movq_reg_xmm(RAX, 0)
+              store_value(asm, value_offsets, result, RAX)
+            }
+            (@ir.TFloat(@ir.F64), @ir.TFloat(@ir.F32)) => {
+              load_value(asm, value_offsets, src)
+              asm.movq_xmm_reg(0, RAX)
+              asm.cvtsd2ss(0, 0)
+              asm.movq_reg_xmm(RAX, 0)
+              store_value(asm, value_offsets, result, RAX)
+            }
+            _ => abort("x86_64 后端：浮点精度转换类型不匹配。")
+          }
+        }
+        @ir.Bitcast | @ir.RefToPtr | @ir.PtrToRef | @ir.PtrToInt
+        | @ir.IntToPtr => {
+          load_value(asm, value_offsets, src)
+          store_value(asm, value_offsets, result, RAX)
+        }
       }
     }
-    @ir.Bitcast => {
-      load_value(asm, value_offsets, instr.operands[0])
-      store_value(asm, value_offsets, instr.result, RAX)
-    }
-    @ir.FloatAdd | @ir.FloatSub | @ir.FloatMul | @ir.FloatDiv => {
-      match func.values[instr.operands[0]] {
+    @ir.FloatBin(op~, result~, lhs~, rhs~) => {
+      match func.values[lhs] {
         @ir.TFloat(@ir.F64) => ()
         _ => abort("x86_64 后端：双精度浮点运算需要双精度操作数。")
       }
-      load_float(asm, value_offsets, instr.operands[0], 0)
-      load_float(asm, value_offsets, instr.operands[1], 1)
+      load_float(asm, value_offsets, lhs, 0)
+      load_float(asm, value_offsets, rhs, 1)
       match op {
         @ir.FloatAdd => asm.addsd(0, 1)
         @ir.FloatSub => asm.subsd(0, 1)
         @ir.FloatMul => asm.mulsd(0, 1)
         @ir.FloatDiv => asm.divsd(0, 1)
-        _ => ()
       }
       asm.movq_reg_xmm(RAX, 0)
-      store_value(asm, value_offsets, instr.result, RAX)
+      store_value(asm, value_offsets, result, RAX)
     }
-    @ir.FloatNeg => {
-      load_value(asm, value_offsets, instr.operands[0])
+    @ir.FloatNeg(result~, src~) => {
+      load_value(asm, value_offsets, src)
       asm.mov_reg_imm64(RDX, 0x8000000000000000UL)
       asm.xor_reg_reg(RAX, RDX)
-      store_value(asm, value_offsets, instr.result, RAX)
+      store_value(asm, value_offsets, result, RAX)
     }
-    @ir.FloatCmp => {
-      match func.values[instr.operands[0]] {
+    @ir.FloatCmp(pred~, result~, lhs~, rhs~) => {
+      match func.values[lhs] {
         @ir.TFloat(@ir.F64) => ()
         _ => abort("x86_64 后端：双精度浮点比较需要双精度操作数。")
       }
-      load_float(asm, value_offsets, instr.operands[0], 0)
-      load_float(asm, value_offsets, instr.operands[1], 1)
+      load_float(asm, value_offsets, lhs, 0)
+      load_float(asm, value_offsets, rhs, 1)
       asm.ucomisd(0, 1)
-      match instr.pred {
+      match pred {
         @ir.PEqual => {
           asm.setcc_al(CEqual)
           asm.movzx_rax_al()
@@ -295,8 +297,20 @@ fn emit_instruction(
           asm.movzx_rax_al()
         }
       }
-      store_value(asm, value_offsets, instr.result, RAX)
+      store_value(asm, value_offsets, result, RAX)
     }
-    _ => emit_instruction_calls(asm, module, func, func_index, value_offsets, slot_offsets, epilogue_label, instr, instr_index, target, cleanup_stack)
+    _ => emit_instruction_calls(
+      asm,
+      module,
+      func,
+      func_index,
+      value_offsets,
+      slot_offsets,
+      epilogue_label,
+      instr,
+      instr_index,
+      target,
+      cleanup_stack,
+    )
   }
 }

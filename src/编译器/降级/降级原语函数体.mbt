@@ -47,19 +47,19 @@ fn LowerCtx::try_lower_primitive_body(
       Some(op) => {
         let left = if first_ty is @ir.TFloat(@ir.F32) {
           let v = b.new_value(ty_f64())
-          b.emit(instr_convert(@ir.FloatCast, v, first, true))
+          b.emit(instr_convert(@ir.FloatCast, v, first))
           v
         } else { first }
         let right = if second_ty is @ir.TFloat(@ir.F32) {
           let v = b.new_value(ty_f64())
-          b.emit(instr_convert(@ir.FloatCast, v, second, true))
+          b.emit(instr_convert(@ir.FloatCast, v, second))
           v
         } else { second }
         let wide = b.new_value(ty_f64())
-        b.emit(instr_bin(op, wide, left, right))
+        b.emit(instr_float_bin(op, wide, left, right))
         let result = if sig.ret is @ir.TFloat(@ir.F32) {
           let v = b.new_value(@ir.TFloat(@ir.F32))
-          b.emit(instr_convert(@ir.FloatCast, v, wide, true))
+          b.emit(instr_convert(@ir.FloatCast, v, wide))
           v
         } else { wide }
         b.emit(instr_return(result))
@@ -80,12 +80,12 @@ fn LowerCtx::try_lower_primitive_body(
       Some(found) => {
         let left = if first_ty is @ir.TFloat(@ir.F32) {
           let v = b.new_value(ty_f64())
-          b.emit(instr_convert(@ir.FloatCast, v, first, true))
+          b.emit(instr_convert(@ir.FloatCast, v, first))
           v
         } else { first }
         let right = if second_ty is @ir.TFloat(@ir.F32) {
           let v = b.new_value(ty_f64())
-          b.emit(instr_convert(@ir.FloatCast, v, second, true))
+          b.emit(instr_convert(@ir.FloatCast, v, second))
           v
         } else { second }
         let cmp = b.new_value(@ir.TBool)
@@ -98,12 +98,12 @@ fn LowerCtx::try_lower_primitive_body(
     if suffix == "compare" {
       let left = if first_ty is @ir.TFloat(@ir.F32) {
         let v = b.new_value(ty_f64())
-        b.emit(instr_convert(@ir.FloatCast, v, first, true))
+        b.emit(instr_convert(@ir.FloatCast, v, first))
         v
       } else { first }
       let right = if second_ty is @ir.TFloat(@ir.F32) {
         let v = b.new_value(ty_f64())
-        b.emit(instr_convert(@ir.FloatCast, v, second, true))
+        b.emit(instr_convert(@ir.FloatCast, v, second))
         v
       } else { second }
       let less = b.new_value(@ir.TBool)
@@ -125,7 +125,7 @@ fn LowerCtx::try_lower_primitive_body(
       let ptr = lower_coerce(self, b, first, first_ty, @ir.TRawPtr, meta)
       let offset = self.int_const(b, ty_i64(), if symbol == "%v128.lo" { 0L } else { 8L })
       let addr = b.new_value(@ir.TRawPtr)
-      b.emit(instr_bin(@ir.PtrOffset, addr, ptr, offset))
+      b.emit(instr_ptr_offset(addr, ptr, offset))
       let loaded = b.new_value(ty_i64())
       b.emit(instr_mem_load(loaded, addr, @ir.W64, true))
       let result = lower_coerce(self, b, loaded, ty_i64(), sig.ret, meta)
@@ -140,14 +140,14 @@ fn LowerCtx::try_lower_primitive_body(
     if symbol == "%f32.neg" || symbol == "%f64.neg" {
       let wide = if first_ty is @ir.TFloat(@ir.F32) {
         let v = b.new_value(ty_f64())
-        b.emit(instr_convert(@ir.FloatCast, v, first, true))
+        b.emit(instr_convert(@ir.FloatCast, v, first))
         v
       } else { first }
       let negated = b.new_value(ty_f64())
-      b.emit(instr_unary(@ir.FloatNeg, negated, wide))
+      b.emit(instr_float_neg(negated, wide))
       let result = if sig.ret is @ir.TFloat(@ir.F32) {
         let v = b.new_value(@ir.TFloat(@ir.F32))
-        b.emit(instr_convert(@ir.FloatCast, v, negated, true))
+        b.emit(instr_convert(@ir.FloatCast, v, negated))
         v
       } else { negated }
       b.emit(instr_return(result))
@@ -156,23 +156,23 @@ fn LowerCtx::try_lower_primitive_body(
     if symbol == "%f32.abs" || symbol == "%f64.abs" {
       if first_ty is @ir.TFloat(@ir.F32) && sig.ret is @ir.TFloat(@ir.F32) {
         let bits = b.new_value(ty_i32())
-        b.emit(instr_convert(@ir.Bitcast, bits, first, false))
+        b.emit(instr_convert(@ir.Bitcast, bits, first))
         let mask = self.int_const(b, ty_i32(), 2147483647L)
         let masked = b.new_value(ty_i32())
-        b.emit(instr_bin(@ir.IntAnd, masked, bits, mask))
+        b.emit(instr_int_bin(@ir.IntAnd, masked, bits, mask))
         let result = b.new_value(@ir.TFloat(@ir.F32))
-        b.emit(instr_convert(@ir.Bitcast, result, masked, false))
+        b.emit(instr_convert(@ir.Bitcast, result, masked))
         b.emit(instr_return(result))
         return true
       }
       if first_ty is @ir.TFloat(@ir.F64) && sig.ret is @ir.TFloat(@ir.F64) {
         let bits = b.new_value(ty_i64())
-        b.emit(instr_convert(@ir.Bitcast, bits, first, false))
+        b.emit(instr_convert(@ir.Bitcast, bits, first))
         let mask = self.int_const(b, ty_i64(), 9223372036854775807L)
         let masked = b.new_value(ty_i64())
-        b.emit(instr_bin(@ir.IntAnd, masked, bits, mask))
+        b.emit(instr_int_bin(@ir.IntAnd, masked, bits, mask))
         let result = b.new_value(@ir.TFloat(@ir.F64))
-        b.emit(instr_convert(@ir.Bitcast, result, masked, false))
+        b.emit(instr_convert(@ir.Bitcast, result, masked))
         b.emit(instr_return(result))
         return true
       }
@@ -180,13 +180,13 @@ fn LowerCtx::try_lower_primitive_body(
     if symbol == "%f32.sqrt" || symbol == "%f64.sqrt" {
       let wide = if first_ty is @ir.TFloat(@ir.F32) {
         let v = b.new_value(ty_f64())
-        b.emit(instr_convert(@ir.FloatCast, v, first, true))
+        b.emit(instr_convert(@ir.FloatCast, v, first))
         v
       } else { first }
       let root = self.runtime_call(b, "运行库_数值平方根", [wide], ty_f64(), meta)
       let result = if sig.ret is @ir.TFloat(@ir.F32) {
         let v = b.new_value(@ir.TFloat(@ir.F32))
-        b.emit(instr_convert(@ir.FloatCast, v, root, true))
+        b.emit(instr_convert(@ir.FloatCast, v, root))
         v
       } else { root }
       b.emit(instr_return(result))
@@ -194,7 +194,7 @@ fn LowerCtx::try_lower_primitive_body(
     }
     if symbol.contains("reinterpret") {
       let result = b.new_value(sig.ret)
-      b.emit(instr_convert(@ir.Bitcast, result, first, false))
+        b.emit(instr_convert(@ir.Bitcast, result, first))
       b.emit(instr_return(result))
       return true
     }

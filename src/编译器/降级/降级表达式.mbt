@@ -1,4 +1,4 @@
-fn lower_binary_op_to_ir(op : @sem.BinaryOp) -> Opcode? {
+fn lower_binary_op_to_ir(op : @sem.BinaryOp) -> IntBinOp? {
   match op {
     @sem.BinaryOp::Add => Some(@ir.IntAdd)
     @sem.BinaryOp::Sub => Some(@ir.IntSub)
@@ -51,6 +51,25 @@ fn lower_builtin_name(name : String) -> Bool {
   name == "长整数转数值"
 }
 
+fn legacy_builtin_param_types(name : String) -> Array[Ty] {
+  match name {
+    "文本长度" => [@ir.TText]
+    "文本取码元" => [@ir.TText, ty_i32()]
+    "读内存长整数" | "读内存双字节" | "读内存字节" => [@ir.TRawPtr]
+    "写内存长整数" => [@ir.TRawPtr, ty_i64()]
+    "写内存双字节" | "写内存字节" => [@ir.TRawPtr, ty_i32()]
+    "地址转长整数" => [@ir.TRawPtr]
+    "长整数转地址" => [ty_i64()]
+    "文本转长整数" => [@ir.TText]
+    "长整数转文本" => [ty_i64()]
+    "整数转长整数" => [ty_i32()]
+    "长整数转整数" => [ty_i64()]
+    "数值转长整数" => [ty_f64()]
+    "长整数转数值" => [ty_i64()]
+    _ => []
+  }
+}
+
 fn builtin_legacy_name(func : @builtin.BuiltinFunction) -> String? {
   match func {
     @builtin.BuiltinFunction::MemRead64 => Some("读内存长整数")
@@ -93,11 +112,11 @@ fn LowerCtx::lower_semantic_builtin(
       let value = lower_coerce(self, b, value, value_ty, ty_i32(), meta)
       let shift = self.int_const(b, ty_i32(), 31L)
       let sign = b.new_value(ty_i32())
-      b.emit(instr_bin(@ir.IntShr, sign, value, shift))
+      b.emit(instr_int_bin(@ir.IntShr, sign, value, shift))
       let xor_value = b.new_value(ty_i32())
-      b.emit(instr_bin(@ir.IntXor, xor_value, value, sign))
+      b.emit(instr_int_bin(@ir.IntXor, xor_value, value, sign))
       let result = b.new_value(ty_i32())
-      b.emit(instr_bin(@ir.IntSub, result, xor_value, sign))
+      b.emit(instr_int_bin(@ir.IntSub, result, xor_value, sign))
       (result, ty_i32())
     }
     @builtin.BuiltinFunction::FixedArrayMake => {
@@ -193,11 +212,11 @@ fn LowerCtx::lower_semantic_builtin(
       let ptr = self.runtime_call(b, "运行库_分配", [size], @ir.TRawPtr, meta)
       let zero = self.int_const(b, ty_i64(), 0L)
       let base = b.new_value(@ir.TRawPtr)
-      b.emit(instr_bin(@ir.PtrOffset, base, ptr, zero))
+      b.emit(instr_ptr_offset(base, ptr, zero))
       b.emit(instr_mem_store(base, low, @ir.W64))
       let eight = self.int_const(b, ty_i64(), 8L)
       let high_addr = b.new_value(@ir.TRawPtr)
-      b.emit(instr_bin(@ir.PtrOffset, high_addr, ptr, eight))
+      b.emit(instr_ptr_offset(high_addr, ptr, eight))
       b.emit(instr_mem_store(high_addr, high, @ir.W64))
       (ptr, @ir.TRawPtr)
     }
@@ -209,13 +228,13 @@ fn LowerCtx::lower_semantic_builtin(
       let (scalar, scalar_ty) = self.lower_expr(b, env, args[0], Some(ty_f64()))
       let wide = lower_coerce(self, b, scalar, scalar_ty, ty_f64(), meta)
       let bits = b.new_value(ty_i64())
-      b.emit(instr_convert(@ir.Bitcast, bits, wide, false))
+      b.emit(instr_convert(@ir.Bitcast, bits, wide))
       let size = self.int_const(b, ty_i64(), 16L)
       let ptr = self.runtime_call(b, "运行库_分配", [size], @ir.TRawPtr, meta)
       b.emit(instr_mem_store(ptr, bits, @ir.W64))
       let eight = self.int_const(b, ty_i64(), 8L)
       let high_addr = b.new_value(@ir.TRawPtr)
-      b.emit(instr_bin(@ir.PtrOffset, high_addr, ptr, eight))
+      b.emit(instr_ptr_offset(high_addr, ptr, eight))
       b.emit(instr_mem_store(high_addr, bits, @ir.W64))
       (ptr, @ir.TRawPtr)
     }
@@ -272,10 +291,21 @@ fn LowerCtx::lower_semantic_builtin(
     }
     _ => match builtin_legacy_name(func) {
       Some(legacy_name) => {
+        let expected_args = legacy_builtin_param_types(legacy_name)
         let values : Array[Int] = []
-        for arg in args {
-          let (value, _) = self.lower_expr(b, env, arg, None)
-          values.push(value)
+        for i in 0..<args.length() {
+          let expected = if i < expected_args.length() {
+            Some(expected_args[i])
+          } else {
+            None
+          }
+          let (value, value_ty) = self.lower_expr(b, env, args[i], expected)
+          let coerced = if i < expected_args.length() {
+            lower_coerce(self, b, value, value_ty, expected_args[i], meta)
+          } else {
+            value
+          }
+          values.push(coerced)
         }
         self.lower_builtin(b, legacy_name, values, meta)
       }
@@ -340,46 +370,46 @@ fn LowerCtx::lower_builtin(
     }
     "地址转长整数" => {
       let r = b.new_value(i64)
-      b.emit(instr_convert(@ir.PtrToInt, r, args[0], true))
+      b.emit(instr_convert(@ir.PtrToInt, r, args[0]))
       (r, i64)
     }
     "长整数转地址" => {
       let r = b.new_value(@ir.TRawPtr)
-      b.emit(instr_convert(@ir.IntToPtr, r, args[0], true))
+      b.emit(instr_convert(@ir.IntToPtr, r, args[0]))
       (r, @ir.TRawPtr)
     }
     "文本转长整数" => {
       let p = b.new_value(@ir.TRawPtr)
-      b.emit(instr_convert(@ir.RefToPtr, p, args[0], true))
+      b.emit(instr_convert(@ir.RefToPtr, p, args[0]))
       let r = b.new_value(i64)
-      b.emit(instr_convert(@ir.PtrToInt, r, p, true))
+      b.emit(instr_convert(@ir.PtrToInt, r, p))
       (r, i64)
     }
     "长整数转文本" => {
       let p = b.new_value(@ir.TRawPtr)
-      b.emit(instr_convert(@ir.IntToPtr, p, args[0], true))
+      b.emit(instr_convert(@ir.IntToPtr, p, args[0]))
       let r = b.new_value(@ir.TText)
-      b.emit(instr_convert(@ir.PtrToRef, r, p, true))
+      b.emit(instr_convert(@ir.PtrToRef, r, p))
       (r, @ir.TText)
     }
     "整数转长整数" => {
       let r = b.new_value(i64)
-      b.emit(instr_convert(@ir.IntExtend, r, args[0], true))
+      b.emit(instr_convert(@ir.IntExtend, r, args[0]))
       (r, i64)
     }
     "长整数转整数" => {
       let r = b.new_value(i32)
-      b.emit(instr_convert(@ir.IntTrunc, r, args[0], true))
+      b.emit(instr_convert(@ir.IntTrunc, r, args[0]))
       (r, i32)
     }
     "数值转长整数" => {
       let r = b.new_value(i64)
-      b.emit(instr_convert(@ir.FloatToInt, r, args[0], true))
+      b.emit(instr_convert(@ir.FloatToInt, r, args[0]))
       (r, i64)
     }
     "长整数转数值" => {
       let r = b.new_value(ty_f64())
-      b.emit(instr_convert(@ir.IntToFloat, r, args[0], true))
+      b.emit(instr_convert(@ir.IntToFloat, r, args[0]))
       (r, ty_f64())
     }
     _ => {
@@ -619,7 +649,7 @@ fn LowerCtx::lower_slice_expr(
     None => lower_coerce(self, b, length, ty_i32(), ty_i64(), meta)
   }
   let diff = b.new_value(ty_i64())
-  b.emit(instr_bin(@ir.IntSub, diff, end, start))
+  b.emit(instr_int_bin(@ir.IntSub, diff, end, start))
   let raw = match obj_ty {
     @ir.TText =>
       self.runtime_call(b, "运行库_文本切片", [obj, start, diff], @ir.TRawPtr, meta)

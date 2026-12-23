@@ -28,7 +28,7 @@ fn lower_default_value(ctx : LowerCtx, b : FuncBuilder, ty : Ty, meta : @sem.Nod
       let i = b.new_value(ty_i64())
       b.emit(instr_const_int(i, 0L))
       let p = b.new_value(@ir.TRawPtr)
-      b.emit(instr_convert(@ir.IntToPtr, p, i, true))
+      b.emit(instr_convert(@ir.IntToPtr, p, i))
       p
     }
     _ => {
@@ -36,9 +36,9 @@ fn lower_default_value(ctx : LowerCtx, b : FuncBuilder, ty : Ty, meta : @sem.Nod
         let i = b.new_value(ty_i64())
         b.emit(instr_const_int(i, 0L))
         let p = b.new_value(@ir.TRawPtr)
-        b.emit(instr_convert(@ir.IntToPtr, p, i, true))
+        b.emit(instr_convert(@ir.IntToPtr, p, i))
         let r = b.new_value(ty)
-        b.emit(instr_convert(@ir.PtrToRef, r, p, true))
+        b.emit(instr_convert(@ir.PtrToRef, r, p))
         r
       } else {
         ctx.report(meta, "无法为零值类型“" + ty_name(ty) + "”生成默认值。")
@@ -75,17 +75,17 @@ fn lower_coerce(
         @ir.IntCast
       }
       let v = b.new_value(to_ty)
-      b.emit(instr_convert(op, v, value, is_signed(ts)))
+      b.emit(instr_convert(op, v, value))
       v
     }
     (@ir.TChar, @ir.TInt(_, _)) => {
       let v = b.new_value(to_ty)
-      b.emit(instr_convert(@ir.IntCast, v, value, true))
+      b.emit(instr_convert(@ir.IntCast, v, value))
       v
     }
     (@ir.TInt(_, _), @ir.TChar) => {
       let v = b.new_value(to_ty)
-      b.emit(instr_convert(@ir.IntCast, v, value, true))
+      b.emit(instr_convert(@ir.IntCast, v, value))
       v
     }
     (@ir.TInt(fw, fs), @ir.TFloat(_)) => {
@@ -93,37 +93,37 @@ fn lower_coerce(
       if !is_signed(fs) && int_width_bits(fw) < 64 {
         let wide_ty = @ir.TInt(@ir.I64, @ir.Signed)
         let widened = b.new_value(wide_ty)
-        b.emit(instr_convert(@ir.IntZext, widened, value, false))
-        b.emit(instr_convert(@ir.IntToFloat, v, widened, true))
+        b.emit(instr_convert(@ir.IntZext, widened, value))
+        b.emit(instr_convert(@ir.IntToFloat, v, widened))
       } else {
-        b.emit(instr_convert(@ir.IntToFloat, v, value, is_signed(fs)))
+        b.emit(instr_convert(@ir.IntToFloat, v, value))
       }
       v
     }
     (@ir.TFloat(_), @ir.TInt(_, _)) => {
       let v = b.new_value(to_ty)
-      b.emit(instr_convert(@ir.FloatToInt, v, value, true))
+      b.emit(instr_convert(@ir.FloatToInt, v, value))
       v
     }
     (@ir.TFloat(_), @ir.TFloat(_)) => {
       let v = b.new_value(to_ty)
-      b.emit(instr_convert(@ir.FloatCast, v, value, true))
+      b.emit(instr_convert(@ir.FloatCast, v, value))
       v
     }
     (@ir.TRawPtr, @ir.TInt(_, _)) => {
       let v = b.new_value(to_ty)
-      b.emit(instr_convert(@ir.PtrToInt, v, value, true))
+      b.emit(instr_convert(@ir.PtrToInt, v, value))
       v
     }
     (@ir.TInt(_, _), @ir.TRawPtr) => {
       let v = b.new_value(@ir.TRawPtr)
-      b.emit(instr_convert(@ir.IntToPtr, v, value, true))
+      b.emit(instr_convert(@ir.IntToPtr, v, value))
       v
     }
     (_, @ir.TRawPtr) => {
       if is_managed(from_ty) {
         let v = b.new_value(@ir.TRawPtr)
-        b.emit(instr_convert(@ir.RefToPtr, v, value, true))
+        b.emit(instr_convert(@ir.RefToPtr, v, value))
         v
       } else {
         ctx.report(meta, "无法把“" + ty_name(from_ty) + "”转换为原始指针。")
@@ -133,7 +133,7 @@ fn lower_coerce(
     (@ir.TRawPtr, _) => {
       if is_managed(to_ty) {
         let v = b.new_value(to_ty)
-        b.emit(instr_convert(@ir.PtrToRef, v, value, true))
+        b.emit(instr_convert(@ir.PtrToRef, v, value))
         v
       } else {
         ctx.report(meta, "无法把原始指针转换为“" + ty_name(to_ty) + "”。")

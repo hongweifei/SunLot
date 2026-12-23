@@ -79,48 +79,86 @@ fn compare_ints(left : Int64, right : Int64, pred : @ir.Pred, signed : Bool) -> 
   }
 }
 
+fn replace_const_int(instr : @ir.Instr, result : Int, value : Int64) -> @ir.Instr {
+  { ..@ir.instr_const_int(result, value), pos: instr.pos }
+}
+
+fn replace_const_bool(instr : @ir.Instr, result : Int, value : Bool) -> @ir.Instr {
+  { ..@ir.instr_const_bool(result, value), pos: instr.pos }
+}
+
 /// 尝试折叠一条指令；成功时返回替换后的常量指令。
 fn try_fold(
   func : @ir.Function,
   instr : @ir.Instr,
   known : Array[ConstVal?],
 ) -> @ir.Instr? {
-  let op = instr.op
-  match op {
-    @ir.ConstInt => {
-      known[instr.result] = Some(CIntVal(instr.int_value))
+  match instr.kind {
+    @ir.ConstInt(result~, value~) => {
+      if result >= 0 {
+        known[result] = Some(CIntVal(value))
+      }
       return None
     }
-    @ir.ConstBool => {
-      known[instr.result] = Some(CBoolVal(instr.bool_value))
+    @ir.ConstBool(result~, value~) => {
+      if result >= 0 {
+        known[result] = Some(CBoolVal(value))
+      }
       return None
     }
-    @ir.ConstChar => {
-      known[instr.result] = Some(CCharVal(instr.char_value))
+    @ir.ConstChar(result~, value~) => {
+      if result >= 0 {
+        known[result] = Some(CCharVal(value))
+      }
       return None
     }
     _ => ()
   }
-  let result_ty : @ir.Ty = if instr.result >= 0 { func.values[instr.result] } else { @ir.TUnit }
-  match op {
-    @ir.IntAdd | @ir.IntSub | @ir.IntMul | @ir.IntAnd | @ir.IntOr | @ir.IntXor => {
+  let result = instr.result_id()
+  if result < 0 {
+    return None
+  }
+  let result_ty : @ir.Ty = func.values[result]
+  match instr.kind {
+    @ir.IntBin(op~, lhs~, rhs~, ..) => {
       match result_ty {
         @ir.TInt(width, sign) => {
-          match (known[instr.operands[0]], known[instr.operands[1]]) {
+          match (known[lhs], known[rhs]) {
             (Some(CIntVal(a)), Some(CIntVal(b))) => {
-              let raw = match op {
-                @ir.IntAdd => a + b
-                @ir.IntSub => a - b
-                @ir.IntMul => a * b
-                @ir.IntAnd => a & b
-                @ir.IntOr => a | b
-                @ir.IntXor => a ^ b
-                _ => a
+              let mut value : Int64? = None
+              match op {
+                @ir.IntAdd => value = Some(truncate_to_width(a + b, width, @ir.is_signed(sign)))
+                @ir.IntSub => value = Some(truncate_to_width(a - b, width, @ir.is_signed(sign)))
+                @ir.IntMul => value = Some(truncate_to_width(a * b, width, @ir.is_signed(sign)))
+                @ir.IntAnd => value = Some(truncate_to_width(a & b, width, @ir.is_signed(sign)))
+                @ir.IntOr => value = Some(truncate_to_width(a | b, width, @ir.is_signed(sign)))
+                @ir.IntXor => value = Some(truncate_to_width(a ^ b, width, @ir.is_signed(sign)))
+                @ir.IntDiv | @ir.IntRem => {
+                  if b != 0L && !(@ir.is_signed(sign) && b == -1L) {
+                    let raw = if op is @ir.IntDiv { a / b } else { a % b }
+                    value = Some(truncate_to_width(raw, width, @ir.is_signed(sign)))
+                  }
+                }
+                @ir.IntShl | @ir.IntShr => {
+                  let bits = int_width_bits(width)
+                  let count = (b % bits.to_int64()).to_int()
+                  let raw = if op is @ir.IntShl {
+                    a.lsl(count)
+                  } else if @ir.is_signed(sign) {
+                    a.asr(count)
+                  } else {
+                    a.lsr(count)
+                  }
+                  value = Some(truncate_to_width(raw, width, @ir.is_signed(sign)))
+                }
               }
-              let value = truncate_to_width(raw, width, @ir.is_signed(sign))
-              let new_instr = @ir.instr_const_int(instr.result, value)
-              known[instr.result] = Some(CIntVal(value))
-              return Some(new_instr)
+              match value {
+                Some(folded) => {
+                  known[result] = Some(CIntVal(folded))
+                  return Some(replace_const_int(instr, result, folded))
+                }
+                None => ()
+              }
             }
             _ => ()
           }
@@ -128,34 +166,14 @@ fn try_fold(
         _ => ()
       }
     }
-    @ir.IntDiv | @ir.IntRem => {
+    @ir.IntNeg(src~, ..) => {
       match result_ty {
         @ir.TInt(width, sign) => {
-          match (known[instr.operands[0]], known[instr.operands[1]]) {
-            (Some(CIntVal(a)), Some(CIntVal(b))) => {
-              if b != 0L && !(@ir.is_signed(sign) && b == -1L) {
-                let raw = if op == @ir.IntDiv { a / b } else { a % b }
-                let value = truncate_to_width(raw, width, @ir.is_signed(sign))
-                let new_instr = @ir.instr_const_int(instr.result, value)
-                known[instr.result] = Some(CIntVal(value))
-                return Some(new_instr)
-              }
-            }
-            _ => ()
-          }
-        }
-        _ => ()
-      }
-    }
-    @ir.IntNeg => {
-      match result_ty {
-        @ir.TInt(width, sign) => {
-          match known[instr.operands[0]] {
+          match known[src] {
             Some(CIntVal(a)) => {
               let value = truncate_to_width(-a, width, @ir.is_signed(sign))
-              let new_instr = @ir.instr_const_int(instr.result, value)
-              known[instr.result] = Some(CIntVal(value))
-              return Some(new_instr)
+              known[result] = Some(CIntVal(value))
+              return Some(replace_const_int(instr, result, value))
             }
             _ => ()
           }
@@ -163,64 +181,36 @@ fn try_fold(
         _ => ()
       }
     }
-    @ir.IntShl | @ir.IntShr => {
-      match result_ty {
-        @ir.TInt(width, sign) => {
-          match (known[instr.operands[0]], known[instr.operands[1]]) {
-            (Some(CIntVal(a)), Some(CIntVal(b))) => {
-              let bits = int_width_bits(width)
-              let count = (b % bits.to_int64()).to_int()
-              let raw = if op == @ir.IntShl {
-                a.lsl(count)
-              } else if @ir.is_signed(sign) {
-                a.asr(count)
-              } else {
-                a.lsr(count)
-              }
-              let value = truncate_to_width(raw, width, @ir.is_signed(sign))
-              let new_instr = @ir.instr_const_int(instr.result, value)
-              known[instr.result] = Some(CIntVal(value))
-              return Some(new_instr)
-            }
-            _ => ()
-          }
-        }
-        _ => ()
-      }
-    }
-    @ir.IntCmp => {
-      match (known[instr.operands[0]], known[instr.operands[1]]) {
+    @ir.IntCmp(pred~, lhs~, rhs~, ..) => {
+      match (known[lhs], known[rhs]) {
         (Some(CIntVal(a)), Some(CIntVal(b))) => {
-          let signed = match func.values[instr.operands[0]] {
+          let signed = match func.values[lhs] {
             @ir.TInt(_, sign) => @ir.is_signed(sign)
             _ => true
           }
-          let value = compare_ints(a, b, instr.pred, signed)
-          let new_instr = @ir.instr_const_bool(instr.result, value)
-          known[instr.result] = Some(CBoolVal(value))
-          return Some(new_instr)
+          let value = compare_ints(a, b, pred, signed)
+          known[result] = Some(CBoolVal(value))
+          return Some(replace_const_bool(instr, result, value))
         }
         _ => ()
       }
     }
-    @ir.BoolNot => {
-      match known[instr.operands[0]] {
+    @ir.BoolNot(src~, ..) => {
+      match known[src] {
         Some(CBoolVal(v)) => {
           let value = !v
-          let new_instr = @ir.instr_const_bool(instr.result, value)
-          known[instr.result] = Some(CBoolVal(value))
-          return Some(new_instr)
+          known[result] = Some(CBoolVal(value))
+          return Some(replace_const_bool(instr, result, value))
         }
         _ => ()
       }
     }
-    @ir.BoolAnd | @ir.BoolOr => {
-      match (known[instr.operands[0]], known[instr.operands[1]]) {
+    @ir.BoolBin(op~, lhs~, rhs~, ..) => {
+      match (known[lhs], known[rhs]) {
         (Some(CBoolVal(a)), Some(CBoolVal(b))) => {
-          let value = if op == @ir.BoolAnd { a && b } else { a || b }
-          let new_instr = @ir.instr_const_bool(instr.result, value)
-          known[instr.result] = Some(CBoolVal(value))
-          return Some(new_instr)
+          let value = if op is @ir.BoolAnd { a && b } else { a || b }
+          known[result] = Some(CBoolVal(value))
+          return Some(replace_const_bool(instr, result, value))
         }
         _ => ()
       }
@@ -237,30 +227,12 @@ pub fn fold_function(func : @ir.Function) -> Bool {
     let known : Array[ConstVal?] = Array::make(func.values.length(), None)
     let instrs = func.blocks[b].instrs
     for i in 0..<instrs.length() {
-      let instr = instrs[i]
-      // 标量常量登记。
-      match instr.op {
-        @ir.ConstInt =>
-          if instr.result >= 0 {
-            known[instr.result] = Some(CIntVal(instr.int_value))
-          }
-        @ir.ConstBool =>
-          if instr.result >= 0 {
-            known[instr.result] = Some(CBoolVal(instr.bool_value))
-          }
-        @ir.ConstChar =>
-          if instr.result >= 0 {
-            known[instr.result] = Some(CCharVal(instr.char_value))
-          }
-        _ => {
-          match try_fold(func, instr, known) {
-            Some(new_instr) => {
-              instrs[i] = new_instr
-              changed = true
-            }
-            None => ()
-          }
+      match try_fold(func, instrs[i], known) {
+        Some(new_instr) => {
+          instrs[i] = new_instr
+          changed = true
         }
+        None => ()
       }
     }
   }

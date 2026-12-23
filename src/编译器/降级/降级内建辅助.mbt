@@ -16,7 +16,7 @@ fn LowerCtx::value_to_word(
       let wide = b.new_value(ty_i64())
       b.emit(instr_convert(
         if signedness is @ir.Signed { @ir.IntExtend } else { @ir.IntZext },
-        wide, value, signedness is @ir.Signed,
+        wide, value,
       ))
       wide
     }
@@ -25,32 +25,32 @@ fn LowerCtx::value_to_word(
         value
       } else {
         let out = b.new_value(ty_i32())
-        b.emit(instr_convert(@ir.IntCast, out, value, false))
+        b.emit(instr_convert(@ir.IntCast, out, value))
         out
       }
       let wide = b.new_value(ty_i64())
-      b.emit(instr_convert(@ir.IntExtend, wide, small, false))
+      b.emit(instr_convert(@ir.IntExtend, wide, small))
       wide
     }
     @ir.TFloat(@ir.F64) => {
       let bits = b.new_value(ty_i64())
-      b.emit(instr_convert(@ir.Bitcast, bits, value, false))
+      b.emit(instr_convert(@ir.Bitcast, bits, value))
       bits
     }
     @ir.TFloat(@ir.F32) => {
       let bits32 = b.new_value(ty_i32())
-      b.emit(instr_convert(@ir.Bitcast, bits32, value, false))
+      b.emit(instr_convert(@ir.Bitcast, bits32, value))
       let bits = b.new_value(ty_i64())
-      b.emit(instr_convert(@ir.IntZext, bits, bits32, false))
+      b.emit(instr_convert(@ir.IntZext, bits, bits32))
       bits
     }
     @ir.TUnit => self.int_const(b, ty_i64(), 0L)
     _ => {
       if is_managed(value_ty) {
         let raw = b.new_value(@ir.TRawPtr)
-        b.emit(instr_convert(@ir.RefToPtr, raw, value, true))
+        b.emit(instr_convert(@ir.RefToPtr, raw, value))
         let word = b.new_value(ty_i64())
-        b.emit(instr_convert(@ir.PtrToInt, word, raw, true))
+        b.emit(instr_convert(@ir.PtrToInt, word, raw))
         word
       } else {
         lower_coerce(self, b, value, value_ty, ty_i64(), meta)
@@ -72,12 +72,12 @@ fn LowerCtx::word_to_value(
     @ir.TInt(@ir.I64, _) => word
     @ir.TInt(width, _) => {
       let narrow = b.new_value(@ir.TInt(width, @ir.Signed))
-      b.emit(instr_convert(@ir.IntTrunc, narrow, word, true))
+      b.emit(instr_convert(@ir.IntTrunc, narrow, word))
       lower_coerce(self, b, narrow, @ir.TInt(width, @ir.Signed), target_ty, meta)
     }
     @ir.TChar => {
       let small = b.new_value(ty_i32())
-      b.emit(instr_convert(@ir.IntTrunc, small, word, true))
+      b.emit(instr_convert(@ir.IntTrunc, small, word))
       lower_coerce(self, b, small, ty_i32(), @ir.TChar, meta)
     }
     @ir.TBool => {
@@ -88,22 +88,22 @@ fn LowerCtx::word_to_value(
     }
     @ir.TFloat(@ir.F64) => {
       let out = b.new_value(@ir.TFloat(@ir.F64))
-      b.emit(instr_convert(@ir.Bitcast, out, word, false))
+      b.emit(instr_convert(@ir.Bitcast, out, word))
       out
     }
     @ir.TFloat(@ir.F32) => {
       let narrow = b.new_value(ty_i32())
-      b.emit(instr_convert(@ir.IntTrunc, narrow, word, false))
+      b.emit(instr_convert(@ir.IntTrunc, narrow, word))
       let out = b.new_value(@ir.TFloat(@ir.F32))
-      b.emit(instr_convert(@ir.Bitcast, out, narrow, false))
+      b.emit(instr_convert(@ir.Bitcast, out, narrow))
       out
     }
     _ => {
       if is_managed(target_ty) {
         let raw = b.new_value(@ir.TRawPtr)
-        b.emit(instr_convert(@ir.IntToPtr, raw, word, true))
+        b.emit(instr_convert(@ir.IntToPtr, raw, word))
         let out = b.new_value(target_ty)
-        b.emit(instr_convert(@ir.PtrToRef, out, raw, true))
+        b.emit(instr_convert(@ir.PtrToRef, out, raw))
         out
       } else {
         lower_coerce(self, b, word, ty_i64(), target_ty, meta)
@@ -245,10 +245,10 @@ fn LowerCtx::lower_sequence_map(
   let elem = match input_ty {
     @ir.TBytes => {
       let idx32 = b.new_value(ty_i32())
-      b.emit(instr_convert(@ir.IntTrunc, idx32, idx, true))
+      b.emit(instr_convert(@ir.IntTrunc, idx32, idx))
       let byte_i32 = self.runtime_call(b, "运行库_字节串取字节", [receiver, idx32], ty_i32(), meta)
       let byte = b.new_value(elem_ty)
-      b.emit(instr_convert(@ir.IntTrunc, byte, byte_i32, false))
+      b.emit(instr_convert(@ir.IntTrunc, byte, byte_i32))
       byte
     }
     _ => {
@@ -266,7 +266,7 @@ fn LowerCtx::lower_sequence_map(
   b.set_block(step_block)
   let one = self.int_const(b, ty_i64(), 1L)
   let next = b.new_value(ty_i64())
-  b.emit(instr_bin(@ir.IntAdd, next, idx, one))
+  b.emit(instr_int_bin(@ir.IntAdd, next, idx, one))
   b.emit(instr_slot_write(idx_slot, next))
   b.emit(instr_jump(cond_block, []))
   b.set_block(exit_block)
@@ -332,7 +332,7 @@ fn LowerCtx::lower_array_filter(
   b.set_block(step_block)
   let one = self.int_const(b, ty_i64(), 1L)
   let next = b.new_value(ty_i64())
-  b.emit(instr_bin(@ir.IntAdd, next, idx, one))
+  b.emit(instr_int_bin(@ir.IntAdd, next, idx, one))
   b.emit(instr_slot_write(idx_slot, next))
   b.emit(instr_jump(cond_block, []))
   b.set_block(exit_block)
@@ -389,7 +389,7 @@ fn LowerCtx::lower_array_all(
   b.set_block(step_block)
   let one = self.int_const(b, ty_i64(), 1L)
   let next = b.new_value(ty_i64())
-  b.emit(instr_bin(@ir.IntAdd, next, idx, one))
+  b.emit(instr_int_bin(@ir.IntAdd, next, idx, one))
   b.emit(instr_slot_write(idx_slot, next))
   b.emit(instr_jump(cond_block, []))
   b.set_block(false_block)

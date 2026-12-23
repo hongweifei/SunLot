@@ -14,25 +14,25 @@ fn validate_function(module : Module, func : Function) -> Unit raise ValidationE
     check_slot_index(func, p.slot, fname + "参数")
     check(func.slots[p.slot].is_param, fname + "：参数“" + p.name + "”未对应参数槽位。")
   }
-  // 基本块终止与指令类型。
+  // 基本块终止与指令校验。
   for b in 0..<func.blocks.length() {
     let block = func.blocks[b]
     check(block.instrs.length() > 0, fname + "：基本块“" + block.label + "”为空。")
     let last = block.instrs[block.instrs.length() - 1]
     check(
-      is_terminator(last.op),
+      is_terminator(last),
       fname + "：基本块“" + block.label + "”缺少终止指令。",
     )
     for i in 0..<(block.instrs.length() - 1) {
       check(
-        !is_terminator(block.instrs[i].op),
+        !is_terminator(block.instrs[i]),
         fname + "：基本块“" + block.label + "”的终止指令不在块尾。",
       )
     }
     for i in 0..<block.instrs.length() {
       let instr = block.instrs[i]
-      let msg = fname + "基本块“" + block.label + "”第 " + (i + 1).to_string() + " 条指令（" +
-        opcode_name(instr.op) + "）"
+      let msg = fname + "基本块“" + block.label + "”第 " +
+        (i + 1).to_string() + " 条指令（" + kind_name(instr.kind) + "）"
       check_instr(module, func, instr, msg)
     }
   }
@@ -56,12 +56,28 @@ fn validate_function(module : Module, func : Function) -> Unit raise ValidationE
     }
     for block in target_func.blocks {
       for instr in block.instrs {
-        match instr.op {
-          Raise | ReturnError | Unreachable =>
+        match instr.kind {
+          Raise(..) | ReturnError(..) | Unreachable =>
             raise ValidationError(fname + "：清理动作目标函数包含控制转移指令。")
           _ => ()
         }
       }
+    }
+  }
+  // 安全点表校验。
+  for sp in func.safepoints {
+    check(
+      sp.block >= 0 && sp.block < func.blocks.length(),
+      fname + "：安全点表块编号 " + sp.block.to_string() + " 越界。",
+    )
+    check(
+      sp.instr_index >= 0 && sp.instr_index < func.blocks[sp.block].instrs.length(),
+      fname + "：安全点表指令下标越界。",
+    )
+    check(sp.kind.length() > 0, fname + "：安全点表种类名称不得为空。")
+    for slot in sp.live_slots {
+      check_slot_index(func, slot, fname + "安全点表")
+      check(func.slots[slot].root, fname + "：安全点表活跃槽位必须为根槽位。")
     }
   }
   // 清理区检查：按控制流传播清理栈，保证合并点一致并检测栈下溢。
@@ -83,24 +99,24 @@ fn validate_function(module : Module, func : Function) -> Unit raise ValidationE
         let stack = stacks[b].copy()
         let instrs = func.blocks[b].instrs
         for instr in instrs {
-          match instr.op {
-            CleanupPush => {
+          match instr.kind {
+            CleanupPush(action~) => {
               check(
-                instr.field_index >= 0 && instr.field_index < func.cleanups.length(),
+                action >= 0 && action < func.cleanups.length(),
                 fname + "：清理压入的动作下标越界。",
               )
-              stack.push(instr.field_index)
+              stack.push(action)
             }
             CleanupPop => {
               check(stack.length() > 0, fname + "：清理弹出时清理栈下溢。")
               ignore(stack.pop())
             }
-            CleanupExitTo => {
+            CleanupExitTo(depth~) => {
               check(
-                instr.field_index >= 0 && instr.field_index <= stack.length(),
+                depth >= 0 && depth <= stack.length(),
                 fname + "：清理退出深度越界。",
               )
-              while stack.length() > instr.field_index {
+              while stack.length() > depth {
                 ignore(stack.pop())
               }
             }
@@ -108,7 +124,7 @@ fn validate_function(module : Module, func : Function) -> Unit raise ValidationE
           }
         }
         if instrs.length() > 0 {
-          for target in instrs[instrs.length() - 1].targets {
+          for target in instrs[instrs.length() - 1].successors() {
             if target >= 0 && target < block_count {
               if !ready[target] {
                 ready[target] = true
@@ -130,14 +146,10 @@ fn validate_function(module : Module, func : Function) -> Unit raise ValidationE
     let instrs = func.blocks[b].instrs
     for i in 0..<instrs.length() {
       let instr = instrs[i]
-      let msg = fname + "基本块“" + func.blocks[b].label + "”第 " + (i + 1).to_string() + " 条指令"
-      for v in instr.operands {
+      let msg = fname + "基本块“" + func.blocks[b].label + "”第 " +
+        (i + 1).to_string() + " 条指令"
+      for v in instr.uses() {
         check_dominance(func, dom, def_block, def_index, v, b, i, msg)
-      }
-      for args in instr.target_args {
-        for v in args {
-          check_dominance(func, dom, def_block, def_index, v, b, i, msg)
-        }
       }
     }
   }
@@ -156,8 +168,12 @@ fn validate_function(module : Module, func : Function) -> Unit raise ValidationE
     init_out[0][s] = func.slots[s].is_param
   }
   for instr in func.blocks[0].instrs {
-    if instr.op == SlotWrite && instr.slot >= 0 && instr.slot < num_slots {
-      init_out[0][instr.slot] = true
+    match instr.kind {
+      SlotWrite(slot~, ..) =>
+        if slot >= 0 && slot < num_slots {
+          init_out[0][slot] = true
+        }
+      _ => ()
     }
   }
   // 收集前驱。
@@ -168,7 +184,7 @@ fn validate_function(module : Module, func : Function) -> Unit raise ValidationE
   for b in 0..<n {
     let instrs = func.blocks[b].instrs
     let term = instrs[instrs.length() - 1]
-    for target in term.targets {
+    for target in term.successors() {
       if target >= 0 && target < n {
         preds[target].push(b)
       }
@@ -199,8 +215,12 @@ fn validate_function(module : Module, func : Function) -> Unit raise ValidationE
       let state = init_in[b].copy()
       let instrs = func.blocks[b].instrs
       for instr in instrs {
-        if instr.op == SlotWrite && instr.slot >= 0 && instr.slot < num_slots {
-          state[instr.slot] = true
+        match instr.kind {
+          SlotWrite(slot~, ..) =>
+            if slot >= 0 && slot < num_slots {
+              state[slot] = true
+            }
+          _ => ()
         }
       }
       for s in 0..<num_slots {
@@ -216,25 +236,32 @@ fn validate_function(module : Module, func : Function) -> Unit raise ValidationE
     let state = init_in[b].copy()
     for i in 0..<instrs.length() {
       let instr = instrs[i]
-      let msg = fname + "基本块“" + func.blocks[b].label + "”第 " + (i + 1).to_string() + " 条指令"
-      if instr.op == SlotRead {
-        check_slot_index(func, instr.slot, msg)
-        check(
-          state[instr.slot],
-          msg + "：槽位“" + func.slots[instr.slot].name + "”在初始化前被读取。",
-        )
-      } else if instr.op == SlotAddr {
-        check_slot_index(func, instr.slot, msg)
-        check(
-          state[instr.slot],
-          msg + "：槽位“" + func.slots[instr.slot].name + "”在初始化前被取地址。",
-        )
-      } else if instr.op == SlotWrite {
-        check_slot_index(func, instr.slot, msg)
-        state[instr.slot] = true
-      } else if instr.op == RefReplace {
-        check_slot_index(func, instr.slot, msg)
-        state[instr.slot] = true
+      let msg = fname + "基本块“" + func.blocks[b].label + "”第 " +
+        (i + 1).to_string() + " 条指令"
+      match instr.kind {
+        SlotRead(slot~, ..) => {
+          check_slot_index(func, slot, msg)
+          check(
+            state[slot],
+            msg + "：槽位“" + func.slots[slot].name + "”在初始化前被读取。",
+          )
+        }
+        SlotAddr(slot~, ..) | AddrOf(slot~, ..) => {
+          check_slot_index(func, slot, msg)
+          check(
+            state[slot],
+            msg + "：槽位“" + func.slots[slot].name + "”在初始化前被取地址。",
+          )
+        }
+        SlotWrite(slot~, ..) => {
+          check_slot_index(func, slot, msg)
+          state[slot] = true
+        }
+        RefReplace(slot~, ..) => {
+          check_slot_index(func, slot, msg)
+          state[slot] = true
+        }
+        _ => ()
       }
     }
   }
@@ -242,11 +269,13 @@ fn validate_function(module : Module, func : Function) -> Unit raise ValidationE
   let mut root_depth = 0
   for block in func.blocks {
     for instr in block.instrs {
-      if instr.op == RootPush {
-        root_depth = root_depth + 1
-      } else if instr.op == RootPop {
-        root_depth = root_depth - 1
-        check(root_depth >= 0, fname + "：临时根弹出次数多于压入次数。")
+      match instr.kind {
+        RootPush(..) => root_depth = root_depth + 1
+        RootPop(..) => {
+          root_depth = root_depth - 1
+          check(root_depth >= 0, fname + "：临时根弹出次数多于压入次数。")
+        }
+        _ => ()
       }
     }
   }

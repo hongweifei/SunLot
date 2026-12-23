@@ -309,14 +309,15 @@ fn emit_alloc_const(
 fn emit_syscall_sequence(
   asm : Assembler,
   value_offsets : Array[Int],
-  operands : Array[Int],
+  number : Int,
+  args : Array[Int],
 ) -> Unit {
-  load_value(asm, value_offsets, operands[0])
+  load_value(asm, value_offsets, number)
   asm.mov_reg_reg(R11, RAX)
   let arg_regs : Array[Reg] = [RDI, RSI, RDX, R10, R8, R9]
   for i in 0..<6 {
-    if i + 1 < operands.length() {
-      load_value(asm, value_offsets, operands[i + 1])
+    if i < args.length() {
+      load_value(asm, value_offsets, args[i])
       asm.mov_reg_reg(arg_regs[i], RAX)
     }
   }

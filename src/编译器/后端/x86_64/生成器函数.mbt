@@ -71,11 +71,14 @@ fn compile_function(
     asm.define_label(block_label(func_index, b))
     for i in 0..<block.instrs.length() {
       let instr = block.instrs[i]
-      if @gen.is_safepoint_opcode(instr.op) {
-        let kind = if instr.op == @ir.Safepoint && instr.name.length() > 0 {
-          instr.name
-        } else {
-          @ir.opcode_name(instr.op)
+      if @gen.is_safepoint(instr) {
+        let kind = match instr.kind {
+          @ir.Safepoint(kind~, ..) => if kind.length() > 0 {
+            kind
+          } else {
+            @ir.kind_name(instr.kind)
+          }
+          _ => @ir.kind_name(instr.kind)
         }
         maps.push({
           function_index: func_index,

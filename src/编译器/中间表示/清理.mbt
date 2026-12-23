@@ -28,12 +28,12 @@ pub fn cleanup_entry_stacks(func : Function) -> Array[Array[Int]] {
       let stack = stacks[b].copy()
       let instrs = func.blocks[b].instrs
       for instr in instrs {
-        match instr.op {
-          CleanupPush => {
-            if instr.field_index < 0 || instr.field_index >= func.cleanups.length() {
+        match instr.kind {
+          CleanupPush(action~) => {
+            if action < 0 || action >= func.cleanups.length() {
               abort("清理区分析：清理动作下标越界。")
             }
-            stack.push(instr.field_index)
+            stack.push(action)
           }
           CleanupPop => {
             if stack.length() == 0 {
@@ -41,11 +41,11 @@ pub fn cleanup_entry_stacks(func : Function) -> Array[Array[Int]] {
             }
             ignore(stack.pop())
           }
-          CleanupExitTo => {
-            if instr.field_index < 0 || instr.field_index > stack.length() {
+          CleanupExitTo(depth~) => {
+            if depth < 0 || depth > stack.length() {
               abort("清理区分析：清理退出深度越界。")
             }
-            while stack.length() > instr.field_index {
+            while stack.length() > depth {
               ignore(stack.pop())
             }
           }
@@ -54,7 +54,7 @@ pub fn cleanup_entry_stacks(func : Function) -> Array[Array[Int]] {
       }
       let instrs2 = func.blocks[b].instrs
       if instrs2.length() > 0 {
-        for target in instrs2[instrs2.length() - 1].targets {
+        for target in instrs2[instrs2.length() - 1].successors() {
           if target >= 0 && target < n {
             if !ready[target] {
               ready[target] = true
@@ -81,15 +81,15 @@ pub fn cleanup_instr_stacks(func : Function) -> Array[Array[Array[Int]]] {
     let stack = entry[b].copy()
     for instr in instrs {
       per.push(stack.copy())
-      match instr.op {
-        CleanupPush => stack.push(instr.field_index)
+      match instr.kind {
+        CleanupPush(action~) => stack.push(action)
         CleanupPop => {
           if stack.length() > 0 {
             ignore(stack.pop())
           }
         }
-        CleanupExitTo => {
-          while stack.length() > instr.field_index {
+        CleanupExitTo(depth~) => {
+          while stack.length() > depth {
             ignore(stack.pop())
           }
         }

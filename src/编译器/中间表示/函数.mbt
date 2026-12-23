@@ -238,7 +238,7 @@ pub fn FuncBuilder::current_terminated(self : FuncBuilder) -> Bool {
   if instrs.length() == 0 {
     return false
   }
-  is_terminator(instrs[instrs.length() - 1].op)
+  is_terminator(instrs[instrs.length() - 1])
 }
 
 /// 结束构造并返回函数。

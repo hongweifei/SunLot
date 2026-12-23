@@ -457,7 +457,7 @@ fn LowerCtx::lower_package_call(
     let (value, value_ty) = self.lower_expr(b, env, call.args[0], Some(@ir.TBool))
     let cond = lower_coerce(self, b, value, value_ty, @ir.TBool, meta)
     let result = b.new_value(@ir.TBool)
-    b.emit(instr_unary(@ir.BoolNot, result, cond))
+    b.emit(instr_bool_not(result, cond))
     return (result, @ir.TBool)
   }
   if target == "moonbitlang/core/builtin" && actual_member == "compare" {

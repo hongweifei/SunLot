@@ -1,4 +1,4 @@
-/// x86_64 生成器指令全覆盖与栈映射测试。
+/// 生成器指令全覆盖与栈映射测试。
 
 fn add_stub(module : @ir.Module, name : String) -> Unit {
   let b = @ir.new_func_builder(name, name, @ir.CInternal)
@@ -9,7 +9,7 @@ fn add_stub(module : @ir.Module, name : String) -> Unit {
   let zero = b.new_value(@ir.ty_i32())
   b.emit(@ir.instr_const_int(zero, 0L))
   let ptr = b.new_value(@ir.TRawPtr)
-  b.emit(@ir.instr_convert(@ir.IntToPtr, ptr, zero, true))
+  b.emit(@ir.instr_convert(@ir.IntToPtr, ptr, zero))
   b.emit(@ir.instr_return(ptr))
   ignore(module.add_function(b.finish()))
 }
@@ -29,14 +29,44 @@ fn make_runtime_stubs(module : @ir.Module) -> Unit {
 
 test "生成器：聚合、容器、字符串与内存指令全覆盖" {
   let m = @ir.new_module("测试")
-  ignore(m.add_type(@ir.struct_type_desc(0, "记录", [], "")))
-  ignore(m.add_type(@ir.enum_type_desc(1, "枚举", [], "")))
-  let cb = @ir.new_func_builder("可错被调", "sunlot_可错被调", @ir.CInternal)
-  cb.set_return_type(@ir.ty_i32())
-  let cv = cb.new_value(@ir.ty_i32())
-  cb.emit(@ir.instr_const_int(cv, 0L))
-  cb.emit(@ir.instr_return(cv))
-  let callee_idx = m.add_function(cb.finish())
+  ignore(
+    m.add_type(
+      @ir.struct_type_desc(0, "记录", [
+        { name: "甲", ty: @ir.ty_i32(), mutable: true },
+        { name: "乙", ty: @ir.ty_i32(), mutable: true },
+      ], ""),
+    ),
+  )
+  ignore(
+    m.add_type(
+      @ir.enum_type_desc(1, "枚举", [
+        { name: "无", tag: 0, payload: [] },
+        { name: "有", tag: 1, payload: [@ir.ty_i32()] },
+      ], ""),
+    ),
+  )
+  let cfb = @ir.new_func_builder("可错被调", "sunlot_可错被调", @ir.CInternal)
+  let result_ty = @ir.TErrorResult(@ir.ty_i32(), [])
+  cfb.set_return_type(result_ty)
+  let cv = cfb.new_value(@ir.ty_i32())
+  cfb.emit(@ir.instr_const_int(cv, 0L))
+  let zero_i = cfb.new_value(@ir.ty_i64())
+  cfb.emit(@ir.instr_const_int(zero_i, 0L))
+  let zero_p = cfb.new_value(@ir.TRawPtr)
+  cfb.emit(@ir.instr_convert(@ir.IntToPtr, zero_p, zero_i))
+  let zero_e = cfb.new_value(@ir.TError(None))
+  cfb.emit(@ir.instr_convert(@ir.PtrToRef, zero_e, zero_p))
+  let cfr = cfb.new_value(result_ty)
+  cfb.emit(@ir.instr_new_error_result(cfr, cv, zero_e))
+  cfb.emit(@ir.instr_return(cfr))
+  let callee_idx = m.add_function(cfb.finish())
+  let wb = @ir.new_func_builder("闭包目标", "sunlot_闭包目标", @ir.CInternal)
+  ignore(wb.add_param("环境", @ir.TRawPtr))
+  wb.set_return_type(@ir.ty_i32())
+  let wv = wb.new_value(@ir.ty_i32())
+  wb.emit(@ir.instr_const_int(wv, 0L))
+  wb.emit(@ir.instr_return(wv))
+  let closure_target = m.add_function(wb.finish())
   let b = @ir.new_func_builder("全覆盖", "sunlot_全覆盖", @ir.CInternal)
   b.set_return_type(@ir.ty_i32())
   let p_obj = b.add_param("对象", @ir.TRawPtr)
@@ -66,6 +96,12 @@ test "生成器：聚合、容器、字符串与内存指令全覆盖" {
   b.emit(@ir.instr_const_int(c1, 1L))
   let c8 = b.new_value(@ir.ty_i64())
   b.emit(@ir.instr_const_int(c8, 8L))
+  let zero_i64 = b.new_value(@ir.ty_i64())
+  b.emit(@ir.instr_const_int(zero_i64, 0L))
+  let zero_ptr = b.new_value(@ir.TRawPtr)
+  b.emit(@ir.instr_convert(@ir.IntToPtr, zero_ptr, zero_i64))
+  let zero_error = b.new_value(@ir.TError(None))
+  b.emit(@ir.instr_convert(@ir.PtrToRef, zero_error, zero_ptr))
   // 记录与元组。
   let st = b.new_value(@ir.TStruct(0))
   b.emit(@ir.instr_struct_new(st, 0, [c0, c1]))
@@ -127,7 +163,7 @@ test "生成器：聚合、容器、字符串与内存指令全覆盖" {
   let epay = b.new_value(@ir.ty_i32())
   b.emit(@ir.instr_error_payload(epay, er))
   let cl = b.new_value(@ir.TFunc([], @ir.ty_i32(), []))
-  b.emit(@ir.instr_closure_new(cl, 0, obj))
+  b.emit(@ir.instr_closure_new(cl, closure_target, obj))
   let ce = b.new_value(@ir.TRawPtr)
   b.emit(@ir.instr_closure_entry(ce, cl))
   let cenv = b.new_value(@ir.TRawPtr)
@@ -153,20 +189,29 @@ test "生成器：聚合、容器、字符串与内存指令全覆盖" {
   let dv = b.new_value(@ir.ty_i64())
   b.emit(@ir.instr_deref(dv, ad))
   // 错误结果与可错调用。
-  let eres = b.new_value(@ir.TErrorResult(@ir.ty_i32(), []))
-  b.emit(@ir.instr_new_error_result(eres, c0, c1))
+  let eres = b.new_value(result_ty)
+  b.emit(@ir.instr_new_error_result(eres, c0, zero_error))
   let un = b.new_value(@ir.ty_i32())
   b.emit(@ir.instr_unwrap_normal(un, eres))
-  let ge = b.new_value(@ir.ty_i32())
+  let ge = b.new_value(@ir.TError(None))
   b.emit(@ir.instr_get_error(ge, eres))
-  let cf = b.new_value(@ir.TErrorResult(@ir.ty_i32(), []))
+  let cf = b.new_value(result_ty)
   b.emit(@ir.instr_call_fallible(callee_idx, [], cf))
-  let ce2 = b.new_value(@ir.TErrorResult(@ir.ty_i32(), []))
+  let ce2 = b.new_value(result_ty)
   b.emit(@ir.instr_call_external(0, [c0], ce2))
   b.emit(@ir.instr_return(c0))
   ignore(m.add_function(b.finish()))
   // 外部声明与静态链接桩。
-  ignore(m.add_external({ name: "外部桩", symbol: "运行库_分配对象", params: [@ir.ty_i32()], ret_ty: @ir.TErrorResult(@ir.ty_i32(), []), conv: @ir.CExternal, is_syscall: false }))
+  ignore(
+    m.add_external({
+      name: "外部桩",
+      symbol: "运行库_分配对象",
+      params: [@ir.ty_i32()],
+      ret_ty: result_ty,
+      conv: @ir.CExternal,
+      is_syscall: false,
+    }),
+  )
   make_runtime_stubs(m)
   let module = { ..m, entry_func: 1 }
   assert_true(@verify.validate_module(module).通过)
@@ -180,10 +225,16 @@ test "生成器：错误分支、抛出、返回错误与不可达" {
   let m = @ir.new_module("测试")
   let b = @ir.new_func_builder("错误流", "sunlot_错误流", @ir.CInternal)
   b.set_return_type(@ir.ty_i32())
-  let er = b.new_value(@ir.TErrorResult(@ir.ty_i32(), []))
   let c0 = b.new_value(@ir.ty_i32())
   b.emit(@ir.instr_const_int(c0, 0L))
-  b.emit(@ir.instr_new_error_result(er, c0, c0))
+  let zero_i64 = b.new_value(@ir.ty_i64())
+  b.emit(@ir.instr_const_int(zero_i64, 0L))
+  let zero_ptr = b.new_value(@ir.TRawPtr)
+  b.emit(@ir.instr_convert(@ir.IntToPtr, zero_ptr, zero_i64))
+  let zero_error = b.new_value(@ir.TError(None))
+  b.emit(@ir.instr_convert(@ir.PtrToRef, zero_error, zero_ptr))
+  let er = b.new_value(@ir.TErrorResult(@ir.ty_i32(), []))
+  b.emit(@ir.instr_new_error_result(er, c0, zero_error))
   let ok_block = b.add_block("正常")
   let err_block = b.add_block("错误")
   b.emit(@ir.instr_branch_error(er, ok_block, err_block))
@@ -197,8 +248,9 @@ test "生成器：错误分支、抛出、返回错误与不可达" {
   b.emit(@ir.instr_error_new(msg, 0, err_text, c0))
   b.emit(@ir.instr_raise(msg))
   ignore(m.add_function(b.finish()))
+  let result_ty = @ir.TErrorResult(@ir.ty_i32(), [])
   let b2 = @ir.new_func_builder("返回错误", "sunlot_返回错误", @ir.CInternal)
-  b2.set_return_type(@ir.ty_i32())
+  b2.set_return_type(result_ty)
   let text_index2 = m.add_constant(@ir.CText("错"))
   let err_text2 = b2.new_value(@ir.TText)
   b2.emit(@ir.instr_const_text(err_text2, text_index2))
@@ -206,7 +258,9 @@ test "生成器：错误分支、抛出、返回错误与不可达" {
   let c2 = b2.new_value(@ir.ty_i32())
   b2.emit(@ir.instr_const_int(c2, 0L))
   b2.emit(@ir.instr_error_new(msg2, 0, err_text2, c2))
-  b2.emit(@ir.instr_return_error(msg2))
+  let res2 = b2.new_value(result_ty)
+  b2.emit(@ir.instr_new_error_result(res2, c2, msg2))
+  b2.emit(@ir.instr_return_error(res2))
   ignore(m.add_function(b2.finish()))
   let b3 = @ir.new_func_builder("不可达", "sunlot_不可达", @ir.CInternal)
   b3.set_return_type(@ir.ty_i32())

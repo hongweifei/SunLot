@@ -1,6 +1,40 @@
 ///|
 /// 降级调用分派：按调用形态分发到函数、成员、内建与构造调用。
 
+/// 从语义实现符号键提取当前包内使用的本地符号键。
+fn local_impl_symbol(qualified : String) -> String {
+  let marker = "#impl:"
+  let marker_chars = marker.to_array()
+  let chars = qualified.to_array()
+  let mut found = -1
+  if chars.length() >= marker_chars.length() {
+    for i in 0..=(chars.length() - marker_chars.length()) {
+      let mut same = true
+      for j in 0..<marker_chars.length() {
+        if chars[i + j] != marker_chars[j] {
+          same = false
+        }
+      }
+      if same {
+        found = i
+      }
+    }
+  }
+  if found < 0 {
+    return qualified
+  }
+  let suffix = String::from_array(chars[(found + 6):chars.length()])
+  let parts : Array[String] = []
+  for part in suffix.split("::") {
+    parts.push(part.to_string())
+  }
+  if parts.length() >= 2 {
+    "#impl:" + parts[parts.length() - 2] + "::" + parts[parts.length() - 1]
+  } else {
+    qualified
+  }
+}
+
 fn LowerCtx::lower_call(
   self : LowerCtx,
   b : FuncBuilder,
@@ -476,8 +510,8 @@ fn LowerCtx::lower_call(
             let result = b.new_value(target)
             match (rv_ty, target) {
               (@ir.TFloat(_), @ir.TInt(_, _)) | (@ir.TInt(_, _), @ir.TFloat(_)) =>
-                b.emit(instr_convert(@ir.Bitcast, result, rv, true))
-              _ => b.emit(instr_convert(@ir.IntCast, result, rv, false))
+                b.emit(instr_convert(@ir.Bitcast, result, rv))
+              _ => b.emit(instr_convert(@ir.IntCast, result, rv))
             }
             return (result, target)
           }
@@ -485,7 +519,7 @@ fn LowerCtx::lower_call(
         "lnot" => if call.args.length() == 0 {
           let minus_one = self.int_const(b, rv_ty, -1L)
           let result = b.new_value(rv_ty)
-          b.emit(instr_bin(@ir.IntXor, result, rv, minus_one))
+          b.emit(instr_int_bin(@ir.IntXor, result, rv, minus_one))
           return (result, rv_ty)
         }
         "clz" | "ctz" | "popcnt" => if call.args.length() == 0 {
@@ -503,7 +537,7 @@ fn LowerCtx::lower_call(
           let right = lower_coerce(self, b, arg, arg_ty, ty_f64(), meta)
           let left = if rv_ty is @ir.TFloat(@ir.F32) {
             let wide = b.new_value(ty_f64())
-            b.emit(instr_convert(@ir.FloatCast, wide, rv, true))
+            b.emit(instr_convert(@ir.FloatCast, wide, rv))
             wide
           } else { rv }
           let powered = self.runtime_call(
@@ -511,7 +545,7 @@ fn LowerCtx::lower_call(
           )
           let result = if rv_ty is @ir.TFloat(@ir.F32) {
             let narrow = b.new_value(@ir.TFloat(@ir.F32))
-            b.emit(instr_convert(@ir.FloatCast, narrow, powered, true))
+            b.emit(instr_convert(@ir.FloatCast, narrow, powered))
             narrow
             } else { powered }
           return (result, rv_ty)
@@ -589,7 +623,7 @@ fn LowerCtx::lower_call(
               }
               @ir.TFloat(_) => {
                 let bits = b.new_value(ty_i64())
-                b.emit(instr_convert(@ir.Bitcast, bits, arg, false))
+                b.emit(instr_convert(@ir.Bitcast, bits, arg))
                 bits
               }
               _ => self.int_const(b, ty_i64(), 1L)
@@ -597,9 +631,9 @@ fn LowerCtx::lower_call(
           }
           let multiplier = self.int_const(b, ty_i64(), 31L)
           let mixed = b.new_value(ty_i64())
-          b.emit(instr_bin(@ir.IntMul, mixed, current, multiplier))
+          b.emit(instr_int_bin(@ir.IntMul, mixed, current, multiplier))
           let next = b.new_value(ty_i64())
-          b.emit(instr_bin(@ir.IntAdd, next, mixed, piece))
+          b.emit(instr_int_bin(@ir.IntAdd, next, mixed, piece))
           b.emit(instr_struct_set(rv, 0, next))
           return (-1, @ir.TUnit)
         }
@@ -709,23 +743,22 @@ fn LowerCtx::lower_call(
     }
     None => ()
   }
-  if lower_builtin_name(name) {
-    let expected_args : Array[Ty] = match name {
-      "文本长度" => [@ir.TText]
-      "文本取码元" => [@ir.TText, ty_i32()]
-      "读内存长整数" | "读内存双字节" | "读内存字节" => [@ir.TRawPtr]
-      "写内存长整数" => [@ir.TRawPtr, ty_i64()]
-      "写内存双字节" | "写内存字节" => [@ir.TRawPtr, ty_i32()]
-      "地址转长整数" => [@ir.TRawPtr]
-      "长整数转地址" => [ty_i64()]
-      "文本转长整数" => [@ir.TText]
-      "长整数转文本" => [ty_i64()]
-      "整数转长整数" => [ty_i32()]
-      "长整数转整数" => [ty_i64()]
-      "数值转长整数" => [ty_f64()]
-      "长整数转数值" => [ty_i64()]
-      _ => []
+  match self.checked_calls.get(checked_meta_key(meta)) {
+    Some(resolution) => match resolution.impl_target {
+      Some(target) if self.find_sig(name) is None => {
+        let local = local_impl_symbol(target)
+        if self.find_sig(local) is Some(_) {
+          name = local
+        } else if self.find_sig(target) is Some(_) {
+          name = target
+        }
+      }
+      _ => ()
     }
+    None => ()
+  }
+  if lower_builtin_name(name) {
+    let expected_args = legacy_builtin_param_types(name)
     let vals : Array[Int] = []
     for i in 0..<call.args.length() {
       let exp = if i < expected_args.length() { Some(expected_args[i]) } else { None }
@@ -846,7 +879,7 @@ fn LowerCtx::lower_call(
     return (r, rty)
   }
   match self.struct_ids.get(name) {
-    Some(id) => {
+    Some(id) => if self.find_sig(name) is None {
       let vals : Array[Int] = []
       for arg in call.args {
         let (v, _) = self.lower_expr(b, env, arg, None)

@@ -64,7 +64,7 @@ fn LowerCtx::lower_loop(
       let initial = if kind == @sem.RangeKind::ReverseExclusive {
         let one = self.int_const(b, loop_ty, 1L)
         let shifted = b.new_value(loop_ty)
-        b.emit(instr_bin(@ir.IntSub, shifted, start_val, one))
+        b.emit(instr_int_bin(@ir.IntSub, shifted, start_val, one))
         shifted
       } else {
         start_val
@@ -103,9 +103,9 @@ fn LowerCtx::lower_loop(
       let one = self.int_const(b, loop_ty, 1L)
       let next = b.new_value(loop_ty)
       if reverse {
-        b.emit(instr_bin(@ir.IntSub, next, cur2, one))
+        b.emit(instr_int_bin(@ir.IntSub, next, cur2, one))
       } else {
-        b.emit(instr_bin(@ir.IntAdd, next, cur2, one))
+        b.emit(instr_int_bin(@ir.IntAdd, next, cur2, one))
       }
       b.emit(instr_slot_write(var_slot, next))
       b.emit(instr_jump(cond_block, []))
@@ -178,7 +178,7 @@ fn LowerCtx::lower_loop(
         }
         @ir.TBytes => {
           let l = b.new_value(ty_i32())
-          b.emit({ ..new_instr(@ir.BytesLen), result: l, operands: [coll] })
+          b.emit(instr_bytes_len(l, coll))
           (ty_i32(), l)
         }
         @ir.TMap(key_ty, value_ty) => {
@@ -245,7 +245,7 @@ fn LowerCtx::lower_loop(
       b.emit(instr_slot_read(idx2, idx_slot))
       let one = self.int_const(b, ty_i64(), 1L)
       let next = b.new_value(ty_i64())
-      b.emit(instr_bin(@ir.IntAdd, next, idx2, one))
+      b.emit(instr_int_bin(@ir.IntAdd, next, idx2, one))
       b.emit(instr_slot_write(idx_slot, next))
       b.emit(instr_jump(cond_block, []))
       b.set_block(exit_block)
@@ -270,7 +270,7 @@ fn LowerCtx::lower_loop(
         }
         @ir.TBytes => {
           let l = b.new_value(ty_i32())
-          b.emit({ ..new_instr(@ir.BytesLen), result: l, operands: [coll] })
+          b.emit(instr_bytes_len(l, coll))
           (ty_i32(), l)
         }
         @ir.TMap(_, value_ty) => {
@@ -379,7 +379,7 @@ fn LowerCtx::lower_loop(
       b.emit(instr_slot_read(idx2, idx_slot))
       let one = self.int_const(b, ty_i64(), 1L)
       let next = b.new_value(ty_i64())
-      b.emit(instr_bin(@ir.IntAdd, next, idx2, one))
+      b.emit(instr_int_bin(@ir.IntAdd, next, idx2, one))
       b.emit(instr_slot_write(idx_slot, next))
       b.emit(instr_jump(cond_block, []))
       b.set_block(exit_block)

@@ -11,76 +11,86 @@ fn emit_instruction(
   target : String,
   cleanup_stack : Array[Int],
 ) -> Unit {
-  let op = instr.op
-  match op {
-    @ir.ConstInt => {
-      asm.mov_imm64(9, instr.int_value.reinterpret_as_uint64())
-      canonicalize(asm, func.values[instr.result], 9)
-      store_value(asm, value_offsets, instr.result, 9)
+  match instr.kind {
+    @ir.ConstInt(result~, value~) => {
+      asm.mov_imm64(9, value.reinterpret_as_uint64())
+      canonicalize(asm, func.values[result], 9)
+      store_value(asm, value_offsets, result, 9)
     }
-    @ir.ConstFloat => {
-      let bits = if is_f32_ty(func.values[instr.result]) {
-        Float::from_double(instr.float_value).reinterpret_as_uint().to_uint64()
+    @ir.ConstFloat(result~, value~) => {
+      let bits = if is_f32_ty(func.values[result]) {
+        Float::from_double(value).reinterpret_as_uint().to_uint64()
       } else {
-        instr.float_value.reinterpret_as_uint64()
+        value.reinterpret_as_uint64()
       }
       asm.mov_imm64(9, bits)
-      store_value(asm, value_offsets, instr.result, 9)
+      store_value(asm, value_offsets, result, 9)
     }
-    @ir.ConstBool => {
-      asm.mov_imm64(9, if instr.bool_value { 1UL } else { 0UL })
-      store_value(asm, value_offsets, instr.result, 9)
+    @ir.ConstBool(result~, value~) => {
+      asm.mov_imm64(9, if value { 1UL } else { 0UL })
+      store_value(asm, value_offsets, result, 9)
     }
-    @ir.ConstChar => {
-      asm.mov_imm64(9, instr.char_value.to_int64().reinterpret_as_uint64())
-      store_value(asm, value_offsets, instr.result, 9)
+    @ir.ConstChar(result~, value~) => {
+      asm.mov_imm64(9, value.to_int64().reinterpret_as_uint64())
+      store_value(asm, value_offsets, result, 9)
     }
-    @ir.ConstText | @ir.ConstBytes | @ir.ConstTable => {
-      ignore(asm.mov_abs_placeholder(9, @backend.FAbs64, @backend.FConst(instr.const_index), 0))
-      store_value(asm, value_offsets, instr.result, 9)
+    @ir.ConstText(result~, index~) | @ir.ConstBytes(result~, index~)
+    | @ir.ConstTable(result~, index~) => {
+      ignore(
+        asm.mov_abs_placeholder(9, @backend.FAbs64, @backend.FConst(index), 0),
+      )
+      store_value(asm, value_offsets, result, 9)
     }
-    @ir.GetGlobal => {
-      ignore(asm.mov_abs_placeholder(9, @backend.FAbs64, @backend.FGlobal(instr.global), 0))
+    @ir.GetGlobal(result~, global~) => {
+      ignore(
+        asm.mov_abs_placeholder(9, @backend.FAbs64, @backend.FGlobal(global), 0),
+      )
       asm.ldr_u64(9, 9)
-      store_value(asm, value_offsets, instr.result, 9)
+      store_value(asm, value_offsets, result, 9)
     }
-    @ir.SetGlobal => {
-      ignore(asm.mov_abs_placeholder(10, @backend.FAbs64, @backend.FGlobal(instr.global), 0))
-      load_value(asm, value_offsets, instr.operands[0], 9)
+    @ir.SetGlobal(global~, value~) => {
+      ignore(
+        asm.mov_abs_placeholder(10, @backend.FAbs64, @backend.FGlobal(global), 0),
+      )
+      load_value(asm, value_offsets, value, 9)
       asm.str_u64(9, 10)
     }
-    @ir.GlobalAddr => {
-      ignore(asm.mov_abs_placeholder(9, @backend.FAbs64, @backend.FGlobal(instr.global), 0))
-      store_value(asm, value_offsets, instr.result, 9)
+    @ir.GlobalAddr(result~, global~) => {
+      ignore(
+        asm.mov_abs_placeholder(9, @backend.FAbs64, @backend.FGlobal(global), 0),
+      )
+      store_value(asm, value_offsets, result, 9)
     }
-    @ir.SlotRead => {
-      emit_addr_x29(asm, slot_offsets[instr.slot])
+    @ir.SlotRead(result~, slot~) => {
+      emit_addr_x29(asm, slot_offsets[slot])
       asm.ldr_u64(9, 16)
-      store_value(asm, value_offsets, instr.result, 9)
+      store_value(asm, value_offsets, result, 9)
     }
-    @ir.SlotWrite => {
-      load_value(asm, value_offsets, instr.operands[0], 9)
-      emit_addr_x29(asm, slot_offsets[instr.slot])
+    @ir.SlotWrite(slot~, value~) => {
+      load_value(asm, value_offsets, value, 9)
+      emit_addr_x29(asm, slot_offsets[slot])
       asm.str_u64(9, 16)
     }
-    @ir.SlotAddr => {
-      emit_addr_x29(asm, slot_offsets[instr.slot])
-      store_value(asm, value_offsets, instr.result, 16)
+    @ir.SlotAddr(result~, slot~) => {
+      emit_addr_x29(asm, slot_offsets[slot])
+      store_value(asm, value_offsets, result, 16)
     }
-    @ir.FuncAddr => {
-      ignore(asm.mov_abs_placeholder(9, @backend.FAbs64, @backend.FFunc(instr.func_index), 0))
-      store_value(asm, value_offsets, instr.result, 9)
+    @ir.FuncAddr(result~, func=target_func) => {
+      ignore(
+        asm.mov_abs_placeholder(9, @backend.FAbs64, @backend.FFunc(target_func), 0),
+      )
+      store_value(asm, value_offsets, result, 9)
     }
-    @ir.IntAdd | @ir.IntSub | @ir.IntMul | @ir.IntAnd | @ir.IntOr | @ir.IntXor
-    | @ir.IntDiv | @ir.IntRem | @ir.IntShl | @ir.IntShr => {
-      load_value(asm, value_offsets, instr.operands[0], 9)
-      load_value(asm, value_offsets, instr.operands[1], 10)
-      let signed = match func.values[instr.result] {
+    @ir.IntBin(op~, result~, lhs~, rhs~) => {
+      load_value(asm, value_offsets, lhs, 9)
+      load_value(asm, value_offsets, rhs, 10)
+      let signed = match func.values[result] {
         @ir.TInt(_, sign) => @ir.is_signed(sign)
         _ => true
       }
-      if op == @ir.IntDiv || op == @ir.IntRem {
-        let nonzero = block_label(func_index, 0) + "_除数非零" + asm.pos().to_string()
+      if op is @ir.IntDiv || op is @ir.IntRem {
+        let nonzero = block_label(func_index, 0) + "_除数非零" +
+          asm.pos().to_string()
         ignore(asm.cbnz_placeholder(10, nonzero))
         asm.brk()
         asm.define_label(nonzero)
@@ -111,132 +121,134 @@ fn emit_instruction(
         } else {
           asm.lsr_reg(9, 9, 10)
         }
-        _ => ()
       }
-      canonicalize(asm, func.values[instr.result], 9)
-      store_value(asm, value_offsets, instr.result, 9)
+      canonicalize(asm, func.values[result], 9)
+      store_value(asm, value_offsets, result, 9)
     }
-    @ir.IntNeg => {
-      load_value(asm, value_offsets, instr.operands[0], 9)
+    @ir.IntNeg(result~, src~) => {
+      load_value(asm, value_offsets, src, 9)
       asm.neg_reg(9, 9)
-      canonicalize(asm, func.values[instr.result], 9)
-      store_value(asm, value_offsets, instr.result, 9)
+      canonicalize(asm, func.values[result], 9)
+      store_value(asm, value_offsets, result, 9)
     }
-    @ir.IntCmp => {
-      load_value(asm, value_offsets, instr.operands[0], 9)
-      load_value(asm, value_offsets, instr.operands[1], 10)
+    @ir.IntCmp(pred~, result~, lhs~, rhs~) => {
+      load_value(asm, value_offsets, lhs, 9)
+      load_value(asm, value_offsets, rhs, 10)
       asm.cmp_reg(9, 10)
-      let signed = match func.values[instr.operands[0]] {
+      let signed = match func.values[lhs] {
         @ir.TInt(_, sign) => @ir.is_signed(sign)
         _ => true
       }
-      asm.cset_reg(9, pred_cond(instr.pred, signed))
-      store_value(asm, value_offsets, instr.result, 9)
+      asm.cset_reg(9, pred_cond(pred, signed))
+      store_value(asm, value_offsets, result, 9)
     }
-    @ir.BoolNot => {
-      load_value(asm, value_offsets, instr.operands[0], 9)
+    @ir.BoolNot(result~, src~) => {
+      load_value(asm, value_offsets, src, 9)
       asm.mov_imm64(10, 1UL)
       asm.eor_reg(9, 9, 10)
-      store_value(asm, value_offsets, instr.result, 9)
+      store_value(asm, value_offsets, result, 9)
     }
-    @ir.BoolAnd | @ir.BoolOr => {
-      load_value(asm, value_offsets, instr.operands[0], 9)
-      load_value(asm, value_offsets, instr.operands[1], 10)
-      if op == @ir.BoolAnd {
+    @ir.BoolBin(op~, result~, lhs~, rhs~) => {
+      load_value(asm, value_offsets, lhs, 9)
+      load_value(asm, value_offsets, rhs, 10)
+      if op is @ir.BoolAnd {
         asm.and_reg(9, 9, 10)
       } else {
         asm.orr_reg(9, 9, 10)
       }
-      store_value(asm, value_offsets, instr.result, 9)
+      store_value(asm, value_offsets, result, 9)
     }
-    @ir.IntTrunc | @ir.IntExtend | @ir.IntZext | @ir.IntCast => {
-      load_value(asm, value_offsets, instr.operands[0], 9)
-      let src_ty = func.values[instr.operands[0]]
-      let dst_ty = func.values[instr.result]
+    @ir.Convert(op~, result~, src~) => {
       match op {
-        @ir.IntExtend => match int_width(src_ty) {
-          @ir.I8 => asm.sxtb(9, 9)
-          @ir.I16 => asm.sxth(9, 9)
-          @ir.I32 => asm.sxtw(9, 9)
-          @ir.I64 => ()
+        @ir.IntTrunc | @ir.IntExtend | @ir.IntZext | @ir.IntCast => {
+          load_value(asm, value_offsets, src, 9)
+          let src_ty = func.values[src]
+          let dst_ty = func.values[result]
+          match op {
+            @ir.IntExtend => match int_width(src_ty) {
+              @ir.I8 => asm.sxtb(9, 9)
+              @ir.I16 => asm.sxth(9, 9)
+              @ir.I32 => asm.sxtw(9, 9)
+              @ir.I64 => ()
+            }
+            @ir.IntZext => match int_width(src_ty) {
+              @ir.I8 => asm.uxtb(9, 9)
+              @ir.I16 => asm.uxth(9, 9)
+              @ir.I32 => asm.mov_reg32(9, 9)
+              @ir.I64 => ()
+            }
+            _ => ()
+          }
+          canonicalize(asm, dst_ty, 9)
+          store_value(asm, value_offsets, result, 9)
         }
-        @ir.IntZext => match int_width(src_ty) {
-          @ir.I8 => asm.uxtb(9, 9)
-          @ir.I16 => asm.uxth(9, 9)
-          @ir.I32 => asm.mov_reg32(9, 9)
-          @ir.I64 => ()
+        @ir.IntToFloat => {
+          load_value(asm, value_offsets, src, 9)
+          let src_signed = int_is_signed(func.values[src])
+          let dst_ty = func.values[result]
+          if is_f32_ty(dst_ty) {
+            if src_signed {
+              asm.scvtf_s(0, 9)
+            } else {
+              asm.ucvtf_s(0, 9)
+            }
+            asm.fmov_w_s(9, 0)
+          } else {
+            if src_signed {
+              asm.scvtf(0, 9)
+            } else {
+              asm.ucvtf(0, 9)
+            }
+            asm.fmov_x_d(9, 0)
+          }
+          store_value(asm, value_offsets, result, 9)
         }
-        _ => ()
+        @ir.FloatToInt => {
+          load_float(asm, value_offsets, src, 0)
+          let src_f32 = is_f32_ty(func.values[src])
+          let dst_signed = int_is_signed(func.values[result])
+          if src_f32 {
+            if dst_signed {
+              asm.fcvtzs_s(9, 0)
+            } else {
+              asm.fcvtzu_s(9, 0)
+            }
+          } else if dst_signed {
+            asm.fcvtzs(9, 0)
+          } else {
+            asm.fcvtzu(9, 0)
+          }
+          canonicalize(asm, func.values[result], 9)
+          store_value(asm, value_offsets, result, 9)
+        }
+        @ir.FloatCast => {
+          match (func.values[src], func.values[result]) {
+            (@ir.TFloat(@ir.F32), @ir.TFloat(@ir.F64)) => {
+              load_float(asm, value_offsets, src, 0)
+              asm.fcvt_d_s(0, 0)
+              asm.fmov_x_d(9, 0)
+              store_value(asm, value_offsets, result, 9)
+            }
+            (@ir.TFloat(@ir.F64), @ir.TFloat(@ir.F32)) => {
+              load_float(asm, value_offsets, src, 0)
+              asm.fcvt_s_d(0, 0)
+              asm.fmov_w_s(9, 0)
+              store_value(asm, value_offsets, result, 9)
+            }
+            _ => abort("AArch64 后端：浮点精度转换类型不匹配。")
+          }
+        }
+        @ir.Bitcast | @ir.RefToPtr | @ir.PtrToRef | @ir.PtrToInt
+        | @ir.IntToPtr => {
+          load_value(asm, value_offsets, src, 9)
+          store_value(asm, value_offsets, result, 9)
+        }
       }
-      canonicalize(asm, dst_ty, 9)
-      store_value(asm, value_offsets, instr.result, 9)
     }
-    @ir.IntToFloat => {
-      load_value(asm, value_offsets, instr.operands[0], 9)
-      let src_signed = int_is_signed(func.values[instr.operands[0]])
-      let dst_ty = func.values[instr.result]
-      if is_f32_ty(dst_ty) {
-        if src_signed {
-          asm.scvtf_s(0, 9)
-        } else {
-          asm.ucvtf_s(0, 9)
-        }
-        asm.fmov_w_s(9, 0)
-      } else {
-        if src_signed {
-          asm.scvtf(0, 9)
-        } else {
-          asm.ucvtf(0, 9)
-        }
-        asm.fmov_x_d(9, 0)
-      }
-      store_value(asm, value_offsets, instr.result, 9)
-    }
-    @ir.FloatToInt => {
-      load_float(asm, value_offsets, instr.operands[0], 0)
-      let src_f32 = is_f32_ty(func.values[instr.operands[0]])
-      let dst_signed = int_is_signed(func.values[instr.result])
-      if src_f32 {
-        if dst_signed {
-          asm.fcvtzs_s(9, 0)
-        } else {
-          asm.fcvtzu_s(9, 0)
-        }
-      } else {
-        if dst_signed {
-          asm.fcvtzs(9, 0)
-        } else {
-          asm.fcvtzu(9, 0)
-        }
-      }
-      canonicalize(asm, func.values[instr.result], 9)
-      store_value(asm, value_offsets, instr.result, 9)
-    }
-    @ir.FloatCast => {
-      match (func.values[instr.operands[0]], func.values[instr.result]) {
-        (@ir.TFloat(@ir.F32), @ir.TFloat(@ir.F64)) => {
-          load_float(asm, value_offsets, instr.operands[0], 0)
-          asm.fcvt_d_s(0, 0)
-          asm.fmov_x_d(9, 0)
-          store_value(asm, value_offsets, instr.result, 9)
-        }
-        (@ir.TFloat(@ir.F64), @ir.TFloat(@ir.F32)) => {
-          load_float(asm, value_offsets, instr.operands[0], 0)
-          asm.fcvt_s_d(0, 0)
-          asm.fmov_w_s(9, 0)
-          store_value(asm, value_offsets, instr.result, 9)
-        }
-        _ => abort("AArch64 后端：浮点精度转换类型不匹配。")
-      }
-    }
-    @ir.Bitcast => {
-      load_value(asm, value_offsets, instr.operands[0], 9)
-      store_value(asm, value_offsets, instr.result, 9)
-    }
-    @ir.FloatAdd | @ir.FloatSub | @ir.FloatMul | @ir.FloatDiv => {
-      load_float(asm, value_offsets, instr.operands[0], 0)
-      load_float(asm, value_offsets, instr.operands[1], 1)
-      let single = is_f32_ty(func.values[instr.result])
+    @ir.FloatBin(op~, result~, lhs~, rhs~) => {
+      load_float(asm, value_offsets, lhs, 0)
+      load_float(asm, value_offsets, rhs, 1)
+      let single = is_f32_ty(func.values[result])
       match op {
         @ir.FloatAdd => if single {
           asm.fadd_s(0, 0, 1)
@@ -258,18 +270,17 @@ fn emit_instruction(
         } else {
           asm.fdiv(0, 0, 1)
         }
-        _ => ()
       }
       if single {
         asm.fmov_w_s(9, 0)
       } else {
         asm.fmov_x_d(9, 0)
       }
-      store_value(asm, value_offsets, instr.result, 9)
+      store_value(asm, value_offsets, result, 9)
     }
-    @ir.FloatNeg => {
-      load_float(asm, value_offsets, instr.operands[0], 0)
-      let single = is_f32_ty(func.values[instr.result])
+    @ir.FloatNeg(result~, src~) => {
+      load_float(asm, value_offsets, src, 0)
+      let single = is_f32_ty(func.values[result])
       if single {
         asm.fneg_s(0, 0)
         asm.fmov_w_s(9, 0)
@@ -277,17 +288,17 @@ fn emit_instruction(
         asm.fneg(0, 0)
         asm.fmov_x_d(9, 0)
       }
-      store_value(asm, value_offsets, instr.result, 9)
+      store_value(asm, value_offsets, result, 9)
     }
-    @ir.FloatCmp => {
-      load_float(asm, value_offsets, instr.operands[0], 0)
-      load_float(asm, value_offsets, instr.operands[1], 1)
-      if is_f32_ty(func.values[instr.operands[0]]) {
+    @ir.FloatCmp(pred~, result~, lhs~, rhs~) => {
+      load_float(asm, value_offsets, lhs, 0)
+      load_float(asm, value_offsets, rhs, 1)
+      if is_f32_ty(func.values[lhs]) {
         asm.fcmp_s(0, 1)
       } else {
         asm.fcmp(0, 1)
       }
-      let cond = match instr.pred {
+      let cond = match pred {
         @ir.PEqual => CEq
         @ir.PNotEqual => CNe
         @ir.PLess => CMi
@@ -296,8 +307,20 @@ fn emit_instruction(
         @ir.PGreaterEqual => CGe
       }
       asm.cset_reg(9, cond)
-      store_value(asm, value_offsets, instr.result, 9)
+      store_value(asm, value_offsets, result, 9)
     }
-    _ => emit_instruction_memory( asm, module, func, func_index, value_offsets, slot_offsets, epilogue_label, instr, instr_index, target, cleanup_stack)
+    _ => emit_instruction_memory(
+      asm,
+      module,
+      func,
+      func_index,
+      value_offsets,
+      slot_offsets,
+      epilogue_label,
+      instr,
+      instr_index,
+      target,
+      cleanup_stack,
+    )
   }
 }

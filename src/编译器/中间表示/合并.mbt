@@ -64,34 +64,58 @@ fn merge_remap_instr(
   func_map : Map[Int, Int],
   ext_map : Map[Int, Int],
 ) -> Instr {
-  let mut const_index = instr.const_index
-  if const_index >= 0 {
-    const_index = merge_map_get(const_map, const_index)
+  let base = instr.deep_clone()
+  let kind = match base.kind {
+    ConstText(result~, index~) =>
+      InstrKind::ConstText(result~, index=merge_map_get(const_map, index))
+    ConstBytes(result~, index~) =>
+      InstrKind::ConstBytes(result~, index=merge_map_get(const_map, index))
+    ConstTable(result~, index~) =>
+      InstrKind::ConstTable(result~, index=merge_map_get(const_map, index))
+    GetGlobal(result~, global~) =>
+      InstrKind::GetGlobal(result~, global=merge_map_get(global_map, global))
+    SetGlobal(global~, value~) =>
+      InstrKind::SetGlobal(global=merge_map_get(global_map, global), value~)
+    GlobalAddr(result~, global~) =>
+      InstrKind::GlobalAddr(result~, global=merge_map_get(global_map, global))
+    FuncAddr(result~, func~) =>
+      InstrKind::FuncAddr(result~, func=merge_map_get(func_map, func))
+    Alloc(result~, type_id~) =>
+      InstrKind::Alloc(result~, type_id=merge_map_get(type_map, type_id))
+    StructNew(result~, type_id~, fields~) =>
+      InstrKind::StructNew(
+        result~,
+        type_id=merge_map_get(type_map, type_id),
+        fields~,
+      )
+    EnumNew(result~, type_id~, tag~, payload~) =>
+      InstrKind::EnumNew(
+        result~,
+        type_id=merge_map_get(type_map, type_id),
+        tag~,
+        payload~,
+      )
+    ClosureNew(result~, func~, env~) =>
+      InstrKind::ClosureNew(result~, func=merge_map_get(func_map, func), env~)
+    Call(result~, func~, args~) =>
+      InstrKind::Call(result~, func=merge_map_get(func_map, func), args~)
+    TailCall(func~, args~) =>
+      InstrKind::TailCall(func=merge_map_get(func_map, func), args~)
+    CallExternal(result~, external~, args~) =>
+      InstrKind::CallExternal(
+        result~,
+        external=merge_map_get(ext_map, external),
+        args~,
+      )
+    CallFallible(result~, func~, args~) =>
+      InstrKind::CallFallible(
+        result~,
+        func=merge_map_get(func_map, func),
+        args~,
+      )
+    other => other
   }
-  let mut global = instr.global
-  if global >= 0 {
-    global = merge_map_get(global_map, global)
-  }
-  let mut func_index = instr.func_index
-  if func_index >= 0 {
-    func_index = merge_map_get(func_map, func_index)
-  }
-  let mut external_index = instr.external_index
-  if external_index >= 0 {
-    external_index = merge_map_get(ext_map, external_index)
-  }
-  let mut type_id = instr.type_id
-  if type_id >= 0 {
-    type_id = merge_map_get(type_map, type_id)
-  }
-  {
-    ..instr,
-    const_index,
-    global,
-    func_index,
-    external_index,
-    type_id,
-  }
+  { ..base, kind }
 }
 
 fn merge_clone_function(

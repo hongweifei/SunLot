@@ -15,16 +15,9 @@ fn count_uses(func : @ir.Function) -> Array[Int] {
   }
   for block in func.blocks {
     for instr in block.instrs {
-      for v in instr.operands {
+      for v in instr.uses() {
         if v >= 0 && v < counts.length() {
           counts[v] = counts[v] + 1
-        }
-      }
-      for args in instr.target_args {
-        for v in args {
-          if v >= 0 && v < counts.length() {
-            counts[v] = counts[v] + 1
-          }
         }
       }
     }
@@ -43,10 +36,11 @@ pub fn eliminate_dead_function(func : @ir.Function) -> Bool {
       let instrs = func.blocks[b].instrs
       let kept : Array[@ir.Instr] = []
       for instr in instrs {
-        let removable = instr.result >= 0 && counts[instr.result] == 0 &&
-          @ir.is_pure_deletable(instr.op) && !@ir.is_terminator(instr.op)
+        let result = instr.result_id()
+        let removable = result >= 0 && counts[result] == 0 &&
+          @ir.is_pure_deletable(instr) && !@ir.is_terminator(instr)
         if removable {
-          for v in instr.operands {
+          for v in instr.uses() {
             if v >= 0 && v < counts.length() {
               counts[v] = counts[v] - 1
             }

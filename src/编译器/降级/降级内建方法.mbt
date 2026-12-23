@@ -191,7 +191,7 @@ fn LowerCtx::lower_builtin_receiver_method(
         let src_len = self.runtime_call(b, "运行库_文本长度", [receiver], ty_i32(), meta)
         let suf_len = self.runtime_call(b, "运行库_文本长度", [suffix], ty_i32(), meta)
         let diff = b.new_value(ty_i32())
-        b.emit(instr_bin(@ir.IntSub, diff, src_len, suf_len))
+        b.emit(instr_int_bin(@ir.IntSub, diff, src_len, suf_len))
         let diff64 = lower_coerce(self, b, diff, ty_i32(), ty_i64(), meta)
         let zero64 = self.int_const(b, ty_i64(), 0L)
         let raw = self.runtime_call(
@@ -282,7 +282,7 @@ fn LowerCtx::lower_builtin_receiver_method(
           let zero = self.int_const(b, ty_i32(), 0L)
           let wide = lower_coerce(self, b, receiver, rv_ty, ty_i32(), meta)
           let neg = b.new_value(ty_i32())
-          b.emit(instr_unary(@ir.IntNeg, neg, wide))
+          b.emit(instr_int_neg(neg, wide))
           let less = b.new_value(@ir.TBool)
           b.emit(instr_int_cmp(@ir.PLess, less, wide, zero))
           let chosen = self.lower_choose_value(b, less, neg, wide, ty_i32(), meta)
@@ -295,24 +295,24 @@ fn LowerCtx::lower_builtin_receiver_method(
     @ir.TFloat(@ir.F64) => {
       if name == "abs" {
         let bits = b.new_value(ty_i64())
-        b.emit(instr_convert(@ir.Bitcast, bits, receiver, false))
+        b.emit(instr_convert(@ir.Bitcast, bits, receiver))
         let mask = self.int_const(b, ty_i64(), 9223372036854775807L)
         let masked = b.new_value(ty_i64())
-        b.emit(instr_bin(@ir.IntAnd, masked, bits, mask))
+        b.emit(instr_int_bin(@ir.IntAnd, masked, bits, mask))
         let out = b.new_value(@ir.TFloat(@ir.F64))
-        b.emit(instr_convert(@ir.Bitcast, out, masked, false))
+        b.emit(instr_convert(@ir.Bitcast, out, masked))
         return Some((out, @ir.TFloat(@ir.F64)))
       }
     }
     @ir.TFloat(@ir.F32) => {
       if name == "abs" {
         let bits = b.new_value(ty_i32())
-        b.emit(instr_convert(@ir.Bitcast, bits, receiver, false))
+        b.emit(instr_convert(@ir.Bitcast, bits, receiver))
         let mask = self.int_const(b, ty_i32(), 2147483647L)
         let masked = b.new_value(ty_i32())
-        b.emit(instr_bin(@ir.IntAnd, masked, bits, mask))
+        b.emit(instr_int_bin(@ir.IntAnd, masked, bits, mask))
         let out = b.new_value(@ir.TFloat(@ir.F32))
-        b.emit(instr_convert(@ir.Bitcast, out, masked, false))
+        b.emit(instr_convert(@ir.Bitcast, out, masked))
         return Some((out, @ir.TFloat(@ir.F32)))
       }
     }
@@ -381,7 +381,7 @@ fn LowerCtx::lower_qualified_scalar_call(
         let less = b.new_value(@ir.TBool)
         b.emit(instr_int_cmp(@ir.PLess, less, coerced, zero))
         let neg = b.new_value(ty)
-        b.emit(instr_unary(@ir.IntNeg, neg, coerced))
+        b.emit(instr_int_neg(neg, coerced))
         let chosen = self.lower_choose_value(b, less, neg, coerced, ty, meta)
         return Some((chosen, ty))
       } else {
@@ -389,22 +389,22 @@ fn LowerCtx::lower_qualified_scalar_call(
       }
       @ir.TFloat(@ir.F64) => {
         let bits = b.new_value(ty_i64())
-        b.emit(instr_convert(@ir.Bitcast, bits, coerced, false))
+        b.emit(instr_convert(@ir.Bitcast, bits, coerced))
         let mask = self.int_const(b, ty_i64(), 9223372036854775807L)
         let masked = b.new_value(ty_i64())
-        b.emit(instr_bin(@ir.IntAnd, masked, bits, mask))
+        b.emit(instr_int_bin(@ir.IntAnd, masked, bits, mask))
         let result = b.new_value(ty)
-        b.emit(instr_convert(@ir.Bitcast, result, masked, false))
+        b.emit(instr_convert(@ir.Bitcast, result, masked))
         return Some((result, ty))
       }
       @ir.TFloat(@ir.F32) => {
         let bits = b.new_value(ty_i32())
-        b.emit(instr_convert(@ir.Bitcast, bits, coerced, false))
+        b.emit(instr_convert(@ir.Bitcast, bits, coerced))
         let mask = self.int_const(b, ty_i32(), 2147483647L)
         let masked = b.new_value(ty_i32())
-        b.emit(instr_bin(@ir.IntAnd, masked, bits, mask))
+        b.emit(instr_int_bin(@ir.IntAnd, masked, bits, mask))
         let result = b.new_value(ty)
-        b.emit(instr_convert(@ir.Bitcast, result, masked, false))
+        b.emit(instr_convert(@ir.Bitcast, result, masked))
         return Some((result, ty))
       }
       _ => return Some((coerced, ty))

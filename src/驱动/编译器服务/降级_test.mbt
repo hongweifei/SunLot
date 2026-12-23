@@ -286,8 +286,9 @@ test "降级：包限定 @env.exit 映射到运行库退出" {
       let mut found = false
       for block in module.functions[entry].blocks {
         for instr in block.instrs {
-          if instr.op == @ir.Opcode::Call && instr.func_index == exit_idx {
-            found = true
+          match instr.kind {
+            @ir.Call(func=idx, ..) => if idx == exit_idx { found = true }
+            _ => ()
           }
         }
       }
@@ -458,11 +459,16 @@ test "降级：输出语句拼接值后只写出一次换行" {
       let mut newline_calls = 0
       for block in module.functions[entry].blocks {
         for instr in block.instrs {
-          if instr.op == @ir.Opcode::Call && instr.func_index == text_idx {
-            text_calls = text_calls + 1
-          }
-          if instr.op == @ir.Opcode::Call && instr.func_index == newline_idx {
-            newline_calls = newline_calls + 1
+          match instr.kind {
+            @ir.Call(func=idx, ..) => {
+              if idx == text_idx {
+                text_calls = text_calls + 1
+              }
+              if idx == newline_idx {
+                newline_calls = newline_calls + 1
+              }
+            }
+            _ => ()
           }
         }
       }
@@ -514,8 +520,9 @@ test "降级：MoonBit 主函数接入程序入口" {
       let mut found = false
       for block in module.functions[entry].blocks {
         for instr in block.instrs {
-          if instr.op == @ir.Opcode::Call && instr.func_index == main_idx {
-            found = true
+          match instr.kind {
+            @ir.Call(func=idx, ..) => if idx == main_idx { found = true }
+            _ => ()
           }
         }
       }

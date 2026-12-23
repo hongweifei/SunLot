@@ -98,7 +98,7 @@ fn build_dump_module() -> Module {
   let v_prim = b.new_value(ty_i64())
   let v_slot = b.new_value(ty_i32())
   b.set_block(0)
-  b.emit({ ..instr_const_int(v_int, 7L), line: 11, col: 12 })
+  b.emit({ ..instr_const_int(v_int, 7L), pos: { line: 11, col: 12 } })
   b.emit(instr_const_float(v_float, 1.5))
   b.emit(instr_const_bool(v_bool, true))
   b.emit(instr_const_char(v_char, 20013))
@@ -252,15 +252,15 @@ test "转储：模块表、函数结构与指令完整且确定" {
     "    指令#5 槽读取 %14= 槽0\n" +
     "    指令#6 槽写入[%1] 槽0\n" +
     "    指令#7 内存装载 %6=[%1] 宽度二字节 符号无符号\n" +
-    "    指令#8 整数比较 %7=[%1,%14] 谓词小于 符号有符号\n" +
+    "    指令#8 整数比较 %7=[%1,%14] 谓词小于\n" +
     "    指令#9 全局地址 %8= 全局1\n" +
     "    指令#10 函数地址 %9= 函数0\n" +
     "    指令#11 调用外部 %10=[%1,%5] 外部1\n" +
     "    指令#12 结构取字段 %11=[%5] 字段1\n" +
     "    指令#13 分配 %12= 类型1\n" +
-    "    指令#14 平台原语 %13=[%1] 原语读时钟\n" +
-    "    指令#15 安全点[%0,%1] 种类调用\n" +
-    "    指令#16 清理压入 字段0\n" +
+    "    指令#14 平台原语 %13= 原语读时钟 实参[%1]\n" +
+    "    指令#15 安全点 活跃槽[0,1] 种类调用\n" +
+    "    指令#16 清理压入 动作0\n" +
     "    指令#17 清理弹出\n" +
     "    指令#18 条件跳转[%7] 目标[块1[%0],块2[%1]]\n",
   ))
@@ -290,45 +290,25 @@ test "转储：按函数名或符号筛选并保留最小模块头" {
   assert_eq(missing, "模块 转储测试{\n}\n")
 }
 
-test "转储：单条指令携带全部立即数与源位置" {
-  let switch_instr : Instr = {
-    ..new_instr(Switch),
-    result: 3,
-    operands: [0, 1],
-    targets: [2, 4],
-    target_args: [[5], []],
-    slot: 6,
-    global: 7,
-    const_index: 8,
-    func_index: 9,
-    external_index: 10,
-    field_index: 11,
-    type_id: 12,
-    int_value: 13L,
-    float_value: 2.5,
-    bool_value: true,
-    char_value: 65,
-    pred: PGreaterEqual,
-    width: W32,
-    signed: false,
-    name: "多路",
-    line: 21,
-    col: 22,
+test "转储：单条指令携带合法字段与源位置" {
+  let switch_instr = {
+    ..instr_switch(3, [
+      branch_target(2, [5]),
+      branch_target(4, []),
+    ]),
+    pos: { line: 21, col: 22 },
   }
   assert_eq(
     dump_instr(switch_instr),
-    "多路跳转 %3=[%0,%1] 槽6 全局7 常量8 函数9 外部10 字段11 类型12 " +
-    "名称=\"多路\" 整数=13 浮点=2.5 布尔=真 字符=65 目标[块2[%5],块4[]] 位置21:22",
+    "多路跳转[%3] 目标[块2[%5],块4[]] 位置21:22",
   )
-  let cmp_instr : Instr = {
+  let cmp_instr = {
     ..instr_int_cmp(PGreaterEqual, 4, 0, 1),
-    signed: false,
-    line: 3,
-    col: 4,
+    pos: { line: 3, col: 4 },
   }
   assert_eq(
     dump_instr(cmp_instr),
-    "整数比较 %4=[%0,%1] 谓词大于等于 符号无符号 位置3:4",
+    "整数比较 %4=[%0,%1] 谓词大于等于 位置3:4",
   )
   assert_eq(
     dump_instr(instr_mem_load(5, 0, W32, true)),
@@ -340,19 +320,26 @@ test "转储：单条指令携带全部立即数与源位置" {
   assert_eq(dump_instr(instr_const_char(9, 65)), "常数.字符 %9= 码点65")
   assert_eq(
     dump_instr(instr_safepoint("边界", [0, 3])),
-    "安全点[%0,%3] 种类边界",
+    "安全点 活跃槽[0,3] 种类边界",
   )
   assert_eq(
     dump_instr(instr_platform_prim(10, "屏障", [1])),
-    "平台原语 %10=[%1] 原语屏障",
+    "平台原语 %10= 原语屏障 实参[%1]",
   )
-  let orphan_args : Instr = {
-    ..new_instr(Call),
-    operands: [2],
-    target_args: [[0, 1], []],
-  }
   assert_eq(
-    dump_instr(orphan_args),
-    "调用[%2] 目标实参[[%0,%1],[]]",
+    dump_instr(instr_call(2, [0, 1], -1)),
+    "调用[%0,%1] 函数2",
+  )
+  assert_eq(
+    dump_instr(instr_struct_new(3, 1, [0, 1])),
+    "新建结构 %3=[%0,%1] 类型1",
+  )
+  assert_eq(
+    dump_instr(instr_enum_new(4, 2, 1, [5])),
+    "新建枚举 %4=[%5] 类型2 判别子1",
+  )
+  assert_eq(
+    dump_instr(instr_branch_error(0, 1, 2)),
+    "分支错误[%0] 目标[块1,块2]",
   )
 }

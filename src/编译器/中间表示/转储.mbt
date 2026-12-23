@@ -133,101 +133,245 @@ fn dump_table_rows(rows : Array[(String, String)]) -> String {
   out + "]"
 }
 
-fn op_uses_signed(op : Opcode) -> Bool {
-  match op {
-    IntDiv | IntRem | IntShr | IntCmp | IntTrunc | IntExtend | IntZext | IntCast
-    | FloatToInt | IntToFloat | FloatCast | Bitcast | RefToPtr | PtrToRef
-    | PtrToInt | IntToPtr | MemLoad => true
-    _ => false
+fn dump_def(result : Int, values : Array[Int]) -> String {
+  let mut out = " %" + result.to_string() + "="
+  if values.length() > 0 {
+    out = out + dump_value_list(values)
+  }
+  out
+}
+
+fn dump_uses(values : Array[Int]) -> String {
+  if values.length() > 0 {
+    dump_value_list(values)
+  } else {
+    ""
+  }
+}
+
+fn dump_opt_def(result : Int?, values : Array[Int]) -> String {
+  match result {
+    Some(value) => dump_def(value, values)
+    None => dump_uses(values)
+  }
+}
+
+fn dump_target(target : BranchTarget) -> String {
+  "块" + target.block.to_string() + dump_value_list(target.args)
+}
+
+fn dump_branch_targets(targets : Array[BranchTarget]) -> String {
+  let mut out = " 目标["
+  for i, target in targets {
+    if i > 0 {
+      out = out + ","
+    }
+    out = out + dump_target(target)
+  }
+  out + "]"
+}
+
+fn dump_pos(pos : SourcePos) -> String {
+  if pos.line > 0 || pos.col > 0 {
+    " 位置" + pos.line.to_string() + ":" + pos.col.to_string()
+  } else {
+    ""
   }
 }
 
 /// 转储单条指令。
 pub fn dump_instr(instr : Instr) -> String {
-  let mut out = opcode_name(instr.op)
-  if instr.result >= 0 {
-    out = out + " %" + instr.result.to_string() + "="
-  }
-  if instr.operands.length() > 0 {
-    out = out + dump_value_list(instr.operands)
-  }
-  if instr.slot >= 0 {
-    out = out + " 槽" + instr.slot.to_string()
-  }
-  if instr.global >= 0 {
-    out = out + " 全局" + instr.global.to_string()
-  }
-  if instr.const_index >= 0 {
-    out = out + " 常量" + instr.const_index.to_string()
-  }
-  if instr.func_index >= 0 {
-    out = out + " 函数" + instr.func_index.to_string()
-  }
-  if instr.external_index >= 0 {
-    out = out + " 外部" + instr.external_index.to_string()
-  }
-  if instr.field_index >= 0 {
-    out = out + " 字段" + instr.field_index.to_string()
-  }
-  if instr.type_id >= 0 {
-    out = out + " 类型" + instr.type_id.to_string()
-  }
-  match instr.op {
-    ConstInt => out = out + " 立即" + instr.int_value.to_string()
-    ConstFloat => out = out + " 立即" + instr.float_value.to_string()
-    ConstBool => out = out + " 立即" + (if instr.bool_value { "真" } else { "假" })
-    ConstChar => out = out + " 码点" + instr.char_value.to_string()
-    IntCmp | FloatCmp => out = out + " 谓词" + pred_name(instr.pred)
-    MemLoad | MemStore => out = out + " 宽度" + width_name(instr.width)
-    Safepoint => out = out + " 种类" + instr.name
-    PlatformPrim => out = out + " 原语" + instr.name
-    _ => {
-      if instr.name.length() > 0 {
-        out = out + " 名称=" + escape_text(instr.name)
+  let kind = instr.kind
+  let mut out = kind_name(kind)
+  match kind {
+    ConstInt(result~, value~) =>
+      out = out + dump_def(result, []) + " 立即" + value.to_string()
+    ConstFloat(result~, value~) =>
+      out = out + dump_def(result, []) + " 立即" + value.to_string()
+    ConstBool(result~, value~) =>
+      out = out + dump_def(result, []) + " 立即" +
+        (if value { "真" } else { "假" })
+    ConstChar(result~, value~) =>
+      out = out + dump_def(result, []) + " 码点" + value.to_string()
+    ConstText(result~, index~) =>
+      out = out + dump_def(result, []) + " 常量" + index.to_string()
+    ConstBytes(result~, index~) =>
+      out = out + dump_def(result, []) + " 常量" + index.to_string()
+    ConstTable(result~, index~) =>
+      out = out + dump_def(result, []) + " 常量" + index.to_string()
+    GetGlobal(result~, global~) =>
+      out = out + dump_def(result, []) + " 全局" + global.to_string()
+    SetGlobal(global~, value~) =>
+      out = out + dump_uses([value]) + " 全局" + global.to_string()
+    GlobalAddr(result~, global~) =>
+      out = out + dump_def(result, []) + " 全局" + global.to_string()
+    SlotRead(result~, slot~) =>
+      out = out + dump_def(result, []) + " 槽" + slot.to_string()
+    SlotWrite(slot~, value~) =>
+      out = out + dump_uses([value]) + " 槽" + slot.to_string()
+    SlotAddr(result~, slot~) =>
+      out = out + dump_def(result, []) + " 槽" + slot.to_string()
+    FuncAddr(result~, func~) =>
+      out = out + dump_def(result, []) + " 函数" + func.to_string()
+    IntBin(op~, result~, lhs~, rhs~) =>
+      out = int_bin_name(op) + dump_def(result, [lhs, rhs])
+    IntNeg(result~, src~) => out = out + dump_def(result, [src])
+    IntCmp(pred~, result~, lhs~, rhs~) =>
+      out = out + dump_def(result, [lhs, rhs]) + " 谓词" + pred_name(pred)
+    Convert(op~, result~, src~) =>
+      out = convert_name(op) + dump_def(result, [src])
+    BoolNot(result~, src~) => out = out + dump_def(result, [src])
+    BoolBin(op~, result~, lhs~, rhs~) =>
+      out = bool_bin_name(op) + dump_def(result, [lhs, rhs])
+    FloatBin(op~, result~, lhs~, rhs~) =>
+      out = float_bin_name(op) + dump_def(result, [lhs, rhs])
+    FloatNeg(result~, src~) => out = out + dump_def(result, [src])
+    FloatCmp(pred~, result~, lhs~, rhs~) =>
+      out = out + dump_def(result, [lhs, rhs]) + " 谓词" + pred_name(pred)
+    RefIsNull(result~, value~) => out = out + dump_def(result, [value])
+    RefNonNull(result~, value~) => out = out + dump_def(result, [value])
+    PtrOffset(result~, ptr~, offset~) =>
+      out = out + dump_def(result, [ptr, offset])
+    MemLoad(result~, addr~, width~, signed~) =>
+      out = out + dump_def(result, [addr]) + " 宽度" + width_name(width) +
+        " 符号" + (if signed { "有符号" } else { "无符号" })
+    MemStore(addr~, value~, width~) =>
+      out = out + dump_uses([addr, value]) + " 宽度" + width_name(width)
+    MemCopy(dst~, src~, len~) =>
+      out = out + dump_uses([dst, src, len])
+    MemZero(dst~, len~) => out = out + dump_uses([dst, len])
+    AddrOf(result~, slot~) =>
+      out = out + dump_def(result, []) + " 槽" + slot.to_string()
+    Deref(result~, ptr~) => out = out + dump_def(result, [ptr])
+    Alloc(result~, type_id~) =>
+      out = out + dump_def(result, []) + " 类型" + type_id.to_string()
+    ObjectTypeId(result~, object~) =>
+      out = out + dump_def(result, [object])
+    StructNew(result~, type_id~, fields~) =>
+      out = out + dump_def(result, fields) + " 类型" + type_id.to_string()
+    StructGet(result~, object~, field~) =>
+      out = out + dump_def(result, [object]) + " 字段" + field.to_string()
+    StructSet(object~, field~, value~) =>
+      out = out + dump_uses([object, value]) + " 字段" + field.to_string()
+    ArrayNew(result~, len~) => out = out + dump_def(result, [len])
+    ArrayGet(result~, array~, index~) =>
+      out = out + dump_def(result, [array, index])
+    ArraySet(array~, index~, value~) =>
+      out = out + dump_uses([array, index, value])
+    ArrayLen(result~, array~) => out = out + dump_def(result, [array])
+    ArrayGrow(array~, capacity~) =>
+      out = out + dump_uses([array, capacity])
+    FixedArrayNew(result~, len~) => out = out + dump_def(result, [len])
+    FixedArrayGet(result~, array~, index~) =>
+      out = out + dump_def(result, [array, index])
+    FixedArraySet(array~, index~, value~) =>
+      out = out + dump_uses([array, index, value])
+    FixedArrayLen(result~, array~) => out = out + dump_def(result, [array])
+    StringNew(result~, len~) => out = out + dump_def(result, [len])
+    TextLen(result~, text~) => out = out + dump_def(result, [text])
+    TextCodeUnitAt(result~, text~, index~) =>
+      out = out + dump_def(result, [text, index])
+    TextConcat(result~, left~, right~) =>
+      out = out + dump_def(result, [left, right])
+    TextSlice(result~, text~, start~, len~) =>
+      out = out + dump_def(result, [text, start, len])
+    BytesNew(result~, len~) => out = out + dump_def(result, [len])
+    BytesLen(result~, bytes~) => out = out + dump_def(result, [bytes])
+    BytesByteAt(result~, bytes~, index~) =>
+      out = out + dump_def(result, [bytes, index])
+    TableNew(result~, len~) => out = out + dump_def(result, [len])
+    TableGet(result~, table~, key~) =>
+      out = out + dump_def(result, [table, key])
+    TableContains(result~, table~, key~) =>
+      out = out + dump_def(result, [table, key])
+    MapNew(result~, capacity~) => out = out + dump_def(result, [capacity])
+    MapGet(result~, map~, key~) =>
+      out = out + dump_def(result, [map, key])
+    MapSet(map~, key~, value~) =>
+      out = out + dump_uses([map, key, value])
+    MapRemove(map~, key~) => out = out + dump_uses([map, key])
+    MapLen(result~, map~) => out = out + dump_def(result, [map])
+    MapIter(result~, map~) => out = out + dump_def(result, [map])
+    TupleNew(result~, elems~) => out = out + dump_def(result, elems)
+    TupleGet(result~, tuple~, index~) =>
+      out = out + dump_def(result, [tuple]) + " 字段" + index.to_string()
+    TupleLen(result~, tuple~) => out = out + dump_def(result, [tuple])
+    EnumNew(result~, type_id~, tag~, payload~) =>
+      out = out + dump_def(result, payload) + " 类型" + type_id.to_string() +
+        " 判别子" + tag.to_string()
+    EnumTag(result~, value~) => out = out + dump_def(result, [value])
+    EnumPayload(result~, value~, index~) =>
+      out = out + dump_def(result, [value]) + " 字段" + index.to_string()
+    EnumPayloadSet(object~, index~, value~) =>
+      out = out + dump_uses([object, value]) + " 字段" + index.to_string()
+    ErrorNew(result~, code~, message~, payload~) =>
+      out = out + dump_def(result, [message, payload]) + " 代码" +
+        code.to_string()
+    ErrorTypeId(result~, error~) => out = out + dump_def(result, [error])
+    ErrorMessage(result~, error~) => out = out + dump_def(result, [error])
+    ErrorPayload(result~, error~) => out = out + dump_def(result, [error])
+    ClosureNew(result~, func~, env~) =>
+      out = out + dump_def(result, [env]) + " 函数" + func.to_string()
+    ClosureEntry(result~, closure~) => out = out + dump_def(result, [closure])
+    ClosureEnv(result~, closure~) => out = out + dump_def(result, [closure])
+    Call(result~, func~, args~) =>
+      out = out + dump_opt_def(result, args) + " 函数" + func.to_string()
+    CallIndirect(result~, callee~, args~) => {
+      let prefix = match result {
+        Some(value) => dump_def(value, [])
+        None => ""
       }
-      if instr.int_value != 0L {
-        out = out + " 整数=" + instr.int_value.to_string()
-      }
-      if instr.float_value != 0.0 {
-        out = out + " 浮点=" + instr.float_value.to_string()
-      }
-      if instr.bool_value {
-        out = out + " 布尔=真"
-      }
-      if instr.char_value != 0 {
-        out = out + " 字符=" + instr.char_value.to_string()
-      }
+      out = "调用值函数" + prefix + " 被调%" + callee.to_string() + " 实参" +
+        dump_value_list(args)
     }
-  }
-  if op_uses_signed(instr.op) {
-    out = out + " 符号" + (if instr.signed { "有符号" } else { "无符号" })
-  }
-  if instr.targets.length() > 0 {
-    out = out + " 目标["
-    for i, t in instr.targets {
-      if i > 0 {
-        out = out + ","
-      }
-      out = out + "块" + t.to_string()
-      if i < instr.target_args.length() {
-        out = out + dump_value_list(instr.target_args[i])
-      }
+    TailCall(func~, args~) =>
+      out = out + dump_uses(args) + " 函数" + func.to_string()
+    CallExternal(result~, external~, args~) =>
+      out = out + dump_opt_def(result, args) + " 外部" + external.to_string()
+    Syscall(result~, number~, args~) =>
+      out = out + dump_opt_def(result, []) + " 编号" + number.to_string() +
+        " 实参" + dump_value_list(args)
+    PlatformPrim(result~, name~, args~) =>
+      out = out + dump_opt_def(result, []) + " 原语" + name + " 实参" +
+        dump_value_list(args)
+    Jump(target~) => out = out + dump_branch_targets([target])
+    CondJump(cond~, then_target~, else_target~) =>
+      out = out + dump_uses([cond]) +
+        dump_branch_targets([then_target, else_target])
+    Switch(scrutinee~, targets~) =>
+      out = out + dump_uses([scrutinee]) + dump_branch_targets(targets)
+    Return(value~) => match value {
+      Some(found) => out = out + dump_uses([found])
+      None => ()
     }
-    out = out + "]"
-  } else if instr.target_args.length() > 0 {
-    out = out + " 目标实参["
-    for i, args in instr.target_args {
-      if i > 0 {
-        out = out + ","
-      }
-      out = out + dump_value_list(args)
-    }
-    out = out + "]"
+    CallFallible(result~, func~, args~) =>
+      out = out + dump_def(result, args) + " 函数" + func.to_string()
+    BranchError(error~, ok_block~, err_block~) =>
+      out = out + dump_uses([error]) + " 目标[块" + ok_block.to_string() +
+        ",块" + err_block.to_string() + "]"
+    NewErrorResult(result~, ok~, error~) =>
+      out = out + dump_def(result, [ok, error])
+    UnwrapNormal(result~, error_result~) =>
+      out = out + dump_def(result, [error_result])
+    GetError(result~, error_result~) =>
+      out = out + dump_def(result, [error_result])
+    Raise(error~) => out = out + dump_uses([error])
+    ReturnError(value~) => out = out + dump_uses([value])
+    Unreachable => ()
+    RefInc(value~) => out = out + dump_uses([value])
+    RefDec(value~) => out = out + dump_uses([value])
+    RefReplace(slot~, value~) =>
+      out = out + dump_uses([value]) + " 槽" + slot.to_string()
+    Safepoint(kind~, live_slots~) =>
+      out = out + " 活跃槽" + dump_int_list(live_slots) + " 种类" + kind
+    RootPush(value~) => out = out + dump_uses([value])
+    RootPop(value~) => out = out + dump_uses([value])
+    MemBarrier => ()
+    CleanupPush(action~) => out = out + " 动作" + action.to_string()
+    CleanupPop => ()
+    CleanupExitTo(depth~) => out = out + " 深度" + depth.to_string()
   }
-  if instr.line > 0 || instr.col > 0 {
-    out = out + " 位置" + instr.line.to_string() + ":" + instr.col.to_string()
-  }
-  out
+  out + dump_pos(instr.pos)
 }
 
 fn dump_type(desc : TypeDesc) -> String {

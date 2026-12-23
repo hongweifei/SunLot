@@ -180,7 +180,7 @@ fn LowerCtx::raw_field_load(
   let ptr = lower_coerce(self, b, object, object_ty, @ir.TRawPtr, meta)
   let off = self.int_const(b, ty_i64(), offset.to_int64())
   let addr = b.new_value(@ir.TRawPtr)
-  b.emit(instr_bin(@ir.PtrOffset, addr, ptr, off))
+  b.emit(instr_ptr_offset(addr, ptr, off))
   let r = b.new_value(result_ty)
   b.emit(instr_mem_load(r, addr, @ir.W64, true))
   r
@@ -382,7 +382,7 @@ fn LowerCtx::lower_member(
       }
       @ir.TBytes => {
         let r = b.new_value(ty_i32())
-        b.emit({ ..new_instr(@ir.BytesLen), result: r, operands: [obj] })
+        b.emit(instr_bytes_len(r, obj))
         return (r, ty_i32())
       }
       @ir.TArray(_) => {
@@ -415,13 +415,13 @@ fn LowerCtx::lower_member(
   if name == "str" || name == "text" {
     let r = self.raw_field_load(b, obj, obj_ty, 16, @ir.TRawPtr, meta)
     let out = b.new_value(@ir.TText)
-    b.emit(instr_convert(@ir.PtrToRef, out, r, true))
+    b.emit(instr_convert(@ir.PtrToRef, out, r))
     return (out, @ir.TText)
   }
   if name == "bytes" {
     let r = self.raw_field_load(b, obj, obj_ty, 16, @ir.TRawPtr, meta)
     let out = b.new_value(@ir.TBytes)
-    b.emit(instr_convert(@ir.PtrToRef, out, r, true))
+    b.emit(instr_convert(@ir.PtrToRef, out, r))
     return (out, @ir.TBytes)
   }
   match obj_ty {

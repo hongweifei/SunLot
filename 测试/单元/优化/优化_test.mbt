@@ -10,9 +10,9 @@ fn opt_const_module() -> @ir.Module {
   let b = builder.new_value(@ir.ty_i32())
   builder.emit(@ir.instr_const_int(b, 3L))
   let sum = builder.new_value(@ir.ty_i32())
-  builder.emit(@ir.instr_bin(@ir.IntAdd, sum, a, b))
+  builder.emit(@ir.instr_int_bin(@ir.IntAdd, sum, a, b))
   let dead = builder.new_value(@ir.ty_i32())
-  builder.emit(@ir.instr_bin(@ir.IntMul, dead, a, b))
+  builder.emit(@ir.instr_int_bin(@ir.IntMul, dead, a, b))
   builder.emit(@ir.instr_return(sum))
   let module = @ir.new_module("优化测试")
   ignore(module.add_function(builder.finish()))
@@ -26,9 +26,14 @@ test "优化：常量折叠、死代码删除与校验通过" {
   assert_true(@verify.校验(module).通过)
   let instrs = module.functions[0].blocks[0].instrs
   assert_eq(instrs.length(), 2)
-  assert_true(instrs[0].op == @ir.ConstInt)
-  assert_eq(instrs[0].int_value, 5L)
-  assert_true(instrs[1].op == @ir.Return)
+  match instrs[0].kind {
+    @ir.ConstInt(value~, ..) => assert_eq(value, 5L)
+    _ => fail("优化后第 0 条指令应为整数常量。")
+  }
+  match instrs[1].kind {
+    @ir.Return(..) => ()
+    _ => fail("优化后第 1 条指令应为返回。")
+  }
 }
 
 test "优化：重复优化幂等且规范化转储一致" {

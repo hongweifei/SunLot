@@ -25,7 +25,7 @@ fn compute_dominators(func : Function) -> Array[Array[Bool]] {
     let instrs = func.blocks[b].instrs
     if instrs.length() > 0 {
       let term = instrs[instrs.length() - 1]
-      for target in term.targets {
+      for target in term.successors() {
         if target >= 0 && target < n {
           preds[target].push(b)
         }
@@ -75,7 +75,7 @@ fn compute_defs(func : Function) -> (Array[Int], Array[Int]) raise ValidationErr
     }
     let instrs = func.blocks[b].instrs
     for i in 0..<instrs.length() {
-      let r = instrs[i].result
+      let r = instrs[i].result_id()
       if r >= 0 {
         check_value_index(func, r, "指令结果")
         check(def_block[r] < 0, "函数“" + func.name + "”值编号 " + r.to_string() + " 被重复定义。")

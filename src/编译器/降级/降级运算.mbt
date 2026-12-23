@@ -28,7 +28,7 @@ fn LowerCtx::lower_binary(
     let lv = lower_coerce(self, b, l, lt, @ir.TBool, meta)
     let rv = lower_coerce(self, b, r, rt, @ir.TBool, meta)
     let out = b.new_value(@ir.TBool)
-    b.emit(instr_bin(if bin.op == @sem.BinaryOp::And { @ir.BoolAnd } else { @ir.BoolOr }, out, lv, rv))
+    b.emit(instr_bool_bin(if bin.op == @sem.BinaryOp::And { @ir.BoolAnd } else { @ir.BoolOr }, out, lv, rv))
     return (out, @ir.TBool)
   }
   let is_compare = match bin.op {
@@ -55,7 +55,7 @@ fn LowerCtx::lower_binary(
         let rv = lower_coerce(self, b, r, rt, ty_i64(), meta)
         let li = lower_coerce(self, b, lv, @ir.TRawPtr, ty_i64(), meta)
         let sum = b.new_value(ty_i64())
-        b.emit(instr_bin(@ir.IntAdd, sum, li, rv))
+        b.emit(instr_int_bin(@ir.IntAdd, sum, li, rv))
         let out = lower_coerce(self, b, sum, ty_i64(), @ir.TRawPtr, meta)
         return (out, @ir.TRawPtr)
       } else if right_is_ptr && !left_is_ptr {
@@ -65,7 +65,7 @@ fn LowerCtx::lower_binary(
         let rv = lower_coerce(self, b, r, rt, @ir.TRawPtr, meta)
         let ri = lower_coerce(self, b, rv, @ir.TRawPtr, ty_i64(), meta)
         let sum = b.new_value(ty_i64())
-        b.emit(instr_bin(@ir.IntAdd, sum, lv, ri))
+        b.emit(instr_int_bin(@ir.IntAdd, sum, lv, ri))
         let out = lower_coerce(self, b, sum, ty_i64(), @ir.TRawPtr, meta)
         return (out, @ir.TRawPtr)
       }
@@ -77,7 +77,7 @@ fn LowerCtx::lower_binary(
         let li = lower_coerce(self, b, lv, @ir.TRawPtr, ty_i64(), meta)
         let ri = lower_coerce(self, b, rv, @ir.TRawPtr, ty_i64(), meta)
         let out = b.new_value(ty_i64())
-        b.emit(instr_bin(@ir.IntSub, out, li, ri))
+        b.emit(instr_int_bin(@ir.IntSub, out, li, ri))
         return (out, ty_i64())
       } else if left_is_ptr && !right_is_ptr {
         let (l, lt) = self.lower_expr(b, env, bin.left, Some(@ir.TRawPtr))
@@ -86,7 +86,7 @@ fn LowerCtx::lower_binary(
         let rv = lower_coerce(self, b, r, rt, ty_i64(), meta)
         let li = lower_coerce(self, b, lv, @ir.TRawPtr, ty_i64(), meta)
         let diff = b.new_value(ty_i64())
-        b.emit(instr_bin(@ir.IntSub, diff, li, rv))
+        b.emit(instr_int_bin(@ir.IntSub, diff, li, rv))
         let out = lower_coerce(self, b, diff, ty_i64(), @ir.TRawPtr, meta)
         return (out, @ir.TRawPtr)
       }
@@ -191,7 +191,7 @@ fn LowerCtx::lower_binary(
         let eq = self.runtime_call(b, "运行库_文本相等", [lv, rv], @ir.TBool, meta)
         if bin.op == @sem.BinaryOp::Ne {
           let out = b.new_value(@ir.TBool)
-          b.emit(instr_unary(@ir.BoolNot, out, eq))
+          b.emit(instr_bool_not(out, eq))
           return (out, @ir.TBool)
         }
         return (eq, @ir.TBool)
@@ -215,17 +215,17 @@ fn LowerCtx::lower_binary(
       match bin.op {
         @sem.BinaryOp::Eq | @sem.BinaryOp::Ne => {
           let both_true = b.new_value(@ir.TBool)
-          b.emit(instr_bin(@ir.BoolAnd, both_true, lv, rv))
+          b.emit(instr_bool_bin(@ir.BoolAnd, both_true, lv, rv))
           let nl = b.new_value(@ir.TBool)
-          b.emit(instr_unary(@ir.BoolNot, nl, lv))
+          b.emit(instr_bool_not(nl, lv))
           let nr = b.new_value(@ir.TBool)
-          b.emit(instr_unary(@ir.BoolNot, nr, rv))
+          b.emit(instr_bool_not(nr, rv))
           let both_false = b.new_value(@ir.TBool)
-          b.emit(instr_bin(@ir.BoolAnd, both_false, nl, nr))
-          b.emit(instr_bin(@ir.BoolOr, out, both_true, both_false))
+          b.emit(instr_bool_bin(@ir.BoolAnd, both_false, nl, nr))
+          b.emit(instr_bool_bin(@ir.BoolOr, out, both_true, both_false))
           if bin.op == @sem.BinaryOp::Ne {
             let inv = b.new_value(@ir.TBool)
-            b.emit(instr_unary(@ir.BoolNot, inv, out))
+            b.emit(instr_bool_not(inv, out))
             return (inv, @ir.TBool)
           }
           return (out, @ir.TBool)
@@ -245,9 +245,9 @@ fn LowerCtx::lower_binary(
     match operand_ty {
       @ir.TFloat(@ir.F32) => {
         let lwide = b.new_value(ty_f64())
-        b.emit(instr_convert(@ir.FloatCast, lwide, lv, true))
+        b.emit(instr_convert(@ir.FloatCast, lwide, lv))
         let rwide = b.new_value(ty_f64())
-        b.emit(instr_convert(@ir.FloatCast, rwide, rv, true))
+        b.emit(instr_convert(@ir.FloatCast, rwide, rv))
         b.emit(instr_float_cmp(lower_pred_of(bin.op), out, lwide, rwide))
       }
       @ir.TFloat(_) => b.emit(instr_float_cmp(lower_pred_of(bin.op), out, lv, rv))
@@ -259,7 +259,7 @@ fn LowerCtx::lower_binary(
             let eq = self.runtime_call(b, "运行库_字节串相等", [lv, rv], @ir.TBool, meta)
             if bin.op == @sem.BinaryOp::Ne {
               let inv = b.new_value(@ir.TBool)
-              b.emit(instr_unary(@ir.BoolNot, inv, eq))
+              b.emit(instr_bool_not(inv, eq))
               return (inv, @ir.TBool)
             }
             return (eq, @ir.TBool)
@@ -309,12 +309,12 @@ fn LowerCtx::lower_binary(
       if bin.op == @sem.BinaryOp::Mod {
         let left = if operand_ty is @ir.TFloat(@ir.F32) {
           let wide = b.new_value(ty_f64())
-          b.emit(instr_convert(@ir.FloatCast, wide, lv, true))
+          b.emit(instr_convert(@ir.FloatCast, wide, lv))
           wide
         } else { lv }
         let right = if operand_ty is @ir.TFloat(@ir.F32) {
           let wide = b.new_value(ty_f64())
-          b.emit(instr_convert(@ir.FloatCast, wide, rv, true))
+          b.emit(instr_convert(@ir.FloatCast, wide, rv))
           wide
         } else { rv }
         let result = self.runtime_call(
@@ -322,7 +322,7 @@ fn LowerCtx::lower_binary(
         )
         if operand_ty is @ir.TFloat(@ir.F32) {
           let narrow = b.new_value(@ir.TFloat(@ir.F32))
-          b.emit(instr_convert(@ir.FloatCast, narrow, result, true))
+          b.emit(instr_convert(@ir.FloatCast, narrow, result))
           return (narrow, operand_ty)
         }
         return (result, operand_ty)
@@ -339,17 +339,17 @@ fn LowerCtx::lower_binary(
       }
       if operand_ty is @ir.TFloat(@ir.F32) {
         let left = b.new_value(ty_f64())
-        b.emit(instr_convert(@ir.FloatCast, left, lv, true))
+        b.emit(instr_convert(@ir.FloatCast, left, lv))
         let right = b.new_value(ty_f64())
-        b.emit(instr_convert(@ir.FloatCast, right, rv, true))
+        b.emit(instr_convert(@ir.FloatCast, right, rv))
         let wide = b.new_value(ty_f64())
-        b.emit(instr_bin(op, wide, left, right))
+        b.emit(instr_float_bin(op, wide, left, right))
         let out = b.new_value(@ir.TFloat(@ir.F32))
-        b.emit(instr_convert(@ir.FloatCast, out, wide, true))
+        b.emit(instr_convert(@ir.FloatCast, out, wide))
         return (out, operand_ty)
       }
       let out = b.new_value(operand_ty)
-      b.emit(instr_bin(op, out, lv, rv))
+      b.emit(instr_float_bin(op, out, lv, rv))
       (out, operand_ty)
     }
     @ir.TInt(_, _) => {
@@ -361,7 +361,7 @@ fn LowerCtx::lower_binary(
         }
       }
       let out = b.new_value(operand_ty)
-      b.emit(instr_bin(op, out, lv, rv))
+      b.emit(instr_int_bin(op, out, lv, rv))
       (out, operand_ty)
     }
     _ => {
@@ -420,7 +420,7 @@ fn LowerCtx::lower_binary_user_compare(
     "equal" => match op {
       @sem.BinaryOp::Ne => {
         let inv = b.new_value(@ir.TBool)
-        b.emit(instr_unary(@ir.BoolNot, inv, result.0))
+        b.emit(instr_bool_not(inv, result.0))
         Some((inv, @ir.TBool))
       }
       _ => Some(result)
@@ -454,18 +454,18 @@ fn LowerCtx::lower_unary(
     @sem.UnaryOp::Not => {
       let bv = lower_coerce(self, b, v, ty, @ir.TBool, meta)
       let out = b.new_value(@ir.TBool)
-      b.emit(instr_unary(@ir.BoolNot, out, bv))
+      b.emit(instr_bool_not(out, bv))
       (out, @ir.TBool)
     }
     @sem.UnaryOp::Neg => match ty {
       @ir.TInt(_, _) => {
         let out = b.new_value(ty)
-        b.emit(instr_unary(@ir.IntNeg, out, v))
+        b.emit(instr_int_neg(out, v))
         (out, ty)
       }
       @ir.TFloat(_) => {
         let out = b.new_value(ty)
-        b.emit(instr_unary(@ir.FloatNeg, out, v))
+        b.emit(instr_float_neg(out, v))
         (out, ty)
       }
       _ => {
@@ -477,7 +477,7 @@ fn LowerCtx::lower_unary(
       @ir.TInt(_, _) => {
         let minus_one = self.int_const(b, ty, -1L)
         let out = b.new_value(ty)
-        b.emit(instr_bin(@ir.IntXor, out, v, minus_one))
+        b.emit(instr_int_bin(@ir.IntXor, out, v, minus_one))
         (out, ty)
       }
       _ => {

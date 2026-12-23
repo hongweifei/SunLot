@@ -35,7 +35,7 @@ fn LowerCtx::lower_array_spread_literal(
         is_spread.push(false)
         let one = self.int_const(b, ty_i64(), 1L)
         let next = b.new_value(ty_i64())
-        b.emit(instr_bin(@ir.IntAdd, next, total_len, one))
+        b.emit(instr_int_bin(@ir.IntAdd, next, total_len, one))
         total_len = next
       }
       @sem.ArraySpreadElem::Spread(expr) => {
@@ -63,7 +63,7 @@ fn LowerCtx::lower_array_spread_literal(
         }
         let len64 = lower_coerce(self, b, len_val, ty_i32(), ty_i64(), meta)
         let next = b.new_value(ty_i64())
-        b.emit(instr_bin(@ir.IntAdd, next, total_len, len64))
+        b.emit(instr_int_bin(@ir.IntAdd, next, total_len, len64))
         total_len = next
       }
     }
@@ -116,14 +116,14 @@ fn LowerCtx::lower_array_spread_literal(
       b.emit(instr_array_set(out, off, item))
       let one = self.int_const(b, ty_i64(), 1L)
       let next_off = b.new_value(ty_i64())
-      b.emit(instr_bin(@ir.IntAdd, next_off, off, one))
+      b.emit(instr_int_bin(@ir.IntAdd, next_off, off, one))
       b.emit(instr_slot_write(offset_slot, next_off))
       b.emit(instr_jump(step, []))
       b.set_block(step)
       let jv2 = b.new_value(ty_i64())
       b.emit(instr_slot_read(jv2, j_slot))
       let next_j = b.new_value(ty_i64())
-      b.emit(instr_bin(@ir.IntAdd, next_j, jv2, one))
+      b.emit(instr_int_bin(@ir.IntAdd, next_j, jv2, one))
       b.emit(instr_slot_write(j_slot, next_j))
       b.emit(instr_jump(cond, []))
       b.set_block(exit)
@@ -133,7 +133,7 @@ fn LowerCtx::lower_array_spread_literal(
       b.emit(instr_array_set(out, off, value))
       let one = self.int_const(b, ty_i64(), 1L)
       let next_off = b.new_value(ty_i64())
-      b.emit(instr_bin(@ir.IntAdd, next_off, off, one))
+      b.emit(instr_int_bin(@ir.IntAdd, next_off, off, one))
       b.emit(instr_slot_write(offset_slot, next_off))
     }
   }
@@ -158,7 +158,7 @@ fn LowerCtx::collection_len_i64(
         @ir.TArray(_) => b.emit(instr_array_len(len, coll))
         @ir.TFixedArray(_, _) => b.emit(instr_fixed_array_len(len, coll))
         @ir.TText => b.emit(instr_text_len(len, coll))
-        @ir.TBytes => b.emit({ ..new_instr(@ir.BytesLen), result: len, operands: [coll] })
+        @ir.TBytes => b.emit(instr_bytes_len(len, coll))
         _ => b.emit(instr_const_int(len, 0L))
       }
       lower_coerce(self, b, len, ty_i32(), ty_i64(), meta)
@@ -313,14 +313,14 @@ fn LowerCtx::lower_list_comprehension(
   b.emit(instr_slot_read(count, count_slot))
   b.emit(instr_array_set(out, count, bval))
   let next_count = b.new_value(ty_i64())
-  b.emit(instr_bin(@ir.IntAdd, next_count, count, one))
+  b.emit(instr_int_bin(@ir.IntAdd, next_count, count, one))
   b.emit(instr_slot_write(count_slot, next_count))
   if !b.current_terminated() { b.emit(instr_jump(step_block, [])) }
   b.set_block(step_block)
   let iv2 = b.new_value(ty_i64())
   b.emit(instr_slot_read(iv2, idx_slot))
   let next_i = b.new_value(ty_i64())
-  b.emit(instr_bin(@ir.IntAdd, next_i, iv2, one))
+  b.emit(instr_int_bin(@ir.IntAdd, next_i, iv2, one))
   b.emit(instr_slot_write(idx_slot, next_i))
   b.emit(instr_jump(cond_block, []))
   b.set_block(exit_block)
@@ -554,7 +554,7 @@ fn LowerCtx::lower_fold_loop_expr(
   b.emit(instr_slot_read(iv2, idx_slot))
   let one = self.int_const(b, ty_i64(), 1L)
   let next_i = b.new_value(ty_i64())
-  b.emit(instr_bin(@ir.IntAdd, next_i, iv2, one))
+  b.emit(instr_int_bin(@ir.IntAdd, next_i, iv2, one))
   b.emit(instr_slot_write(idx_slot, next_i))
   b.emit(instr_jump(cond_block, []))
   b.set_block(exit_block)

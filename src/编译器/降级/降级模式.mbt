@@ -75,7 +75,7 @@ fn LowerCtx::lower_array_pattern_test(
       b, elem, elem_ty, before[i], meta,
     )
     let combined = b.new_value(@ir.TBool)
-    b.emit(instr_bin(@ir.BoolAnd, combined, cond, sub_cond))
+    b.emit(instr_bool_bin(@ir.BoolAnd, combined, cond, sub_cond))
     cond = combined
     for item in sub_binds { binds.push(item) }
   }
@@ -84,13 +84,13 @@ fn LowerCtx::lower_array_pattern_test(
       b, ty_i64(), (after.length() - j).to_int64(),
     )
     let idx = b.new_value(ty_i64())
-    b.emit(instr_bin(@ir.IntSub, idx, len64, offset))
+    b.emit(instr_int_bin(@ir.IntSub, idx, len64, offset))
     let elem = self.collection_item_at(b, value, value_ty, idx, elem_ty, meta)
     let (sub_cond, sub_binds) = self.lower_pattern_test(
       b, elem, elem_ty, after[j], meta,
     )
     let combined = b.new_value(@ir.TBool)
-    b.emit(instr_bin(@ir.BoolAnd, combined, cond, sub_cond))
+    b.emit(instr_bool_bin(@ir.BoolAnd, combined, cond, sub_cond))
     cond = combined
     for item in sub_binds { binds.push(item) }
   }
@@ -99,9 +99,9 @@ fn LowerCtx::lower_array_pattern_test(
       let start = self.int_const(b, ty_i64(), before.length().to_int64())
       let after_len = self.int_const(b, ty_i64(), after.length().to_int64())
       let end = b.new_value(ty_i64())
-      b.emit(instr_bin(@ir.IntSub, end, len64, after_len))
+      b.emit(instr_int_bin(@ir.IntSub, end, len64, after_len))
       let length = b.new_value(ty_i64())
-      b.emit(instr_bin(@ir.IntSub, length, end, start))
+      b.emit(instr_int_bin(@ir.IntSub, length, end, start))
       match value_ty {
         @ir.TText => {
           let raw = self.runtime_call(
@@ -202,7 +202,7 @@ fn LowerCtx::lower_constructor_fields_pattern_test(
       }])
     }
     let combined = b.new_value(@ir.TBool)
-    b.emit(instr_bin(@ir.BoolAnd, combined, cond, sub.0))
+    b.emit(instr_bool_bin(@ir.BoolAnd, combined, cond, sub.0))
     cond = combined
     for item in sub.1 {
       binds.push(item)
@@ -256,7 +256,7 @@ fn LowerCtx::lower_pattern_test(
       }
       if ty_equal(value_ty, @ir.TBool) {
         let out = b.new_value(@ir.TBool)
-        b.emit(instr_bin(@ir.BoolAnd, out, value, coerced))
+        b.emit(instr_bool_bin(@ir.BoolAnd, out, value, coerced))
         return (out, binds)
       }
       let out = b.new_value(@ir.TBool)
@@ -360,7 +360,7 @@ fn LowerCtx::lower_pattern_test(
                 b, field, ftys[i], args[i], pat.meta,
               )
               let combined = b.new_value(@ir.TBool)
-              b.emit(instr_bin(@ir.BoolAnd, combined, cond, sub_cond))
+              b.emit(instr_bool_bin(@ir.BoolAnd, combined, cond, sub_cond))
               cond = combined
               for item in sub_binds { binds.push(item) }
             }
@@ -381,7 +381,7 @@ fn LowerCtx::lower_pattern_test(
           let (sub_cond, sub_binds) =
             self.lower_pattern_test(b, msg, @ir.TText, args[0], pat.meta)
           let combined = b.new_value(@ir.TBool)
-          b.emit(instr_bin(@ir.BoolAnd, combined, cond, sub_cond))
+          b.emit(instr_bool_bin(@ir.BoolAnd, combined, cond, sub_cond))
           cond = combined
           for item in sub_binds { binds.push(item) }
         }
@@ -406,7 +406,7 @@ fn LowerCtx::lower_pattern_test(
               let (sub_cond, sub_binds) =
                 self.lower_pattern_test(b, payload, payload_ty, args[0], meta)
               let combined = b.new_value(@ir.TBool)
-              b.emit(instr_bin(@ir.BoolAnd, combined, cond, sub_cond))
+              b.emit(instr_bool_bin(@ir.BoolAnd, combined, cond, sub_cond))
               cond = combined
               for item in sub_binds { binds.push(item) }
             } else if payload_types.length() > 1 {
@@ -421,7 +421,7 @@ fn LowerCtx::lower_pattern_test(
                   let (sub_cond, sub_binds) =
                     self.lower_pattern_test(b, field, field_ty, args[i], meta)
                   let combined = b.new_value(@ir.TBool)
-                  b.emit(instr_bin(@ir.BoolAnd, combined, cond, sub_cond))
+                  b.emit(instr_bool_bin(@ir.BoolAnd, combined, cond, sub_cond))
                   cond = combined
                   for item in sub_binds { binds.push(item) }
                 }
@@ -433,7 +433,7 @@ fn LowerCtx::lower_pattern_test(
               let (sub_cond, sub_binds) =
                 self.lower_pattern_test(b, payload, payload_ty, args[0], meta)
               let combined = b.new_value(@ir.TBool)
-              b.emit(instr_bin(@ir.BoolAnd, combined, cond, sub_cond))
+              b.emit(instr_bool_bin(@ir.BoolAnd, combined, cond, sub_cond))
               cond = combined
               for item in sub_binds { binds.push(item) }
             }
@@ -446,14 +446,14 @@ fn LowerCtx::lower_pattern_test(
           if name == "Ok" || name == "Success" || name == "成功" || name == "Some" || name == "有值" {
             let has_error = self.lower_error_flag(b, value, pat.meta)
             let cond = b.new_value(@ir.TBool)
-            b.emit(instr_unary(@ir.BoolNot, cond, has_error))
+            b.emit(instr_bool_not(cond, has_error))
             if args.length() > 0 {
               let ok_val = b.new_value(ok_ty)
               b.emit(instr_unwrap_normal(ok_val, value))
               let (sub_cond, sub_binds) =
                 self.lower_pattern_test(b, ok_val, ok_ty, args[0], pat.meta)
               let combined = b.new_value(@ir.TBool)
-              b.emit(instr_bin(@ir.BoolAnd, combined, cond, sub_cond))
+              b.emit(instr_bool_bin(@ir.BoolAnd, combined, cond, sub_cond))
               for item in sub_binds { binds.push(item) }
               return (combined, binds)
             }
@@ -466,7 +466,7 @@ fn LowerCtx::lower_pattern_test(
               let (sub_cond, sub_binds) =
                 self.lower_pattern_test(b, err_val, @ir.TError(None), args[0], pat.meta)
               let combined = b.new_value(@ir.TBool)
-              b.emit(instr_bin(@ir.BoolAnd, combined, cond, sub_cond))
+              b.emit(instr_bool_bin(@ir.BoolAnd, combined, cond, sub_cond))
               for item in sub_binds { binds.push(item) }
               return (combined, binds)
             }
@@ -507,7 +507,7 @@ fn LowerCtx::lower_pattern_test(
         b.emit(instr_enum_payload(payload, value, i))
         let (sub_cond, sub_binds) = self.lower_pattern_test(b, payload, payload_ty, args[i], meta)
         let combined = b.new_value(@ir.TBool)
-        b.emit(instr_bin(@ir.BoolAnd, combined, cond, sub_cond))
+        b.emit(instr_bool_bin(@ir.BoolAnd, combined, cond, sub_cond))
         cond = combined
         for item in sub_binds { binds.push(item) }
       }
@@ -525,7 +525,7 @@ fn LowerCtx::lower_pattern_test(
         b.emit(instr_tuple_get(elem, value, i))
         let (sub_cond, sub_binds) = self.lower_pattern_test(b, elem, elem_ty, args[i], meta)
         let combined = b.new_value(@ir.TBool)
-        b.emit(instr_bin(@ir.BoolAnd, combined, cond, sub_cond))
+        b.emit(instr_bool_bin(@ir.BoolAnd, combined, cond, sub_cond))
         cond = combined
         for item in sub_binds { binds.push(item) }
       }
@@ -566,7 +566,7 @@ fn LowerCtx::lower_pattern_test(
           condition = match condition {
             Some(found) => {
               let combined = b.new_value(@ir.TBool)
-              b.emit(instr_bin(@ir.BoolAnd, combined, found, le))
+              b.emit(instr_bool_bin(@ir.BoolAnd, combined, found, le))
               Some(combined)
             }
             None => Some(le)
@@ -600,7 +600,7 @@ fn LowerCtx::lower_pattern_test(
           None => (self.bool_const(b, true), [{ name: fields[i].name, value: field, ty: field_ty }])
         }
         let combined = b.new_value(@ir.TBool)
-        b.emit(instr_bin(@ir.BoolAnd, combined, cond, sub.0))
+        b.emit(instr_bool_bin(@ir.BoolAnd, combined, cond, sub.0))
         cond = combined
         for item in sub.1 { binds.push(item) }
       }
@@ -625,7 +625,7 @@ fn LowerCtx::lower_pattern_test(
         let len_ok = b.new_value(@ir.TBool)
         b.emit(instr_int_cmp(@ir.PEqual, len_ok, len_i32, expected_len))
         let combined = b.new_value(@ir.TBool)
-        b.emit(instr_bin(@ir.BoolAnd, combined, cond, len_ok))
+        b.emit(instr_bool_bin(@ir.BoolAnd, combined, cond, len_ok))
         cond = combined
       }
       for elem in elems {
@@ -644,7 +644,7 @@ fn LowerCtx::lower_pattern_test(
           b, "运行库_映射含键", [value, key_word], @ir.TBool, elem.meta,
         )
         let combined = b.new_value(@ir.TBool)
-        b.emit(instr_bin(@ir.BoolAnd, combined, cond, present))
+        b.emit(instr_bool_bin(@ir.BoolAnd, combined, cond, present))
         cond = combined
         let mapped = b.new_value(value_ty_elem)
         b.emit(instr_map_get(mapped, value, key_val))
@@ -652,7 +652,7 @@ fn LowerCtx::lower_pattern_test(
           b, mapped, value_ty_elem, elem.pattern, elem.meta,
         )
         let combined_sub = b.new_value(@ir.TBool)
-        b.emit(instr_bin(@ir.BoolAnd, combined_sub, cond, sub_cond))
+        b.emit(instr_bool_bin(@ir.BoolAnd, combined_sub, cond, sub_cond))
         cond = combined_sub
         for item in sub_binds {
           binds.push(item)

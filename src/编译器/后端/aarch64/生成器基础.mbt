@@ -310,19 +310,20 @@ fn emit_cleanup_actions(
 fn emit_syscall_sequence(
   asm : Assembler,
   value_offsets : Array[Int],
-  operands : Array[Int],
+  number : Int,
+  args : Array[Int],
   target : String,
 ) -> Unit {
   for i in 0..<6 {
-    if i + 1 < operands.length() {
-      load_value(asm, value_offsets, operands[i + 1], i)
+    if i < args.length() {
+      load_value(asm, value_offsets, args[i], i)
     }
   }
   if target == "macos" {
-    load_value(asm, value_offsets, operands[0], 16)
+    load_value(asm, value_offsets, number, 16)
     asm.svc_imm(0x80)
   } else {
-    load_value(asm, value_offsets, operands[0], 8)
+    load_value(asm, value_offsets, number, 8)
     asm.svc()
   }
 }

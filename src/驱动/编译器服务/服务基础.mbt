@@ -234,13 +234,7 @@ fn clone_module_for_optimization(md : @ir.Module) -> @ir.Module {
     for block in func.blocks {
       let instrs : Array[@ir.Instr] = []
       for instr in block.instrs {
-        let operands = instr.operands.copy()
-        let targets = instr.targets.copy()
-        let target_args : Array[Array[Int]] = []
-        for args in instr.target_args {
-          target_args.push(args.copy())
-        }
-        instrs.push({ ..instr, operands, targets, target_args })
+        instrs.push(instr.deep_clone())
       }
       blocks.push({ ..block, params: block.params.copy(), instrs })
     }

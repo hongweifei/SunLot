@@ -28,32 +28,38 @@ fn LowerCtx::make_repr_literal(self : LowerCtx, b : FuncBuilder, text : Int, rep
 
 ///|
 /// 构造带标签参数数组，用于 Repr::Enum。
-fn LowerCtx::make_repr_labeled_args(
+fn LowerCtx::make_repr_ctor_args(
   self : LowerCtx,
   b : FuncBuilder,
   items : Array[(String?, Int)],
   repr_ty : Ty,
+  repr_id : Int,
   meta : @sem.NodeMeta,
 ) -> Int {
-  let option_ty = @ir.TErrorResult(@ir.TText, [])
-  let pair_ty = @ir.TTuple([option_ty, repr_ty])
-  let array_ty = @ir.TArray(pair_ty)
+  let array_ty = @ir.TArray(repr_ty)
   let len = self.int_const(b, ty_i64(), items.length().to_int64())
   let array = b.new_value(array_ty)
   b.emit(instr_array_new(array, len))
+  let labeled_tag = match self.ctor_tag.get("EnumLabeledArg") {
+    Some(found) => found
+    None => {
+      self.report(meta, "错误分解需要 Repr::EnumLabeledArg 构造子。")
+      0
+    }
+  }
   for i in 0..<items.length() {
     let (label, repr_val) = items[i]
-    let label_val = match label {
+    let elem = match label {
       Some(name) => {
         let text = self.repr_text_constant(b, name)
-        self.lower_option_some(b, text, option_ty, meta)
+        let tagged = b.new_value(repr_ty)
+        b.emit(instr_enum_new(tagged, repr_id, labeled_tag, [text, repr_val]))
+        tagged
       }
-      None => self.lower_option_none(b, option_ty, meta)
+      None => repr_val
     }
-    let pair = b.new_value(pair_ty)
-    b.emit(instr_tuple_new(pair, [label_val, repr_val]))
     let index = self.int_const(b, ty_i64(), i.to_int64())
-    b.emit(instr_array_set(array, index, pair))
+    b.emit(instr_array_set(array, index, elem))
   }
   array
 }
@@ -74,7 +80,7 @@ fn LowerCtx::make_repr_enum_node(
     None => 0
   }
   let name_val = self.repr_text_constant(b, name)
-  let args = self.make_repr_labeled_args(b, items, repr_ty, meta)
+  let args = self.make_repr_ctor_args(b, items, repr_ty, repr_id, meta)
   let result = b.new_value(repr_ty)
   b.emit(instr_enum_new(result, repr_id, tag, [name_val, args]))
   result

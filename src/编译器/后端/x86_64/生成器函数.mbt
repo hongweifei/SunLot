@@ -21,7 +21,7 @@ fn compile_function(
   let root_offset = value_offset(cell + 2)
   cell = cell + 3
   let frame_size = @ir.align_up(cell * 8, 16)
-  let live_at = compute_live_sets(func, value_offsets, slot_offsets)
+  let live_at = @gen.compute_live_sets(func, value_offsets, slot_offsets)
   let cleanup_before = @ir.cleanup_instr_stacks(func)
   // 序言。
   asm.define_label(func_label(func_index))
@@ -71,7 +71,7 @@ fn compile_function(
     asm.define_label(block_label(func_index, b))
     for i in 0..<block.instrs.length() {
       let instr = block.instrs[i]
-      if is_safepoint_opcode(instr.op) {
+      if @gen.is_safepoint_opcode(instr.op) {
         let kind = if instr.op == @ir.Safepoint && instr.name.length() > 0 {
           instr.name
         } else {

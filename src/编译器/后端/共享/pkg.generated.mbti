@@ -1,0 +1,19 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "sunlot/编译器/后端/共享"
+
+import {
+  "sunlot/编译器/中间表示",
+}
+
+// Values
+pub fn compute_live_sets(@中间表示.Function, Array[Int32], Array[Int32]) -> Array[Array[Array[Int32]]]
+
+pub fn is_safepoint_opcode(@中间表示.Opcode) -> Bool
+
+// Errors
+
+// Types and methods
+
+// Type aliases
+
+// Traits

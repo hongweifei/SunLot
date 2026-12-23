@@ -16,7 +16,7 @@ pub fn mo_sha256(data : Array[Byte], length : Int) -> Array[Byte] {
     0x5B9CCA4FU, 0x682E6FF3U, 0x748F82EEU, 0x78A5636FU, 0x84C87814U, 0x8CC70208U,
     0x90BEFFFAU, 0xA4506CEBU, 0xBEF9A3F7U, 0xC67178F2U,
   ]
-  let total = mo_align_up(length + 9, 64)
+  let total = align_up(length + 9, 64)
   let padded = Array::make(total, (0).to_byte())
   for i in 0..<length {
     padded[i] = data[i]
@@ -126,7 +126,7 @@ fn mo_build_bind_stream(imports : Array[String], iat_offset : Int) -> Array[Byte
     out.push((0x10 | 1).to_byte())
     // SET_SYMBOL_TRAILING_FLAGS_IMM (flags 0) + symbol + 0
     out.push((0x40).to_byte())
-    mo_append_string(out, imports[i])
+    append_string(out, imports[i])
     out.push((0).to_byte())
     // SET_TYPE_IMM (pointer = 1)
     out.push((0x50 | 1).to_byte())
@@ -148,7 +148,7 @@ fn mo_build_code_signature(prefix : Array[Byte], code_limit : Int) -> Array[Byte
   let ident_len = ident.length() + 1
   let header_size = 48
   let ident_offset = header_size
-  let hash_offset = mo_align_up(header_size + ident_len, 4)
+  let hash_offset = align_up(header_size + ident_len, 4)
   let code_slots = (code_limit + 4095) / 4096
   let cd_len = hash_offset + code_slots * 32
   let cd = Array::make(cd_len, (0).to_byte())
@@ -167,7 +167,7 @@ fn mo_build_code_signature(prefix : Array[Byte], code_limit : Int) -> Array[Byte
   cd[39] = (12).to_byte() // pageSize = 4096
   mo_put_u32_be(cd, 40, 0) // spare2
   mo_put_u32_be(cd, 44, 0) // scatterOffset
-  mo_put_string(cd, ident_offset, ident)
+  write_string(cd, ident_offset, ident)
   for i in 0..<code_slots {
     let start = i * 4096
     let end = if start + 4096 < code_limit { start + 4096 } else { code_limit }

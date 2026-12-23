@@ -10,17 +10,17 @@ fn mo_write_segment(
   initprot : Int,
   nsects : Int,
 ) -> Unit {
-  mo_put_u32_le(out, offset, 0x19) // LC_SEGMENT_64
-  mo_put_u32_le(out, offset + 4, MO_SEGMENT_CMD_SIZE + nsects * MO_SECTION_SIZE)
-  mo_put_string(out, offset + 8, name)
-  mo_put_u64_le(out, offset + 24, vmaddr)
-  mo_put_u64_le(out, offset + 32, vmsize)
-  mo_put_u64_le(out, offset + 40, fileoff)
-  mo_put_u64_le(out, offset + 48, filesize)
-  mo_put_u32_le(out, offset + 56, maxprot)
-  mo_put_u32_le(out, offset + 60, initprot)
-  mo_put_u32_le(out, offset + 64, nsects)
-  mo_put_u32_le(out, offset + 68, 0)
+  put_u32(out, offset, 0x19) // LC_SEGMENT_64
+  put_u32(out, offset + 4, MO_SEGMENT_CMD_SIZE + nsects * MO_SECTION_SIZE)
+  write_string(out, offset + 8, name)
+  put_u64(out, offset + 24, vmaddr)
+  put_u64(out, offset + 32, vmsize)
+  put_u64(out, offset + 40, fileoff)
+  put_u64(out, offset + 48, filesize)
+  put_u32(out, offset + 56, maxprot)
+  put_u32(out, offset + 60, initprot)
+  put_u32(out, offset + 64, nsects)
+  put_u32(out, offset + 68, 0)
 }
 
 fn mo_write_section(
@@ -34,18 +34,18 @@ fn mo_write_section(
   align : Int,
   flags : Int,
 ) -> Unit {
-  mo_put_string(out, offset, sectname)
-  mo_put_string(out, offset + 16, segname)
-  mo_put_u64_le(out, offset + 32, addr)
-  mo_put_u64_le(out, offset + 40, size)
-  mo_put_u32_le(out, offset + 48, fileoff)
-  mo_put_u32_le(out, offset + 52, align)
-  mo_put_u32_le(out, offset + 56, 0)
-  mo_put_u32_le(out, offset + 60, 0)
-  mo_put_u32_le(out, offset + 64, flags)
-  mo_put_u32_le(out, offset + 68, 0)
-  mo_put_u32_le(out, offset + 72, 0)
-  mo_put_u32_le(out, offset + 76, 0)
+  write_string(out, offset, sectname)
+  write_string(out, offset + 16, segname)
+  put_u64(out, offset + 32, addr)
+  put_u64(out, offset + 40, size)
+  put_u32(out, offset + 48, fileoff)
+  put_u32(out, offset + 52, align)
+  put_u32(out, offset + 56, 0)
+  put_u32(out, offset + 60, 0)
+  put_u32(out, offset + 64, flags)
+  put_u32(out, offset + 68, 0)
+  put_u32(out, offset + 72, 0)
+  put_u32(out, offset + 76, 0)
 }
 
 fn write_macho64_arch(
@@ -65,8 +65,8 @@ fn write_macho64_arch(
   let is_aarch64 = arch == "aarch64"
   let dylib_path = "/usr/lib/libSystem.B.dylib"
   let dylinker_path = "/usr/lib/dyld"
-  let dylib_cmd_size = mo_align_up(24 + dylib_path.length() + 1, 8)
-  let dylinker_cmd_size = mo_align_up(12 + dylinker_path.length() + 1, 8)
+  let dylib_cmd_size = align_up(24 + dylib_path.length() + 1, 8)
+  let dylinker_cmd_size = align_up(12 + dylinker_path.length() + 1, 8)
   // 计算装载命令总大小。
   let text_cmd_size = MO_SEGMENT_CMD_SIZE + MO_SECTION_SIZE
   let data_cmd_size = MO_SEGMENT_CMD_SIZE + MO_SECTION_SIZE
@@ -76,27 +76,27 @@ fn write_macho64_arch(
   if is_aarch64 {
     sizeofcmds = sizeofcmds + 16
   }
-  let text_offset = mo_align_up(MO_HEADER_SIZE + sizeofcmds, 16)
+  let text_offset = align_up(MO_HEADER_SIZE + sizeofcmds, 16)
   let stub_size = if is_aarch64 { MO_STUB_SIZE_AARCH64 } else { MO_STUB_SIZE_X86_64 }
   let text_file_size = text_offset + stub_size + compiled.code.length()
-  let data_off = mo_align_up(text_file_size, MO_PAGE_SIZE)
-  let iat_offset = mo_align_up(data.data.length(), 8)
+  let data_off = align_up(text_file_size, MO_PAGE_SIZE)
+  let iat_offset = align_up(data.data.length(), 8)
   let data_content_size = iat_offset + compiled.imports.length() * 8
-  let data_vmsize = mo_align_up(data_content_size, MO_PAGE_SIZE)
+  let data_vmsize = align_up(data_content_size, MO_PAGE_SIZE)
   let linkedit_off = data_off + data_vmsize
   let bind_stream = mo_build_bind_stream(compiled.imports, iat_offset)
-  let sig_offset = mo_align_up(linkedit_off + bind_stream.length(), 16)
+  let sig_offset = align_up(linkedit_off + bind_stream.length(), 16)
   let mut sig_size = 0
   if is_aarch64 {
     // CodeDirectory 大小取决于 codeLimit（签名数据偏移）；先计算大小。
     let ident_len = "sunlot".length() + 1
-    let hash_offset = mo_align_up(48 + ident_len, 4)
+    let hash_offset = align_up(48 + ident_len, 4)
     let code_slots = (sig_offset + 4095) / 4096
     sig_size = 20 + hash_offset + code_slots * 32
   }
   let linkedit_filesize = (sig_offset - linkedit_off) + sig_size
-  let linkedit_vmsize = mo_align_up(linkedit_filesize, MO_PAGE_SIZE)
-  let text_vmsize = mo_align_up(text_file_size, MO_PAGE_SIZE)
+  let linkedit_vmsize = align_up(linkedit_filesize, MO_PAGE_SIZE)
+  let text_vmsize = align_up(text_file_size, MO_PAGE_SIZE)
   let total_size = linkedit_off + linkedit_filesize
   let text_vaddr = MO_BASE_ADDR
   let data_vaddr = MO_BASE_ADDR + text_vmsize.to_int64().reinterpret_as_uint64()
@@ -105,14 +105,14 @@ fn write_macho64_arch(
   let code_vaddr = stub_vaddr + stub_size.to_int64().reinterpret_as_uint64()
   let out : Array[Byte] = Array::make(total_size, (0).to_byte())
   // Mach-O 头。
-  mo_put_u32_le(out, 0, 0xFEEDFACF) // MH_MAGIC_64
-  mo_put_u32_le(out, 4, if is_aarch64 { 0x0100000C } else { 0x01000007 })
-  mo_put_u32_le(out, 8, if is_aarch64 { 0 } else { 3 })
-  mo_put_u32_le(out, 12, 2) // MH_EXECUTE
-  mo_put_u32_le(out, 16, if is_aarch64 { 10 } else { 9 })
-  mo_put_u32_le(out, 20, sizeofcmds)
-  mo_put_u32_le(out, 24, 0x85) // MH_NOUNDEFS | MH_DYLDLINK | MH_TWOLEVEL
-  mo_put_u32_le(out, 28, 0)
+  put_u32(out, 0, 0xFEEDFACF) // MH_MAGIC_64
+  put_u32(out, 4, if is_aarch64 { 0x0100000C } else { 0x01000007 })
+  put_u32(out, 8, if is_aarch64 { 0 } else { 3 })
+  put_u32(out, 12, 2) // MH_EXECUTE
+  put_u32(out, 16, if is_aarch64 { 10 } else { 9 })
+  put_u32(out, 20, sizeofcmds)
+  put_u32(out, 24, 0x85) // MH_NOUNDEFS | MH_DYLDLINK | MH_TWOLEVEL
+  put_u32(out, 28, 0)
   // 装载命令。
   let mut cmd = MO_HEADER_SIZE
   // __PAGEZERO
@@ -183,53 +183,53 @@ fn write_macho64_arch(
   )
   cmd = cmd + linkedit_cmd_size
   // LC_DYLD_INFO_ONLY
-  mo_put_u32_le(out, cmd, MO_LC_DYLD_INFO_ONLY)
-  mo_put_u32_le(out, cmd + 4, 48)
-  mo_put_u32_le(out, cmd + 8, 0) // rebase_off
-  mo_put_u32_le(out, cmd + 12, 0) // rebase_size
-  mo_put_u32_le(out, cmd + 16, linkedit_off) // bind_off
-  mo_put_u32_le(out, cmd + 20, bind_stream.length()) // bind_size
-  mo_put_u32_le(out, cmd + 24, 0) // weak_bind_off
-  mo_put_u32_le(out, cmd + 28, 0) // weak_bind_size
-  mo_put_u32_le(out, cmd + 32, 0) // lazy_bind_off
-  mo_put_u32_le(out, cmd + 36, 0) // lazy_bind_size
-  mo_put_u32_le(out, cmd + 40, 0) // export_off
-  mo_put_u32_le(out, cmd + 44, 0) // export_size
+  put_u32(out, cmd, MO_LC_DYLD_INFO_ONLY)
+  put_u32(out, cmd + 4, 48)
+  put_u32(out, cmd + 8, 0) // rebase_off
+  put_u32(out, cmd + 12, 0) // rebase_size
+  put_u32(out, cmd + 16, linkedit_off) // bind_off
+  put_u32(out, cmd + 20, bind_stream.length()) // bind_size
+  put_u32(out, cmd + 24, 0) // weak_bind_off
+  put_u32(out, cmd + 28, 0) // weak_bind_size
+  put_u32(out, cmd + 32, 0) // lazy_bind_off
+  put_u32(out, cmd + 36, 0) // lazy_bind_size
+  put_u32(out, cmd + 40, 0) // export_off
+  put_u32(out, cmd + 44, 0) // export_size
   cmd = cmd + 48
   // LC_LOAD_DYLIB
-  mo_put_u32_le(out, cmd, MO_LC_LOAD_DYLIB)
-  mo_put_u32_le(out, cmd + 4, dylib_cmd_size)
-  mo_put_u32_le(out, cmd + 8, 24) // name offset
-  mo_put_u32_le(out, cmd + 12, 2) // timestamp
-  mo_put_u32_le(out, cmd + 16, 0x10000) // current_version
-  mo_put_u32_le(out, cmd + 20, 0x10000) // compatibility_version
-  mo_put_string(out, cmd + 24, dylib_path)
+  put_u32(out, cmd, MO_LC_LOAD_DYLIB)
+  put_u32(out, cmd + 4, dylib_cmd_size)
+  put_u32(out, cmd + 8, 24) // name offset
+  put_u32(out, cmd + 12, 2) // timestamp
+  put_u32(out, cmd + 16, 0x10000) // current_version
+  put_u32(out, cmd + 20, 0x10000) // compatibility_version
+  write_string(out, cmd + 24, dylib_path)
   cmd = cmd + dylib_cmd_size
   // LC_LOAD_DYLINKER
-  mo_put_u32_le(out, cmd, MO_LC_LOAD_DYLINKER)
-  mo_put_u32_le(out, cmd + 4, dylinker_cmd_size)
-  mo_put_u32_le(out, cmd + 8, 12)
-  mo_put_string(out, cmd + 12, dylinker_path)
+  put_u32(out, cmd, MO_LC_LOAD_DYLINKER)
+  put_u32(out, cmd + 4, dylinker_cmd_size)
+  put_u32(out, cmd + 8, 12)
+  write_string(out, cmd + 12, dylinker_path)
   cmd = cmd + dylinker_cmd_size
   // LC_MAIN
-  mo_put_u32_le(out, cmd, MO_LC_MAIN)
-  mo_put_u32_le(out, cmd + 4, 24)
-  mo_put_u32_le(out, cmd + 8, text_offset)
-  mo_put_u32_le(out, cmd + 12, 0)
+  put_u32(out, cmd, MO_LC_MAIN)
+  put_u32(out, cmd + 4, 24)
+  put_u32(out, cmd + 8, text_offset)
+  put_u32(out, cmd + 12, 0)
   cmd = cmd + 24
   // LC_BUILD_VERSION
-  mo_put_u32_le(out, cmd, MO_LC_BUILD_VERSION)
-  mo_put_u32_le(out, cmd + 4, 24)
-  mo_put_u32_le(out, cmd + 8, 1) // macOS
-  mo_put_u32_le(out, cmd + 12, 0x000B0000) // minos 11.0
-  mo_put_u32_le(out, cmd + 16, 0x000B0000) // sdk 11.0
-  mo_put_u32_le(out, cmd + 20, 0)
+  put_u32(out, cmd, MO_LC_BUILD_VERSION)
+  put_u32(out, cmd + 4, 24)
+  put_u32(out, cmd + 8, 1) // macOS
+  put_u32(out, cmd + 12, 0x000B0000) // minos 11.0
+  put_u32(out, cmd + 16, 0x000B0000) // sdk 11.0
+  put_u32(out, cmd + 20, 0)
   cmd = cmd + 24
   if is_aarch64 {
-    mo_put_u32_le(out, cmd, MO_LC_CODE_SIGNATURE)
-    mo_put_u32_le(out, cmd + 4, 16)
-    mo_put_u32_le(out, cmd + 8, sig_offset)
-    mo_put_u32_le(out, cmd + 12, sig_size)
+    put_u32(out, cmd, MO_LC_CODE_SIGNATURE)
+    put_u32(out, cmd + 4, 16)
+    put_u32(out, cmd + 8, sig_offset)
+    put_u32(out, cmd + 12, sig_size)
     cmd = cmd + 16
   }
   // 复制数据区并写入 IAT 槽（零初始化，由 dyld 绑定流填充）。
@@ -278,47 +278,26 @@ fn write_macho64_arch(
         data_vaddr + (iat_offset + slot * 8).to_int64().reinterpret_as_uint64()
       }
     }
-    let target = target_base + fixup.addend.to_int64().reinterpret_as_uint64()
-    match fixup.kind {
-      @backend.FAbs64 => {
-        if is_aarch64 {
-          mo_patch_aarch64_abs64(code, fixup.offset, target)
-        } else {
-          if fixup.offset < 0 || fixup.offset + 8 > code.length() {
-            abort("Mach-O 写出器：八字节修正偏移越界。")
-          }
-          mo_put_u64_le(code, fixup.offset, target)
-        }
-      }
-      @backend.FRel32 => {
-        if fixup.offset < 0 || fixup.offset + 4 > code.length() {
-          abort("Mach-O 写出器：四字节修正偏移越界。")
-        }
-        let field_vaddr = code_vaddr + fixup.offset.to_int64().reinterpret_as_uint64()
-        let rel = target.to_int64() - (field_vaddr + 4UL).to_int64()
-        mo_put_u32_le(code, fixup.offset, rel.to_int())
-      }
-    }
+    apply_fixup_to_code(code, fixup, target_base, code_vaddr, is_aarch64, "Mach-O 写出器")
   }
   // 入口桩：读取初始栈 argc/argv 并调用运行库入口。
   let entry_addr = code_vaddr +
     entry_offset_for_compiled(compiled).to_int64().reinterpret_as_uint64()
   let stub : Array[Byte] = Array::make(stub_size, (0).to_byte())
   if is_aarch64 {
-    mo_put_u32_le(stub, 0, 0xF94003E0) // ldr x0, [sp]
-    mo_put_u32_le(stub, 4, 0x910023E1) // add x1, sp, #8
+    put_u32(stub, 0, 0xF94003E0) // ldr x0, [sp]
+    put_u32(stub, 4, 0x910023E1) // add x1, sp, #8
     let delta = entry_addr.to_int64() - (stub_vaddr + 8UL).to_int64()
     let imm26 = (delta >> 2).to_int() & 0x03FFFFFF
-    mo_put_u32_le(stub, 8, 0x94000000 | imm26)
+    put_u32(stub, 8, 0x94000000 | imm26)
     let syscall_num = 0x02000001UL
-    mo_put_u32_le(stub, 12, 0xD2800000 | ((syscall_num & 0xFFFFUL).to_int() << 5) | 16)
-    mo_put_u32_le(stub, 16, 0xF2A00000 | (((syscall_num >> 16) & 0xFFFFUL).to_int() << 5) | 16)
-    mo_put_u32_le(stub, 20, 0xF2C00000 | (((syscall_num >> 32) & 0xFFFFUL).to_int() << 5) | 16)
-    mo_put_u32_le(stub, 24, 0xF2E00000 | (((syscall_num >> 48) & 0xFFFFUL).to_int() << 5) | 16)
-    mo_put_u32_le(stub, 28, 0xD4000001) // svc #0x80
-    mo_put_u32_le(stub, 32, 0x14000000) // b .
+    put_u32(stub, 12, 0xD2800000 | ((syscall_num & 0xFFFFUL).to_int() << 5) | 16)
+    put_u32(stub, 16, 0xF2A00000 | (((syscall_num >> 16) & 0xFFFFUL).to_int() << 5) | 16)
+    put_u32(stub, 20, 0xF2C00000 | (((syscall_num >> 32) & 0xFFFFUL).to_int() << 5) | 16)
+    put_u32(stub, 24, 0xF2E00000 | (((syscall_num >> 48) & 0xFFFFUL).to_int() << 5) | 16)
+    put_u32(stub, 28, 0xD4000001) // svc #0x80
+    put_u32(stub, 32, 0x14000000) // b .
   } else {
-    append_bytes(stub, [])
     let bytes : Array[Byte] = [
       (0x48).to_byte(), (0x8B).to_byte(), (0x3C).to_byte(), (0x24).to_byte(),
       (0x48).to_byte(), (0x8D).to_byte(), (0x74).to_byte(), (0x24).to_byte(), (0x08).to_byte(),
@@ -332,7 +311,7 @@ fn write_macho64_arch(
       stub[i] = bytes[i]
     }
     let rel = entry_addr.to_int64() - (stub_vaddr + 18UL).to_int64()
-    mo_put_u32_le(stub, 14, rel.to_int())
+    put_u32(stub, 14, rel.to_int())
   }
   for i in 0..<stub_size {
     out[text_offset + i] = stub[i]

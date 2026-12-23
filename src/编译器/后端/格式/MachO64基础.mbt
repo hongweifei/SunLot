@@ -19,83 +19,9 @@ const MO_LC_CODE_SIGNATURE : Int = 0x1D
 const MO_STUB_SIZE_X86_64 : Int = 29
 const MO_STUB_SIZE_AARCH64 : Int = 36
 
-fn mo_align_up(value : Int, align : Int) -> Int {
-  let rem = value % align
-  if rem == 0 {
-    value
-  } else {
-    value + (align - rem)
-  }
-}
-
-fn mo_put_u32_le(out : Array[Byte], offset : Int, value : Int) -> Unit {
-  for i in 0..<4 {
-    out[offset + i] = ((value >> (8 * i)) & 0xFF).to_byte()
-  }
-}
-
-fn mo_put_u64_le(out : Array[Byte], offset : Int, value : UInt64) -> Unit {
-  for i in 0..<8 {
-    out[offset + i] = ((value >> (8 * i)) & 0xFFUL).to_int().to_byte()
-  }
-}
-
 fn mo_put_u32_be(out : Array[Byte], offset : Int, value : Int) -> Unit {
   out[offset] = ((value >> 24) & 0xFF).to_byte()
   out[offset + 1] = ((value >> 16) & 0xFF).to_byte()
   out[offset + 2] = ((value >> 8) & 0xFF).to_byte()
   out[offset + 3] = (value & 0xFF).to_byte()
 }
-
-fn mo_put_u64_be(out : Array[Byte], offset : Int, value : Int) -> Unit {
-  for i in 0..<8 {
-    out[offset + i] = ((value >> (56 - 8 * i)) & 0xFF).to_byte()
-  }
-}
-
-fn mo_put_string(out : Array[Byte], offset : Int, text : String) -> Unit {
-  for i in 0..<text.length() {
-    out[offset + i] = text.at(i).to_int().to_byte()
-  }
-}
-
-fn mo_append_string(out : Array[Byte], text : String) -> Unit {
-  for i in 0..<text.length() {
-    out.push(text.at(i).to_int().to_byte())
-  }
-}
-
-fn mo_append_u32_le(out : Array[Byte], value : Int) -> Unit {
-  for i in 0..<4 {
-    out.push(((value >> (8 * i)) & 0xFF).to_byte())
-  }
-}
-
-fn mo_append_u64_le(out : Array[Byte], value : UInt64) -> Unit {
-  for i in 0..<8 {
-    out.push(((value >> (8 * i)) & 0xFFUL).to_int().to_byte())
-  }
-}
-
-fn mo_get_u32_le(bytes : Array[Byte], offset : Int) -> Int {
-  let mut value = 0
-  for i in 0..<4 {
-    value = value | (bytes[offset + i].to_int() << (8 * i))
-  }
-  value
-}
-
-fn mo_patch_aarch64_abs64(code : Array[Byte], offset : Int, target : UInt64) -> Unit {
-  if offset < 0 || offset + 16 > code.length() {
-    abort("Mach-O 写出器：AArch64 绝对地址修正偏移越界。")
-  }
-  for i in 0..<4 {
-    let pos = offset + i * 4
-    let instr = mo_get_u32_le(code, pos)
-    let chunk = ((target >> (16 * i)) & 0xFFFFUL).to_int()
-    let patched = (instr & (0xFFFF << 5).lnot()) | (chunk << 5)
-    mo_put_u32_le(code, pos, patched)
-  }
-}
-
-// ---- SHA-256（用于 AArch64 ad-hoc 代码签名） ----

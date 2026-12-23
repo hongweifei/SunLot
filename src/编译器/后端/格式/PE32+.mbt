@@ -12,18 +12,10 @@ const PE_TEXT_RVA : Int = 0x1000
 const PE_ENTRY_STUB_SIZE_X86_64 : Int = 33
 const PE_ENTRY_STUB_SIZE_AARCH64 : Int = 28
 
-fn pe_put_string(out : Array[Byte], offset : Int, text : String) -> Unit {
-  for i in 0..<text.length() {
-    out[offset + i] = text.at(i).to_int().to_byte()
-  }
-}
-
 fn pe_write_import_name(out : Array[Byte], offset : Int, name : String) -> Unit {
   out[offset] = (0).to_byte()
   out[offset + 1] = (0).to_byte()
-  for i in 0..<name.length() {
-    out[offset + 2 + i] = name.at(i).to_int().to_byte()
-  }
+  write_string(out, offset + 2, name)
   out[offset + 2 + name.length()] = (0).to_byte()
 }
 
@@ -36,42 +28,12 @@ fn pe_find_import(imports : Array[String], symbol : String) -> Int {
   -1
 }
 
-fn pe_align_up(value : Int, align : Int) -> Int {
-  let rem = value % align
-  if rem == 0 {
-    value
-  } else {
-    value + (align - rem)
-  }
-}
-
 fn pe_dll_for_symbol(symbol : String) -> String {
   match symbol {
     "WSAStartup" | "WSACleanup" | "socket" | "bind" | "connect" | "send" | "recv" | "sendto"
     | "recvfrom" | "closesocket" | "shutdown" | "setsockopt" | "getsockopt" => "ws2_32.dll"
     "CommandLineToArgvW" | "ShellExecuteW" => "shell32.dll"
     _ => "kernel32.dll"
-  }
-}
-
-fn pe_get_u32(bytes : Array[Byte], offset : Int) -> Int {
-  let mut value = 0
-  for i in 0..<4 {
-    value = value | (bytes[offset + i].to_int() << (8 * i))
-  }
-  value
-}
-
-fn pe_patch_aarch64_abs64(code : Array[Byte], offset : Int, target : UInt64) -> Unit {
-  if offset < 0 || offset + 16 > code.length() {
-    abort("PE32+ 写出器：AArch64 绝对地址修正偏移越界。")
-  }
-  for i in 0..<4 {
-    let pos = offset + i * 4
-    let instr = pe_get_u32(code, pos)
-    let chunk = ((target >> (16 * i)) & 0xFFFFUL).to_int()
-    let patched = (instr & (0xFFFF << 5).lnot()) | (chunk << 5)
-    put_u32(code, pos, patched)
   }
 }
 
@@ -106,9 +68,9 @@ fn write_pe32plus_arch(
     PE_ENTRY_STUB_SIZE_X86_64
   }
   let text_vsize = stub_size + compiled.code.length()
-  let text_raw_size = pe_align_up(text_vsize, PE_FILE_ALIGN)
+  let text_raw_size = align_up(text_vsize, PE_FILE_ALIGN)
   let text_raw_off = PE_HEADERS_SIZE
-  let data_rva = pe_align_up(PE_TEXT_RVA + text_vsize, PE_SECTION_ALIGN)
+  let data_rva = align_up(PE_TEXT_RVA + text_vsize, PE_SECTION_ALIGN)
   let data_raw_off = text_raw_off + text_raw_size
 
   // 按 DLL 分组导入符号。
@@ -133,7 +95,7 @@ fn write_pe32plus_arch(
   // 构造数据区：常量/全局、IAT、ILT、导入描述符、DLL 名、导入名与重定位表。
   let section : Array[Byte] = []
   append_bytes(section, data.data)
-  let cursor = pe_align_up(section.length(), 8)
+  let cursor = align_up(section.length(), 8)
   append_zeros(section, cursor - section.length())
   let iat_offset = cursor
   let iat_slot_offsets : Array[Int] = Array::make(compiled.imports.length(), 0)
@@ -147,7 +109,7 @@ fn write_pe32plus_arch(
     append_zeros(section, 8) // 每个 DLL 的 IAT 终止项
   }
   let iat_size = section.length() - iat_offset
-  let ilt_offset = pe_align_up(section.length(), 8)
+  let ilt_offset = align_up(section.length(), 8)
   append_zeros(section, ilt_offset - section.length())
   let ilt_entry_offsets : Array[Int] = Array::make(compiled.imports.length(), 0)
   let ilt_group_offsets : Array[Int] = Array::make(dll_groups.length(), 0)
@@ -159,7 +121,7 @@ fn write_pe32plus_arch(
     }
     append_zeros(section, 8)
   }
-  let desc_offset = pe_align_up(section.length(), 8)
+  let desc_offset = align_up(section.length(), 8)
   append_zeros(section, desc_offset - section.length())
   for _ in 0..<(dll_groups.length() + 1) {
     append_zeros(section, 20)
@@ -181,14 +143,14 @@ fn write_pe32plus_arch(
     let off = section.length()
     name_offsets[index] = off
     let symbol = compiled.imports[index]
-    let aligned = pe_align_up(off + 2 + symbol.length() + 1, 2)
+    let aligned = align_up(off + 2 + symbol.length() + 1, 2)
     append_zeros(section, aligned - off)
     pe_write_import_name(section, off, symbol)
   }
   let reloc_start = section.length()
   let mut reloc_rva = 0
   if !is_aarch64 {
-    let reloc_offset = pe_align_up(section.length(), 4)
+    let reloc_offset = align_up(section.length(), 4)
     append_zeros(section, reloc_offset - section.length())
     reloc_rva = data_rva + section.length()
     let reloc_entries : Array[Int] = []
@@ -207,7 +169,7 @@ fn write_pe32plus_arch(
           entries.push(reloc_entries[idx] & 0xFFF)
           idx = idx + 1
         }
-        let block_size = pe_align_up(8 + entries.length() * 2, 4)
+        let block_size = align_up(8 + entries.length() * 2, 4)
         let block_start = section.length()
         append_zeros(section, block_size)
         put_u32(section, block_start, page)
@@ -222,7 +184,7 @@ fn write_pe32plus_arch(
   }
   let reloc_size = section.length() - reloc_start
   let data_vsize = section.length()
-  let data_raw_size = pe_align_up(data_vsize, PE_FILE_ALIGN)
+  let data_raw_size = align_up(data_vsize, PE_FILE_ALIGN)
 
   // 回填导入描述符、ILT 与 IAT 初始内容。
   let import_size = 20 * (dll_groups.length() + 1)
@@ -254,7 +216,6 @@ fn write_pe32plus_arch(
     put_u32(stub, 20, 0xF9400210) // ldr x16, [x16]
     put_u32(stub, 24, 0xD63F0200) // blr x16
   } else {
-    append_bytes(stub, [])
     let x86_stub : Array[Byte] = []
     append_bytes(x86_stub, [(0x48).to_byte(), (0x83).to_byte(), (0xE4).to_byte(), (0xF0).to_byte()])
     let call_offset = x86_stub.length()
@@ -320,32 +281,20 @@ fn write_pe32plus_arch(
         PE_IMAGE_BASE + (data_rva + iat_slot_offsets[slot]).to_int64().reinterpret_as_uint64()
       }
     }
-    let target = target_base + fixup.addend.to_int64().reinterpret_as_uint64()
-    match fixup.kind {
-      @backend.FAbs64 => {
-        if is_aarch64 {
-          pe_patch_aarch64_abs64(code, fixup.offset, target)
-        } else {
-          if fixup.offset < 0 || fixup.offset + 8 > code.length() {
-            abort("PE32+ 写出器：八字节修正偏移越界。")
-          }
-          put_u64(code, fixup.offset, target)
-        }
-      }
-      @backend.FRel32 => {
-        if fixup.offset < 0 || fixup.offset + 4 > code.length() {
-          abort("PE32+ 写出器：四字节修正偏移越界。")
-        }
-        let field_rva = PE_TEXT_RVA + stub_size + fixup.offset
-        let field_va = PE_IMAGE_BASE + field_rva.to_int64().reinterpret_as_uint64()
-        let rel = target.to_int64() - (field_va + 4UL).to_int64()
-        put_u32(code, fixup.offset, rel.to_int())
-      }
-    }
+    let field_base_vaddr = PE_IMAGE_BASE +
+      (PE_TEXT_RVA + stub_size).to_int64().reinterpret_as_uint64()
+    apply_fixup_to_code(
+      code,
+      fixup,
+      target_base,
+      field_base_vaddr,
+      is_aarch64,
+      "PE32+ 写出器",
+    )
   }
 
   // 组装输出。
-  let size_of_image = pe_align_up(data_rva + data_vsize, PE_SECTION_ALIGN)
+  let size_of_image = align_up(data_rva + data_vsize, PE_SECTION_ALIGN)
   let out : Array[Byte] = []
   append_zeros(out, PE_HEADERS_SIZE + text_raw_size + data_raw_size)
   out[0] = (0x4D).to_byte()
@@ -400,14 +349,14 @@ fn write_pe32plus_arch(
   put_u32(out, dirs + 12 * 8, iat_rva)
   put_u32(out, dirs + 12 * 8 + 4, iat_size)
   let sec = opt + 240
-  pe_put_string(out, sec, ".text")
+  write_string(out, sec, ".text")
   put_u32(out, sec + 8, text_vsize)
   put_u32(out, sec + 12, PE_TEXT_RVA)
   put_u32(out, sec + 16, text_raw_size)
   put_u32(out, sec + 20, text_raw_off)
   put_u32(out, sec + 36, 0x60000020)
   let sec2 = sec + 40
-  pe_put_string(out, sec2, ".data")
+  write_string(out, sec2, ".data")
   put_u32(out, sec2 + 8, data_vsize)
   put_u32(out, sec2 + 12, data_rva)
   put_u32(out, sec2 + 16, data_raw_size)

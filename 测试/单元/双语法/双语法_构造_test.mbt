@@ -45,7 +45,7 @@ test "模式分类、错误与清理、泛型与特质的双语法写法" {
   assert_true(sun_err_norm.contains("Raise"))
   assert_true(sun_err_norm.contains("TryCatch"))
   assert_true(mbt_err_norm.contains("Raise"))
-  assert_true(mbt_err_norm.contains("TryCatch"))
+  assert_true(mbt_err_norm.contains("TryExpr"))
   let sun_err_sem = ds_analyze(sun_err)
   let mbt_err_sem = ds_analyze(mbt_err)
   assert_true(sun_err_sem.success && mbt_err_sem.success)

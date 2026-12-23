@@ -54,6 +54,7 @@ CASES = [
     ("语法扩展", "语法扩展", "16\npositive\n6\n80\n20\n16\n65\n"),
     ("局部控制流", "局部控制流", "10\n4\n4\nalpha\n"),
     ("泛型特质", "泛型特质", "Box(7)\n7\n"),
+    ("扩展操作", "扩展操作", "新键\n42\n3\n0\n2\n9\n右\n"),
 ]
 
 CORE_IMPORTS = [
@@ -270,7 +271,7 @@ def _source_blocker_checks(reporter: Reporter, sun: Path, work: Path, root: Path
             "moonbitlang/core/debug",
             "package_debug",
             "fn main { println(@core.to_string(1)) }\n",
-            {"SL2002", "SE2017"},
+            {"SE2017"},
         ),
     ]
     for name, package, project_name, source, expected_codes in cases:
@@ -495,6 +496,13 @@ def run(reporter: Reporter, sun: Path, work: Path) -> None:
         work,
         "泛型特质",
         (FIXTURES / "泛型特质" / "main.mbt").read_text(encoding="utf-8"),
+    )
+    _moonc_compare(
+        reporter,
+        sun,
+        work,
+        "扩展操作",
+        (FIXTURES / "扩展操作" / "main.mbt").read_text(encoding="utf-8"),
     )
     _source_blocker_checks(reporter, sun, work, work.parent)
     _core_import_checks(reporter, sun, work, work.parent)

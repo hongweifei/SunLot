@@ -2,106 +2,38 @@
 package "sunlot/编译器/语义/内建"
 
 import {
-  "moonbitlang/core/debug",
+  "sunlot/编译器/内建目录",
   "sunlot/编译器/语义",
 }
 
 // Values
-pub fn builtin_constructor_entries() -> Array[BuiltinEntry]
+pub fn builtin_constructor_entries() -> Array[@内建目录.BuiltinEntry]
 
-pub fn builtin_function_entries() -> Array[BuiltinEntry]
+pub fn builtin_function_entries() -> Array[@内建目录.BuiltinEntry]
 
-pub fn builtin_function_rule(BuiltinFunction) -> @语义.BuiltinTypeRule?
+pub fn builtin_function_rule(@内建目录.BuiltinFunction) -> @语义.BuiltinTypeRule?
 
-pub fn builtin_function_rule_name(BuiltinFunction) -> String
+pub fn builtin_function_rule_name(@内建目录.BuiltinFunction) -> String
 
-pub fn builtin_primitive_entries() -> Array[BuiltinEntry]
+pub fn builtin_primitive_entries() -> Array[@内建目录.BuiltinEntry]
 
-pub fn builtin_type_entries() -> Array[BuiltinEntry]
+pub fn builtin_type_entries() -> Array[@内建目录.BuiltinEntry]
 
 pub fn builtin_type_rules() -> Array[@语义.BuiltinTypeRule]
 
 pub fn lookup_builtin_type_rule(String) -> @语义.BuiltinTypeRule?
 
-pub fn resolve_builtin_function(String) -> BuiltinFunction?
+pub fn resolve_builtin_function(String) -> @内建目录.BuiltinFunction?
 
-pub fn resolve_builtin_method(String, String) -> BuiltinFunction?
+pub fn resolve_builtin_method(String, String) -> @内建目录.BuiltinFunction?
 
 // Errors
 
 // Types and methods
-#derive(Eq, @debug.Debug)
-pub(all) struct BuiltinEntry {
-  name : String
-  moonbit_name : String
-  source : String
-  purpose : String
-  primitive : String
-}
-
-#derive(Eq, @debug.Debug)
-pub(all) enum BuiltinFunction {
-  ArrayLength
-  ArrayPush
-  ArrayPop
-  ArrayMake
-  ArrayGet
-  ArraySet
-  FixedArrayLength
-  FixedArrayMake
-  FixedArrayMakeAndBlit
-  FixedArrayGet
-  FixedArraySet
-  ArrayViewLength
-  ArrayViewGet
-  MutArrayViewSet
-  BytesViewLength
-  StringViewLength
-  V128Make
-  V128Splat
-  TextLength
-  TextConcat
-  TextSubstring
-  TextCharAt
-  TextCompare
-  BytesLength
-  BytesGet
-  BytesFromArray
-  RefNew
-  RefGet
-  ToInt16
-  ToInt32
-  ToInt64
-  FloatToInt32
-  FloatToInt64
-  ToUInt8
-  ToUInt16
-  ToUInt32
-  ToUInt64
-  ToFloat
-  ToDouble
-  Panic
-  Assert
-  AssertEq
-  Println
-  Eprintln
-  Ignore
-  Exit
-  MemRead64
-  MemWrite64
-  MemRead16
-  MemWrite16
-  MemRead8
-  MemWrite8
-  AddressToInt64
-  Int64ToAddress
-  TextToInt64
-  Int64ToText
-  TextCodeUnit
-  Int64ToDouble
-  IntAbs32
-}
 
 // Type aliases
+pub using @内建目录 {type BuiltinEntry}
+
+pub using @内建目录 {type BuiltinFunction}
 
 // Traits

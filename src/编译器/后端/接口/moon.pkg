@@ -1,5 +1,6 @@
 import {
   "sunlot/编译器/中间表示" @ir,
+  "sunlot/编译器/内建目录" @catalog,
   "sunlot/编译器/中间表示/校验" @verify,
   "sunlot/编译器/后端" @backend,
   "sunlot/编译器/后端/x86_64" @x64,

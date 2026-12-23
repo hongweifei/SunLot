@@ -4,12 +4,13 @@ package "sunlot/编译器/后端/接口"
 import {
   "sunlot/公共",
   "sunlot/编译器/中间表示",
+  "sunlot/编译器/内建目录",
 }
 
 // Values
-pub fn builtin_family_name(BuiltinFamily) -> String
+pub fn builtin_family_name(@内建目录.BuiltinFamily) -> String
 
-pub fn builtin_family_of(String) -> BuiltinFamily?
+pub fn builtin_family_of(String) -> @内建目录.BuiltinFamily?
 
 pub fn builtin_lowering(String) -> String
 
@@ -73,19 +74,6 @@ pub(all) struct BackendSummary {
   能力版本 : String
 }
 
-pub(all) enum BuiltinFamily {
-  FGlobal
-  FBoolCharNarrow
-  FSignedInt
-  FUnsignedInt
-  FFloat64
-  FString
-  FBytes
-  FArrayFixed
-  FArrayView
-  FVector128
-}
-
 pub(all) struct CompileBackend {
   后端标识 : String
   后端名称 : String
@@ -106,5 +94,6 @@ pub(all) struct EntryInfo {
 }
 
 // Type aliases
+pub using @内建目录 {type BuiltinFamily}
 
 // Traits

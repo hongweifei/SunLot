@@ -1,5 +1,6 @@
 import {
   "sunlot/编译器/语义" @sem,
+  "sunlot/编译器/内建目录" @catalog,
 }
 
 import {

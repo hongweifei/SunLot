@@ -125,6 +125,31 @@ test "包边界：语义模型不反向依赖检查器与各子包" {
   )
 }
 
+test "包边界：内建目录为独立叶子包" {
+  boundary_assert_manifest(
+    "src/编译器/内建目录/moon.pkg",
+    ["moonbitlang/"],
+    [
+      "sunlot/编译器/语义",
+      "sunlot/编译器/语义/检查",
+      "sunlot/编译器/后端",
+      "sunlot/编译器/降级",
+    ],
+  )
+}
+
+test "包边界：语义内建仅依赖语义模型与内建目录" {
+  boundary_assert_manifest(
+    "src/编译器/语义/内建/moon.pkg",
+    ["sunlot/编译器/语义", "sunlot/编译器/内建目录", "moonbitlang/"],
+    [
+      "sunlot/编译器/语义/检查",
+      "sunlot/编译器/后端",
+      "sunlot/编译器/降级",
+    ],
+  )
+}
+
 ///|
 test "包边界：工程模型不依赖任何编译器层" {
   boundary_assert_manifest(

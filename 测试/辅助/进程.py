@@ -9,8 +9,6 @@ import shutil
 import subprocess
 from pathlib import Path
 
-from .环境 import wsl_path
-
 
 def decode(data: bytes) -> str:
     return data.decode("utf-8", "replace")
@@ -53,6 +51,21 @@ def parse_diagnostics(completed: subprocess.CompletedProcess) -> list[dict]:
     return diagnostics
 
 
+def detail_of(
+    completed: subprocess.CompletedProcess,
+    *,
+    max_diagnostics: int = 2,
+    max_output: int = 300,
+) -> str:
+    """把命令结果格式化为统一的失败详情：退出码、诊断摘要与截断输出。"""
+    diagnostics = parse_diagnostics(completed)
+    text = decode(completed.stderr + completed.stdout).strip()
+    return (
+        f"退出码={completed.returncode} 诊断={diagnostics[:max_diagnostics]} "
+        f"输出={text[:max_output]!r}"
+    )
+
+
 def diagnostic_codes(completed: subprocess.CompletedProcess) -> list[str]:
     return [str(item.get("code", "")) for item in parse_diagnostics(completed)]
 
@@ -73,8 +86,37 @@ def wsl_path(path: Path) -> str:
     return "/mnt/" + drive.lower() + "/" + "/".join(parts)
 
 
+def wsl_executable() -> str | None:
+    return shutil.which("wsl.exe") or shutil.which("wsl")
+
+
 def wsl_available() -> bool:
-    return shutil.which("wsl.exe") is not None or shutil.which("wsl") is not None
+    return wsl_executable() is not None
+
+
+def wsl_shell(command: str, *, timeout: int = 120) -> subprocess.CompletedProcess:
+    """经 WSL 的 bash 登录外壳执行命令。"""
+    wsl = wsl_executable()
+    if not wsl:
+        raise RuntimeError("错误：未找到 wsl.exe，无法执行 WSL 命令。")
+    return run_cmd([wsl, "-e", "bash", "-lc", command], timeout=timeout)
+
+
+def wsl_command_exists(name: str) -> bool:
+    """检查 WSL 内是否存在指定命令。"""
+    wsl = wsl_executable()
+    if not wsl:
+        return False
+    return (
+        run_cmd([wsl, "-e", "bash", "-lc", "command -v " + shlex.quote(name)])
+        .returncode
+        == 0
+    )
+
+
+def wsl_readelf(args: str, path: Path) -> subprocess.CompletedProcess:
+    """在 WSL 内对指定产物运行 readelf。"""
+    return wsl_shell("readelf " + args + " " + shlex.quote(wsl_path(path)))
 
 
 def run_wsl(
@@ -85,7 +127,7 @@ def run_wsl(
     timeout: int = 120,
 ) -> subprocess.CompletedProcess:
     """在 WSL 中执行 Linux 产物并返回其退出码与输出。"""
-    wsl = shutil.which("wsl.exe") or shutil.which("wsl")
+    wsl = wsl_executable()
     if not wsl:
         raise RuntimeError("错误：未找到 wsl.exe，无法运行 Linux 目标产物。")
     workdir = cwd if cwd is not None else program.parent
@@ -96,8 +138,4 @@ def run_wsl(
     )
     for arg in args:
         command += " " + shlex.quote(str(arg))
-    return subprocess.run(
-        [wsl, "-e", "bash", "-lc", command],
-        capture_output=True,
-        timeout=timeout,
-    )
+    return wsl_shell(command, timeout=timeout)

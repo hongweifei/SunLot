@@ -6,16 +6,27 @@ import json
 import shutil
 from pathlib import Path
 
-from 辅助 import Reporter, decode, expected_artifact_path, parse_diagnostics, run_cmd
+from 辅助 import (
+    Reporter,
+    decode,
+    detail_of,
+    expected_artifact_path,
+    module_manifest,
+    package_manifest,
+    parse_diagnostics,
+    run_cmd,
+    write_file,
+    write_library_project,
+)
 
-from .夹具 import _base_check, _detail, _module_manifest, _package_manifest, _write, _write_library
+from .夹具 import base_check
 
 
 def _make_profile_workspace(work: Path) -> Path:
     workspace = work / "配置工作区"
     if workspace.exists():
         shutil.rmtree(workspace)
-    _write(
+    write_file(
         workspace / "sun.work",
         "# 工作区配置\n"
         "[工作区]\n"
@@ -38,9 +49,9 @@ def _make_profile_workspace(work: Path) -> Path:
         '目标 = "windows-x86_64"\n',
     )
     app = workspace / "应用成员"
-    _write(
+    write_file(
         app / "sun.mod",
-        _module_manifest(
+        module_manifest(
             "应用成员",
             description="工作区应用",
             extra=(
@@ -50,13 +61,13 @@ def _make_profile_workspace(work: Path) -> Path:
             ),
         ),
     )
-    _write(app / "src" / "sun.pkg", _package_manifest("可执行"))
-    _write(app / "src" / "main.sun", "#语言 中文\n输出“工作区应用”。\n")
-    _write(
+    write_file(app / "src" / "sun.pkg", package_manifest("可执行"))
+    write_file(app / "src" / "main.sun", "#语言 中文\n输出“工作区应用”。\n")
+    write_file(
         app / "src" / "工作区测试.sun",
         "#语言 中文\n测试“工作区冒烟”如下：断言真。\n",
     )
-    _write_library(workspace / "库成员", "库成员")
+    write_library_project(workspace / "库成员", "库成员")
     return workspace
 
 
@@ -66,8 +77,8 @@ def _test_workspace_and_profiles(
     workspace = _make_profile_workspace(work)
 
     # 工作区 --all 检查、构建与测试；-p 与 --package 选择成员。
-    checked_all = _base_check(sun, workspace, "--all")
-    checked_one = _base_check(sun, workspace, "-p", "库成员")
+    checked_all = base_check(sun, workspace, "--all")
+    checked_one = base_check(sun, workspace, "-p", "库成员")
     diags_all = parse_diagnostics(checked_all)
     reporter.check(
         checked_all.returncode == 0
@@ -77,7 +88,7 @@ def _test_workspace_and_profiles(
             d.get("severity") == "error" for d in parse_diagnostics(checked_one)
         ),
         "工作区 check --all 与 -p",
-        f"all={_detail(checked_all)} one={_detail(checked_one)}",
+        f"all={detail_of(checked_all)} one={detail_of(checked_one)}",
     )
 
     built_all = run_cmd(
@@ -101,7 +112,7 @@ def _test_workspace_and_profiles(
     reporter.check(
         built_all.returncode == 0 and app_artifact.is_file(),
         "工作区 build --all 按路径约定产出",
-        f"实际 {_detail(built_all)} 期望产物={app_artifact} 存在={app_artifact.exists()}",
+        f"实际 {detail_of(built_all)} 期望产物={app_artifact} 存在={app_artifact.exists()}",
     )
     if app_artifact.is_file():
         ran = run_cmd([app_artifact], timeout=60)
@@ -134,7 +145,7 @@ def _test_workspace_and_profiles(
         built_pkg.returncode == 0 and profile_artifact.is_file(),
         "工作区 --package 与 --profile 继承构建",
         (
-            f"实际 {_detail(built_pkg)} 期望产物={profile_artifact} "
+            f"实际 {detail_of(built_pkg)} 期望产物={profile_artifact} "
             f"存在={profile_artifact.exists()}"
         ),
     )
@@ -186,22 +197,22 @@ def _test_workspace_and_profiles(
         tested_all.returncode == 0
         and not any(d.get("severity") == "error" for d in tested_diags),
         "工作区 test --all",
-        f"实际 {_detail(tested_all)}",
+        f"实际 {detail_of(tested_all)}",
     )
 
     # 缺少成员的工作区返回 SJ2xxx 且退出码 3。
     bad_ws = work / "缺失成员工作区"
     if bad_ws.exists():
         shutil.rmtree(bad_ws)
-    _write(
+    write_file(
         bad_ws / "sun.work",
         "[工作区]\n成员 = [\"不存在成员\"]\n",
     )
-    bad_ws_result = _base_check(sun, bad_ws, "--all")
+    bad_ws_result = base_check(sun, bad_ws, "--all")
     bad_ws_diags = parse_diagnostics(bad_ws_result)
     reporter.check(
         bad_ws_result.returncode == 3
         and any(str(d.get("code", "")).startswith("SJ2") for d in bad_ws_diags),
         "工作区缺失成员报 SJ2 退出码 3",
-        f"实际 {_detail(bad_ws_result)}",
+        f"实际 {detail_of(bad_ws_result)}",
     )

@@ -5,17 +5,17 @@ from __future__ import annotations
 import shutil
 from pathlib import Path
 
-from 辅助 import Reporter, run_cmd
-
-from .夹具 import (
-    _base_check,
-    _detail,
-    _is_subsequence_lines,
-    _package_manifest,
-    _write,
-    _write_library,
-    _module_manifest,
+from 辅助 import (
+    Reporter,
+    detail_of,
+    module_manifest,
+    package_manifest,
+    run_cmd,
+    write_file,
+    write_library_project,
 )
+
+from .夹具 import base_check, is_subsequence_lines
 
 
 def _test_new(reporter: Reporter, sun: Path, work: Path) -> None:
@@ -48,7 +48,7 @@ def _test_new(reporter: Reporter, sun: Path, work: Path) -> None:
         and "_build/" in gitignore
         and "sun.lock" not in gitignore,
         "sun new 可执行模板使用区块 DSL",
-        f"实际 {_detail(created)} mod={mod_text[:200]!r} pkg={pkg_text[:200]!r} "
+        f"实际 {detail_of(created)} mod={mod_text[:200]!r} pkg={pkg_text[:200]!r} "
         f"gitignore={gitignore!r}",
     )
 
@@ -71,13 +71,13 @@ def _test_new(reporter: Reporter, sun: Path, work: Path) -> None:
         and (lib_project / "src" / "lib.sun").is_file()
         and not (lib_project / "src" / "main.sun").exists(),
         "sun new --库 生成库模板",
-        f"实际 {_detail(created_lib)} pkg={lib_pkg[:200]!r}",
+        f"实际 {detail_of(created_lib)} pkg={lib_pkg[:200]!r}",
     )
 
 
 
 def _test_add_remove(reporter: Reporter, sun: Path, work: Path) -> None:
-    dependency = _write_library(work / "增删依赖库", "增删依赖库")
+    dependency = write_library_project(work / "增删依赖库", "增删依赖库")
     project = work / "增删工程"
     if project.exists():
         shutil.rmtree(project)
@@ -93,9 +93,9 @@ def _test_add_remove(reporter: Reporter, sun: Path, work: Path) -> None:
         "[依赖.已有依赖]\n"
         '路径 = "../增删依赖库"\n'
     )
-    _write(project / "sun.mod", original)
-    _write(project / "src" / "sun.pkg", _package_manifest("可执行"))
-    _write(project / "src" / "main.sun", "#语言 中文\n输出“增删工程”。\n")
+    write_file(project / "sun.mod", original)
+    write_file(project / "src" / "sun.pkg", package_manifest("可执行"))
+    write_file(project / "src" / "main.sun", "#语言 中文\n输出“增删工程”。\n")
 
     added = run_cmd(
         [sun, "add", "新增依赖", "../增删依赖库"], cwd=project, timeout=120
@@ -111,9 +111,9 @@ def _test_add_remove(reporter: Reporter, sun: Path, work: Path) -> None:
         and "增删依赖库" in after_add
         and "# 顶部注释必须保留" in after_add
         and "# 原有依赖注释" in after_add
-        and _is_subsequence_lines(original, after_add),
+        and is_subsequence_lines(original, after_add),
         "sun add 写入依赖并保留注释与顺序",
-        f"实际 {_detail(added)} 内容={after_add[:500]!r}",
+        f"实际 {detail_of(added)} 内容={after_add[:500]!r}",
     )
 
     removed = run_cmd([sun, "remove", "新增依赖"], cwd=project, timeout=120)
@@ -129,7 +129,7 @@ def _test_add_remove(reporter: Reporter, sun: Path, work: Path) -> None:
         and "# 顶部注释必须保留" in after_remove
         and "# 原有依赖注释" in after_remove
         and "[依赖.已有依赖]" in after_remove
-        and _is_subsequence_lines(original, after_remove),
+        and is_subsequence_lines(original, after_remove),
         "sun remove 删除依赖并保留注释与顺序",
-        f"实际 {_detail(removed)} 内容={after_remove[:500]!r}",
+        f"实际 {detail_of(removed)} 内容={after_remove[:500]!r}",
     )

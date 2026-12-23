@@ -33,6 +33,93 @@ class WorkDir:
         self.clean()
 
 
+def write_file(path: Path, text: str) -> None:
+    """写入 UTF-8 文本并自动创建父目录。"""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(text, encoding="utf-8")
+
+
+def module_manifest(
+    name: str,
+    *,
+    version: str = "0.1.0",
+    description: str | None = "工程管理测试模块",
+    extra: str = "",
+) -> str:
+    """构造区块 DSL 模块清单；`description=None` 时省略描述字段。"""
+    text = (
+        "# 模块清单\n"
+        "[模块]\n"
+        f'名称 = "{name}"\n'
+        f'版本 = "{version}"\n'
+        '许可证 = "Apache-2.0"\n'
+    )
+    if description is not None:
+        text += f'描述 = "{description}"\n'
+    if extra:
+        text += "\n" + extra.rstrip() + "\n"
+    return text
+
+
+def package_manifest(
+    kind: str = "可执行",
+    *,
+    imports: dict[str, str] | None = None,
+) -> str:
+    """构造区块 DSL 包清单，导入表按键排序。"""
+    lines = ["# 包清单", "[包]", f'类型 = "{kind}"']
+    if imports:
+        lines.extend(["", "[导入]"])
+        for package_path in sorted(imports):
+            lines.append(f'"{package_path}" = "{imports[package_path]}"')
+    return "\n".join(lines) + "\n"
+
+
+def write_executable_project(
+    root: Path,
+    name: str,
+    *,
+    source: str = "#语言 中文\n输出“工程管理”。\n",
+    extra_mod: str = "",
+    imports: dict[str, str] | None = None,
+    source_name: str = "main.sun",
+    description: str | None = "工程管理测试模块",
+) -> Path:
+    """在 `root` 重建可执行工程并写入源码。"""
+    if root.exists():
+        shutil.rmtree(root)
+    write_file(
+        root / "sun.mod",
+        module_manifest(name, description=description, extra=extra_mod),
+    )
+    write_file(root / "src" / "sun.pkg", package_manifest("可执行", imports=imports))
+    write_file(root / "src" / source_name, source)
+    return root
+
+
+def write_library_project(
+    root: Path,
+    name: str,
+    *,
+    extra_mod: str = "",
+    description: str | None = "工程管理测试模块",
+) -> Path:
+    """在 `root` 重建最小库工程并写入公开求和源码。"""
+    if root.exists():
+        shutil.rmtree(root)
+    write_file(
+        root / "sun.mod",
+        module_manifest(name, description=description, extra=extra_mod),
+    )
+    write_file(root / "src" / "sun.pkg", package_manifest("库"))
+    write_file(
+        root / "src" / "lib.sun",
+        "#语言 中文\n本模块公开求和。\n"
+        "求和函数接受甲（整数）、乙（整数），返回甲加乙。\n",
+    )
+    return root
+
+
 def make_project(
     project_dir: Path,
     source: Path,
@@ -44,19 +131,14 @@ def make_project(
     if project_dir.exists():
         shutil.rmtree(project_dir)
     (project_dir / "src").mkdir(parents=True, exist_ok=True)
-    (project_dir / "sun.mod").write_text(
-        "# 模块清单\n"
-        "[模块]\n"
-        f'名称 = "{package_name}"\n'
-        '版本 = "0.1.0"\n'
-        '许可证 = "Apache-2.0"\n',
-        encoding="utf-8",
+    write_file(
+        project_dir / "sun.mod",
+        module_manifest(package_name, description=None),
     )
-    pkg_lines = ["# 包清单", "[包]", '类型 = "可执行"', ""]
-    if include_env:
-        pkg_lines.extend(["[导入]", '"moonbitlang/core/env" = "env"'])
-    (project_dir / "src" / "sun.pkg").write_text(
-        "\n".join(pkg_lines).rstrip() + "\n", encoding="utf-8"
+    imports = {"moonbitlang/core/env": "env"} if include_env else None
+    write_file(
+        project_dir / "src" / "sun.pkg",
+        package_manifest("可执行", imports=imports),
     )
     filename = "main.sun" if source.suffix == ".sun" else "main.mbt"
     shutil.copyfile(source, project_dir / "src" / filename)

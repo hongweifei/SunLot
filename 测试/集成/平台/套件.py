@@ -12,7 +12,6 @@
 from __future__ import annotations
 
 import os
-import shlex
 import shutil
 import sys
 from pathlib import Path
@@ -24,13 +23,13 @@ from 辅助 import (  # noqa: E402
     WorkDir,
     build_project,
     decode,
+    detail_of,
     make_project,
-    parse_diagnostics,
     resolve_sun,
     run_cmd,
     run_wsl,
     wsl_available,
-    wsl_path,
+    wsl_readelf,
 )
 
 HERE = Path(__file__).resolve().parent
@@ -39,12 +38,6 @@ CASES = [
     ("内存分配", repo_root() / "运行库" / "测试" / "内存分配_test.sun", "平台内存完成\n", 0),
     ("退出", repo_root() / "运行库" / "测试" / "平台退出_test.sun", "平台退出测试\n", 7),
 ]
-
-
-def detail_of(completed) -> str:
-    diags = parse_diagnostics(completed)
-    text = decode(completed.stderr + completed.stdout).strip()
-    return f"退出码={completed.returncode} 诊断={diags[:1]} 输出={text[:200]!r}"
 
 
 def find_llvm_readobj() -> Path | None:
@@ -62,14 +55,6 @@ def find_llvm_readobj() -> Path | None:
         if candidate.is_file():
             return candidate
     return None
-
-
-def wsl_readelf(args: str, path: Path):
-    wsl = shutil.which("wsl.exe") or shutil.which("wsl")
-    if not wsl:
-        raise RuntimeError("环境缺少 wsl.exe")
-    command = "readelf " + args + " " + shlex.quote(wsl_path(path))
-    return run_cmd([wsl, "-e", "bash", "-lc", command])
 
 
 def main() -> int:

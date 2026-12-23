@@ -5,18 +5,26 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-from 辅助 import Reporter, decode, run_cmd
+from 辅助 import (
+    Reporter,
+    decode,
+    detail_of,
+    package_manifest,
+    run_cmd,
+    write_file,
+    write_library_project,
+)
 
-from .夹具 import _detail, _package_manifest, _pick, _write, _write_library
+from .夹具 import pick
 
 
 def _test_tree_and_metadata(reporter: Reporter, sun: Path, work: Path) -> None:
-    dep_a = _write_library(work / "图依赖甲", "图依赖甲")
-    dep_b = _write_library(work / "图依赖乙", "图依赖乙")
+    dep_a = write_library_project(work / "图依赖甲", "图依赖甲")
+    dep_b = write_library_project(work / "图依赖乙", "图依赖乙")
     project = work / "图与元数据工程"
     if project.exists():
         shutil.rmtree(project)
-    _write(
+    write_file(
         project / "sun.mod",
         "# 元数据模块\n"
         "[模块]\n"
@@ -41,11 +49,11 @@ def _test_tree_and_metadata(reporter: Reporter, sun: Path, work: Path) -> None:
         '继承 = "基档"\n'
         '目标 = "windows-x86_64"\n',
     )
-    _write(
+    write_file(
         project / "src" / "sun.pkg",
-        _package_manifest("可执行", imports={"图依赖甲": "甲工具"}),
+        package_manifest("可执行", imports={"图依赖甲": "甲工具"}),
     )
-    _write(project / "src" / "main.sun", "#语言 中文\n输出“图工程”。\n")
+    write_file(project / "src" / "main.sun", "#语言 中文\n输出“图工程”。\n")
 
     tree_text = run_cmd([sun, "tree"], cwd=project, timeout=120)
     tree_json_cmd = run_cmd([sun, "tree", "--json"], cwd=project, timeout=120)
@@ -111,7 +119,7 @@ def _test_tree_and_metadata(reporter: Reporter, sun: Path, work: Path) -> None:
         ),
         "sun tree 与 sun tree --json 依赖图",
         (
-            f"text={_detail(tree_text)} json={_detail(tree_json_cmd)} "
+            f"text={detail_of(tree_text)} json={detail_of(tree_json_cmd)} "
             f"tree={decode(tree_json_cmd.stdout)[:900]!r}"
         ),
     )
@@ -199,13 +207,13 @@ def _test_tree_and_metadata(reporter: Reporter, sun: Path, work: Path) -> None:
         and "图与元数据工程" in decode(meta_text.stdout)
         and profile_meta.returncode == 0
         and profile_profiles.get("selected") == "子档"
-        and _pick(profile_active, "优化", "optimization", "optLevel") == 1
-        and _pick(profile_active, "调试信息", "debugInfo", "debug") is True
-        and _pick(profile_active, "后端", "backend", "backendId") == "原生"
-        and _pick(profile_active, "目标", "target") == "windows-x86_64",
+        and pick(profile_active, "优化", "optimization", "optLevel") == 1
+        and pick(profile_active, "调试信息", "debugInfo", "debug") is True
+        and pick(profile_active, "后端", "backend", "backendId") == "原生"
+        and pick(profile_active, "目标", "target") == "windows-x86_64",
         "sun metadata --json 字段、排序与配置档继承",
         (
-            f"meta={_detail(meta_cmd)} text={_detail(meta_text)} "
+            f"meta={detail_of(meta_cmd)} text={detail_of(meta_text)} "
             f"json={decode(meta_cmd.stdout)[:1200]!r}"
         ),
     )

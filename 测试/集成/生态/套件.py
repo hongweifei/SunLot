@@ -15,6 +15,7 @@ from 辅助 import (
     WorkDir,
     build_project,
     decode,
+    detail_of,
     diagnostic_codes,
     make_project,
     moon_executable,
@@ -22,6 +23,7 @@ from 辅助 import (
     parse_diagnostics,
     resolve_sun,
     run_cmd,
+    write_executable_project,
 )
 
 HERE = Path(__file__).resolve().parent
@@ -77,32 +79,15 @@ COMPARE_SOURCES = {
 }
 
 
-def _detail(completed) -> str:
-    return (
-        f"退出码={completed.returncode} 诊断={parse_diagnostics(completed)[:2]} "
-        f"输出={decode(completed.stderr + completed.stdout)[:300]!r}"
-    )
-
-
 def _write_core_project(work: Path, name: str, package: str) -> Path:
-    project = work / f"core_{name}"
-    if project.exists():
-        shutil.rmtree(project)
-    (project / "src").mkdir(parents=True)
-    (project / "sun.mod").write_text(
-        "# 模块清单\n[模块]\n"
-        f'名称 = "生态{name}"\n版本 = "0.1.0"\n许可证 = "Apache-2.0"\n',
-        encoding="utf-8",
+    return write_executable_project(
+        work / f"core_{name}",
+        f"生态{name}",
+        source="fn main { println(1) }\n",
+        imports={package: "core"},
+        source_name="main.mbt",
+        description=None,
     )
-    (project / "src" / "sun.pkg").write_text(
-        "# 包清单\n[包]\n类型 = \"可执行\"\n\n[导入]\n"
-        f'"{package}" = "core"\n',
-        encoding="utf-8",
-    )
-    (project / "src" / "main.mbt").write_text(
-        "fn main { println(1) }\n", encoding="utf-8"
-    )
-    return project
 
 
 def _run_sun_case(reporter: Reporter, sun: Path, work: Path, label: str, fixture: str, expected: str) -> None:
@@ -115,7 +100,7 @@ def _run_sun_case(reporter: Reporter, sun: Path, work: Path, label: str, fixture
         shutil.copytree(third_party, project / "third_party")
     compiled, artifacts = build_project(sun, project, "windows-x86_64")
     if compiled.returncode != 0 or not artifacts:
-        reporter.fail(f"{label} 构建", f"期望生成产物；实际 {_detail(compiled)}")
+        reporter.fail(f"{label} 构建", f"期望生成产物；实际 {detail_of(compiled)}")
         return
     reporter.ok(f"{label} 构建")
     ran = run_cmd([artifacts[0]], timeout=60)
@@ -150,14 +135,14 @@ def _moonc_compare(reporter: Reporter, sun: Path, work: Path, label: str, source
     if completed.returncode != 0:
         reporter.fail(
             f"{label} moonc 对照",
-            f"moonc 未能运行样本：{_detail(completed)}",
+            f"moonc 未能运行样本：{detail_of(completed)}",
         )
         return
     expected = decode(completed.stdout).replace("\r\n", "\n")
     sun_project = make_project(work / f"moonc_{label}_sun", FIXTURES / label / "main.mbt")
     compiled, artifacts = build_project(sun, sun_project, "windows-x86_64")
     if compiled.returncode != 0 or not artifacts:
-        reporter.fail(f"{label} moonc 对照", f"sun 构建失败：{_detail(compiled)}")
+        reporter.fail(f"{label} moonc 对照", f"sun 构建失败：{detail_of(compiled)}")
         return
     ran = run_cmd([artifacts[0]], timeout=60)
     actual = decode(ran.stdout).replace("\r\n", "\n")
@@ -177,7 +162,7 @@ def _compare_source_result(reporter: Reporter, sun: Path, work: Path) -> None:
     shutil.copyfile(fixture / "sun.pkg", project / "src" / "sun.pkg")
     compiled, artifacts = build_project(sun, project, "windows-x86_64")
     if compiled.returncode != 0 or not artifacts:
-        reporter.fail("源码结果 moonc 对照", f"sun 构建失败：{_detail(compiled)}")
+        reporter.fail("源码结果 moonc 对照", f"sun 构建失败：{detail_of(compiled)}")
         return
     ran = run_cmd([artifacts[0]], timeout=60)
     actual = decode(ran.stdout).replace("\r\n", "\n")
@@ -203,7 +188,7 @@ def _compare_source_result(reporter: Reporter, sun: Path, work: Path) -> None:
         env={"MOON_HOME": str(moon_home())},
     )
     if completed.returncode != 0:
-        reporter.fail("源码结果 moonc 对照", f"moonc 运行失败：{_detail(completed)}")
+        reporter.fail("源码结果 moonc 对照", f"moonc 运行失败：{detail_of(completed)}")
         return
     expected = decode(completed.stdout).replace("\r\n", "\n")
     reporter.check(
@@ -222,7 +207,7 @@ def _compare_cross_package_error(reporter: Reporter, sun: Path, work: Path) -> N
     )
     compiled, artifacts = build_project(sun, project, "windows-x86_64")
     if compiled.returncode != 0 or not artifacts:
-        reporter.fail("跨包错误 moonc 对照", f"sun 构建失败：{_detail(compiled)}")
+        reporter.fail("跨包错误 moonc 对照", f"sun 构建失败：{detail_of(compiled)}")
         return
     ran = run_cmd([artifacts[0]], timeout=60)
     actual = decode(ran.stdout).replace("\r\n", "\n")
@@ -254,7 +239,7 @@ def _compare_cross_package_error(reporter: Reporter, sun: Path, work: Path) -> N
         env={"MOON_HOME": str(moon_home())},
     )
     if completed.returncode != 0:
-        reporter.fail("跨包错误 moonc 对照", f"moonc 运行失败：{_detail(completed)}")
+        reporter.fail("跨包错误 moonc 对照", f"moonc 运行失败：{detail_of(completed)}")
         return
     expected = decode(completed.stdout).replace("\r\n", "\n")
     reporter.check(
@@ -308,7 +293,7 @@ def _compare_source_call(reporter: Reporter, sun: Path, work: Path) -> None:
     shutil.copyfile(fixture / "sun.pkg", project / "src" / "sun.pkg")
     compiled, artifacts = build_project(sun, project, "windows-x86_64")
     if compiled.returncode != 0 or not artifacts:
-        reporter.fail("源码调用 moonc 对照", f"sun 构建失败：{_detail(compiled)}")
+        reporter.fail("源码调用 moonc 对照", f"sun 构建失败：{detail_of(compiled)}")
         return
     ran = run_cmd([artifacts[0]], timeout=60)
     actual = decode(ran.stdout).replace("\r\n", "\n")
@@ -334,7 +319,7 @@ def _compare_source_call(reporter: Reporter, sun: Path, work: Path) -> None:
         env={"MOON_HOME": str(moon_home())},
     )
     if completed.returncode != 0:
-        reporter.fail("源码调用 moonc 对照", f"moonc 运行失败：{_detail(completed)}")
+        reporter.fail("源码调用 moonc 对照", f"moonc 运行失败：{detail_of(completed)}")
         return
     expected = decode(completed.stdout).replace("\r\n", "\n")
     reporter.check(
@@ -365,7 +350,7 @@ def _core_import_checks(reporter: Reporter, sun: Path, work: Path, root: Path) -
         reporter.check(
             completed.returncode == 0 and not has_error,
             f"核心包 {name} 接口装载",
-            f"期望检查通过且无错误诊断；实际 {_detail(completed)}",
+            f"期望检查通过且无错误诊断；实际 {detail_of(completed)}",
         )
 
 
@@ -375,7 +360,7 @@ def _compare_core(reporter: Reporter, sun: Path, work: Path) -> None:
     shutil.copyfile(fixture / "sun.pkg", project / "src" / "sun.pkg")
     compiled, artifacts = build_project(sun, project, "windows-x86_64")
     if compiled.returncode != 0 or not artifacts:
-        reporter.fail("核心调用 moonc 对照", f"sun 构建失败：{_detail(compiled)}")
+        reporter.fail("核心调用 moonc 对照", f"sun 构建失败：{detail_of(compiled)}")
         return
     ran = run_cmd([artifacts[0]], timeout=60)
     actual = decode(ran.stdout).replace("\r\n", "\n")
@@ -401,7 +386,7 @@ def _compare_core(reporter: Reporter, sun: Path, work: Path) -> None:
         env={"MOON_HOME": str(moon_home())},
     )
     if completed.returncode != 0:
-        reporter.fail("核心调用 moonc 对照", f"moonc 运行失败：{_detail(completed)}")
+        reporter.fail("核心调用 moonc 对照", f"moonc 运行失败：{detail_of(completed)}")
         return
     expected = decode(completed.stdout).replace("\r\n", "\n")
     reporter.check(
@@ -423,7 +408,7 @@ def _compare_cmp_source(reporter: Reporter, sun: Path, work: Path) -> None:
         shutil.copyfile(fixture / "sun.pkg", project / "src" / "sun.pkg")
         compiled, artifacts = build_project(sun, project, "windows-x86_64")
         if compiled.returncode != 0 or not artifacts:
-            reporter.fail(label, f"sun 构建失败：{_detail(compiled)}")
+            reporter.fail(label, f"sun 构建失败：{detail_of(compiled)}")
             continue
         ran = run_cmd([artifacts[0]], timeout=60)
         actual = decode(ran.stdout).replace("\r\n", "\n")
@@ -449,7 +434,7 @@ def _compare_cmp_source(reporter: Reporter, sun: Path, work: Path) -> None:
             env={"MOON_HOME": str(moon_home())},
         )
         if completed.returncode != 0:
-            reporter.fail(label, f"moonc 运行失败：{_detail(completed)}")
+            reporter.fail(label, f"moonc 运行失败：{detail_of(completed)}")
             continue
         expected = decode(completed.stdout).replace("\r\n", "\n")
         reporter.check(

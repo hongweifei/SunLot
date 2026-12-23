@@ -100,20 +100,6 @@ def resolve_sun(rebuild: bool = False) -> Path:
     return found
 
 
-def wsl_path(path: Path) -> str:
-    resolved = Path(path).resolve()
-    drive = resolved.drive.rstrip(":")
-    if not drive:
-        raise RuntimeError(f"错误：无法把路径转换为 WSL 路径：{resolved}")
-    parts = resolved.parts[1:]
-    return "/mnt/" + drive.lower() + "/" + "/".join(parts)
-
-
-def wsl_available() -> bool:
-    return shutil.which("wsl.exe") is not None or shutil.which("wsl") is not None
-
-
-
 def selected_targets(defaults):
     """按显式 SUNLOT_TARGET 选择目标，默认返回套件目标矩阵。"""
     target = os.environ.get("SUNLOT_TARGET")

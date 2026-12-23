@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import shlex
-import shutil
 from pathlib import Path
 
 from 辅助 import (
@@ -13,21 +12,14 @@ from 辅助 import (
     decode,
     make_project,
     resolve_sun,
-    run_cmd,
     run_wsl,
     wsl_available,
     wsl_path,
+    wsl_readelf,
+    wsl_shell,
 )
 
 FIXTURE = Path(__file__).resolve().parents[1] / "驱动" / "用例" / "字符串输出" / "主程序.sun"
-
-
-def readelf(args: str, path: Path):
-    wsl = shutil.which("wsl.exe") or shutil.which("wsl")
-    if not wsl:
-        raise RuntimeError("环境缺少 wsl.exe")
-    command = "readelf " + args + " " + shlex.quote(wsl_path(path))
-    return run_cmd([wsl, "-e", "bash", "-lc", command])
 
 
 def _run(reporter: Reporter, sun: Path, work: Path) -> None:
@@ -59,8 +51,8 @@ def _run(reporter: Reporter, sun: Path, work: Path) -> None:
     if not wsl_available():
         reporter.fail("AArch64 结构校验", "环境缺少 wsl.exe")
         return
-    header = readelf("-h", arm_artifacts[0])
-    programs = readelf("-l", arm_artifacts[0])
+    header = wsl_readelf("-h", arm_artifacts[0])
+    programs = wsl_readelf("-l", arm_artifacts[0])
     header_text = decode(header.stdout) + decode(header.stderr)
     programs_text = decode(programs.stdout) + decode(programs.stderr)
     reporter.check(
@@ -76,14 +68,12 @@ def _run(reporter: Reporter, sun: Path, work: Path) -> None:
         "AArch64 ELF 结构",
         f"readelf 头={header_text[:500]!r} 程序头={programs_text[:500]!r}",
     )
-    qemu = run_cmd(["wsl.exe", "-e", "bash", "-lc", "command -v qemu-aarch64"])
+    qemu = wsl_shell("command -v qemu-aarch64")
     if qemu.returncode != 0:
         print("[环境缺失] 未找到 qemu-aarch64，跳过 AArch64 执行验证。")
         return
-    ran = run_cmd(
-        ["wsl.exe", "-e", "bash", "-lc", f"chmod +x {shlex.quote(wsl_path(arm_artifacts[0]))} && qemu-aarch64 {shlex.quote(wsl_path(arm_artifacts[0]))}"],
-        timeout=60,
-    )
+    arm_wsl = shlex.quote(wsl_path(arm_artifacts[0]))
+    ran = wsl_shell(f"chmod +x {arm_wsl} && qemu-aarch64 {arm_wsl}", timeout=60)
     reporter.check(
         ran.returncode == 0 and decode(ran.stdout) == "你好，世界！\n" and decode(ran.stderr) == "",
         "AArch64 执行",

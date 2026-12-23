@@ -15,18 +15,13 @@ from 辅助 import (  # noqa: E402
     Reporter,
     build_project,
     decode,
+    detail_of,
     expected_artifact_path,
     parse_diagnostics,
     run_cmd,
     run_wsl,
     wsl_available,
 )
-
-
-def _detail(completed) -> str:
-    diags = parse_diagnostics(completed)
-    text = decode(completed.stderr + completed.stdout).strip()
-    return f"退出码={completed.returncode} 诊断={diags[:1]} 输出={text[:300]!r}"
 
 
 def test_single_binary_flow(reporter: Reporter, sun: Path, work: Path) -> None:
@@ -56,7 +51,7 @@ def test_single_binary_flow(reporter: Reporter, sun: Path, work: Path) -> None:
         reporter.fail(
             "sun new 新建工程",
             '期望按区块 DSL 生成 sun.mod([模块]) 与 src/sun.pkg([包] 类型="可执行")；'
-            f"实际 {_detail(created)} mod={mod_text[:200]!r} pkg={pkg_text[:200]!r}",
+            f"实际 {detail_of(created)} mod={mod_text[:200]!r} pkg={pkg_text[:200]!r}",
         )
         return
     reporter.ok("sun new 新建工程")
@@ -91,14 +86,14 @@ def test_single_binary_flow(reporter: Reporter, sun: Path, work: Path) -> None:
         else:
             reporter.fail(
                 f"一体化工程 {target} check",
-                f"期望退出码 0 且无诊断；实际 {_detail(checked)}",
+                f"期望退出码 0 且无诊断；实际 {detail_of(checked)}",
             )
 
     built_win, win_artifacts = build_project(sun, project, "windows-x86_64")
     if built_win.returncode != 0 or not win_artifacts:
         reporter.fail(
             "一体化工程 windows-x86_64 build",
-            f"期望生成产物；实际 {_detail(built_win)} 产物数={len(win_artifacts)}",
+            f"期望生成产物；实际 {detail_of(built_win)} 产物数={len(win_artifacts)}",
         )
         return
     expected_win = expected_artifact_path(
@@ -185,7 +180,7 @@ def test_single_binary_flow(reporter: Reporter, sun: Path, work: Path) -> None:
     if built_linux.returncode != 0 or not linux_artifacts:
         reporter.fail(
             "一体化工程 linux-x86_64 build",
-            f"期望生成产物；实际 {_detail(built_linux)} 产物数={len(linux_artifacts)} "
+            f"期望生成产物；实际 {detail_of(built_linux)} 产物数={len(linux_artifacts)} "
             f"源目录={project / 'src'} 源文件={linux_sources}",
         )
     else:
@@ -223,7 +218,7 @@ def test_single_binary_flow(reporter: Reporter, sun: Path, work: Path) -> None:
     reporter.check(
         pre_check.returncode != 0,
         "sun fmt --check 拒绝未格式化文件",
-        f"期望非零退出码；实际 {_detail(pre_check)}",
+        f"期望非零退出码；实际 {detail_of(pre_check)}",
     )
     formatted = run_cmd([sun, "fmt", fmt_file], cwd=project)
     post_check = run_cmd([sun, "fmt", "--check", fmt_file], cwd=project)

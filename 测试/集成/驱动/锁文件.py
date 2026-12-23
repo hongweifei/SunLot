@@ -8,9 +8,16 @@ import re
 from pathlib import Path
 from typing import Any
 
-from 辅助 import Reporter, parse_diagnostics, run_cmd
-
-from .夹具 import _detail, _module_manifest, _package_manifest, _write, _write_library
+from 辅助 import (
+    Reporter,
+    detail_of,
+    module_manifest,
+    package_manifest,
+    parse_diagnostics,
+    run_cmd,
+    write_file,
+    write_library_project,
+)
 
 
 def _digest_ok(value: Any) -> bool:
@@ -28,12 +35,12 @@ def _lock_module(lock: dict[str, Any], name: str) -> dict[str, Any] | None:
 
 
 def _test_lock(reporter: Reporter, sun: Path, work: Path) -> None:
-    dep_yi = _write_library(work / "乙依赖", "乙依赖")
-    dep_jia = _write_library(work / "甲依赖", "甲依赖")
+    dep_yi = write_library_project(work / "乙依赖", "乙依赖")
+    dep_jia = write_library_project(work / "甲依赖", "甲依赖")
     project = work / "锁工程"
     if project.exists():
         shutil.rmtree(project)
-    _write(
+    write_file(
         project / "sun.mod",
         "# 依赖按非字典序声明，锁文件必须排序\n"
         "[模块]\n"
@@ -48,8 +55,8 @@ def _test_lock(reporter: Reporter, sun: Path, work: Path) -> None:
         "[依赖.甲依赖]\n"
         '路径 = "../甲依赖"\n',
     )
-    _write(project / "src" / "sun.pkg", _package_manifest("可执行"))
-    _write(project / "src" / "main.sun", "#语言 中文\n输出“锁工程”。\n")
+    write_file(project / "src" / "sun.pkg", package_manifest("可执行"))
+    write_file(project / "src" / "main.sun", "#语言 中文\n输出“锁工程”。\n")
 
     locked_gen = run_cmd([sun, "lock"], cwd=project, timeout=120)
     lock_path = project / "sun.lock"
@@ -104,7 +111,7 @@ def _test_lock(reporter: Reporter, sun: Path, work: Path) -> None:
         and dependency_names == expected_dep_order,
         "sun lock 生成确定性排序与摘要",
         (
-            f"实际 {_detail(locked_gen)} lock={lock_text[:800]!r} "
+            f"实际 {detail_of(locked_gen)} lock={lock_text[:800]!r} "
             f"模块序={module_names} 依赖序={dependency_names} 源键={source_keys}"
         ),
     )
@@ -131,7 +138,7 @@ def _test_lock(reporter: Reporter, sun: Path, work: Path) -> None:
         and actual_digests_ok,
         "sun lock 摘要校验与重复生成字节一致",
         (
-            f"二次生成 {_detail(second)} 字节一致={second_text == lock_text} "
+            f"二次生成 {detail_of(second)} 字节一致={second_text == lock_text} "
             f"摘要对应={actual_digests_ok}"
         ),
     )
@@ -140,7 +147,7 @@ def _test_lock(reporter: Reporter, sun: Path, work: Path) -> None:
     reporter.check(
         check_locked.returncode == 0,
         "sun lock --locked 锁匹配通过",
-        f"实际 {_detail(check_locked)}",
+        f"实际 {detail_of(check_locked)}",
     )
 
     # 缺失锁文件时 --locked 报 SJ4xxx 且退出码 3。
@@ -154,7 +161,7 @@ def _test_lock(reporter: Reporter, sun: Path, work: Path) -> None:
         missing_locked.returncode == 3
         and any(str(d.get("code", "")).startswith("SJ4") for d in missing_diags),
         "锁文件缺失 --locked 报 SJ4 退出码 3",
-        f"实际 {_detail(missing_locked)}",
+        f"实际 {detail_of(missing_locked)}",
     )
 
     # 重新生成后篡改锁内容，锁校验与构建 --locked 均失败。
@@ -198,7 +205,7 @@ def _test_lock(reporter: Reporter, sun: Path, work: Path) -> None:
         ),
         "sun.lock 不一致时 --locked 报 SJ4 退出码 3",
         (
-            f"lock={_detail(tampered_lock)} build={_detail(tampered_build)}"
+            f"lock={detail_of(tampered_lock)} build={detail_of(tampered_build)}"
         ),
     )
 
@@ -214,5 +221,5 @@ def _test_lock(reporter: Reporter, sun: Path, work: Path) -> None:
         source_mismatch.returncode == 3
         and any(str(d.get("code", "")).startswith("SJ4") for d in source_diags),
         "源文件摘要变化时 --locked 报 SJ4 退出码 3",
-        f"实际 {_detail(source_mismatch)}",
+        f"实际 {detail_of(source_mismatch)}",
     )

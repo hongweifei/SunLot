@@ -3,9 +3,6 @@
 from __future__ import annotations
 
 import shlex
-import shutil
-import subprocess
-import sys
 from pathlib import Path
 
 from 辅助 import (  # noqa: E402
@@ -13,20 +10,13 @@ from 辅助 import (  # noqa: E402
     build_project,
     decode,
     make_project,
-    run_cmd,
     wsl_available,
+    wsl_command_exists,
     wsl_path,
+    wsl_shell,
 )
 from .裸机格式 import verify_baremetal_elf  # noqa: E402
 from .基础用例 import FIXTURES, short_error  # noqa: E402
-
-
-def wsl_command_exists(name: str) -> bool:
-    wsl = shutil.which("wsl.exe") or shutil.which("wsl")
-    if not wsl:
-        return False
-    completed = run_cmd([wsl, "-e", "bash", "-lc", f"command -v {name}"])
-    return completed.returncode == 0
 
 
 def test_bare_metal(reporter: Reporter, sun: Path, work: Path) -> None:
@@ -61,7 +51,6 @@ def test_bare_metal(reporter: Reporter, sun: Path, work: Path) -> None:
                 "无法在 QEMU 参考平台运行；已完成结构校验。"
             )
             continue
-        wsl = shutil.which("wsl.exe") or shutil.which("wsl")
         work_wsl = wsl_path(work)
         elf_wsl = wsl_path(elf)
         if target == "bare-metal-x86_64":
@@ -77,11 +66,7 @@ def test_bare_metal(reporter: Reporter, sun: Path, work: Path) -> None:
                 "-semihosting-config enable=on,target=native -kernel " + shlex.quote(elf_wsl)
             )
         try:
-            ran = subprocess.run(
-                [wsl, "-e", "bash", "-lc", command],
-                capture_output=True,
-                timeout=60,
-            )
+            ran = wsl_shell(command, timeout=60)
             out = decode(ran.stdout)
             err = decode(ran.stderr)
             reporter.check(

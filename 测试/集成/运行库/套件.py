@@ -18,8 +18,8 @@ from 辅助 import (  # noqa: E402
     WorkDir,
     build_project,
     decode,
+    detail_of,
     make_project,
-    parse_diagnostics,
     resolve_sun,
     run_cmd,
     run_wsl,
@@ -40,12 +40,6 @@ CASES = [
     ("退出码", repo_root() / "运行库" / "测试" / "退出码_test.sun", "退出测试\n", 7, False),
     ("断言失败", repo_root() / "运行库" / "测试" / "断言失败_test.sun", "断言前\n", 0, True),
 ]
-
-
-def detail_of(completed) -> str:
-    diags = parse_diagnostics(completed)
-    text = decode(completed.stderr + completed.stdout).strip()
-    return f"退出码={completed.returncode} 诊断={diags[:1]} 输出={text[:200]!r}"
 
 
 def main() -> int:

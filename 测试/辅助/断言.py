@@ -2,7 +2,52 @@
 
 from __future__ import annotations
 
+import json
+import re
 import sys
+
+RESULT_MARKER = "@@SUNLOT_RESULT@@"
+CHINESE_SUMMARY_RE = re.compile(r"共 (\d+) 项，通过 (\d+)，失败 (\d+)")
+MOON_SUMMARY_RE = re.compile(r"Total tests: (\d+), passed: (\d+), failed: (\d+)")
+
+
+def emit_result(suite: str, passed: int, failed: int) -> None:
+    """输出机器可读的结构化结果行，供统一入口解析。"""
+    payload = json.dumps(
+        {"suite": suite, "passed": passed, "failed": failed},
+        ensure_ascii=False,
+    )
+    print(f"{RESULT_MARKER}{payload}")
+
+
+def parse_result(text: str) -> tuple[int, int] | None:
+    """解析结构化结果行；同时兼容既有中文汇总与 MoonBit 测试汇总。"""
+    structured: tuple[int, int] | None = None
+    for line in text.splitlines():
+        stripped = line.strip()
+        if not stripped.startswith(RESULT_MARKER):
+            continue
+        try:
+            value = json.loads(stripped[len(RESULT_MARKER) :].strip())
+        except json.JSONDecodeError:
+            continue
+        if (
+            isinstance(value, dict)
+            and type(value.get("passed")) is int
+            and type(value.get("failed")) is int
+        ):
+            structured = (value["passed"], value["failed"])
+    if structured is not None:
+        return structured
+    matches = CHINESE_SUMMARY_RE.findall(text)
+    if matches:
+        _, passed, failed = matches[-1]
+        return int(passed), int(failed)
+    matches = MOON_SUMMARY_RE.findall(text)
+    if matches:
+        _, passed, failed = matches[-1]
+        return int(passed), int(failed)
+    return None
 
 
 class Reporter:
@@ -35,6 +80,7 @@ class Reporter:
         print(
             f"\n{self.suite}: 共 {total} 项，通过 {self.passed}，失败 {self.failed}"
         )
+        emit_result(self.suite, self.passed, self.failed)
         if self.failures:
             print("失败清单：")
             for item in self.failures:

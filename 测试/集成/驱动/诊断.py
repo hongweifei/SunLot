@@ -5,9 +5,19 @@ from __future__ import annotations
 import shutil
 from pathlib import Path
 
-from 辅助 import Reporter, decode, parse_diagnostics, run_cmd
+from 辅助 import (
+    Reporter,
+    decode,
+    detail_of,
+    module_manifest,
+    package_manifest,
+    parse_diagnostics,
+    run_cmd,
+    write_executable_project,
+    write_file,
+)
 
-from .夹具 import _base_check, _detail, _module_manifest, _package_manifest, _write, _write_executable
+from .夹具 import base_check
 
 
 def _test_diagnostics_and_formats(
@@ -16,12 +26,12 @@ def _test_diagnostics_and_formats(
     bad_manifest = work / "坏清单工程"
     if bad_manifest.exists():
         shutil.rmtree(bad_manifest)
-    _write(
+    write_file(
         bad_manifest / "sun.mod",
         "[模块]\n名称 = \"坏清单工程\"\n未知字段 = \"非法\"\n",
     )
-    _write(bad_manifest / "src" / "sun.pkg", _package_manifest("可执行"))
-    _write(bad_manifest / "src" / "main.sun", "#语言 中文\n输出“坏”。\n")
+    write_file(bad_manifest / "src" / "sun.pkg", package_manifest("可执行"))
+    write_file(bad_manifest / "src" / "main.sun", "#语言 中文\n输出“坏”。\n")
 
     sj1_json = run_cmd(
         [
@@ -69,34 +79,34 @@ def _test_diagnostics_and_formats(
         and not sj1_text_out.lstrip().startswith(("{", "[")),
         "SJ1 清单错误、退出码 3 与 json/text 格式",
         (
-            f"json={_detail(sj1_json)} text={_detail(sj1_text)} "
+            f"json={detail_of(sj1_json)} text={detail_of(sj1_text)} "
             f"text_out={sj1_text_out[:300]!r}"
         ),
     )
 
     # SJ2 依赖路径缺失。
-    missing_dep = _write_executable(work / "缺依赖工程", "缺依赖工程")
-    _write(
+    missing_dep = write_executable_project(work / "缺依赖工程", "缺依赖工程")
+    write_file(
         missing_dep / "sun.mod",
-        _module_manifest(
+        module_manifest(
             "缺依赖工程",
             extra='[依赖.缺失库]\n路径 = "../不存在的依赖目录"\n',
         ),
     )
-    sj2 = _base_check(sun, missing_dep)
+    sj2 = base_check(sun, missing_dep)
     sj2_diags = parse_diagnostics(sj2)
     reporter.check(
         sj2.returncode == 3
         and any(str(d.get("code", "")).startswith("SJ2") for d in sj2_diags),
         "缺失依赖目录报 SJ2 退出码 3",
-        f"实际 {_detail(sj2)}",
+        f"实际 {detail_of(sj2)}",
     )
 
     # SJ3 未知配置档与继承环。
-    valid = _write_executable(work / "配置检查工程", "配置检查工程")
-    sj3_profile = _base_check(sun, valid, profile="不存在配置档")
+    valid = write_executable_project(work / "配置检查工程", "配置检查工程")
+    sj3_profile = base_check(sun, valid, profile="不存在配置档")
     sj3_diags = parse_diagnostics(sj3_profile)
-    cyclic = _write_executable(
+    cyclic = write_executable_project(
         work / "配置环工程",
         "配置环工程",
         extra_mod=(
@@ -105,7 +115,7 @@ def _test_diagnostics_and_formats(
             "[配置.乙]\n继承 = \"甲\"\n"
         ),
     )
-    sj3_cycle = _base_check(sun, cyclic, profile="甲")
+    sj3_cycle = base_check(sun, cyclic, profile="甲")
     sj3_cycle_diags = parse_diagnostics(sj3_cycle)
     reporter.check(
         sj3_profile.returncode == 3
@@ -113,7 +123,7 @@ def _test_diagnostics_and_formats(
         and sj3_cycle.returncode == 3
         and any(str(d.get("code", "")).startswith("SJ3") for d in sj3_cycle_diags),
         "未知配置档与配置继承环报 SJ3 退出码 3",
-        f"profile={_detail(sj3_profile)} cycle={_detail(sj3_cycle)}",
+        f"profile={detail_of(sj3_profile)} cycle={detail_of(sj3_cycle)}",
     )
 
     invalid_target = run_cmd(
@@ -156,5 +166,5 @@ def _test_diagnostics_and_formats(
             for d in parse_diagnostics(invalid_backend)
         ),
         "非法目标与非法后端报 SJ3 退出码 3",
-        f"target={_detail(invalid_target)} backend={_detail(invalid_backend)}",
+        f"target={detail_of(invalid_target)} backend={detail_of(invalid_backend)}",
     )

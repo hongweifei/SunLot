@@ -4,7 +4,14 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from 辅助 import Reporter, decode, make_project, parse_diagnostics, run_cmd
+from 辅助 import (
+    Reporter,
+    decode,
+    detail_of,
+    make_project,
+    parse_diagnostics,
+    run_cmd,
+)
 
 FIXTURES = Path(__file__).resolve().parent / "用例"
 
@@ -16,15 +23,6 @@ def _text(completed) -> str:
 def _section_body(text: str) -> str:
     parts = text.split("\n", 2)
     return parts[2] if len(parts) == 3 else ""
-
-
-def _detail(completed) -> str:
-    diagnostics = parse_diagnostics(completed)
-    text = decode(completed.stderr + completed.stdout).strip()
-    return (
-        f"退出码={completed.returncode} 诊断={diagnostics[:1]} "
-        f"输出={text[:400]!r}"
-    )
 
 
 def _sun_build(
@@ -90,7 +88,7 @@ def test_ir_dump(reporter: Reporter, sun: Path, work: Path) -> None:
         and "函数 main(" in lowered_out
         and "指令#3 整数乘" in lowered_out,
         "IR 转储 lowered 覆盖用户包与函数",
-        _detail(lowered),
+        detail_of(lowered),
     )
 
     filtered = _sun_build(
@@ -126,7 +124,7 @@ def test_ir_dump(reporter: Reporter, sun: Path, work: Path) -> None:
         and "  常量#" not in filtered_out
         and "  外部#" not in filtered_out,
         "IR 转储函数过滤仅输出匹配函数与最小模块头",
-        f"filtered={_detail(filtered)} symbol={_detail(symbol_filtered)}",
+        f"filtered={detail_of(filtered)} symbol={detail_of(symbol_filtered)}",
     )
 
     linked = _sun_build(
@@ -173,8 +171,8 @@ def test_ir_dump(reporter: Reporter, sun: Path, work: Path) -> None:
         and _section_body(_text(final)) == _section_body(optimized_out),
         "IR 转储 release linked 与 optimized/final 展示折叠差异",
         (
-            f"linked={_detail(linked)} optimized={_detail(optimized)} "
-            f"final={_detail(final)}"
+            f"linked={detail_of(linked)} optimized={detail_of(optimized)} "
+            f"final={detail_of(final)}"
         ),
     )
 
@@ -197,7 +195,7 @@ def test_ir_dump(reporter: Reporter, sun: Path, work: Path) -> None:
         and ir_path.read_text(encoding="utf-8") == filtered_out,
         "IR 转储 --ir-out 写文件且标准输出为空",
         (
-            f"{_detail(ir_out_result)} 文件存在={ir_path.is_file()} "
+            f"{detail_of(ir_out_result)} 文件存在={ir_path.is_file()} "
             f"内容={(ir_path.read_text(encoding='utf-8')[:200] if ir_path.is_file() else '')!r}"
         ),
     )
@@ -212,7 +210,7 @@ def test_ir_dump(reporter: Reporter, sun: Path, work: Path) -> None:
         and checked_build.returncode == 0
         and _text(checked_build) == checked_out,
         "IR 转储 check 与 build --check 走同一降级路径",
-        f"check={_detail(checked)} build={_detail(checked_build)}",
+        f"check={detail_of(checked)} build={detail_of(checked_build)}",
     )
 
     all_stages = _sun_build(
@@ -251,7 +249,7 @@ def test_ir_dump(reporter: Reporter, sun: Path, work: Path) -> None:
         and "函数 平台_" not in all_out
         and _text(all_repeat) == all_out,
         "IR 转储 all 阶段区段有序且重复输出确定",
-        _detail(all_stages),
+        detail_of(all_stages),
     )
 
     rejected = [
@@ -270,5 +268,5 @@ def test_ir_dump(reporter: Reporter, sun: Path, work: Path) -> None:
             and decode(completed.stdout) == ""
             and any(code.startswith("SJ") for code in codes),
             f"IR 转储选项拒绝：{label}",
-            _detail(completed),
+            detail_of(completed),
         )

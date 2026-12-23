@@ -462,7 +462,7 @@ pub fn simplify_values_function(func : Function) -> Bool {
 pub fn simplify_values_module(module : Module) -> Bool {
   let mut changed = false
   for func in module.functions {
-    if simplify_values_function(func) {
+    if !func.is_runtime && simplify_values_function(func) {
       changed = true
     }
   }

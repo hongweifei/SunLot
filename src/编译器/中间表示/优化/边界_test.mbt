@@ -297,6 +297,71 @@ test "小函数内联：尾调用与不完整清理路径被跳过" {
   assert_eq(count_call_instructions(module.functions[bad_caller]), 1)
 }
 
+test "遍管理：运行库函数不参与模块遍与内联" {
+  let m = @ir.new_module("运行库策略")
+  let runtime_b = @ir.new_func_builder("运行库函数", "sunlot_运行库函数", @ir.CInternal)
+  runtime_b.set_return_type(@ir.ty_i32())
+  let rv = runtime_b.new_value(@ir.ty_i32())
+  runtime_b.emit(@ir.instr_const_int(rv, 7L))
+  let dead = runtime_b.new_value(@ir.ty_i32())
+  runtime_b.emit(@ir.instr_int_bin(@ir.IntMul, dead, rv, rv))
+  runtime_b.emit(@ir.instr_return(rv))
+  let mut runtime_func = runtime_b.finish()
+  runtime_func = { ..runtime_func, is_runtime: true }
+  let runtime_index = m.add_function(runtime_func)
+  let user_b = @ir.new_func_builder("用户函数", "sunlot_用户函数", @ir.CInternal)
+  user_b.set_return_type(@ir.ty_i32())
+  let uv = user_b.new_value(@ir.ty_i32())
+  user_b.emit(@ir.instr_const_int(uv, 8L))
+  let user_dead = user_b.new_value(@ir.ty_i32())
+  user_b.emit(@ir.instr_int_bin(@ir.IntMul, user_dead, uv, uv))
+  user_b.emit(@ir.instr_return(uv))
+  let user_index = m.add_function(user_b.finish())
+  let module = { ..m, entry_func: user_index }
+  ensure_valid(module)
+  let config = optimization_config_for_level(2)
+  match run_optimization_pipeline(module, config) {
+    Ok(_) => ()
+    Err(message) => fail(message)
+  }
+  ensure_valid(module)
+  let mut runtime_dead_present = false
+  for instr in module.functions[runtime_index].blocks[0].instrs {
+    match instr.kind {
+      @ir.IntBin(..) => runtime_dead_present = true
+      _ => ()
+    }
+  }
+  assert_true(runtime_dead_present)
+  for instr in module.functions[user_index].blocks[0].instrs {
+    match instr.kind {
+      @ir.IntBin(..) => fail("用户函数的死运算应被消除。")
+      _ => ()
+    }
+  }
+
+  let m2 = @ir.new_module("运行库内联")
+  let rt_b = @ir.new_func_builder("运行库被调", "sunlot_运行库被调", @ir.CInternal)
+  rt_b.set_return_type(@ir.ty_i32())
+  let rv2 = rt_b.new_value(@ir.ty_i32())
+  rt_b.emit(@ir.instr_const_int(rv2, 1L))
+  rt_b.emit(@ir.instr_return(rv2))
+  let mut rt_func = rt_b.finish()
+  rt_func = { ..rt_func, is_runtime: true }
+  let rt_index = m2.add_function(rt_func)
+  let caller_b = @ir.new_func_builder("运行库调用者", "sunlot_运行库调用者", @ir.CInternal)
+  caller_b.set_return_type(@ir.ty_i32())
+  let cr = caller_b.new_value(@ir.ty_i32())
+  caller_b.emit(@ir.instr_call(rt_index, [], cr))
+  caller_b.emit(@ir.instr_return(cr))
+  let caller_index = m2.add_function(caller_b.finish())
+  let module2 = { ..m2, entry_func: caller_index }
+  ensure_valid(module2)
+  assert_true(!inline_module(module2))
+  ensure_valid(module2)
+  assert_eq(count_call_instructions(module2.functions[caller_index]), 1)
+}
+
 test "遍管理：内联遍使用缓存的调用图并在效应后失效" {
   let m = @ir.new_module("缓存内联")
   let callee_b = @ir.new_func_builder("缓存被调", "sunlot_缓存被调", @ir.CInternal)

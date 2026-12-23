@@ -109,7 +109,7 @@ fn cse_function(func : Function) -> Bool {
 pub fn eliminate_cse_module(module : Module) -> Bool {
   let mut changed = false
   for func in module.functions {
-    if cse_function(func) {
+    if !func.is_runtime && cse_function(func) {
       changed = true
     }
   }

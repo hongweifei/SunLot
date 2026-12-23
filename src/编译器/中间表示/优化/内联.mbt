@@ -64,7 +64,8 @@ fn can_inline_callee(
     return false
   }
   if callee.is_external || callee.is_platform || callee.is_syscall_bridge ||
-    callee.is_value || callee.is_main || callee.conv != CInternal {
+    callee.is_value || callee.is_main || callee.is_runtime ||
+    callee.conv != CInternal {
     return false
   }
   if callee.blocks.length() == 0 || callee.blocks[0].params.length() != 0 {
@@ -346,7 +347,7 @@ fn inline_module_with_graph(module : Module, graph : CallGraph) -> Bool {
     while caller_index < function_count && !again {
       let callee_count = module.functions.length()
       let caller = module.functions[caller_index]
-      let block_count = caller.blocks.length()
+      let block_count = if caller.is_runtime { 0 } else { caller.blocks.length() }
       let mut block_index = 0
       while block_index < block_count && !again {
         let block = module.functions[caller_index].blocks[block_index]

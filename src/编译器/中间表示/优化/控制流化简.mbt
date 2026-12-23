@@ -336,7 +336,7 @@ pub fn simplify_cfg_function(func : Function) -> Bool {
 pub fn simplify_cfg_module(module : Module) -> Bool {
   let mut changed = false
   for func in module.functions {
-    if simplify_cfg_function(func) {
+    if !func.is_runtime && simplify_cfg_function(func) {
       changed = true
     }
   }

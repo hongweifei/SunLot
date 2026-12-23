@@ -230,6 +230,11 @@ pub fn ensure_supported_target(
 fn clone_module_for_optimization(md : @ir.Module) -> @ir.Module {
   let functions : Array[@ir.Function] = []
   for func in md.functions {
+    if func.is_runtime {
+      // 运行库函数不参与模块优化遍，保持只读共享避免重复深拷贝。
+      functions.push(func)
+      continue
+    }
     let blocks : Array[@ir.Block] = []
     for block in func.blocks {
       let instrs : Array[@ir.Instr] = []
@@ -267,10 +272,6 @@ pub fn optimization_stage(
   ir_module : @ir.Module,
   opt_level : Int,
 ) -> Result[@ir.Module, Array[@pub.Diagnostic]] {
-  let initial = @verify.校验(ir_module)
-  if !initial.通过 {
-    return Err(initial.诊断列表)
-  }
   if opt_level > 0 {
     let optimized = clone_module_for_optimization(ir_module)
     let config = @opt.optimization_config_for_level(opt_level)
@@ -279,7 +280,12 @@ pub fn optimization_stage(
       Err(message) => Err([@verify.内部诊断(message)])
     }
   } else {
-    Ok(ir_module)
+    let initial = @verify.校验(ir_module)
+    if !initial.通过 {
+      Err(initial.诊断列表)
+    } else {
+      Ok(ir_module)
+    }
   }
 }
 

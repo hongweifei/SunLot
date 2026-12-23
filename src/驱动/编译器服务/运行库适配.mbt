@@ -168,6 +168,10 @@ pub fn compile_runtime_module(
     Ok(lowered) => detach_module_entry(lowered, "__运行库_入口")
     Err(diagnostics) => return Err(diagnostics)
   }
+  for i in 0..<runtime_module.functions.length() {
+    let func = runtime_module.functions[i]
+    runtime_module.functions[i] = { ..func, is_runtime: true }
+  }
   let signatures = runtime_function_declarations(
     runtime_semantic.typed_syntax_tree.package_node,
   )

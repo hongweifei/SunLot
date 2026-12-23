@@ -775,6 +775,13 @@ fn LowerCtx::lower_expr(
         Some((_, item)) => return self.read_lower_var(b, item, meta)
         None => ()
       }
+      if self.ctor_owner.get(name) is Some(owner) {
+        let tag = self.enum_case_tag(name)
+        let rty = @ir.TEnum(owner)
+        let r = b.new_value(rty)
+        b.emit(instr_enum_new(r, owner, tag, []))
+        return (r, rty)
+      }
       if name.contains("::") {
         match @builtin.resolve_builtin_function(name) {
           Some(_) => {

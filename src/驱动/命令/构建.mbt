@@ -186,15 +186,24 @@ fn load_dependency_signatures(
   source : @proj.EcosystemSourcePackage,
   link_signatures : Map[String, @lower.LinkedFunctionSignature],
   link_values : Map[String, @lower.LinkedValueSignature],
+  imported_types : Map[String, @ast.TopItem],
   loaded : Map[String, Bool],
 ) -> Unit {
   for dependency in source.dependencies {
-    if @lower.生态包使用运行库映射(dependency) || loaded.get(dependency) is Some(_) {
+    if loaded.get(dependency) is Some(_) {
       continue
     }
     loaded[dependency] = true
     match @proj.load_ecosystem_binding(dependency, Some(project_root)) {
       Ok(binding) => {
+        for package_node in binding.module_node.packages {
+          @pipe.collect_imported_types(
+            binding.package_path, package_node.items, imported_types,
+          )
+        }
+        if @lower.生态包使用运行库映射(dependency) {
+          continue
+        }
         let signatures = @pipe.link_signatures_from_summary(
           binding.interface_summary,
         )
@@ -321,7 +330,8 @@ fn compile_project(
       Err(diagnostics) => return Err(diagnostics)
     }
     load_dependency_signatures(
-      project.root, source, link_signatures, link_values, loaded_signatures,
+      project.root, source, link_signatures, link_values, imported_types,
+      loaded_signatures,
     )
     let source_item = match @pipe.analyze_ecosystem_source(
       project.root, source, Map([]),

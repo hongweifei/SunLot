@@ -155,6 +155,7 @@ pub(all) struct LinkedFunctionSignature {
   params : Array[@sem.Type]
   ret : @sem.Type
   fallible : Bool
+  errors : Array[@sem.Type]
   param_labels : Array[String?]
   param_kinds : Array[String]
   param_defaults : Array[LinkedDefaultValue?]
@@ -271,6 +272,71 @@ fn lower_ty_equal(a : Ty, b : Ty) -> Bool {
   ty_equal(a, b)
 }
 
+fn LowerCtx::imported_type_candidate(
+  self : LowerCtx,
+  name : String,
+  surface_alias : String?,
+) -> String? {
+  match surface_alias {
+    Some(alias) => match self.package_aliases.get(alias) {
+      Some(target) => {
+        let candidate = target + "::" + name
+        if self.imported_types.get(candidate) is Some(_) {
+          Some(candidate)
+        } else {
+          None
+        }
+      }
+      None => None
+    }
+    None => if self.type_context_package.length() > 0 {
+      let candidate = self.type_context_package + "::" + name
+      if self.imported_types.get(candidate) is Some(_) {
+        Some(candidate)
+      } else {
+        None
+      }
+    } else {
+      let mut local = false
+      if self.struct_ids.get(name) is Some(_) || self.enum_ids.get(name) is Some(_) ||
+        self.error_ids.get(name) is Some(_) || self.aliases.get(name) is Some(_) {
+        local = true
+      }
+      if local {
+        None
+      } else {
+        let mut found : String? = None
+        let mut builtin_found : String? = None
+        for key in self.imported_types.keys() {
+          if @pub.text_ends_with(key, "::" + name) {
+            let accepted = match self.imported_types.get(key) {
+              Some(item) => match item.kind {
+                @ast.TopItemKind::Struct(_) | @ast.TopItemKind::Enum(_) |
+                @ast.TopItemKind::ErrorType(_) => true
+                _ => false
+              }
+              None => false
+            }
+            if accepted {
+              if @pub.text_starts_with(key, "moonbitlang/core/builtin::") {
+                if builtin_found is None {
+                  builtin_found = Some(key)
+                }
+              } else if found is None {
+                found = Some(key)
+              }
+            }
+          }
+        }
+        match builtin_found {
+          Some(key) => Some(key)
+          None => found
+        }
+      }
+    }
+  }
+}
+
 fn LowerCtx::resolve_type(self : LowerCtx, te : @ast.TypeExpr) -> Ty {
   match te.kind {
     @ast.TypeKind::Named(name, surface_alias, args) => {
@@ -369,6 +435,40 @@ fn LowerCtx::resolve_type(self : LowerCtx, te : @ast.TypeExpr) -> Ty {
       if name == "任意" || name == "Any" {
         return @ir.TRawPtr
       }
+      match self.specialization_types.get(name) {
+        Some(ty) => return ty
+        None => ()
+      }
+      if self.generic_params.get(name) is Some(_) {
+        return @ir.TRawPtr
+      }
+      match self.imported_type_candidate(name, surface_alias) {
+        Some(base) => match self.imported_types.get(base) {
+          Some(item) => {
+            let resolved_args : Array[Ty] = []
+            for arg in args {
+              resolved_args.push(self.resolve_type(arg))
+            }
+            match item.kind {
+              @ast.TopItemKind::Struct(_) =>
+                return @ir.TStruct(
+                  self.ensure_imported_layout(base, resolved_args),
+                )
+              @ast.TopItemKind::Enum(_) =>
+                return @ir.TEnum(
+                  self.ensure_imported_layout(base, resolved_args),
+                )
+              @ast.TopItemKind::ErrorType(_) =>
+                return @ir.TError(Some(
+                  self.ensure_imported_layout(base, resolved_args),
+                ))
+              _ => ()
+            }
+          }
+          None => ()
+        }
+        None => ()
+      }
       match @sem.resolve_builtin_scalar_type(name) {
         Some(ty) => return self.semantic_ty_to_ir(ty)
         None => ()
@@ -419,37 +519,6 @@ fn LowerCtx::resolve_type(self : LowerCtx, te : @ast.TypeExpr) -> Ty {
       let resolved_args_pre : Array[Ty] = []
       for arg in args {
         resolved_args_pre.push(self.resolve_type(arg))
-      }
-      let mut imported_base = ""
-      match surface_alias {
-        Some(alias) => match self.package_aliases.get(alias) {
-          Some(target) => {
-            let candidate = target + "::" + name
-            if self.imported_types.get(candidate) is Some(_) {
-              imported_base = candidate
-            }
-          }
-          None => ()
-        }
-        None => if self.type_context_package.length() > 0 {
-          let candidate = self.type_context_package + "::" + name
-          if self.imported_types.get(candidate) is Some(_) {
-            imported_base = candidate
-          }
-        }
-      }
-      if imported_base.length() > 0 {
-        let item = self.imported_types.get(imported_base)
-        match item {
-          Some(found) => match found.kind {
-            @ast.TopItemKind::Struct(_) =>
-              return @ir.TStruct(self.ensure_imported_layout(imported_base, resolved_args_pre))
-            @ast.TopItemKind::Enum(_) | @ast.TopItemKind::ErrorType(_) =>
-              return @ir.TEnum(self.ensure_imported_layout(imported_base, resolved_args_pre))
-            _ => ()
-          }
-          None => ()
-        }
       }
       if args.length() > 0 {
         match self.struct_ids.get(name) {

@@ -37,10 +37,15 @@ pub fn link_signatures_from_summary(
     for _ in fn_summary.param_types {
       defaults.push(None)
     }
+    let errors : Array[@sem.Type] = []
+    for error_ty in fn_summary.error_effects {
+      errors.push(error_ty)
+    }
     signatures[summary.package_path + "::" + fn_summary.name] = {
       params,
       ret: fn_summary.return_type,
       fallible: fn_summary.error_effects.length() > 0,
+      errors,
       param_labels: labels,
       param_kinds: kinds,
       param_defaults: defaults,
@@ -75,10 +80,15 @@ pub fn link_signatures_from_summary(
       }
       let impl_key = summary.package_path + "::#impl:" + type_base + "::" +
         method.name
+      let errors : Array[@sem.Type] = []
+      for error_ty in method.error_effects {
+        errors.push(error_ty)
+      }
       signatures[impl_key] = {
         params,
         ret: method.return_type,
         fallible: method.error_effects.length() > 0,
+        errors,
         param_labels: labels,
         param_kinds: kinds,
         param_defaults: defaults,
@@ -405,10 +415,15 @@ fn checked_source_signature(
     }
     defaults.push(value)
   }
+  let errors : Array[@sem.Type] = []
+  for error_ty in signature.errors {
+    errors.push(error_ty)
+  }
   Some({
     params: signature.params,
     ret: signature.ret,
-    fallible: signature.errors.length() > 0,
+    fallible: errors.length() > 0,
+    errors,
     param_labels: labels,
     param_kinds: kinds,
     param_defaults: defaults,

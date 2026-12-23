@@ -62,6 +62,7 @@ pub(all) struct LinkedFunctionSignature {
   params : Array[@语义.Type]
   ret : @语义.Type
   fallible : Bool
+  errors : Array[@语义.Type]
   param_labels : Array[String?]
   param_kinds : Array[String]
   param_defaults : Array[LinkedDefaultValue?]

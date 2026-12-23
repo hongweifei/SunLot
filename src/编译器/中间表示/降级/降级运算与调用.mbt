@@ -1037,8 +1037,15 @@ fn LowerCtx::lower_linked_call(
     Some(found) => found
     None => ret_ir
   }
+  let error_ids : Array[Int] = []
+  for error_ty in decl.errors {
+    match self.semantic_ty_to_ir(error_ty) {
+      @ir.TError(Some(id)) => error_ids.push(id)
+      _ => ()
+    }
+  }
   let stub_ret = if decl.fallible {
-    @ir.TErrorResult(base_ret, [])
+    @ir.TErrorResult(base_ret, error_ids)
   } else {
     base_ret
   }

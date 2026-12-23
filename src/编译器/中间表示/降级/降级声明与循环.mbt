@@ -905,6 +905,14 @@ fn LowerCtx::ensure_imported_layout(
       }
       self.specialization_types = mapping
       self.type_context_package = canonical_package_of(base)
+      self.struct_decls[base] = decl
+      self.struct_ids[spec_name] = id
+      self.specialized_structs[key] = id
+      self.specialized_type_base[id] = base
+      self.specialized_type_args[id] = args
+      ignore(self.module.add_type(struct_type_desc(
+        id, spec_name, [], canonical_package_of(base),
+      )))
       let field_names : Array[String] = []
       let field_tys : Array[Ty] = []
       let desc_fields : Array[StructFieldDesc] = []
@@ -916,16 +924,11 @@ fn LowerCtx::ensure_imported_layout(
       }
       self.specialization_types = saved_spec
       self.type_context_package = saved_pkg
-      self.struct_decls[base] = decl
-      self.struct_ids[spec_name] = id
       self.struct_fields[spec_name] = field_names
       self.struct_field_types[spec_name] = field_tys
-      self.specialized_structs[key] = id
-      self.specialized_type_base[id] = base
-      self.specialized_type_args[id] = args
-      ignore(self.module.add_type(struct_type_desc(
+      self.module.types[id] = struct_type_desc(
         id, spec_name, desc_fields, canonical_package_of(base),
-      )))
+      )
       id
     }
     @ast.TopItemKind::Enum(decl) => {
@@ -957,6 +960,14 @@ fn LowerCtx::ensure_imported_layout(
       }
       self.specialization_types = mapping
       self.type_context_package = canonical_package_of(base)
+      self.enum_decls[base] = decl
+      self.enum_ids[spec_name] = id
+      self.specialized_enums[key] = id
+      self.specialized_type_base[id] = base
+      self.specialized_type_args[id] = args
+      ignore(self.module.add_type(enum_type_desc(
+        id, spec_name, [], canonical_package_of(base),
+      )))
       let case_descs : Array[EnumCaseDesc] = []
       let variant_names : Array[String] = []
       for i in 0..<decl.variants.length() {
@@ -977,22 +988,71 @@ fn LowerCtx::ensure_imported_layout(
       }
       self.specialization_types = saved_spec
       self.type_context_package = saved_pkg
+      self.enum_variants[spec_name] = variant_names
+      self.module.types[id] = enum_type_desc(
+        id, spec_name, case_descs, canonical_package_of(base),
+      )
+      id
+    }
+    @ast.TopItemKind::ErrorType(decl) => {
+      let key = self.spec_type_args_key(base, args)
+      match self.specialized_enums.get(key) {
+        Some(id) => return id
+        None => ()
+      }
+      if decl.type_params.length() != args.length() {
+        self.diagnostics.push(lower_diag(
+          "<类型布局>", 1, 1,
+          "导入错误类型“" + base + "”需要 " +
+          decl.type_params.length().to_string() + " 个类型实参，实际为 " +
+          args.length().to_string() + " 个。",
+        ))
+        return 0
+      }
+      let id = self.module.types.length()
+      let spec_name = if args.length() > 0 {
+        self.spec_type_name(base, args)
+      } else {
+        base
+      }
+      let saved_spec = self.specialization_types
+      let saved_pkg = self.type_context_package
+      let mapping : Map[String, Ty] = Map([])
+      for i in 0..<decl.type_params.length() {
+        mapping[decl.type_params[i].name] = args[i]
+      }
+      self.specialization_types = mapping
+      self.type_context_package = canonical_package_of(base)
       self.enum_decls[base] = decl
       self.enum_ids[spec_name] = id
-      self.enum_variants[spec_name] = variant_names
+      self.error_ids[spec_name] = id
       self.specialized_enums[key] = id
       self.specialized_type_base[id] = base
       self.specialized_type_args[id] = args
-      ignore(self.module.add_type(enum_type_desc(
-        id, spec_name, case_descs, canonical_package_of(base),
-      )))
-      id
-    }
-    @ast.TopItemKind::ErrorType(_) => {
-      self.diagnostics.push(lower_diag(
-        "<类型布局>", 1, 1, "跨包错误类型“" + base + "”尚未支持共享布局。",
+      ignore(self.module.add_type(
+        error_type_desc(id, spec_name, canonical_package_of(base)),
       ))
-      0
+      let variant_names : Array[String] = []
+      for i in 0..<decl.variants.length() {
+        let variant = decl.variants[i]
+        let payload_types : Array[Ty] = []
+        match variant.payload {
+          @ast.EnumPayload::Unit => ()
+          @ast.EnumPayload::Tuple(types) => for item in types {
+            payload_types.push(self.resolve_type(item))
+          }
+          @ast.EnumPayload::Record(fields) => for field in fields {
+            payload_types.push(self.resolve_type(field.type_expr))
+          }
+        }
+        variant_names.push(variant.name)
+        self.specialized_enum_payload_types[spec_name + "::" + variant.name] =
+          payload_types
+      }
+      self.specialization_types = saved_spec
+      self.type_context_package = saved_pkg
+      self.enum_variants[spec_name] = variant_names
+      id
     }
     _ => 0
   }

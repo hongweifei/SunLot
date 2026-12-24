@@ -434,7 +434,7 @@ fn Checker::stmt_references_unresolved(
 fn Checker::make_probe_checker(self : Checker) -> Checker {
   let functions : Map[String, FunctionInfo] = Map([])
   for key, info in self.functions {
-    let unresolved = self.inference_unresolved.get(key) is Some(_)
+    let unresolved = self.function_is_unresolved(key)
     let params : Array[Type] = []
     for param in info.func_type.params {
       params.push(self.subst.apply(param))
@@ -467,7 +467,7 @@ fn Checker::make_probe_checker(self : Checker) -> Checker {
     for param in func_type.params {
       params.push(self.subst.apply(param))
     }
-    let ret = if self.inference_unresolved.get(key) is Some(_) {
+    let ret = if self.function_is_unresolved(key) {
       Type::Any
     } else {
       self.subst.apply(func_type.ret)

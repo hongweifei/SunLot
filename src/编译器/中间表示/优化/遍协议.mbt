@@ -1,8 +1,8 @@
 /// 优化遍协议：遍标识、效应声明、配置与运行报告。
 ///
-/// 遍顺序固定为常量折叠、值化简、全局值编号、循环不变外提、槽位提升、
-/// 死存储消除、死代码删除、控制流化简、引用优化与可选内联；
-/// 每遍完成后按效应声明失效分析缓存。
+/// 遍顺序固定为常量折叠、值化简、全局值编号、循环不变外提、循环不变分支外提、
+/// 槽位提升、聚合标量替换、字段内存转发、死存储消除、死代码删除、控制流化简、
+/// 引用优化、可选内联与死内部函数消除；每遍完成后按效应声明失效分析缓存。
 
 /// 优化遍标识。
 #derive(Eq)
@@ -11,12 +11,16 @@ pub(all) enum PassKind {
   ValueSimplification
   GlobalValueNumbering
   LoopInvariantCodeMotion
+  LoopUnswitching
   SlotPromotion
+  AggregateScalarization
+  FieldMemoryOptimization
   DeadStoreElimination
   DeadCodeElimination
   CfgSimplification
   ReferenceOptimization
   Inlining
+  DeadFunctionElimination
 }
 
 /// 遍的中文名称，用于确定性追踪。
@@ -26,12 +30,16 @@ pub fn pass_kind_name(kind : PassKind) -> String {
     ValueSimplification => "复制传播与值化简"
     GlobalValueNumbering => "全局公共子表达式"
     LoopInvariantCodeMotion => "循环不变代码外提"
+    LoopUnswitching => "循环不变分支外提"
     SlotPromotion => "槽位提升"
+    AggregateScalarization => "聚合标量替换"
+    FieldMemoryOptimization => "字段内存转发与死存储消除"
     DeadStoreElimination => "死存储消除"
     DeadCodeElimination => "死代码删除"
     CfgSimplification => "控制流化简"
     ReferenceOptimization => "引用计数、根与槽位写入优化"
     Inlining => "小函数内联"
+    DeadFunctionElimination => "死内部函数消除"
   }
 }
 
@@ -49,7 +57,12 @@ pub fn pass_effects_for(kind : PassKind) -> PassEffects {
     ValueSimplification => pass_effects(instructions=true)
     GlobalValueNumbering => pass_effects(instructions=true)
     LoopInvariantCodeMotion => pass_effects(cfg=true, instructions=true)
+    LoopUnswitching => pass_effects(cfg=true, instructions=true)
     SlotPromotion => pass_effects(cfg=true, instructions=true, slots=true)
+    AggregateScalarization => pass_effects(
+      cfg=true, instructions=true, slots=true,
+    )
+    FieldMemoryOptimization => pass_effects(instructions=true)
     DeadStoreElimination => pass_effects(instructions=true, slots=true)
     DeadCodeElimination => pass_effects(
       cfg=true, instructions=true, calls=true,
@@ -60,6 +73,9 @@ pub fn pass_effects_for(kind : PassKind) -> PassEffects {
     ReferenceOptimization => pass_effects(instructions=true, slots=true)
     Inlining => pass_effects(
       cfg=true, instructions=true, slots=true, calls=true,
+    )
+    DeadFunctionElimination => pass_effects(
+      instructions=true, calls=true, module=true,
     )
   }
 }
@@ -96,7 +112,8 @@ pub fn default_optimization_config() -> OptimizationConfig {
 }
 
 /// 按优化级别构造配置；级别零不运行任何遍，级别一运行基础标量、死存储与
-/// CFG 遍，级别二及以上额外启用全局值编号、循环外提、槽位提升与小函数内联。
+/// CFG 遍，级别二及以上额外启用全局值编号、循环外提、循环不变分支外提、
+/// 槽位提升、聚合标量替换、字段内存转发、小函数内联与死内部函数消除。
 pub fn optimization_config_for_level(opt_level : Int) -> OptimizationConfig {
   {
     opt_level,
@@ -139,7 +156,10 @@ pub fn pipeline_descriptors(config : OptimizationConfig) -> Array[PassDescriptor
   }
   if config.opt_level >= 2 {
     out.push(pass_descriptor(LoopInvariantCodeMotion))
+    out.push(pass_descriptor(LoopUnswitching))
     out.push(pass_descriptor(SlotPromotion))
+    out.push(pass_descriptor(AggregateScalarization))
+    out.push(pass_descriptor(FieldMemoryOptimization))
   }
   out.push(pass_descriptor(DeadStoreElimination))
   out.push(pass_descriptor(DeadCodeElimination))
@@ -147,6 +167,9 @@ pub fn pipeline_descriptors(config : OptimizationConfig) -> Array[PassDescriptor
   out.push(pass_descriptor(ReferenceOptimization))
   if config.enable_inlining {
     out.push(pass_descriptor(Inlining))
+  }
+  if config.opt_level >= 2 {
+    out.push(pass_descriptor(DeadFunctionElimination))
   }
   out
 }

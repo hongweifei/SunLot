@@ -34,6 +34,8 @@ pub fn direct_constant_tokens(@中间表示.Function) -> Array[String?]
 
 pub fn eliminate_dead_function(@中间表示.Function) -> Bool
 
+pub fn eliminate_dead_functions_module(@中间表示.Module) -> Bool
+
 pub fn eliminate_dead_module(@中间表示.Module) -> Bool
 
 pub fn eliminate_dead_stores_function(@中间表示.Function) -> Bool
@@ -70,6 +72,8 @@ pub fn new_analysis_cache(@中间表示.Module) -> AnalysisCache
 
 pub fn optimization_config_for_level(Int32) -> OptimizationConfig
 
+pub fn optimize_field_memory_module(@中间表示.Module) -> Bool
+
 pub fn optimize_module(@中间表示.Module) -> Unit
 
 pub fn optimize_module_with_config(@中间表示.Module, OptimizationConfig) -> Result[OptimizationReport, String]
@@ -98,6 +102,8 @@ pub fn rewrite_value_uses(@中间表示.Function, Array[Int32]) -> Unit
 
 pub fn run_optimization_pipeline(@中间表示.Module, OptimizationConfig) -> Result[OptimizationReport, String]
 
+pub fn scalarize_aggregates_module(@中间表示.Module) -> Bool
+
 pub fn simplify_cfg_function(@中间表示.Function) -> Bool
 
 pub fn simplify_cfg_module(@中间表示.Module) -> Bool
@@ -108,6 +114,8 @@ pub fn simplify_values_module(@中间表示.Module) -> Bool
 
 pub fn terminator_edges(@中间表示.Instr) -> Array[@中间表示.BranchTarget]
 
+pub fn unswitch_loops_module(@中间表示.Module) -> Bool
+
 // Errors
 
 // Types and methods
@@ -116,6 +124,7 @@ pub(all) struct AliasEscapeInfo {
   slot_value_escapes : Array[Bool]
   allocation_value : Array[Bool]
   allocation_escapes : Array[Bool]
+  allocation_field_exact : Array[Bool]
   has_unknown_memory_access : Bool
   reads_memory : Bool
   writes_memory : Bool
@@ -308,12 +317,16 @@ pub(all) enum PassKind {
   ValueSimplification
   GlobalValueNumbering
   LoopInvariantCodeMotion
+  LoopUnswitching
   SlotPromotion
+  AggregateScalarization
+  FieldMemoryOptimization
   DeadStoreElimination
   DeadCodeElimination
   CfgSimplification
   ReferenceOptimization
   Inlining
+  DeadFunctionElimination
 }
 
 pub(all) struct PassReport {
@@ -322,6 +335,8 @@ pub(all) struct PassReport {
   round : Int32
   changed : Bool
 }
+
+type SroaTarget
 
 pub(all) struct UseSite {
   block : Int32

@@ -15,6 +15,9 @@ pub(all) struct AliasEscapeInfo {
   allocation_value : Array[Bool]
   /// 分配结果是否可能逃逸。
   allocation_escapes : Array[Bool]
+  /// 分配结果是否只通过精确字段操作使用（结构/元组/固定数组常量下标/
+  /// 枚举载荷/引用单元）；存在未知接收者、身份/长度观察或动态下标时为假。
+  allocation_field_exact : Array[Bool]
   /// 函数内是否存在未知来源的指针/内存访问，无法精确证明别名关系。
   has_unknown_memory_access : Bool
   /// 函数直接读写内存的事实。
@@ -255,6 +258,65 @@ fn safe_receiver_use(instr : Instr, value : ValueId) -> Bool {
   }
 }
 
+
+fn value_used_as_self_field_operand(instr : Instr, value : ValueId) -> Bool {
+  match instr.kind {
+    StructSet(object~, value=stored, ..) =>
+      object == value && stored == value
+    EnumPayloadSet(object~, value=stored, ..) =>
+      object == value && stored == value
+    RefCellSet(cell~, value=stored) => cell == value && stored == value
+    FixedArraySet(array~, index~, value=stored) =>
+      array == value && (index == value || stored == value)
+    ArraySet(array~, index~, value=stored) =>
+      array == value && (index == value || stored == value)
+    MapSet(map~, key~, value=stored) =>
+      map == value && (key == value || stored == value)
+    _ => false
+  }
+}
+
+fn collect_const_ints(func : Function) -> Array[Option[Int]] {
+  let out : Array[Option[Int]] = Array::make(func.values.length(), None)
+  for block in func.blocks {
+    for instr in block.instrs {
+      match instr.kind {
+        ConstInt(result~, value~) =>
+          if result.is_valid() && result.to_int() < out.length() {
+            out[result.to_int()] = Some(value.to_int())
+          }
+        _ => ()
+      }
+    }
+  }
+  out
+}
+
+fn exact_field_receiver_use(
+  instr : Instr,
+  value : ValueId,
+  const_ints : Array[Option[Int]],
+  values : Array[Ty],
+) -> Bool {
+  match instr.kind {
+    StructGet(object~, ..) | StructSet(object~, ..) => object == value
+    TupleGet(tuple~, ..) => tuple == value
+    EnumPayload(value=object, ..) | EnumPayloadSet(object~, ..) =>
+      object == value
+    RefCellGet(cell~, ..) | RefCellSet(cell~, ..) => cell == value
+    FixedArrayGet(array~, index~, ..) | FixedArraySet(array~, index~, ..) => {
+      if array != value || !index.is_valid() || index.to_int() >= const_ints.length() {
+        return false
+      }
+      match (const_ints[index.to_int()], values[value.to_int()]) {
+        (Some(idx), TFixedArray(_, len)) => idx >= 0 && idx < len
+        _ => false
+      }
+    }
+    _ => false
+  }
+}
+
 /// 计算函数内槽位地址逃逸、值逃逸与分配逃逸事实。
 pub fn compute_alias_escape(func : Function) -> AliasEscapeInfo {
   let facts = compute_function_facts(func)
@@ -262,6 +324,7 @@ pub fn compute_alias_escape(func : Function) -> AliasEscapeInfo {
   let scount = func.slots.length()
   let allocation_value : Array[Bool] = Array::make(vcount, false)
   let allocation_escapes : Array[Bool] = Array::make(vcount, false)
+  let allocation_field_exact : Array[Bool] = Array::make(vcount, false)
   let slot_value_escapes : Array[Bool] = Array::make(scount, false)
   let read_result_slot : Array[Int] = Array::make(vcount, -1)
   for block in func.blocks {
@@ -271,6 +334,7 @@ pub fn compute_alias_escape(func : Function) -> AliasEscapeInfo {
         let raw = result.to_int()
         if is_allocation_instruction(instr) {
           allocation_value[raw] = true
+          allocation_field_exact[raw] = true
         }
         match instr.kind {
           SlotRead(slot~, ..) =>
@@ -282,6 +346,7 @@ pub fn compute_alias_escape(func : Function) -> AliasEscapeInfo {
       }
     }
   }
+  let const_ints = collect_const_ints(func)
   let mut has_unknown_memory_access = false
   for block in func.blocks {
     for instr in block.instrs {
@@ -305,6 +370,15 @@ pub fn compute_alias_escape(func : Function) -> AliasEscapeInfo {
           if slot >= 0 {
             slot_value_escapes[slot] = true
           }
+        }
+        if allocation_value[raw] &&
+          !exact_field_receiver_use(instr, used, const_ints, func.values) {
+          allocation_field_exact[raw] = false
+        }
+        if allocation_value[raw] &&
+          value_used_as_self_field_operand(instr, used) {
+          allocation_escapes[raw] = true
+          allocation_field_exact[raw] = false
         }
       }
       // 返回/调用/全局写入等即使操作数分类遗漏也显式标记逃逸。
@@ -343,6 +417,7 @@ pub fn compute_alias_escape(func : Function) -> AliasEscapeInfo {
     slot_value_escapes,
     allocation_value,
     allocation_escapes,
+    allocation_field_exact,
     has_unknown_memory_access,
     reads_memory: local.reads_memory,
     writes_memory: local.writes_memory,

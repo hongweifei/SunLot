@@ -2,11 +2,15 @@
 ///
 /// 仅内联内部约定、非递归、非外部/平台/系统调用入口且指令数受限的函数。
 /// 内联时重映射值、槽位、块、清理动作、安全点表与分支目标，保留原始源位置；
-/// 含 Raise/ReturnError/TailCall/槽位取地址或被调用者含不可达块的函数跳过。
+/// 允许被调用者含不可达块或槽位取地址，含 Raise/ReturnError/TailCall 或返回路径
+/// 存在未平衡清理/根深度的函数保守跳过。内联受展开次数、总指令预算与调用点
+/// 收益启发式控制。
 
 const INLINE_LIMIT_NORMAL : Int = 24
 const INLINE_LIMIT_HINT : Int = 128
 const DEFAULT_INLINE_MAX : Int = 128
+const INLINE_BUDGET_INSTRUCTIONS : Int = 4096
+const INLINE_COLD_CALLER_LIMIT : Int = 256
 
 fn count_function_instrs(func : Function) -> Int {
   let mut count = 0
@@ -14,16 +18,6 @@ fn count_function_instrs(func : Function) -> Int {
     count = count + block.instrs.length()
   }
   count
-}
-
-fn all_blocks_reachable(func : Function) -> Bool {
-  let cfg = compute_cfg(func)
-  for b in 0..<cfg.block_count {
-    if !cfg.reachable[b] {
-      return false
-    }
-  }
-  true
 }
 
 fn callee_depths_safe(callee : Function) -> Bool {
@@ -79,15 +73,36 @@ fn can_inline_callee(
   if count_function_instrs(callee) > limit {
     return false
   }
-  if !all_blocks_reachable(callee) {
-    return false
-  }
   let facts = compute_function_facts(callee)
-  if facts.has_raise || facts.has_return_error || facts.has_tail_call ||
-    facts.has_addr_of_slot {
+  if facts.has_raise || facts.has_return_error || facts.has_tail_call {
     return false
   }
   if !callee_depths_safe(callee) {
+    return false
+  }
+  true
+}
+
+fn inline_call_profitable(
+  caller : Function,
+  callee : Function,
+  block_index : Int,
+) -> Bool {
+  if callee.inline_hint {
+    return true
+  }
+  let callee_cost = count_function_instrs(callee)
+  if callee_cost <= 8 {
+    return true
+  }
+  let caller_cost = count_function_instrs(caller)
+  let loops = compute_loop_info(caller)
+  if block_index >= 0 && block_index < loops.loop_depth.length() &&
+    loops.loop_depth[block_index] > 0 {
+    return true
+  }
+  // 大型冷函数避免被中等大小被调用者继续膨胀。
+  if caller_cost > INLINE_COLD_CALLER_LIMIT && callee_cost > 16 {
     return false
   }
   true
@@ -339,6 +354,7 @@ fn inline_site(
 fn inline_module_with_graph(module : Module, graph : CallGraph) -> Bool {
   let mut changed = false
   let mut expansions = 0
+  let mut inlined_instrs = 0
   let mut again = true
   while again && expansions < DEFAULT_INLINE_MAX {
     again = false
@@ -362,18 +378,27 @@ fn inline_module_with_graph(module : Module, graph : CallGraph) -> Bool {
                   module.functions[func.to_int()], func.to_int(), caller_index, graph,
                 ) {
                 let callee = module.functions[func.to_int()]
-                if inline_site(
-                  module.functions[caller_index],
-                  caller_index,
-                  block_index,
-                  instr_index,
-                  instr,
-                  callee,
-                  func.to_int(),
-                ) {
+                let caller_cfg = compute_cfg(module.functions[caller_index])
+                let call_cost = count_function_instrs(callee) +
+                  callee.params.length()
+                if block_index >= 0 && block_index < caller_cfg.block_count &&
+                  caller_cfg.reachable[block_index] &&
+                  inline_call_profitable(
+                    module.functions[caller_index], callee, block_index,
+                  ) && inlined_instrs + call_cost <= INLINE_BUDGET_INSTRUCTIONS &&
+                  inline_site(
+                    module.functions[caller_index],
+                    caller_index,
+                    block_index,
+                    instr_index,
+                    instr,
+                    callee,
+                    func.to_int(),
+                  ) {
                   changed = true
                   again = true
                   expansions = expansions + 1
+                  inlined_instrs = inlined_instrs + call_cost
                 }
               }
             _ => ()

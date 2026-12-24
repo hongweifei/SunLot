@@ -314,7 +314,7 @@ test "小函数内联：内联提示、体积限制、递归与外部规则" {
   assert_eq(count_call_instructions(module.functions[caller_rec.to_int()]), 1)
   assert_eq(count_call_instructions(module.functions[caller_ext.to_int()]), 1)
   assert_eq(count_call_instructions(module.functions[caller_plat.to_int()]), 1)
-  assert_eq(count_call_instructions(module.functions[caller_addr.to_int()]), 1)
+  assert_eq(count_call_instructions(module.functions[caller_addr.to_int()]), 0)
 }
 
 test "小函数内联：保留清理、根、引用计数与安全点" {

@@ -14,7 +14,10 @@ pub fn execute_optimization_pass(
     ValueSimplification => simplify_values_module(module)
     GlobalValueNumbering => eliminate_gvn_module(module)
     LoopInvariantCodeMotion => hoist_loop_invariants_module(module, cache)
+    LoopUnswitching => unswitch_loops_module(module)
     SlotPromotion => promote_slots_module(module)
+    AggregateScalarization => scalarize_aggregates_module(module)
+    FieldMemoryOptimization => optimize_field_memory_module(module)
     DeadStoreElimination => eliminate_dead_stores_module(module)
     DeadCodeElimination => eliminate_dead_module(module)
     CfgSimplification => simplify_cfg_module(module)
@@ -23,6 +26,7 @@ pub fn execute_optimization_pass(
       let graph = cache.call_graph(module)
       inline_module_with_graph(module, graph)
     }
+    DeadFunctionElimination => eliminate_dead_functions_module(module)
   }
 }
 

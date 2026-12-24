@@ -151,6 +151,80 @@ fn load_float(asm : Assembler, offsets : Array[Int], value : @ir.ValueId, xmm : 
   asm.movsd_xmm_mem_rbp(xmm, offsets[value.to_int()])
 }
 
+/// 装载单精度值：栈单元低 32 位存放位模式，转存到 xmm 低半部后由 ucomiss 读取。
+fn load_float32(asm : Assembler, offsets : Array[Int], value : @ir.ValueId, xmm : Int) -> Unit {
+  asm.mov_reg_mem_rbp(RAX, offsets[value.to_int()])
+  asm.movq_xmm_reg(xmm, RAX)
+}
+
+/// 浮点比较谓词到 ucomisd/ucomiss 条件码的映射。
+fn float_pred_cond(pred : @ir.Pred) -> Cond {
+  match pred {
+    @ir.PEqual => CEqual
+    @ir.PNotEqual => CNotEqual
+    @ir.PLess => CLessUnsigned
+    @ir.PLessEqual => CLessEqualUnsigned
+    @ir.PGreater => CGreaterUnsigned
+    @ir.PGreaterEqual => CGreaterEqualUnsigned
+  }
+}
+
+/// 把 ucomisd/ucomiss 的条件码合成布尔结果写入 rax。
+///
+/// ucomisd/ucomiss 在两侧均为有序值时置 ZF/CF 表示大小关系；任一侧为 NaN
+/// 时置 ZF=PF=CF=1（无序），故：
+/// - 等于、小于、小于等于必须先确认 PF=0（有序），再与 ZF/CF 结论取合取；
+/// - 不等于在 IEEE-754 下对无序取真，故取 ZF=0 或 PF=1；
+/// - 大于、大于等于用 CF=0 的条件码，无序时 CF=1 已自动为假，无需再查 PF。
+fn emit_float_cmp_result(asm : Assembler, pred : @ir.Pred) -> Unit {
+  match pred {
+    @ir.PEqual => {
+      asm.setcc_al(CEqual)
+      asm.movzx_rax_al()
+      asm.mov_reg_reg(RDX, RAX)
+      asm.setcc_al(CNoParity)
+      asm.movzx_rcx_al()
+      asm.and_reg_reg(RDX, RCX)
+      asm.mov_reg_reg(RAX, RDX)
+    }
+    @ir.PNotEqual => {
+      asm.setcc_al(CNotEqual)
+      asm.movzx_rax_al()
+      asm.mov_reg_reg(RDX, RAX)
+      asm.setcc_al(CParity)
+      asm.movzx_rcx_al()
+      asm.or_reg_reg(RDX, RCX)
+      asm.mov_reg_reg(RAX, RDX)
+    }
+    @ir.PLess => {
+      asm.setcc_al(CLessUnsigned)
+      asm.movzx_rax_al()
+      asm.mov_reg_reg(RDX, RAX)
+      asm.setcc_al(CNoParity)
+      asm.movzx_rcx_al()
+      asm.and_reg_reg(RDX, RCX)
+      asm.mov_reg_reg(RAX, RDX)
+    }
+    @ir.PLessEqual => {
+      asm.setcc_al(CLessEqualUnsigned)
+      asm.movzx_rax_al()
+      asm.mov_reg_reg(RDX, RAX)
+      asm.setcc_al(CNoParity)
+      asm.movzx_rcx_al()
+      asm.and_reg_reg(RDX, RCX)
+      asm.mov_reg_reg(RAX, RDX)
+    }
+    @ir.PGreater => {
+      asm.setcc_al(CGreaterUnsigned)
+      asm.movzx_rax_al()
+    }
+    @ir.PGreaterEqual => {
+      asm.setcc_al(CGreaterEqualUnsigned)
+      asm.movzx_rax_al()
+    }
+  }
+}
+
 fn store_float(asm : Assembler, offsets : Array[Int], value : @ir.ValueId, xmm : Int) -> Unit {
   asm.movsd_mem_rbp_xmm(offsets[value.to_int()], xmm)
 }

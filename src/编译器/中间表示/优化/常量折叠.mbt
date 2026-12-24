@@ -203,17 +203,12 @@ fn eval_float_compare(
   left : Double,
   right : Double,
 ) -> Bool? {
+  // 含 NaN 时不折叠：结果虽可由 IEEE-754 定出，但保留比较指令以免
+  // 违背浮点异常与调试语义。
   if left.is_nan() || right.is_nan() {
     return None
   }
-  Some(match pred {
-    PEqual => left == right
-    PNotEqual => left != right
-    PLess => left < right
-    PLessEqual => left <= right
-    PGreater => left > right
-    PGreaterEqual => left >= right
-  })
+  Some(@ir.float_pred_holds(pred, left, right))
 }
 
 fn get_fact(facts : Array[ConstFact], value : Int) -> ConstFact {

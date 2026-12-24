@@ -312,15 +312,7 @@ fn emit_instruction(
       } else {
         asm.fcmp(0, 1)
       }
-      let cond = match pred {
-        @ir.PEqual => CEq
-        @ir.PNotEqual => CNe
-        @ir.PLess => CMi
-        @ir.PLessEqual => CLs
-        @ir.PGreater => CGt
-        @ir.PGreaterEqual => CGe
-      }
-      asm.cset_reg(9, cond)
+      asm.cset_reg(9, float_pred_cond(pred))
       store_value(asm, value_offsets, result, 9)
     }
     @ir.VectorMake(result~, low~, high~) => {

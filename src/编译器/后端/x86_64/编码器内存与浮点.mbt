@@ -210,6 +210,16 @@ pub fn Assembler::ucomisd(self : Assembler, dst : Int, src : Int) -> Unit {
   self.sse_bin(0x66, 0x2E, dst, src)
 }
 
+/// 发出 ucomiss xmm, xmm：单精度无序比较，与 ucomisd 共享 ZF、PF、CF 语义。
+pub fn Assembler::ucomiss(self : Assembler, dst : Int, src : Int) -> Unit {
+  if dst >= 8 || src >= 8 {
+    self.emit_byte(0x44 | (if dst >= 8 { 4 } else { 0 }) | (if src >= 8 { 1 } else { 0 }))
+  }
+  self.emit_byte(0x0F)
+  self.emit_byte(0x2E)
+  self.emit_byte(0xC0 | ((dst & 7) << 3) | (src & 7))
+}
+
 pub fn Assembler::cvtsi2sd(self : Assembler, xmm : Int, reg : Reg) -> Unit {
   let r = reg_code(reg)
   self.emit_byte(0xF2)

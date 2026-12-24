@@ -18,7 +18,13 @@ fn emit_instruction(
       store_value(asm, value_offsets, result, RAX)
     }
     @ir.ConstFloat(result~, value~) => {
-      asm.mov_reg_imm64(RAX, value.reinterpret_as_uint64())
+      // 单精度常量按 32 位位模式存放，与双精度栈单元共用 8 字节槽。
+      let bits = if func.value_ty_at(result) is @ir.TFloat(@ir.F32) {
+        Float::from_double(value).reinterpret_as_uint().to_uint64()
+      } else {
+        value.reinterpret_as_uint64()
+      }
+      asm.mov_reg_imm64(RAX, bits)
       store_value(asm, value_offsets, result, RAX)
     }
     @ir.ConstBool(result~, value~) => {
@@ -223,6 +229,9 @@ fn emit_instruction(
               asm.movq_xmm_reg(0, RAX)
               asm.cvtsd2ss(0, 0)
               asm.movq_reg_xmm(RAX, 0)
+              // cvtsd2ss 只写入低 32 位，截断高半部使栈单元保存规范的单精度位模式。
+              asm.mov_reg_imm64(RDX, 0xFFFFFFFFUL)
+              asm.and_reg_reg(RAX, RDX)
               store_value(asm, value_offsets, result, RAX)
             }
             _ => abort("x86_64 后端：浮点精度转换类型不匹配。")
@@ -253,64 +262,32 @@ fn emit_instruction(
     }
     @ir.FloatNeg(result~, src~) => {
       load_value(asm, value_offsets, src)
-      asm.mov_reg_imm64(RDX, 0x8000000000000000UL)
+      // 符号位随精度宽度不同：单精度取第 31 位，双精度取第 63 位。
+      let mask = if func.value_ty_at(result) is @ir.TFloat(@ir.F32) {
+        0x80000000UL
+      } else {
+        0x8000000000000000UL
+      }
+      asm.mov_reg_imm64(RDX, mask)
       asm.xor_reg_reg(RAX, RDX)
       store_value(asm, value_offsets, result, RAX)
     }
     @ir.FloatCmp(pred~, result~, lhs~, rhs~) => {
-      match func.value_ty_at(lhs) {
-        @ir.TFloat(@ir.F64) => ()
-        _ => abort("x86_64 后端：双精度浮点比较需要双精度操作数。")
+      let single = match func.value_ty_at(lhs) {
+        @ir.TFloat(@ir.F32) => true
+        @ir.TFloat(@ir.F64) => false
+        _ => abort("x86_64 后端：浮点比较需要浮点操作数。")
       }
-      load_float(asm, value_offsets, lhs, 0)
-      load_float(asm, value_offsets, rhs, 1)
-      asm.ucomisd(0, 1)
-      match pred {
-        @ir.PEqual => {
-          asm.setcc_al(CEqual)
-          asm.movzx_rax_al()
-          asm.mov_reg_reg(RDX, RAX)
-          asm.setcc_al(CNoParity)
-          asm.movzx_rcx_al()
-          asm.and_reg_reg(RDX, RCX)
-          asm.mov_reg_reg(RAX, RDX)
-        }
-        @ir.PNotEqual => {
-          asm.setcc_al(CNotEqual)
-          asm.movzx_rax_al()
-          asm.mov_reg_reg(RDX, RAX)
-          asm.setcc_al(CParity)
-          asm.movzx_rcx_al()
-          asm.or_reg_reg(RDX, RCX)
-          asm.mov_reg_reg(RAX, RDX)
-        }
-        @ir.PLess => {
-          asm.setcc_al(CLessUnsigned)
-          asm.movzx_rax_al()
-          asm.mov_reg_reg(RDX, RAX)
-          asm.setcc_al(CNoParity)
-          asm.movzx_rcx_al()
-          asm.and_reg_reg(RDX, RCX)
-          asm.mov_reg_reg(RAX, RDX)
-        }
-        @ir.PLessEqual => {
-          asm.setcc_al(CLessEqualUnsigned)
-          asm.movzx_rax_al()
-          asm.mov_reg_reg(RDX, RAX)
-          asm.setcc_al(CNoParity)
-          asm.movzx_rcx_al()
-          asm.and_reg_reg(RDX, RCX)
-          asm.mov_reg_reg(RAX, RDX)
-        }
-        @ir.PGreater => {
-          asm.setcc_al(CGreaterUnsigned)
-          asm.movzx_rax_al()
-        }
-        @ir.PGreaterEqual => {
-          asm.setcc_al(CGreaterEqualUnsigned)
-          asm.movzx_rax_al()
-        }
+      if single {
+        load_float32(asm, value_offsets, lhs, 0)
+        load_float32(asm, value_offsets, rhs, 1)
+        asm.ucomiss(0, 1)
+      } else {
+        load_float(asm, value_offsets, lhs, 0)
+        load_float(asm, value_offsets, rhs, 1)
+        asm.ucomisd(0, 1)
       }
+      emit_float_cmp_result(asm, pred)
       store_value(asm, value_offsets, result, RAX)
     }
     @ir.VectorMake(result~, low~, high~) => {

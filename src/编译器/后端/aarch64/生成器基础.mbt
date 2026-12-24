@@ -97,6 +97,23 @@ fn int_is_signed(ty : @ir.Ty) -> Bool {
   }
 }
 
+/// 浮点比较谓词到 AArch64 条件码的映射。
+///
+/// FCMP 在两侧有序时置 N/Z/C/V 表示大小关系；任一侧为 NaN 时置 NZCV=0011
+/// （无序）。故有序谓词必须用排除无序的条件码：等于用 eq（无序时 Z=0）、
+/// 小于用 mi（无序时 N=0）、小于等于用 ls（无序时 C=0），大于/大于等于用
+/// gt/ge（无序时 Z=0、N=V，均不成立），不等于用 ne（无序时 Z=0，结果真）。
+fn float_pred_cond(pred : @ir.Pred) -> Cond {
+  match pred {
+    @ir.PEqual => CEq
+    @ir.PNotEqual => CNe
+    @ir.PLess => CMi
+    @ir.PLessEqual => CLs
+    @ir.PGreater => CGt
+    @ir.PGreaterEqual => CGe
+  }
+}
+
 fn int_width(ty : @ir.Ty) -> @ir.IntWidth {
   match ty {
     @ir.TInt(width, _) => width

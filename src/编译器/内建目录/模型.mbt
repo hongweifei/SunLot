@@ -109,6 +109,12 @@ pub(all) enum BuiltinFunction {
   TextToInt64
   Int64ToText
   TextCodeUnit
+  StringParseInt
+  StringParseInt64
+  StringParseUint
+  StringParseUint64
+  StringParseBool
+  StringParseDouble
   Int64ToDouble
   IntAbs32
 }

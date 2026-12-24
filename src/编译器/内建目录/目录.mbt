@@ -358,6 +358,12 @@ pub fn builtin_specs() -> Array[BuiltinSpec] {
     mk_spec("Array::makei", None, false, None, "运行库_数组分配", "运行库_数组分配", Builtin, "编译器内建原语", "整数, 函数类型接受(整数)，返回 T", "表[T]", "按下标初始化表", false, false),
     mk_spec("Array::from_iter", None, false, None, "运行库_数组分配", "运行库_数组分配", Builtin, "编译器内建原语", "迭代器[T]", "表[T]", "由迭代器创建表", false, false),
     mk_spec("String::code_unit_at", None, false, None, "运行库_文本取码元", "运行库_文本取码元", External, "编译器内建原语", "文本, 整数", "十六位无符号整数", "读取文本码元", false, false),
+    mk_spec("String::parse_int", None, false, Some(StringParseInt), "运行库_文本转数", "运行库_文本转数", Builtin, "moonbitlang/core 导入", "文本视图, 整数?", "整数", "解析十进制整数并报告语法/范围错误", true, false),
+    mk_spec("String::parse_int64", None, false, Some(StringParseInt64), "运行库_文本转数", "运行库_文本转数", Builtin, "moonbitlang/core 导入", "文本视图, 整数?", "长整数", "解析十进制长整数并报告语法/范围错误", true, false),
+    mk_spec("String::parse_uint", None, false, Some(StringParseUint), "运行库_文本转数", "运行库_文本转数", Builtin, "moonbitlang/core 导入", "文本视图, 整数?", "无符号整数", "解析无符号整数并报告语法/范围错误", true, false),
+    mk_spec("String::parse_uint64", None, false, Some(StringParseUint64), "运行库_文本转数", "运行库_文本转数", Builtin, "moonbitlang/core 导入", "文本视图, 整数?", "无符号长整数", "解析无符号长整数并报告语法/范围错误", true, false),
+    mk_spec("String::parse_bool", None, false, Some(StringParseBool), "运行库_文本解析布尔", "运行库_文本解析布尔", Builtin, "moonbitlang/core 导入", "文本视图", "布尔", "解析布尔文本", true, false),
+    mk_spec("String::parse_double", None, false, Some(StringParseDouble), "运行库_文本转浮点状态", "运行库_文本转浮点状态", Builtin, "moonbitlang/core 导入", "文本视图", "数值", "解析双精度浮点文本", true, false),
     mk_spec("String::get_char", None, false, None, "编译器直接降级", "", Compiler, "编译器内建原语", "文本, 整数", "可选[字符]", "读取文本字符", false, false),
     mk_spec("Bytes::from_fixedarray", None, false, None, "运行库_字节串复制自数组", "运行库_字节串复制自数组", Builtin, "编译器内建原语", "定长表[字节]", "字节串", "由定长字节表创建字节串", false, false),
   ]

@@ -102,11 +102,12 @@ pub fn Assembler::movzx_rax_al(self : Assembler) -> Unit {
   self.emit_byte(0xC0)
 }
 
+/// 发出 movzx rcx, al：ModRM 寄存器字段为 rcx、r/m 字段为 al。
 pub fn Assembler::movzx_rcx_al(self : Assembler) -> Unit {
   self.emit_byte(0x48)
   self.emit_byte(0x0F)
   self.emit_byte(0xB6)
-  self.emit_byte(0xC9)
+  self.emit_byte(0xC8)
 }
 
 pub fn Assembler::movsxd_rax_eax(self : Assembler) -> Unit {

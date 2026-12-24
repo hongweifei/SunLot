@@ -68,6 +68,8 @@ pub fn error_type_desc(TargetLayout, TypeId, String, Array[EnumCaseDesc], String
 
 pub fn float_bin_name(FloatBinOp) -> String
 
+pub fn float_pred_holds(Pred, Double, Double) -> Bool
+
 pub fn float_width_bits(FloatWidth) -> Int32
 
 pub fn has_side_effect(Instr) -> Bool

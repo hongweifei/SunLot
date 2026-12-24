@@ -94,6 +94,7 @@ pub fn Assembler::subsd(Self, Int32, Int32) -> Unit
 pub fn Assembler::syscall(Self) -> Unit
 pub fn Assembler::test_reg_reg(Self, Reg, Reg) -> Unit
 pub fn Assembler::ucomisd(Self, Int32, Int32) -> Unit
+pub fn Assembler::ucomiss(Self, Int32, Int32) -> Unit
 pub fn Assembler::ud2(Self) -> Unit
 pub fn Assembler::xor_reg_reg(Self, Reg, Reg) -> Unit
 

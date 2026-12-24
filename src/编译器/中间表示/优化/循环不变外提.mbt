@@ -14,7 +14,12 @@ fn licm_pure_hoistable(instr : Instr) -> Bool {
   match instr.kind {
     MemLoad(..) | Safepoint(..) | RootPush(..) | RootPop(..)
     | CleanupPush(..) | CleanupPop | CleanupExitTo(..)
-    | RefInc(..) | RefDec(..) | RefReplace(..) => false
+    | RefInc(..) | RefDec(..) | RefReplace(..)
+    | FloatBin(..) | FloatNeg(..) | FloatCmp(..) => false
+    Convert(op~, ..) => match op {
+      FloatToInt | IntToFloat | FloatCast => false
+      _ => is_dead_removable(instr)
+    }
     _ => is_dead_removable(instr)
   }
 }

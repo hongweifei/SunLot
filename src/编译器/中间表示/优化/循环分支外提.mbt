@@ -212,14 +212,10 @@ fn try_unswitch_loop(
   let guard_raw = func.blocks.length()
   let guard_id = BlockId::from_int(guard_raw)
   let guard_label = unique_block_label(func, header_block.label + "_守卫")
+  let guard_then = if then_in { BlockId::from_int(header) } else { outside.block }
+  let guard_else = if then_in { outside.block } else { BlockId::from_int(header) }
   let guard_term = {
-    ..@ir.instr_cond_jump(
-      cond,
-      BlockId::from_int(header),
-      [],
-      outside.block,
-      [],
-    ),
+    ..@ir.instr_cond_jump(cond, guard_then, [], guard_else, []),
     pos: term.pos,
   }
   if !unswitch_redirect_pred(func, pred, header, guard_id) {

@@ -27,15 +27,18 @@ fn compute_reference_postdominators(func : Function) -> Array[Array[Bool]] {
   }
   let cfg = compute_cfg(func)
   let total = n + 1
+  // 后支配采用最大不动点：普通块初始假设被所有块后支配，虚拟出口只后支配自身，
+  // 迭代下降；这样含回边的循环头/体仍保留通向出口的后支配关系。
   let post : Array[Array[Bool]] = []
   for b in 0..<total {
-    let row = Array::make(total, false)
+    let row = Array::make(total, b < n)
     if b < n {
       row[b] = true
+    } else {
+      row[n] = true
     }
     post.push(row)
   }
-  post[n][n] = true
   let succs : Array[Array[Int]] = []
   for b in 0..<n {
     let out : Array[Int] = []

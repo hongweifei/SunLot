@@ -36,6 +36,8 @@ pub fn eliminate_dead_function(@中间表示.Function) -> Bool
 
 pub fn eliminate_dead_functions_module(@中间表示.Module) -> Bool
 
+pub fn eliminate_dead_globals_module(@中间表示.Module) -> Bool
+
 pub fn eliminate_dead_module(@中间表示.Module) -> Bool
 
 pub fn eliminate_dead_stores_function(@中间表示.Function) -> Bool
@@ -112,7 +114,11 @@ pub fn simplify_values_function(@中间表示.Function) -> Bool
 
 pub fn simplify_values_module(@中间表示.Module) -> Bool
 
+pub fn strength_reduce_loops_module(@中间表示.Module) -> Bool
+
 pub fn terminator_edges(@中间表示.Instr) -> Array[@中间表示.BranchTarget]
+
+pub fn unroll_loops_module(@中间表示.Module) -> Bool
 
 pub fn unswitch_loops_module(@中间表示.Module) -> Bool
 
@@ -319,6 +325,8 @@ pub(all) enum PassKind {
   LoopInvariantCodeMotion
   LoopUnswitching
   SlotPromotion
+  LoopUnrolling
+  InductionStrengthReduction
   AggregateScalarization
   FieldMemoryOptimization
   DeadStoreElimination
@@ -327,6 +335,7 @@ pub(all) enum PassKind {
   ReferenceOptimization
   Inlining
   DeadFunctionElimination
+  DeadGlobalElimination
 }
 
 pub(all) struct PassReport {
@@ -335,6 +344,12 @@ pub(all) struct PassReport {
   round : Int32
   changed : Bool
 }
+
+type SrPlan
+
+type SroaNestedChild
+
+type SroaNestedNode
 
 type SroaTarget
 

@@ -252,7 +252,7 @@ fn safe_receiver_use(instr : Instr, value : ValueId) -> Bool {
     ErrorTypeId(error~, ..) | ErrorMessage(error~, ..)
     | ErrorPayload(error~, ..) => error == value
     ClosureEntry(closure~, ..) | ClosureEnv(closure~, ..) => closure == value
-    RefCellGet(cell~, ..) => cell == value
+    RefCellGet(cell~, ..) | RefCellSet(cell~, ..) => cell == value
     RefIsNull(value=target, ..) | RefNonNull(value=target, ..) => target == value
     _ => false
   }

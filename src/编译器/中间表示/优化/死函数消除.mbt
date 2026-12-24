@@ -237,6 +237,33 @@ pub fn eliminate_dead_functions_module(module : Module) -> Bool {
   if !validate_remap_references(module, kept) {
     return false
   }
+  // 入口、初始化表与导出表中的非负越界或指向已删除函数的引用不得静默丢弃。
+  if module.entry_func.is_valid() {
+    let raw = module.entry_func.to_int()
+    if raw >= n || raw < 0 || kept[raw] == false {
+      return false
+    }
+  }
+  for init in module.initializers {
+    if init.is_valid() {
+      let raw = init.to_int()
+      if raw < 0 || raw >= n || kept[raw] == false {
+        return false
+      }
+    } else {
+      return false
+    }
+  }
+  for item in module.exports {
+    if item.func.is_valid() {
+      let raw = item.func.to_int()
+      if raw < 0 || raw >= n || kept[raw] == false {
+        return false
+      }
+    } else {
+      return false
+    }
+  }
   let complete_map : Array[Int] = Array::make(n, -1)
   let mut next_id = 0
   for i in 0..<n {

@@ -1,8 +1,9 @@
 /// 优化遍协议：遍标识、效应声明、配置与运行报告。
 ///
 /// 遍顺序固定为常量折叠、值化简、全局值编号、循环不变外提、循环不变分支外提、
-/// 槽位提升、聚合标量替换、字段内存转发、死存储消除、死代码删除、控制流化简、
-/// 引用优化、可选内联与死内部函数消除；每遍完成后按效应声明失效分析缓存。
+/// 槽位提升、有界循环展开、归纳变量强度削减、聚合标量替换、字段内存转发、
+/// 死存储消除、死代码删除、控制流化简、引用优化、可选内联、死内部函数消除与
+/// 死全局变量消除；每遍完成后按效应声明失效分析缓存。
 
 /// 优化遍标识。
 #derive(Eq)
@@ -13,6 +14,8 @@ pub(all) enum PassKind {
   LoopInvariantCodeMotion
   LoopUnswitching
   SlotPromotion
+  LoopUnrolling
+  InductionStrengthReduction
   AggregateScalarization
   FieldMemoryOptimization
   DeadStoreElimination
@@ -21,6 +24,7 @@ pub(all) enum PassKind {
   ReferenceOptimization
   Inlining
   DeadFunctionElimination
+  DeadGlobalElimination
 }
 
 /// 遍的中文名称，用于确定性追踪。
@@ -32,6 +36,8 @@ pub fn pass_kind_name(kind : PassKind) -> String {
     LoopInvariantCodeMotion => "循环不变代码外提"
     LoopUnswitching => "循环不变分支外提"
     SlotPromotion => "槽位提升"
+    LoopUnrolling => "有界循环展开"
+    InductionStrengthReduction => "归纳变量强度削减"
     AggregateScalarization => "聚合标量替换"
     FieldMemoryOptimization => "字段内存转发与死存储消除"
     DeadStoreElimination => "死存储消除"
@@ -40,6 +46,7 @@ pub fn pass_kind_name(kind : PassKind) -> String {
     ReferenceOptimization => "引用计数、根与槽位写入优化"
     Inlining => "小函数内联"
     DeadFunctionElimination => "死内部函数消除"
+    DeadGlobalElimination => "死全局变量消除"
   }
 }
 
@@ -59,6 +66,8 @@ pub fn pass_effects_for(kind : PassKind) -> PassEffects {
     LoopInvariantCodeMotion => pass_effects(cfg=true, instructions=true)
     LoopUnswitching => pass_effects(cfg=true, instructions=true)
     SlotPromotion => pass_effects(cfg=true, instructions=true, slots=true)
+    LoopUnrolling => pass_effects(cfg=true, instructions=true)
+    InductionStrengthReduction => pass_effects(cfg=true, instructions=true)
     AggregateScalarization => pass_effects(
       cfg=true, instructions=true, slots=true,
     )
@@ -76,6 +85,9 @@ pub fn pass_effects_for(kind : PassKind) -> PassEffects {
     )
     DeadFunctionElimination => pass_effects(
       instructions=true, calls=true, module=true,
+    )
+    DeadGlobalElimination => pass_effects(
+      instructions=true, module=true,
     )
   }
 }
@@ -158,6 +170,8 @@ pub fn pipeline_descriptors(config : OptimizationConfig) -> Array[PassDescriptor
     out.push(pass_descriptor(LoopInvariantCodeMotion))
     out.push(pass_descriptor(LoopUnswitching))
     out.push(pass_descriptor(SlotPromotion))
+    out.push(pass_descriptor(LoopUnrolling))
+    out.push(pass_descriptor(InductionStrengthReduction))
     out.push(pass_descriptor(AggregateScalarization))
     out.push(pass_descriptor(FieldMemoryOptimization))
   }
@@ -170,6 +184,7 @@ pub fn pipeline_descriptors(config : OptimizationConfig) -> Array[PassDescriptor
   }
   if config.opt_level >= 2 {
     out.push(pass_descriptor(DeadFunctionElimination))
+    out.push(pass_descriptor(DeadGlobalElimination))
   }
   out
 }

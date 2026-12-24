@@ -375,7 +375,7 @@ test "字段内存转发与冗余存储消除：命中、屏障与定长数组" 
   b_valid(module)
   let updated = module.function_at(@ir.FunctionId::from_int(0))
   assert_eq(b_count_kind(updated, "结构取字段"), 0)
-  assert_eq(b_count_kind(updated, "结构置字段"), 1)
+  assert_eq(b_count_kind(updated, "结构置字段"), 0)
   // 安全点屏障阻止跨屏障转发与删除。
   let sb = @ir.new_func_builder("屏障", "sunlot_屏障", @ir.CInternal)
   sb.set_return_type(@ir.ty_i32())

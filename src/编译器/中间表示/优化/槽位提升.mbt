@@ -111,6 +111,10 @@ fn clone_function_for_promotion(func : Function) -> Function {
   for sp in func.safepoints {
     safepoints.push({ ..sp, live_slots: sp.live_slots.copy() })
   }
+  let cleanups : Array[CleanupAction] = []
+  for action in func.cleanups {
+    cleanups.push({ ..action, args: action.args.copy() })
+  }
   {
     ..func,
     blocks,
@@ -119,7 +123,7 @@ fn clone_function_for_promotion(func : Function) -> Function {
     slots: func.slots.copy(),
     params: func.params.copy(),
     error_types: func.error_types.copy(),
-    cleanups: func.cleanups.copy(),
+    cleanups,
   }
 }
 
@@ -135,6 +139,10 @@ fn copy_promoted_state(dst : Function, src : Function) -> Unit {
   dst.safepoints.clear()
   for sp in src.safepoints {
     dst.safepoints.push(sp)
+  }
+  dst.cleanups.clear()
+  for action in src.cleanups {
+    dst.cleanups.push({ ..action, args: action.args.copy() })
   }
 }
 

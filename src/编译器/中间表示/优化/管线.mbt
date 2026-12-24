@@ -16,6 +16,8 @@ pub fn execute_optimization_pass(
     LoopInvariantCodeMotion => hoist_loop_invariants_module(module, cache)
     LoopUnswitching => unswitch_loops_module(module)
     SlotPromotion => promote_slots_module(module)
+    LoopUnrolling => unroll_loops_module(module)
+    InductionStrengthReduction => strength_reduce_loops_module(module)
     AggregateScalarization => scalarize_aggregates_module(module)
     FieldMemoryOptimization => optimize_field_memory_module(module)
     DeadStoreElimination => eliminate_dead_stores_module(module)
@@ -27,6 +29,7 @@ pub fn execute_optimization_pass(
       inline_module_with_graph(module, graph)
     }
     DeadFunctionElimination => eliminate_dead_functions_module(module)
+    DeadGlobalElimination => eliminate_dead_globals_module(module)
   }
 }
 

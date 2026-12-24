@@ -61,8 +61,11 @@ pub fn Instr::uses(self : Instr) -> Array[ValueId] {
     }
     IntNeg(src~, ..) | Convert(src~, ..) | BoolNot(src~, ..)
     | FloatNeg(src~, ..) => push(src)
-    VectorSplat(value~, ..) | RefCellNew(value~, ..)
-    | RefCellSet(value~, ..) => push(value)
+    VectorSplat(value~, ..) | RefCellNew(value~, ..) => push(value)
+    RefCellSet(cell~, value~) => {
+      push(cell)
+      push(value)
+    }
     VectorMake(low~, high~, ..) => {
       push(low)
       push(high)

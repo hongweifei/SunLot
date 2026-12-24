@@ -613,39 +613,6 @@ fn Checker::check_builtin_call(
       let info = self.check_expr(args[0], Some(Text))
       { ty: Address, effects: info.effects }
     }
-    MemRead64 => {
-      self.require_builtin_args(args, 1, "读内存六十四位", meta)
-      let info = self.check_expr(args[0], Some(Address))
-      { ty: signed_int(Bits64), effects: info.effects }
-    }
-    MemWrite64 => {
-      self.require_builtin_args(args, 2, "写内存六十四位", meta)
-      let info0 = self.check_expr(args[0], Some(Address))
-      let info1 = self.check_expr(args[1], Some(signed_int(Bits64)))
-      { ty: Unit, effects: merge_effects(info0.effects, info1.effects) }
-    }
-    MemRead16 => {
-      self.require_builtin_args(args, 1, "读内存十六位", meta)
-      let info = self.check_expr(args[0], Some(Address))
-      { ty: signed_int(Bits32), effects: info.effects }
-    }
-    MemWrite16 => {
-      self.require_builtin_args(args, 2, "写内存十六位", meta)
-      let info0 = self.check_expr(args[0], Some(Address))
-      let info1 = self.check_expr(args[1], Some(signed_int(Bits32)))
-      { ty: Unit, effects: merge_effects(info0.effects, info1.effects) }
-    }
-    MemRead8 => {
-      self.require_builtin_args(args, 1, "读内存八位", meta)
-      let info = self.check_expr(args[0], Some(Address))
-      { ty: signed_int(Bits32), effects: info.effects }
-    }
-    MemWrite8 => {
-      self.require_builtin_args(args, 2, "写内存八位", meta)
-      let info0 = self.check_expr(args[0], Some(Address))
-      let info1 = self.check_expr(args[1], Some(signed_int(Bits32)))
-      { ty: Unit, effects: merge_effects(info0.effects, info1.effects) }
-    }
     AddressToInt64 => {
       self.require_builtin_args(args, 1, "地址转长整数", meta)
       let info = self.check_expr(args[0], Some(Address))

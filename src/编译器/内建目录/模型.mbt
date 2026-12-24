@@ -99,12 +99,6 @@ pub(all) enum BuiltinFunction {
   WriteError
   Ignore
   Exit
-  MemRead64
-  MemWrite64
-  MemRead16
-  MemWrite16
-  MemRead8
-  MemWrite8
   /// 语言层原始内存读写：显式宽度与符号性，地址为裸地址。
   MemReadByte
   MemWriteByte

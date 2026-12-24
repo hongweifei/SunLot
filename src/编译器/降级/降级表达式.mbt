@@ -49,9 +49,7 @@ fn lower_builtin_name(name : String) -> Bool {
   name == "写内存长字" || name == "读内存数值" || name == "写内存数值" ||
   name == "读端口字节" || name == "写端口字节" || name == "读端口双字" ||
   name == "写端口双字" || name == "内存屏障" || name == "文本地址" ||
-  name == "读内存六十四位" ||
-  name == "写内存六十四位" || name == "读内存十六位" || name == "写内存十六位" ||
-  name == "读内存八位" || name == "写内存八位" || name == "地址转长整数" ||
+  name == "地址转长整数" ||
   name == "长整数转地址" || name == "文本转长整数" || name == "长整数转文本" ||
   name == "整数转长整数" || name == "长整数转整数" || name == "数值转长整数" ||
   name == "长整数转数值"
@@ -71,9 +69,6 @@ fn legacy_builtin_param_types(name : String) -> Array[Ty] {
     "写端口字节" => [@ir.TInt(@ir.I16, @ir.Unsigned), @ir.TInt(@ir.I8, @ir.Unsigned)]
     "写端口双字" => [@ir.TInt(@ir.I16, @ir.Unsigned), ty_i32()]
     "文本地址" => [@ir.TText]
-    "读内存六十四位" | "读内存十六位" | "读内存八位" => [@ir.TRawPtr]
-    "写内存六十四位" => [@ir.TRawPtr, ty_i64()]
-    "写内存十六位" | "写内存八位" => [@ir.TRawPtr, ty_i32()]
     "地址转长整数" => [@ir.TRawPtr]
     "长整数转地址" => [ty_i64()]
     "文本转长整数" => [@ir.TText]
@@ -88,12 +83,6 @@ fn legacy_builtin_param_types(name : String) -> Array[Ty] {
 
 fn builtin_legacy_name(func : @builtin.BuiltinFunction) -> String? {
   match func {
-    @builtin.BuiltinFunction::MemRead64 => Some("读内存六十四位")
-    @builtin.BuiltinFunction::MemWrite64 => Some("写内存六十四位")
-    @builtin.BuiltinFunction::MemRead16 => Some("读内存十六位")
-    @builtin.BuiltinFunction::MemWrite16 => Some("写内存十六位")
-    @builtin.BuiltinFunction::MemRead8 => Some("读内存八位")
-    @builtin.BuiltinFunction::MemWrite8 => Some("写内存八位")
     @builtin.BuiltinFunction::AddressToInt64 => Some("地址转长整数")
     @builtin.BuiltinFunction::Int64ToAddress => Some("长整数转地址")
     @builtin.BuiltinFunction::TextToInt64 => Some("文本转长整数")
@@ -723,33 +712,6 @@ fn LowerCtx::lower_builtin(
       b.emit(instr_text_code_unit_at(r, args[0], args[1]))
       (r, i32)
     }
-    "读内存六十四位" => {
-      let r = b.new_value(i64)
-      b.emit(instr_mem_load(r, args[0], @ir.W64, true))
-      (r, i64)
-    }
-    "写内存六十四位" => {
-      b.emit(instr_mem_store(args[0], args[1], @ir.W64))
-      (-1, @ir.TUnit)
-    }
-    "读内存十六位" => {
-      let r = b.new_value(i32)
-      b.emit(instr_mem_load(r, args[0], @ir.W16, false))
-      (r, i32)
-    }
-    "写内存十六位" => {
-      b.emit(instr_mem_store(args[0], args[1], @ir.W16))
-      (-1, @ir.TUnit)
-    }
-    "读内存八位" => {
-      let r = b.new_value(i32)
-      b.emit(instr_mem_load(r, args[0], @ir.W8, false))
-      (r, i32)
-    }
-    "写内存八位" => {
-      b.emit(instr_mem_store(args[0], args[1], @ir.W8))
-      (-1, @ir.TUnit)
-    }
     "地址转长整数" => {
       let r = b.new_value(i64)
       b.emit(instr_convert(@ir.PtrToInt, r, args[0]))
@@ -893,12 +855,12 @@ fn LowerCtx::infer_expr_type(
           Some(sig) => Some(sig.ret)
           None => if lower_builtin_name(name) {
             match name {
-              "读内存六十四位" | "地址转长整数" | "整数转长整数" | "数值转长整数" => Some(ty_i64())
-              "读内存十六位" | "读内存八位" | "长整数转整数" => Some(ty_i32())
+              "地址转长整数" | "整数转长整数" | "数值转长整数" => Some(ty_i64())
+              "长整数转整数" => Some(ty_i32())
               "长整数转文本" => Some(@ir.TText)
               "长整数转地址" => Some(@ir.TRawPtr)
               "长整数转数值" => Some(ty_f64())
-              "写内存六十四位" | "写内存十六位" | "写内存八位" => Some(@ir.TUnit)
+              "写内存长字" | "写内存双字" | "写内存半字" | "写内存字节" | "写内存数值" => Some(@ir.TUnit)
               "文本长度" | "文本取码元" => Some(ty_i32())
               _ => None
             }

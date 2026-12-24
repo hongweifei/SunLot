@@ -124,7 +124,16 @@ fn Checker::sun_type_test_target(
 ) -> Type raise SemanticError {
   match resolve_builtin_scalar_type(type_name) {
     Some(ty) => ty
-    None => match self.table.resolve_type(self.current_pkg, type_name, None) {
+    None => match resolve_builtin_generic(type_name) {
+      Some(kind) => {
+        // 通用容器类型名作为类型判断目标时以「任意」元素构造，只用于种类判定。
+        let args : Array[Type] = []
+        for _ in 0..<builtin_generic_arity(kind) {
+          args.push(Type::Any)
+        }
+        make_builtin_generic_type(kind, args)
+      }
+      None => match self.table.resolve_type(self.current_pkg, type_name, None) {
       Found(symbol) => self.type_from_resolution(Found(symbol), type_name, meta)
       Invisible(symbol) => raise SemanticError(
         meta_diagnostic(
@@ -138,6 +147,7 @@ fn Checker::sun_type_test_target(
           "未定义的类型“" + type_name + "”；类型判断不会创建同名变量",
         ),
       )
+      }
     }
   }
 }

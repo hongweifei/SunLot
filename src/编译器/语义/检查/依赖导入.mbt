@@ -109,6 +109,7 @@ using @sem {
   is_builtin_type_name,
   join_text,
   load_symbol_table,
+  make_builtin_generic_type,
   make_enum_type,
   make_named_error_type,
   make_struct_type,

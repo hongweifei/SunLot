@@ -279,6 +279,14 @@ SIDE_EFFECT_PREDICATE = """副作用型基于整数，数在编译时校验：
 甲（副作用型）为三。
 """
 
+CONTAINER_TYPE_TESTS = """甲（任意）为表：一。
+乙（任意）为映射：［“甲”为一］。
+输出甲是表。
+输出甲是映射。
+输出乙是映射。
+输出甲不是映射。
+"""
+
 ANY_REFINED_TEST = """素数基于整数，数在运行时校验：
     如果数小于二：
         返回假。
@@ -515,6 +523,7 @@ def main() -> int:
             ("细化常量引用运行", REFINED_CONSTANT, 0, "4\n"),
             ("编译期语句组运行", PURE_STATEMENT_GROUP, 0, "17\n"),
             ("任意值细化判断运行", ANY_REFINED_TEST, 0, "真\n假\n真\n"),
+            ("任意容器种类判断运行", CONTAINER_TYPE_TESTS, 0, "真\n假\n真\n真\n"),
             ("细化赋值运行时拒绝", REFINED_ASSIGN_RUNTIME, 1, None),
             ("细化参数运行时拒绝", REFINED_PARAM_RUNTIME, 1, None),
             ("细化返回运行时拒绝", REFINED_RETURN_RUNTIME, 1, None),

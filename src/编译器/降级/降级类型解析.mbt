@@ -233,6 +233,15 @@ fn LowerCtx::resolve_type(self : LowerCtx, te : @sem.TypeExpr) -> Ty {
                 return @ir.TError(Some(
                   self.ensure_imported_layout(base, resolved_args),
                 ))
+              @sem.TopItemKind::RefinedType(decl) => {
+                // 细化谓词属于声明包实现，消费包没有可调用的校验函数；
+                // 静态检查已按接口摘要完成，运行时校验无法跨包，明确拒绝。
+                self.report(
+                  te.meta,
+                  "跨包细化类型“" + decl.name + "”的运行时校验尚未支持",
+                )
+                return self.resolve_type(decl.base_type)
+              }
               _ => ()
             }
           }

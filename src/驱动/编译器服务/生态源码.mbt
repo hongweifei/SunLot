@@ -284,15 +284,18 @@ pub fn collect_imported_types(
   for item in items {
     match item.kind {
       @ast.TopItemKind::Struct(_) | @ast.TopItemKind::Enum(_) |
-      @ast.TopItemKind::ErrorType(_) => match item.kind {
-        @ast.TopItemKind::Struct(decl) =>
-          imported_types[package_path + "::" + decl.name] = item
-        @ast.TopItemKind::Enum(decl) =>
-          imported_types[package_path + "::" + decl.name] = item
-        @ast.TopItemKind::ErrorType(decl) =>
-          imported_types[package_path + "::" + decl.name] = item
-        _ => ()
-      }
+      @ast.TopItemKind::ErrorType(_) | @ast.TopItemKind::RefinedType(_) =>
+        match item.kind {
+          @ast.TopItemKind::Struct(decl) =>
+            imported_types[package_path + "::" + decl.name] = item
+          @ast.TopItemKind::Enum(decl) =>
+            imported_types[package_path + "::" + decl.name] = item
+          @ast.TopItemKind::ErrorType(decl) =>
+            imported_types[package_path + "::" + decl.name] = item
+          @ast.TopItemKind::RefinedType(decl) =>
+            imported_types[package_path + "::" + decl.name] = item
+          _ => ()
+        }
       _ => ()
     }
   }

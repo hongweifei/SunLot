@@ -182,6 +182,15 @@ ANY_DYNAMIC_LENGTH_ERROR = """甲（任意）为三。
 输出甲的长度。
 """
 
+REFINED_CHAIN_RETURN = """正数基于整数，值在运行时校验：
+    返回值大于零。
+含九基于正数，值在运行时校验：
+    返回值小于十。
+取小函数接受值（整数），返回类型为含九：
+    返回值减九。
+输出以四求取小。
+"""
+
 REFINED_ASSIGN_RUNTIME = """正数基于整数，值在运行时校验：
     返回值大于零。
 甲（正数）为三。
@@ -515,6 +524,7 @@ def main() -> int:
             ("任意置项运行", ANY_ITEM_STORE, 0, "表：1、5\n"),
             ("任意置项错误", ANY_ITEM_STORE_INVALID, 1, None),
             ("任意长度错误", ANY_DYNAMIC_LENGTH_ERROR, 1, None),
+            ("细化返回内层名称", REFINED_CHAIN_RETURN, 1, None),
         ):
             outcome, failure = build_and_run(sun, work, name, text)
             if outcome is None:

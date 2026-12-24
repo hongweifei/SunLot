@@ -158,3 +158,79 @@ test "MachO64：AArch64 头、ad-hoc 代码签名与 SHA-256" {
   assert_true(digest[1].to_int() == 0x78)
   assert_true(digest[31].to_int() == 0xAD)
 }
+
+test "MachO64：多动态库序号、下划线前缀与绑定流" {
+  let imports : Array[@backend.ImportSymbol] = [
+    { library: "/usr/lib/libSystem.B.dylib", symbol: "puts" },
+    { library: "/usr/lib/libc++.1.dylib", symbol: "strlen" },
+    { library: "/usr/lib/libSystem.B.dylib", symbol: "exit" },
+  ]
+  let compiled : @backend.CompiledCode = {
+    code: [(0xC3).to_byte()],
+    entry_func: 0,
+    func_offsets: [0],
+    fixups: [],
+    stack_maps: [],
+    functions: [],
+    imports,
+    external_imports: imports,
+  }
+  let data : @backend.DataLayout = {
+    data: [(1).to_byte(), (2).to_byte(), (3).to_byte(), (4).to_byte()],
+    const_offsets: [],
+    global_offsets: [],
+    readonly_end: 4,
+  }
+  let mo = write_macho64_x86_64(compiled, data)
+  let ncmds = mo_read_u32_le(mo, 16)
+  let mut cmd_off = 32
+  let mut dylib_count = 0
+  let mut bind_off = 0
+  let mut bind_size = 0
+  for _ in 0..<ncmds {
+    let cmd = mo_read_u32_le(mo, cmd_off)
+    let cmdsize = mo_read_u32_le(mo, cmd_off + 4)
+    if cmd == 0x0C {
+      dylib_count = dylib_count + 1
+    } else if cmd == 0x80000022 {
+      bind_off = mo_read_u32_le(mo, cmd_off + 16)
+      bind_size = mo_read_u32_le(mo, cmd_off + 20)
+    }
+    cmd_off = cmd_off + cmdsize
+  }
+  // 两个唯一库各一条 LC_LOAD_DYLIB。
+  assert_true(dylib_count == 2)
+  // 绑定流中三条导入各带库序号：1、2、1，符号名带前导下划线。
+  let stream = Array::make(bind_size, (0).to_byte())
+  for i in 0..<bind_size {
+    stream[i] = mo[bind_off + i]
+  }
+  let puts_sym : Array[Byte] = [
+    (0x5F).to_byte(), (0x70).to_byte(), (0x75).to_byte(), (0x74).to_byte(), (0x73).to_byte(),
+    (0).to_byte(),
+  ]
+  let strlen_sym : Array[Byte] = [
+    (0x5F).to_byte(), (0x73).to_byte(), (0x74).to_byte(), (0x72).to_byte(),
+    (0x6C).to_byte(), (0x65).to_byte(), (0x6E).to_byte(), (0).to_byte(),
+  ]
+  let exit_sym : Array[Byte] = [
+    (0x5F).to_byte(), (0x65).to_byte(), (0x78).to_byte(), (0x69).to_byte(), (0x74).to_byte(),
+    (0).to_byte(),
+  ]
+  assert_true(mo_find_bytes(stream, puts_sym) >= 0)
+  assert_true(mo_find_bytes(stream, strlen_sym) >= 0)
+  assert_true(mo_find_bytes(stream, exit_sym) >= 0)
+  // 序号 1 与 2 各出现，且最后为 DONE(0)。
+  let mut ordinal1 = false
+  let mut ordinal2 = false
+  for i in 0..<bind_size {
+    let v = stream[i].to_int()
+    if v == 0x11 {
+      ordinal1 = true
+    } else if v == 0x12 {
+      ordinal2 = true
+    }
+  }
+  assert_true(ordinal1 && ordinal2)
+  assert_true(stream[bind_size - 1].to_int() == 0)
+}

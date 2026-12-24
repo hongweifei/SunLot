@@ -1,41 +1,93 @@
 ///|
 /// 降级模式：模式变体解析、模式测试与绑定值写回。
 
+fn pattern_ctor_short_name(raw_name : String) -> String {
+  let chars = raw_name.to_array()
+  let mut cut = -1
+  let mut i = chars.length() - 2
+  while i >= 0 {
+    if chars[i] == ':' && chars[i + 1] == ':' {
+      cut = i
+      break
+    }
+    i = i - 1
+  }
+  if cut >= 0 {
+    String::from_array(chars[(cut + 2):chars.length()])
+  } else {
+    raw_name
+  }
+}
+
+fn variant_name_matches(name : String, raw_name : String, short : String) -> Bool {
+  name == raw_name || name == short || @sem.map_constructor_name(name) == raw_name ||
+  @sem.map_constructor_name(name) == short
+}
+
+fn LowerCtx::find_variant_in_owner(
+  self : LowerCtx,
+  owner : @ir.TypeId,
+  raw_name : String,
+  short : String,
+) -> (Int, String)? {
+  let names = self.variant_names_for(owner)
+  for i in 0..<names.length() {
+    if variant_name_matches(names[i], raw_name, short) {
+      return Some((i, names[i]))
+    }
+  }
+  None
+}
+
+fn LowerCtx::resolve_pattern_ctor(
+  self : LowerCtx,
+  value_ty : Ty,
+  raw_name : String,
+) -> (@ir.TypeId, Int, String, Bool)? {
+  let short = pattern_ctor_short_name(raw_name)
+  match value_ty {
+    @ir.TEnum(id) => match self.find_variant_in_owner(id, raw_name, short) {
+      Some((tag, name)) => Some((id, tag, name, false))
+      None => None
+    }
+    @ir.TError(Some(id)) => match self.find_variant_in_owner(id, raw_name, short) {
+      Some((tag, name)) => Some((id, tag, name, true))
+      None => None
+    }
+    @ir.TError(None) => {
+      let seen : Map[Int, Bool] = Map([])
+      let mut found : (@ir.TypeId, Int, String, Bool)? = None
+      for key in self.error_ids.keys() {
+        match self.error_ids.get(key) {
+          Some(owner) => if seen.get(owner.to_int()) is None {
+            seen[owner.to_int()] = true
+            if found is None {
+              match self.find_variant_in_owner(owner, raw_name, short) {
+                Some((tag, name)) => found = Some((owner, tag, name, true))
+                None => ()
+              }
+            }
+          }
+          None => ()
+        }
+      }
+      found
+    }
+    _ => None
+  }
+}
+
 fn LowerCtx::resolve_pattern_variant(
   self : LowerCtx,
   value_ty : Ty,
   raw_name : String,
 ) -> (Int, String)? {
+  let short = pattern_ctor_short_name(raw_name)
   match value_ty {
-    @ir.TEnum(id) => {
-      let enum_name = self.enum_name_of(id)
-      let names = match self.enum_variants.get(enum_name) {
-        Some(found) => found
-        None => []
-      }
-      let mut short = raw_name
-      let chars = raw_name.to_array()
-      let mut cut = -1
-      let mut i = chars.length() - 2
-      while i >= 0 {
-        if chars[i] == ':' && chars[i + 1] == ':' {
-          cut = i
-          break
-        }
-        i = i - 1
-      }
-      if cut >= 0 {
-        short = String::from_array(chars[(cut + 2):chars.length()])
-      }
-      for i in 0..<names.length() {
-        if names[i] == raw_name || names[i] == short {
-          return Some((i, names[i]))
-        }
-      }
-    }
-    _ => ()
+    @ir.TEnum(id) => self.find_variant_in_owner(id, raw_name, short)
+    @ir.TError(Some(id)) => self.find_variant_in_owner(id, raw_name, short)
+    _ => None
   }
-  None
 }
 
 fn LowerCtx::lower_array_pattern_test(
@@ -50,9 +102,11 @@ fn LowerCtx::lower_array_pattern_test(
 ) -> (@ir.ValueId, Array[PatternBind]) {
   let binds : Array[PatternBind] = []
   let elem_ty : Ty = match value_ty {
-    @ir.TArray(elem) | @ir.TFixedArray(elem, _) => elem
+    @ir.TArray(elem) | @ir.TFixedArray(elem, _) |
+    @ir.TArrayView(elem, _) => elem
     @ir.TText => @ir.TChar
-    @ir.TBytes => @ir.TInt(@ir.I8, @ir.Unsigned)
+    @ir.TBytes | @ir.TBytesView => @ir.TInt(@ir.I8, @ir.Unsigned)
+    @ir.TStringView => @ir.TInt(@ir.I16, @ir.Unsigned)
     _ => {
       self.report(meta, "数组模式需要数组、文本或字节串类型。")
       @ir.TRawPtr
@@ -119,6 +173,42 @@ fn LowerCtx::lower_array_pattern_test(
           )
           binds.push({ name, value: sliced, ty: @ir.TArray(elem) })
         }
+        @ir.TStringView => {
+          let abs_start = start
+          let abs_end = b.new_value(ty_i64())
+          b.emit(instr_int_bin(@ir.IntAdd, abs_end, start, length))
+          let raw = self.runtime_call(
+            b, "运行库_文本视图构造", [value, abs_start, abs_end], @ir.TRawPtr, meta,
+          )
+          let sliced = lower_coerce(
+            self, b, raw, @ir.TRawPtr, @ir.TStringView, meta,
+          )
+          binds.push({ name, value: sliced, ty: @ir.TStringView })
+        }
+        @ir.TArrayView(elem, mutability) => {
+          let view_ptr = b.new_value(@ir.TRawPtr)
+          b.emit(instr_convert(@ir.RefToPtr, view_ptr, value))
+          let source_word = lower_view_word(
+            self, b, view_ptr, self.module.layout.view_source_offset(), meta,
+          )
+          let base = lower_view_word(
+            self, b, view_ptr, self.module.layout.view_start_offset(), meta,
+          )
+          let source_ptr = b.new_value(@ir.TRawPtr)
+          b.emit(instr_convert(@ir.IntToPtr, source_ptr, source_word))
+          let source = b.new_value(@ir.TArray(elem))
+          b.emit(instr_convert(@ir.PtrToRef, source, source_ptr))
+          let abs_start = b.new_value(ty_i64())
+          b.emit(instr_int_bin(@ir.IntAdd, abs_start, base, start))
+          let abs_end = b.new_value(ty_i64())
+          b.emit(instr_int_bin(@ir.IntAdd, abs_end, base, end))
+          let raw = self.runtime_call(
+            b, "运行库_数组视图构造", [source, abs_start, abs_end], @ir.TRawPtr, meta,
+          )
+          let sliced_ty = @ir.TArrayView(elem, mutability)
+          let sliced = lower_coerce(self, b, raw, @ir.TRawPtr, sliced_ty, meta)
+          binds.push({ name, value: sliced, ty: sliced_ty })
+        }
         _ => {
           self.report(meta, "当前集合类型不支持展开模式绑定变量。")
         }
@@ -139,36 +229,33 @@ fn LowerCtx::lower_constructor_fields_pattern_test(
   meta : @sem.NodeMeta,
 ) -> (@ir.ValueId, Array[PatternBind]) {
   let binds : Array[PatternBind] = []
-  let mut owner = self.enum_case_owner(name)
-  let mut tag = self.enum_case_tag(name)
-  let mut variant_name = name
-  match self.resolve_pattern_variant(value_ty, name) {
-    Some((resolved_tag, resolved_name)) => {
-      tag = resolved_tag
-      variant_name = resolved_name
-      owner = 0
-    }
-    None => ()
-  }
-  if owner < 0 || tag < 0 {
-    return (self.bool_const(b, true), binds)
-  }
-  let actual = b.new_value(ty_i32())
-  b.emit(instr_enum_tag(actual, value))
-  let expected = self.int_const(b, ty_i32(), tag.to_int64())
-  let mut cond = b.new_value(@ir.TBool)
-  b.emit(instr_int_cmp(@ir.PEqual, cond, actual, expected))
-  let payload_types = match value_ty {
-    @ir.TEnum(enum_id) => self.enum_payload_types_for(enum_id, variant_name)
-    _ => match self.enum_payload_types.get(variant_name) {
-      Some(types) => types
-      None => []
+  let (owner, tag, variant_name, is_error) = match self.resolve_pattern_ctor(
+    value_ty, name,
+  ) {
+    Some(found) => found
+    None => {
+      self.report(meta, "无法解析模式构造子“" + name + "”。")
+      return (self.bool_const(b, true), binds)
     }
   }
-  let field_names = match self.ctor_fields.get(variant_name) {
-    Some(names) => names
-    None => []
+  let mut cond = if is_error {
+    let code = self.error_variant_code(owner, tag)
+    let id_val = b.new_value(ty_i64())
+    b.emit(instr_error_type_id(id_val, value))
+    let expected = self.int_const(b, ty_i64(), code.to_int64())
+    let out = b.new_value(@ir.TBool)
+    b.emit(instr_int_cmp(@ir.PEqual, out, id_val, expected))
+    out
+  } else {
+    let actual = b.new_value(ty_i32())
+    b.emit(instr_enum_tag(actual, value))
+    let expected = self.int_const(b, ty_i32(), tag.to_int64())
+    let out = b.new_value(@ir.TBool)
+    b.emit(instr_int_cmp(@ir.PEqual, out, actual, expected))
+    out
   }
+  let payload_types = self.enum_payload_types_for(owner, variant_name)
+  let field_names = self.variant_fields_for(owner, variant_name)
   for i in 0..<fields.length() {
     let field_pattern = fields[i]
     let mut payload_index = -1
@@ -190,7 +277,18 @@ fn LowerCtx::lower_constructor_fields_pattern_test(
     }
     let payload_ty = payload_types[payload_index]
     let payload = b.new_value(payload_ty)
-    b.emit(instr_enum_payload(payload, value, payload_index))
+    if is_error {
+      if payload_types.length() == 1 {
+        b.emit(instr_error_payload(payload, value))
+      } else {
+        let tuple_ty = @ir.TTuple(payload_types)
+        let tuple_val = b.new_value(tuple_ty)
+        b.emit(instr_error_payload(tuple_val, value))
+        b.emit(instr_tuple_get(payload, tuple_val, payload_index))
+      }
+    } else {
+      b.emit(instr_enum_payload(payload, value, payload_index))
+    }
     let sub = match field_pattern.pattern {
       Some(p) => self.lower_pattern_test(
         b, payload, payload_ty, p, meta,
@@ -369,76 +467,78 @@ fn LowerCtx::lower_pattern_test(
         }
         _ => ()
       }
-      if name == "Failure" && (value_ty is @ir.TError(_)) {
-        let id_val = b.new_value(ty_i64())
-        b.emit(instr_error_type_id(id_val, value))
-        let zero_id = self.int_const(b, ty_i64(), 0L)
-        let mut cond = b.new_value(@ir.TBool)
-        b.emit(instr_int_cmp(@ir.PEqual, cond, id_val, zero_id))
-        if args.length() > 0 {
-          let msg = b.new_value(@ir.TText)
-          b.emit(instr_error_message(msg, value))
-          let (sub_cond, sub_binds) =
-            self.lower_pattern_test(b, msg, @ir.TText, args[0], pat.meta)
-          let combined = b.new_value(@ir.TBool)
-          b.emit(instr_bool_bin(@ir.BoolAnd, combined, cond, sub_cond))
-          cond = combined
-          for item in sub_binds { binds.push(item) }
-        }
-        return (cond, binds)
-      }
       if value_ty is @ir.TError(_) {
-        let error_owner = self.enum_case_owner(name)
-        if error_owner >= 0 && self.is_error_owner(error_owner) {
-          let error_tag = self.enum_case_tag(name)
-          let code = self.error_variant_code(error_owner, error_tag)
-          let id_val = b.new_value(ty_i64())
-          b.emit(instr_error_type_id(id_val, value))
-          let expected_id = self.int_const(b, ty_i64(), code.to_int64())
-          let mut cond = b.new_value(@ir.TBool)
-          b.emit(instr_int_cmp(@ir.PEqual, cond, id_val, expected_id))
-          let payload_types = self.enum_payload_types_for(error_owner, name)
-          if args.length() > 0 {
-            if payload_types.length() == 1 {
-              let payload_ty = payload_types[0]
-              let payload = b.new_value(payload_ty)
-              b.emit(instr_error_payload(payload, value))
-              let (sub_cond, sub_binds) =
-                self.lower_pattern_test(b, payload, payload_ty, args[0], meta)
-              let combined = b.new_value(@ir.TBool)
-              b.emit(instr_bool_bin(@ir.BoolAnd, combined, cond, sub_cond))
-              cond = combined
-              for item in sub_binds { binds.push(item) }
-            } else if payload_types.length() > 1 {
-              let tuple_ty = @ir.TTuple(payload_types)
-              let payload = b.new_value(tuple_ty)
-              b.emit(instr_error_payload(payload, value))
-              for i in 0..<args.length() {
-                if i < payload_types.length() {
-                  let field_ty = payload_types[i]
-                  let field = b.new_value(field_ty)
-                  b.emit(instr_tuple_get(field, payload, i))
-                  let (sub_cond, sub_binds) =
-                    self.lower_pattern_test(b, field, field_ty, args[i], meta)
-                  let combined = b.new_value(@ir.TBool)
-                  b.emit(instr_bool_bin(@ir.BoolAnd, combined, cond, sub_cond))
-                  cond = combined
-                  for item in sub_binds { binds.push(item) }
+        match self.resolve_pattern_ctor(value_ty, name) {
+          Some((error_owner, error_tag, variant_name, _)) => {
+            let code = self.error_variant_code(error_owner, error_tag)
+            let id_val = b.new_value(ty_i64())
+            b.emit(instr_error_type_id(id_val, value))
+            let expected_id = self.int_const(b, ty_i64(), code.to_int64())
+            let mut cond = b.new_value(@ir.TBool)
+            b.emit(instr_int_cmp(@ir.PEqual, cond, id_val, expected_id))
+            let payload_types = self.enum_payload_types_for(
+              error_owner, variant_name,
+            )
+            let wildcard_payload = args.length() == 1 &&
+              args[0].kind is @sem.PatternKind::Wildcard &&
+              payload_types.length() > 1
+            if args.length() > 0 && !wildcard_payload {
+              if payload_types.length() == 0 {
+                self.report(meta, "错误构造子“" + variant_name + "”不带载荷。")
+              } else if payload_types.length() == 1 {
+                let payload_ty = payload_types[0]
+                let payload = b.new_value(payload_ty)
+                b.emit(instr_error_payload(payload, value))
+                let (sub_cond, sub_binds) =
+                  self.lower_pattern_test(b, payload, payload_ty, args[0], meta)
+                let combined = b.new_value(@ir.TBool)
+                b.emit(instr_bool_bin(@ir.BoolAnd, combined, cond, sub_cond))
+                cond = combined
+                for item in sub_binds { binds.push(item) }
+              } else {
+                let tuple_ty = @ir.TTuple(payload_types)
+                let payload = b.new_value(tuple_ty)
+                b.emit(instr_error_payload(payload, value))
+                for i in 0..<args.length() {
+                  if i < payload_types.length() {
+                    let field_ty = payload_types[i]
+                    let field = b.new_value(field_ty)
+                    b.emit(instr_tuple_get(field, payload, i))
+                    let (sub_cond, sub_binds) =
+                      self.lower_pattern_test(b, field, field_ty, args[i], meta)
+                    let combined = b.new_value(@ir.TBool)
+                    b.emit(instr_bool_bin(@ir.BoolAnd, combined, cond, sub_cond))
+                    cond = combined
+                    for item in sub_binds { binds.push(item) }
+                  } else {
+                    self.report(meta, "错误构造子多出载荷子模式。")
+                  }
                 }
               }
-            } else {
-              let payload_ty = @ir.TRawPtr
-              let payload = b.new_value(payload_ty)
-              b.emit(instr_error_payload(payload, value))
+            }
+            return (cond, binds)
+          }
+          None => if name == "Failure" || name == "报错" {
+            let id_val = b.new_value(ty_i64())
+            b.emit(instr_error_type_id(id_val, value))
+            let zero_id = self.int_const(b, ty_i64(), 0L)
+            let mut cond = b.new_value(@ir.TBool)
+            b.emit(instr_int_cmp(@ir.PEqual, cond, id_val, zero_id))
+            if args.length() > 0 {
+              let msg = b.new_value(@ir.TText)
+              b.emit(instr_error_message(msg, value))
               let (sub_cond, sub_binds) =
-                self.lower_pattern_test(b, payload, payload_ty, args[0], meta)
+                self.lower_pattern_test(b, msg, @ir.TText, args[0], pat.meta)
               let combined = b.new_value(@ir.TBool)
               b.emit(instr_bool_bin(@ir.BoolAnd, combined, cond, sub_cond))
               cond = combined
               for item in sub_binds { binds.push(item) }
             }
+            return (cond, binds)
+          } else {
+            self.report(meta, "无法解析错误构造子“" + name + "”。")
+            return (self.bool_const(b, true), binds)
           }
-          return (cond, binds)
         }
       }
       match value_ty {

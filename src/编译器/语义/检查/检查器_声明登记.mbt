@@ -80,7 +80,8 @@ fn Checker::pass1_package(
   self.predeclare_package_types(pkg, package_node)
   for item in package_node.items {
     match item.kind {
-      @ast.TopItemKind::Import(_) | @ast.TopItemKind::Impl(_) => ()
+      @ast.TopItemKind::Import(_) | @ast.TopItemKind::Impl(_) |
+      @ast.TopItemKind::Using(_) => ()
       @ast.TopItemKind::Function(decl) => self.register_function_signature(pkg, decl)
       @ast.TopItemKind::Struct(decl) => self.register_struct_info(pkg, decl)
       @ast.TopItemKind::Enum(decl) => self.register_enum_info(
@@ -136,6 +137,35 @@ fn Checker::resolve_method_receiver_type(
     (None, qualifier)
   }
   let resolution = self.table.resolve_type(self.current_pkg, type_name, alias)
+  match resolution {
+    NotFound => if alias is None {
+      match resolve_builtin_scalar_type(type_name) {
+        Some(found) => return Some(found)
+        None => ()
+      }
+      match resolve_builtin_generic(type_name) {
+        Some(kind) => {
+          let fresh : Array[Type] = []
+          for _ in 0..<builtin_generic_arity(kind) {
+            fresh.push(self.fresh_var())
+          }
+          let builtin_ty : Type = match kind {
+            ArrayKind => Array(fresh[0])
+            FixedArrayKind => FixedArray(fresh[0])
+            ArrayViewKind => ArrayView(fresh[0])
+            ArrayViewMutKind => ArrayViewMut(fresh[0])
+            MapKind => Map(fresh[0], fresh[1])
+            OptionKind => Option(fresh[0])
+            ResultKind => Result(fresh[0], fresh[1])
+            RefKind => Ref(fresh[0])
+          }
+          return Some(builtin_ty)
+        }
+        None => ()
+      }
+    }
+    _ => ()
+  }
   match resolution {
     Found(symbol) => match symbol.kind {
       StructType => {

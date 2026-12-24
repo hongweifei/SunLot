@@ -33,8 +33,7 @@ fn derive_one(
   let bool_ty = derive_named_type("Bool", meta)
   let int_ty = derive_named_type("Int32", meta)
   match derive_name {
-    "Show" | "Debug" => {
-      let method_name = if derive_name == "Show" { "to_string" } else { "to_repr" }
+    "Show" => {
       let body = if variants.length() > 0 {
         let arms : Array[@ast.MatchArm] = []
         for variant in variants {
@@ -50,8 +49,25 @@ fn derive_one(
         )
       }
       methods.push(derive_method(
-        method_name, derive_self_params(false, meta), string_ty, body, meta,
+        "to_string", derive_self_params(false, meta), string_ty, body, meta,
       ))
+    }
+    "Debug" => {
+      let repr_ty = derive_named_type("Repr", meta)
+      methods.push({
+        name: "to_repr",
+        kind: @ast.FunctionKind::Extern,
+        type_params: [],
+        params: derive_self_params(false, meta),
+        return_type: Some(repr_ty),
+        body: None,
+        visibility: @ast.Visibility::Public,
+        is_async: false,
+        effect: None,
+        extern_platform: None,
+        extern_symbols: ["%derive.debug"],
+        meta,
+      })
     }
     "Eq" => {
       let body = if variants.length() > 0 {
@@ -169,7 +185,7 @@ fn derive_one(
   }
   let constraint_name = match derive_name {
     "Show" => Some("Show")
-    "Debug" => Some("Show")
+    "Debug" => Some("Debug")
     "Eq" => Some("Eq")
     "Compare" => Some("Compare")
     "Hash" => Some("Hash")
@@ -236,6 +252,7 @@ fn derive_one(
     "ToJson" => Some(derive_type(
       @ast.TypeKind::Named("ToJson", derive_package, []), meta,
     ))
+    "Debug" => Some(derive_named_type("Debug", meta))
     _ => None
   }
   let impl_decl : @ast.ImplDecl = {

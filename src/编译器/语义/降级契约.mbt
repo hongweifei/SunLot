@@ -97,6 +97,8 @@ pub(all) struct LinkedFunctionSignature {
   param_labels : Array[String?]
   param_kinds : Array[String]
   param_defaults : Array[LinkedDefaultValue?]
+  // 默认参数的源码表达式；接口摘要或 .mbti 不携带表达式时对应位置为空。
+  param_default_exprs : Array[@ast.Expr?]
 }
 
 ///|
@@ -177,4 +179,19 @@ pub fn LoweringInput::with_imported_types(
   types : Map[String, @ast.TopItem],
 ) -> LoweringInput {
   { ..self, imported_types: types }
+}
+
+///|
+/// 判断节点是否来自中文表层。
+pub fn meta_is_sunlot(meta : @ast.NodeMeta) -> Bool {
+  meta.lang == @ast.SunLot
+}
+
+///|
+/// 判断名称是否为编译器内部的中文表层调用。
+pub fn sun_internal_call(name : String) -> Bool {
+  name == "__中文要么" ||
+  name == "__中文属于" ||
+  name == "__中文类型判断" ||
+  name == "__中文不是"
 }

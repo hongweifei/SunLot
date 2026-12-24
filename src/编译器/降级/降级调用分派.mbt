@@ -44,6 +44,12 @@ fn LowerCtx::lower_call(
   expected : Ty?,
 ) -> (@ir.ValueId, Ty) {
   match call.callee.kind {
+    @sem.ExprKind::Var(callee_name) => if @sem.sun_internal_call(callee_name) {
+      return self.lower_sun_internal_call(b, env, callee_name, call, meta)
+    }
+    _ => ()
+  }
+  match call.callee.kind {
     @sem.ExprKind::Var(callee_name) => {
       match find_lower_var(env, callee_name) {
         Some((_, item)) => match item.ty {
@@ -64,6 +70,9 @@ fn LowerCtx::lower_call(
       ) {
         Some(found) => return found
         None => ()
+      }
+      if callee_name == "Array::makei" {
+        return self.lower_array_makei_call(b, env, call, meta, expected)
       }
       match self.lower_qualified_scalar_call(
         b, env, callee_name, call, meta,
@@ -110,6 +119,23 @@ fn LowerCtx::lower_call(
         let result = b.new_value(@ir.TStruct(layout_id))
         b.emit(instr_struct_new(result, layout_id, [initial]))
         return (result, @ir.TStruct(layout_id))
+      }
+      if callee_name.contains("::") {
+        let method_name = associated_last_segment(callee_name)
+        let qualifier = lower_name_prefix(callee_name)
+        let is_trait = self.trait_names.get(qualifier) is Some(_) ||
+          qualifier == "Debug" || qualifier == "Show" ||
+          qualifier == "Eq" || qualifier == "Compare" ||
+          qualifier == "Hash" || qualifier == "Default"
+        if is_trait && call.args.length() > 0 {
+          let (rv, rv_ty) = self.lower_expr(b, env, call.args[0], None)
+          match self.lower_trait_method_dispatch(
+            b, env, rv, rv_ty, method_name, call, meta, expected,
+          ) {
+            Some(found) => return found
+            None => ()
+          }
+        }
       }
       match self.trait_function_decls.get(callee_name) {
         Some(trait_decl) => {
@@ -161,12 +187,16 @@ fn LowerCtx::lower_call(
           return self.lower_package_call(
             b, env, alias, member.member_name, call, meta, expected,
           )
-        @sem.ExprKind::Var(type_name) =>
+        @sem.ExprKind::Var(type_name) => {
+          if type_name == "Array" && member.member_name == "makei" {
+            return self.lower_array_makei_call(b, env, call, meta, expected)
+          }
           match @builtin.resolve_builtin_function(type_name + "::" + member.member_name) {
             Some(func) =>
               return self.lower_semantic_builtin(b, env, func, call.args, meta, expected)
             None => ()
           }
+        }
         _ => ()
       }
       name = member.member_name
@@ -772,6 +802,23 @@ fn LowerCtx::lower_call(
       _ => ()
     }
     None => ()
+  }
+  // 再导出声明使本地名称绑定到目标包符号：按符号属包全名解析本模块函数或链接签名。
+  if name.length() > 0 && self.find_sig(name) is None {
+    match self.checked_calls.get(checked_meta_key(meta)) {
+      Some(resolution) if resolution.callee_symbol_key.length() > 0 => {
+        let key = resolution.callee_symbol_key
+        if self.find_sig(key) is Some(_) {
+          name = key
+        } else {
+          match self.linked_signatures.get(key) {
+            Some(decl) => return self.lower_linked_call(b, env, key, decl, call, meta)
+            None => ()
+          }
+        }
+      }
+      _ => ()
+    }
   }
   if lower_builtin_name(name) {
     let expected_args = legacy_builtin_param_types(name)

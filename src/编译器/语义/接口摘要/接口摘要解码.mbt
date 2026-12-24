@@ -537,7 +537,7 @@ pub fn interface_summary_from_text(
         signature: signature,
       })
     }
-    Ok({
+    let summary : InterfaceSummary = {
       module_name: module_name,
       package_name: package_name,
       package_path: package_path,
@@ -550,7 +550,13 @@ pub fn interface_summary_from_text(
       traits: traits,
       impls: impls,
       digest: digest,
-    })
+    }
+    let problems = validate_interface_summary(summary)
+    if problems.length() > 0 {
+      Err(problems)
+    } else {
+      Ok(summary)
+    }
   } catch {
     SemanticError(diag) => Err([diag])
   }

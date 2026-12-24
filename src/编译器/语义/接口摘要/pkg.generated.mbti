@@ -44,6 +44,8 @@ pub fn load_interface_summary_text(String) -> Result[LoadedModuleBinding, Array[
 
 pub fn loaded_modules_from_interfaces(Array[LoadedModuleBinding]) -> Array[@语法树.ModuleNode]
 
+pub fn validate_interface_summary(@语义.InterfaceSummary) -> Array[@公共.Diagnostic]
+
 // Errors
 
 // Types and methods

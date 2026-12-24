@@ -241,6 +241,26 @@ fn Parser::parse_expression(self : Parser) -> @ast.Expr raise @pub.CompileError 
 
 ///|
 fn Parser::parse_logical_or(self : Parser) -> @ast.Expr raise @pub.CompileError {
+  if self.scanner.consume_text("要么") {
+    let first = self.parse_logical_and()
+    if !self.scanner.consume_text("要么") {
+      self.error_here(@pub.SL_SYNTAX, "「要么」句式缺少第二个「要么」。")
+    }
+    let second = self.parse_logical_and()
+    let meta = @ast.merge_meta(first.meta, second.meta)
+    let callee : @ast.Expr = { kind: @ast.ExprKind::Var("__中文要么"), meta }
+    let args : Array[@ast.Expr] = [first, second]
+    let labels : Array[String?] = [None, None]
+    let call : @ast.CallExpr = {
+      callee,
+      args,
+      arg_labels: labels,
+      style: @ast.CallStyle::Direct,
+      type_args: [],
+      meta,
+    }
+    return { kind: @ast.ExprKind::Call(call), meta }
+  }
   let mut left = self.parse_logical_and()
   let mut running = true
   while running {
@@ -257,7 +277,9 @@ fn Parser::parse_logical_or(self : Parser) -> @ast.Expr raise @pub.CompileError 
 ///|
 fn Parser::parse_logical_and(self : Parser) -> @ast.Expr raise @pub.CompileError {
   let mut left = self.parse_comparison()
-  while self.scanner.consume_text("且") {
+  while self.scanner.consume_text("且") ||
+    self.scanner.consume_text("并且") ||
+    self.scanner.consume_text("而且") {
     let right = self.parse_comparison()
     left = make_binary(@ast.BinaryOp::And, left, right)
   }
@@ -265,9 +287,67 @@ fn Parser::parse_logical_and(self : Parser) -> @ast.Expr raise @pub.CompileError
 }
 
 ///|
+///|
+/// 判断类型名形态：简单名称或包限定名称才构成类型判断目标。
+fn Parser::type_test_name(self : Parser, expr : @ast.Expr) -> String? {
+  let _ = self
+  match expr.kind {
+    @ast.ExprKind::Var(name) => Some(name)
+    @ast.ExprKind::Member(member) => match member.object.kind {
+      @ast.ExprKind::PackageRef(_) => Some(member.member_name)
+      _ => None
+    }
+    _ => None
+  }
+}
+
+///|
+/// 构造内部中文调用表达式；名称由解析器直接写入，不参与用户名称解析。
+fn Parser::make_cn_call(
+  self : Parser,
+  name : String,
+  args : Array[@ast.Expr],
+) -> @ast.Expr {
+  let _ = self
+  let mut meta = args[0].meta
+  for arg in args {
+    meta = @ast.merge_meta(meta, arg.meta)
+  }
+  let callee : @ast.Expr = { kind: @ast.ExprKind::Var(name), meta }
+  let labels : Array[String?] = []
+  for _ in args {
+    labels.push(None)
+  }
+  let call : @ast.CallExpr = {
+    callee,
+    args,
+    arg_labels: labels,
+    style: @ast.CallStyle::Direct,
+    type_args: [],
+    meta,
+  }
+  { kind: @ast.ExprKind::Call(call), meta }
+}
+
 fn Parser::parse_comparison(self : Parser) -> @ast.Expr raise @pub.CompileError {
   let mut left = self.parse_bit_or()
-  // 是 / 不是 / 属于 判断句
+  // 属于：候选列表用顿号或「或者」分隔。
+  if self.scanner.consume_text("属于") {
+    let all : Array[@ast.Expr] = [left]
+    all.push(self.parse_bit_or())
+    let mut running = true
+    while running {
+      self.scanner.skip_trivia()
+      if self.scanner.consume_char_if('、') || self.scanner.consume_char_if('，') ||
+        self.scanner.consume_text("或者") || self.scanner.consume_text("或") {
+        all.push(self.parse_bit_or())
+      } else {
+        running = false
+      }
+    }
+    return self.make_cn_call("__中文属于", all)
+  }
+  // 是 / 不是 类型判断：右端为简单名称或包限定时按类型判断，否则按模式判断。
   if self.scanner.consume_text("不是") {
     let right = self.parse_bit_or()
     let pattern = self.expr_to_pattern(right)
@@ -280,21 +360,41 @@ fn Parser::parse_comparison(self : Parser) -> @ast.Expr raise @pub.CompileError 
       }),
       meta: meta,
     }
-    return make_unary(@ast.UnaryOp::Not, is_expr)
-  }
-  if self.scanner.consume_text("是") || self.scanner.consume_text("属于") {
-    let right = self.parse_bit_or()
-    let pattern = self.expr_to_pattern(right)
-    let meta = @ast.merge_meta(left.meta, right.meta)
-    let is_expr : @ast.Expr = {
-      kind: @ast.ExprKind::IsExpr({
-        expr: left,
-        pattern: pattern,
-        meta: meta,
-      }),
-      meta: meta,
+    match self.type_test_name(right) {
+      Some(type_name) => {
+        let target : @ast.Expr = {
+          kind: @ast.ExprKind::Var(type_name),
+          meta: right.meta,
+        }
+        return self.make_cn_call("__中文不是", [left, target])
+      }
+      None => return make_unary(@ast.UnaryOp::Not, is_expr)
     }
-    return is_expr
+  }
+  if self.scanner.consume_text("是") {
+    let right = self.parse_bit_or()
+    match self.type_test_name(right) {
+      Some(type_name) => {
+        let target : @ast.Expr = {
+          kind: @ast.ExprKind::Var(type_name),
+          meta: right.meta,
+        }
+        return self.make_cn_call("__中文类型判断", [left, target])
+      }
+      None => {
+        let pattern = self.expr_to_pattern(right)
+        let meta = @ast.merge_meta(left.meta, right.meta)
+        let is_expr : @ast.Expr = {
+          kind: @ast.ExprKind::IsExpr({
+            expr: left,
+            pattern: pattern,
+            meta: meta,
+          }),
+          meta: meta,
+        }
+        return is_expr
+      }
+    }
   }
   let op = if self.scanner.consume_text("大于等于") ||
     self.scanner.consume_text("不小于") ||

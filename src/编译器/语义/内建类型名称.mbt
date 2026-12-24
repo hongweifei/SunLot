@@ -74,6 +74,26 @@ pub fn builtin_generic_arity(kind : BuiltinGeneric) -> Int {
 }
 
 ///|
+/// 按内建泛型种类与类型实参构造容器类型。
+pub fn make_builtin_generic_type(
+  kind : BuiltinGeneric,
+  args : Array[Type],
+) -> Type {
+  let first = if args.length() > 0 { args[0] } else { Any }
+  let second = if args.length() > 1 { args[1] } else { Any }
+  match kind {
+    ArrayKind => Type::Array(first)
+    FixedArrayKind => Type::FixedArray(first)
+    ArrayViewKind => Type::ArrayView(first)
+    ArrayViewMutKind => Type::ArrayViewMut(first)
+    MapKind => Type::Map(first, second)
+    OptionKind => Type::Option(first)
+    ResultKind => Type::Result(first, second)
+    RefKind => Type::Ref(first)
+  }
+}
+
+///|
 /// 名称是否为内建类型名（含泛型容器）。
 pub fn is_builtin_type_name(name : String) -> Bool {
   match resolve_builtin_scalar_type(name) {

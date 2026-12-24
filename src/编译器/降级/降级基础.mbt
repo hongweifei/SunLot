@@ -148,6 +148,7 @@ struct LowerCtx {
   enum_variant_tags : Map[String, Int]
   enum_variant_owner : Map[String, @ir.TypeId]
   enum_variant_fields : Map[String, Array[String]]
+  variant_fields_by_type : Map[String, Array[String]]
   ctor_owner : Map[String, @ir.TypeId]
   ctor_tag : Map[String, Int]
   ctor_fields : Map[String, Array[String]]
@@ -182,6 +183,7 @@ struct LowerCtx {
   package_aliases : Map[String, String]
   package_member_aliases : Map[String, String]
   checked_types : Map[String, Ty]
+  checked_errors : Map[String, Array[@ir.TypeId]]
   enum_payload_types : Map[String, Array[Ty]]
   mut ignore_checked_metadata : Bool
   mut current_fallible : Bool
@@ -197,6 +199,7 @@ struct LowerCtx {
   trait_specialized : Map[String, String]
   mut string_builder_layout : @ir.TypeId
   mut hasher_layout : @ir.TypeId
+  mut untyped_error_layout : @ir.TypeId
   mut current_hidden_env : @ir.ValueId
   mut current_function_name : String
   mut active_loops : Array[LowerLoop]
@@ -331,6 +334,11 @@ fn LowerCtx::call_named(
       values.push(args[i])
     }
   }
+  if name == "运行库_内存复制" && values.length() == 3 &&
+    ty_equal(sig.ret, @ir.TUnit) {
+    b.emit(instr_mem_copy(values[0], values[1], values[2]))
+    return (@ir.ValueId::from_int(-1), sig.ret)
+  }
   if sig.is_external {
     if sig.is_syscall && values.length() > 0 {
       let rest : Array[@ir.ValueId] = []
@@ -391,6 +399,11 @@ fn LowerCtx::runtime_call(
     } else {
       values.push(args[i])
     }
+  }
+  if name == "运行库_内存复制" && values.length() == 3 &&
+    ty_equal(ret_ty, @ir.TUnit) {
+    b.emit(instr_mem_copy(values[0], values[1], values[2]))
+    return @ir.ValueId::from_int(-1)
   }
   let result = if ty_equal(ret_ty, @ir.TUnit) { @ir.ValueId::from_int(-1) } else { b.new_value(ret_ty) }
   b.emit(instr_call(sig.index, values, result))

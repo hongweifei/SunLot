@@ -751,7 +751,18 @@ fn Checker::check_append_stmt(
     }
     Text => {
       let (_, target_effects) = self.check_assign_target(append.target)
-      let value_info = self.check_expr(append.value, Some(Text))
+      // 追加到文本名称时值按文本形式拼接，任意具体值均可转换。
+      let value_info = self.check_expr(append.value, None)
+      let value_ty = self.subst.apply(value_info.ty)
+      match value_ty {
+        TypeVar(_) | GenericParam(_) | Bottom => raise SemanticError(
+          meta_diagnostic(
+            append.meta, SE_TYPE_MISMATCH,
+            "追加到文本名称的值类型必须确定且可转为文本",
+          ),
+        )
+        _ => ()
+      }
       {
         ty: Unit,
         effects: merge_effects(target_effects, value_info.effects),

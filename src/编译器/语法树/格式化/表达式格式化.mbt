@@ -114,6 +114,29 @@ fn call_text(
   for arg in call.args {
     args.push(expr_text(ctx, arg, level))
   }
+  // 内部中文调用还原为表层句式，保证格式化往返一致。
+  match call.callee.kind {
+    @ast.ExprKind::Var(name) => match name {
+      "__中文要么" => if args.length() == 2 {
+        return "要么" + args[0] + "要么" + args[1]
+      }
+      "__中文属于" => if args.length() >= 2 {
+        let candidates : Array[String] = []
+        for i in 1..<args.length() {
+          candidates.push(args[i])
+        }
+        return args[0] + "属于" + candidates.join("、")
+      }
+      "__中文类型判断" => if args.length() == 2 {
+        return args[0] + "是" + args[1]
+      }
+      "__中文不是" => if args.length() == 2 {
+        return args[0] + "不是" + args[1]
+      }
+      _ => ()
+    }
+    _ => ()
+  }
   match call.style {
     @ast.CallStyle::Patient => {
       let callee = callee_text(ctx, call.callee, level)

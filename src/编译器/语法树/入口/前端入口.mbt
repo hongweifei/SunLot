@@ -53,11 +53,16 @@ fn path_has_suffix(path : String, suffix : String) -> Bool {
 }
 
 ///|
-/// 按路径扩展名判定源语言；未知扩展名返回 None。
+fn is_moonbit_file(file : String) -> Bool {
+  path_has_suffix(file, ".mbt") || path_has_suffix(file, ".moon")
+}
+
+///|
+/// 按路径扩展名判定源语言；`.mbt` 与 `.moon` 均属于 MoonBit 语法，未知扩展名返回 None。
 pub fn source_lang_of(file : String) -> @ast.SourceLang? {
   if path_has_suffix(file, ".sun") {
     Some(@ast.SourceLang::SunLot)
-  } else if path_has_suffix(file, ".mbt") {
+  } else if is_moonbit_file(file) {
     Some(@ast.SourceLang::MoonBit)
   } else {
     None
@@ -74,7 +79,7 @@ fn unsupported_extension_diagnostic(
     source,
     @pub.position(1, 1),
     @pub.SL_UNSUPPORTED_SYNTAX,
-    "无法识别源文件「\{file}」的扩展名：应为「.sun」或「.mbt」。",
+    "无法识别源文件「\{file}」的扩展名：应为「.sun」、「.mbt」或「.moon」。",
   )
 }
 
@@ -86,7 +91,7 @@ pub fn parse_source(
 ) -> @ast.PackageNode raise @pub.CompileError {
   if path_has_suffix(file, ".sun") {
     @parse.parse_program(file, source)
-  } else if path_has_suffix(file, ".mbt") {
+  } else if is_moonbit_file(file) {
     @mbt.parse_mbt(file, source)
   } else {
     raise @pub.CompileError(unsupported_extension_diagnostic(file, source))
@@ -126,7 +131,7 @@ pub fn parse_package(
         "",
         @pub.position(1, 1),
         @pub.SL_SYNTAX,
-        "源包「\{package_name}」不包含任何源文件：请提供至少一个「.sun」或「.mbt」文件。",
+        "源包「\{package_name}」不包含任何源文件：请提供至少一个「.sun」、「.mbt」或「.moon」文件。",
       ),
     )
   }

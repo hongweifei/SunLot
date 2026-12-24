@@ -206,6 +206,12 @@ fn Checker::check_call(
   call : @ast.CallExpr,
   expected : Type?,
 ) -> ExprInfo raise SemanticError {
+  match call.callee.kind {
+    @ast.ExprKind::Var(name) => if @sem.sun_internal_call(name) {
+      return self.check_sun_internal_call(name, call, expected)
+    }
+    _ => ()
+  }
   let saved_pending = self.pending_type_args
   if call.type_args.length() > 0 {
     let resolved_args : Array[Type] = []

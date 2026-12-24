@@ -47,7 +47,7 @@ fn LowerCtx::specialize_generic_function(
   self.specialization_types = next_spec
   self.generic_params = Map([])
   let (ret, params) = self.resolve_decl_type(decl)
-  let (fallible, errors) = self.decl_effect_info(decl)
+  let (fallible, errors) = self.decl_effect_info_with_key(decl, key)
   let ir_ret = if fallible { @ir.TErrorResult(ret, errors) } else { ret }
   let stub = { ..new_function(spec_name, "sunlot_" + spec_name, @ir.CInternal), ret_ty: ir_ret, error_types: errors }
   for i in 0..<params.length() {

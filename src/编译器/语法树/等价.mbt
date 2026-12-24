@@ -43,8 +43,8 @@ fn eq_type_expr(left : TypeExpr, right : TypeExpr) -> Bool {
       ln == rn && la == ra && eq_type_array(largs, rargs)
     (TypeKind::Tuple(la), TypeKind::Tuple(ra)) =>
       eq_type_array(la, ra)
-    (TypeKind::Function(lp, lr), TypeKind::Function(rp, rr)) =>
-      eq_type_array(lp, rp) && eq_opt_type(lr, rr)
+    (TypeKind::Function(lp, lr, le), TypeKind::Function(rp, rr, re)) =>
+      eq_type_array(lp, rp) && eq_opt_type(lr, rr) && eq_effect(le, re)
     (TypeKind::Array(la), TypeKind::Array(ra)) =>
       eq_type_expr(la, ra)
     (TypeKind::FixedArray(la), TypeKind::FixedArray(ra)) =>

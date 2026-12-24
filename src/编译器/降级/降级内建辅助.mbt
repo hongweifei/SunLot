@@ -187,6 +187,20 @@ fn LowerCtx::call_closure_value(
 
 ///|
 /// 对数组或字节序列执行 map。
+fn LowerCtx::sequence_elem_type(
+  self : LowerCtx,
+  input_ty : Ty,
+) -> Ty {
+  let _ = self
+  match input_ty {
+    @ir.TArray(elem) | @ir.TFixedArray(elem, _) | @ir.TArrayView(elem, _) => elem
+    @ir.TStringView => @ir.TInt(@ir.I16, @ir.Unsigned)
+    @ir.TBytes | @ir.TBytesView => @ir.TInt(@ir.I8, @ir.Unsigned)
+    @ir.TText => @ir.TChar
+    _ => @ir.TRawPtr
+  }
+}
+
 fn LowerCtx::lower_sequence_map(
   self : LowerCtx,
   b : FuncBuilder,
@@ -197,11 +211,7 @@ fn LowerCtx::lower_sequence_map(
   meta : @sem.NodeMeta,
   expected : Ty?,
 ) -> (@ir.ValueId, Ty) {
-  let elem_ty = match input_ty {
-    @ir.TArray(elem) => elem
-    @ir.TBytes => @ir.TInt(@ir.I8, @ir.Unsigned)
-    _ => @ir.TRawPtr
-  }
+  let elem_ty = self.sequence_elem_type(input_ty)
   let result_elem = match self.method_result_elem_type(meta, expected) {
     Some(found) => found
     None => @ir.TRawPtr
@@ -219,11 +229,7 @@ fn LowerCtx::lower_sequence_map(
     @ir.TFunc(_, ret, _) => if ty_equal(result_elem, @ir.TRawPtr) { ret } else { result_elem }
     _ => result_elem
   }
-  let len_i32 = match input_ty {
-    @ir.TBytes => self.runtime_call(b, "运行库_字节串长度", [receiver], ty_i32(), meta)
-    _ => self.runtime_call(b, "运行库_数组长度", [receiver], ty_i32(), meta)
-  }
-  let len64 = lower_coerce(self, b, len_i32, ty_i32(), ty_i64(), meta)
+  let len64 = self.collection_len_i64(b, receiver, input_ty, meta)
   let out_ty = @ir.TArray(actual_elem)
   let out = b.new_value(out_ty)
   b.emit(instr_array_new(out, len64))
@@ -242,21 +248,7 @@ fn LowerCtx::lower_sequence_map(
   b.emit(instr_int_cmp(@ir.PLess, cond, idx, len64))
   b.emit(instr_cond_jump(cond, body_block, [], exit_block, []))
   b.set_block(body_block)
-  let elem = match input_ty {
-    @ir.TBytes => {
-      let idx32 = b.new_value(ty_i32())
-      b.emit(instr_convert(@ir.IntTrunc, idx32, idx))
-      let byte_i32 = self.runtime_call(b, "运行库_字节串取字节", [receiver, idx32], ty_i32(), meta)
-      let byte = b.new_value(elem_ty)
-      b.emit(instr_convert(@ir.IntTrunc, byte, byte_i32))
-      byte
-    }
-    _ => {
-      let value = b.new_value(elem_ty)
-      b.emit(instr_array_get(value, receiver, idx))
-      value
-    }
-  }
+  let elem = self.collection_item_at(b, receiver, input_ty, idx, elem_ty, meta)
   let (mapped, mapped_ty) = self.call_closure_value(
     b, closure_val, closure_ty, [elem], meta,
   )
@@ -285,6 +277,8 @@ fn LowerCtx::lower_array_filter(
   meta : @sem.NodeMeta,
   expected : Ty?,
 ) -> (@ir.ValueId, Ty) {
+  let input_ty = b.value_ty(receiver)
+  let _ = expected
   let closure_expected : Ty = @ir.TFunc([elem_ty], @ir.TBool, [])
   let (closure_val, closure_ty) = if call.args.length() > 0 {
     self.lower_expr(b, env, call.args[0], Some(closure_expected))
@@ -296,8 +290,7 @@ fn LowerCtx::lower_array_filter(
   let out = b.new_value(out_ty)
   let zero_len = self.int_const(b, ty_i64(), 0L)
   b.emit(instr_array_new(out, zero_len))
-  let len_i32 = self.runtime_call(b, "运行库_数组长度", [receiver], ty_i32(), meta)
-  let len64 = lower_coerce(self, b, len_i32, ty_i32(), ty_i64(), meta)
+  let len64 = self.collection_len_i64(b, receiver, input_ty, meta)
   let idx_slot = b.add_slot(self.fresh("过滤索引"), ty_i64(), true, false)
   b.emit(instr_slot_write(idx_slot, zero_len))
   let cond_block = b.add_block(b.fresh_label("过滤条件"))
@@ -314,8 +307,7 @@ fn LowerCtx::lower_array_filter(
   b.emit(instr_int_cmp(@ir.PLess, cond, idx, len64))
   b.emit(instr_cond_jump(cond, body_block, [], exit_block, []))
   b.set_block(body_block)
-  let elem = b.new_value(elem_ty)
-  b.emit(instr_array_get(elem, receiver, idx))
+  let elem = self.collection_item_at(b, receiver, input_ty, idx, elem_ty, meta)
   let (pred, pred_ty) = self.call_closure_value(
     b, closure_val, closure_ty, [elem], meta,
   )
@@ -351,6 +343,7 @@ fn LowerCtx::lower_array_all(
   call : @sem.CallExpr,
   meta : @sem.NodeMeta,
 ) -> (@ir.ValueId, Ty) {
+  let input_ty = b.value_ty(receiver)
   let closure_expected : Ty = @ir.TFunc([elem_ty], @ir.TBool, [])
   let (closure_val, closure_ty) = if call.args.length() > 0 {
     self.lower_expr(b, env, call.args[0], Some(closure_expected))
@@ -361,8 +354,7 @@ fn LowerCtx::lower_array_all(
   let result_slot = b.add_slot(self.fresh("全称结果"), @ir.TBool, true, false)
   let yes = self.bool_const(b, true)
   b.emit(instr_slot_write(result_slot, yes))
-  let len_i32 = self.runtime_call(b, "运行库_数组长度", [receiver], ty_i32(), meta)
-  let len64 = lower_coerce(self, b, len_i32, ty_i32(), ty_i64(), meta)
+  let len64 = self.collection_len_i64(b, receiver, input_ty, meta)
   let idx_slot = b.add_slot(self.fresh("全称索引"), ty_i64(), true, false)
   let zero = self.int_const(b, ty_i64(), 0L)
   b.emit(instr_slot_write(idx_slot, zero))
@@ -379,8 +371,7 @@ fn LowerCtx::lower_array_all(
   b.emit(instr_int_cmp(@ir.PLess, cond, idx, len64))
   b.emit(instr_cond_jump(cond, body_block, [], exit_block, []))
   b.set_block(body_block)
-  let elem = b.new_value(elem_ty)
-  b.emit(instr_array_get(elem, receiver, idx))
+  let elem = self.collection_item_at(b, receiver, input_ty, idx, elem_ty, meta)
   let (pred, pred_ty) = self.call_closure_value(
     b, closure_val, closure_ty, [elem], meta,
   )
@@ -430,4 +421,70 @@ fn LowerCtx::lower_option_branch(
   let out = b.new_value(option_ty)
   b.emit(instr_slot_read(out, slot))
   (out, option_ty)
+}
+
+///|
+/// 降低 `Array::makei(length, f)`：按长度分配数组并逐下标调用生成函数。
+fn LowerCtx::lower_array_makei_call(
+  self : LowerCtx,
+  b : FuncBuilder,
+  env : Array[LowerVar],
+  call : @sem.CallExpr,
+  meta : @sem.NodeMeta,
+  expected : Ty?,
+) -> (@ir.ValueId, Ty) {
+  let result_ty = match expected {
+    Some(@ir.TArray(_) as t) => t
+    _ => match self.checked_type_of(meta) {
+      Some(@ir.TArray(_) as t) => t
+      _ => @ir.TArray(@ir.TRawPtr)
+    }
+  }
+  let elem_ty = match result_ty {
+    @ir.TArray(elem) => elem
+    _ => @ir.TRawPtr
+  }
+  if call.args.length() != 2 {
+    self.report(meta, "按索引生成数组需要长度与函数两个实参。")
+    return (lower_default_value(self, b, result_ty, meta), result_ty)
+  }
+  let (len_raw, len_ty) = self.lower_expr(b, env, call.args[0], Some(ty_i32()))
+  let len32 = lower_coerce(self, b, len_raw, len_ty, ty_i32(), meta)
+  let len64 = lower_coerce(self, b, len32, ty_i32(), ty_i64(), meta)
+  let closure_expected : Ty = @ir.TFunc([ty_i32()], elem_ty, [])
+  let (closure_val, closure_ty) = self.lower_expr(
+    b, env, call.args[1], Some(closure_expected),
+  )
+  let out = b.new_value(result_ty)
+  b.emit(instr_array_new(out, len64))
+  let idx_slot = b.add_slot(self.fresh("生成索引"), ty_i64(), true, false)
+  let zero = self.int_const(b, ty_i64(), 0L)
+  b.emit(instr_slot_write(idx_slot, zero))
+  let cond_block = b.add_block(b.fresh_label("生成条件"))
+  let body_block = b.add_block(b.fresh_label("生成体"))
+  let step_block = b.add_block(b.fresh_label("生成步"))
+  let exit_block = b.add_block(b.fresh_label("生成出"))
+  b.emit(instr_jump(cond_block, []))
+  b.set_block(cond_block)
+  let idx = b.new_value(ty_i64())
+  b.emit(instr_slot_read(idx, idx_slot))
+  let cond = b.new_value(@ir.TBool)
+  b.emit(instr_int_cmp(@ir.PLess, cond, idx, len64))
+  b.emit(instr_cond_jump(cond, body_block, [], exit_block, []))
+  b.set_block(body_block)
+  let idx32 = lower_coerce(self, b, idx, ty_i64(), ty_i32(), meta)
+  let (item, item_ty) = self.call_closure_value(
+    b, closure_val, closure_ty, [idx32], meta,
+  )
+  let coerced = lower_coerce(self, b, item, item_ty, elem_ty, meta)
+  b.emit(instr_array_set(out, idx, coerced))
+  b.emit(instr_jump(step_block, []))
+  b.set_block(step_block)
+  let one = self.int_const(b, ty_i64(), 1L)
+  let next = b.new_value(ty_i64())
+  b.emit(instr_int_bin(@ir.IntAdd, next, idx, one))
+  b.emit(instr_slot_write(idx_slot, next))
+  b.emit(instr_jump(cond_block, []))
+  b.set_block(exit_block)
+  (out, result_ty)
 }

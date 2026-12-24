@@ -211,19 +211,21 @@ fn Parser::parse_postfix_chain(self : Parser, base : @ast.Expr) -> @ast.Expr rai
       self.scanner.restore(ordinal_mark)
       // 映射或通用键访问：的“键”
       if self.scanner.at_char('“') || self.scanner.at_char('‘') {
+        let key_start = self.scanner.position()
         let key = self.parse_string_plain_text("映射键访问缺少键文本。")
-        let key_meta = @ast.meta_of(self.file, @ast.SunLot, current.meta.span.start, self.scanner.position())
+        let key_meta = @ast.meta_of(self.file, @ast.SunLot, key_start, self.scanner.position())
         let key_expr : @ast.Expr = {
           kind: @ast.ExprKind::Literal(@ast.Literal::String(key)),
           meta: key_meta,
         }
+        let indexed_meta = self.meta_from(current.meta.span.start)
         let indexed : @ast.Expr = {
           kind: @ast.ExprKind::Index({
             object: current,
             index: key_expr,
-            meta: key_meta,
+            meta: indexed_meta,
           }),
-          meta: key_meta,
+          meta: indexed_meta,
         }
         current = indexed
         continue

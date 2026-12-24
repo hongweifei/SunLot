@@ -57,7 +57,7 @@ test "MoonBit 顶层表达式、标量字面量与函数类型转换" {
       match decl.params[0].type_expr {
         Some(ty) =>
           match ty.kind {
-            @ast.TypeKind::Function(params, ret) => {
+            @ast.TypeKind::Function(params, ret, _) => {
               assert_eq(params.length(), 1)
               assert_eq(ret is Some(_), true)
             }

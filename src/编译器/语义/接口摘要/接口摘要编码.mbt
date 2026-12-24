@@ -8,10 +8,16 @@ fn api_summary_meta() -> @ast.NodeMeta {
 
 ///|
 /// 构造接口摘要格式错误诊断。
-fn api_summary_error(message : String) -> SemanticError {
-  SemanticError(meta_diagnostic(
+fn api_summary_diagnostic(message : String) -> @pub.Diagnostic {
+  meta_diagnostic(
     api_summary_meta(), SE_MODULE_ERROR, "接口摘要加载失败：" + message,
-  ))
+  )
+}
+
+///|
+/// 构造接口摘要格式错误。
+fn api_summary_error(message : String) -> SemanticError {
+  SemanticError(api_summary_diagnostic(message))
 }
 
 ///|

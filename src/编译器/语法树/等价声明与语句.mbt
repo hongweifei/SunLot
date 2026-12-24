@@ -326,6 +326,15 @@ fn eq_test_decl(left : TestDecl, right : TestDecl) -> Bool {
 }
 
 ///|
+fn eq_using_decl(left : UsingDecl, right : UsingDecl) -> Bool {
+  left.path == right.path && left.package_alias == right.package_alias &&
+  eq_array_string(left.values, right.values) &&
+  eq_array_string(left.types, right.types) &&
+  eq_array_string(left.traits, right.traits) &&
+  left.visibility == right.visibility
+}
+
+///|
 fn eq_refined_decl(
   left : RefinedTypeDecl,
   right : RefinedTypeDecl,
@@ -370,6 +379,8 @@ fn eq_top_item(left : TopItem, right : TopItem) -> Bool {
       eq_refined_decl(la, ra)
     (TopItemKind::Test(la), TopItemKind::Test(ra)) =>
       eq_test_decl(la, ra)
+    (TopItemKind::Using(la), TopItemKind::Using(ra)) =>
+      eq_using_decl(la, ra)
     _ => false
   }
 }

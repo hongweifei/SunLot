@@ -116,6 +116,11 @@ fn LowerCtx::try_lower_primitive_body(
     }
   }
   if env.length() == 1 {
+    if symbol == "%derive.debug" {
+      let result = self.lower_derive_debug_body(b, first, first_ty, meta)
+      b.emit(instr_return(result))
+      return true
+    }
     if symbol == "%error.to_repr" {
       let (value, _) = self.lower_error_to_repr(b, first, meta)
       b.emit(instr_return(value))

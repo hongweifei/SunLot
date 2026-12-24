@@ -428,8 +428,37 @@ fn mb_impl_items(
         meta: meta,
       })
     }
-    @mb_ast.Impl::TopUsing(loc~, ..) =>
-      unsupported_node(file, source, loc, "using 声明")
+    @mb_ast.Impl::TopUsing(pkg~, names~, vis~, loc~, ..) => {
+      let values : Array[String] = []
+      let types : Array[String] = []
+      let traits : Array[String] = []
+      for item in names.to_array() {
+        let (alias_target, kind) = item
+        let local_name = alias_target.binder.name
+        let target_name = match alias_target.target {
+          Some(target) => target.name
+          None => local_name
+        }
+        match kind {
+          @mb_ast.UsingKind::Value => values.push(target_name)
+          @mb_ast.UsingKind::Type => types.push(target_name)
+          @mb_ast.UsingKind::Trait => traits.push(target_name)
+        }
+      }
+      let decl : @ast.UsingDecl = {
+        path: pkg.name,
+        package_alias: None,
+        values,
+        types,
+        traits,
+        visibility: mb_visibility(vis),
+        meta: mb_meta(file, source, loc),
+      }
+      items.push({
+        kind: @ast.TopItemKind::Using(decl),
+        meta: decl.meta,
+      })
+    }
     @mb_ast.Impl::TopExtend(loc~, ..) => {
       let _ = loc
       let _ = source

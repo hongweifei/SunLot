@@ -159,8 +159,10 @@ fn Checker::binary_result_type(
     _ => ()
   }
   let op_text = binary_op_text(op)
+  let sun = @sem.meta_is_sunlot(meta)
   match op {
     @ast.BinaryOp::Add => match (left, right) {
+      (Text, _) | (_, Text) if sun => Text
       (Text, Text) => Text
       (Address, Int(_)) | (Int(_), Address) => Address
       (Char, Char) => signed_int(Bits32)
@@ -429,6 +431,10 @@ fn Checker::check_binary(
   binary : @ast.BinaryExpr,
   meta : @ast.NodeMeta,
 ) -> ExprInfo raise SemanticError {
+  if @sem.meta_is_sunlot(meta) &&
+    (binary.op == @ast.BinaryOp::And || binary.op == @ast.BinaryOp::Or) {
+    return self.check_sun_logic(binary.left, binary.right, meta)
+  }
   let left_literal = expr_is_flexible_number_literal(binary.left)
   let right_literal = expr_is_flexible_number_literal(binary.right)
   let (left_info, right_info) = if left_literal && !right_literal {

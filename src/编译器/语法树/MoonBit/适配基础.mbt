@@ -196,21 +196,10 @@ fn mb_type(
         args_exprs.push(mb_type(file, source, item))
       }
       let result_ty = mb_type(file, source, res)
-      let is_plain_error = match err {
-        @mb_ast.ErrorType::NoErrorType => true
-        _ => false
-      }
-      if !is_plain_error {
-        unsupported_node(
-          file,
-          source,
-          loc,
-          "带错误效应标注的函数类型",
-        )
-      }
+      let effect = mb_effect(file, source, err)
       let meta = mb_meta(file, source, loc)
       let result : @ast.TypeExpr = {
-        kind: @ast.TypeKind::Function(args_exprs, Some(result_ty)),
+        kind: @ast.TypeKind::Function(args_exprs, Some(result_ty), effect),
         meta: meta,
       }
       result

@@ -11,7 +11,20 @@ fn Checker::check_literal(
   match lit {
     @ast.Literal::Unit => Unit
     @ast.Literal::Bool(_) => Bool
-    @ast.Literal::Char(_) => Char
+    // 字符字面量按期望类型定向：整数上下文取该整数类型（如 Rechar 别名），
+    // 否则保持 Char，与 MoonBit 的字面量定向规则一致。
+    @ast.Literal::Char(_) => match expected {
+      None => Char
+      Some(expected_ty) => match self.subst.apply(expected_ty) {
+        Int(int_type) => Int(int_type)
+        Char => Char
+        TypeVar(_) => {
+          let _ = self.subst.unify(expected_ty, Char)
+          Char
+        }
+        _ => Char
+      }
+    }
     @ast.Literal::String(_) => Text
     @ast.Literal::Bytes(_) => Bytes
     @ast.Literal::Float(_) => match expected {

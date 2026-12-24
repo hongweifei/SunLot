@@ -22,6 +22,17 @@ fn LowerCtx::lower_binary(
   meta : @sem.NodeMeta,
   expected : Ty?,
 ) -> (@ir.ValueId, Ty) {
+  if @sem.meta_is_sunlot(meta) &&
+    (bin.op == @sem.BinaryOp::And || bin.op == @sem.BinaryOp::Or) {
+    return self.lower_sun_logic(b, env, bin, meta, expected)
+  }
+  if @sem.meta_is_sunlot(meta) && bin.op == @sem.BinaryOp::Add {
+    // 「加」的结果类型由语义检查确定：任一侧为文本时整体为文本拼接。
+    match self.checked_type_of(meta) {
+      Some(@ir.TText) => return self.lower_sun_text_concat(b, env, bin, meta)
+      _ => ()
+    }
+  }
   if bin.op == @sem.BinaryOp::And || bin.op == @sem.BinaryOp::Or {
     let (l, lt) = self.lower_expr(b, env, bin.left, Some(@ir.TBool))
     let (r, rt) = self.lower_expr(b, env, bin.right, Some(@ir.TBool))
@@ -253,6 +264,60 @@ fn LowerCtx::lower_binary(
       @ir.TFloat(_) => b.emit(instr_float_cmp(lower_pred_of(bin.op), out, lv, rv))
       @ir.TInt(_, _) => b.emit(instr_int_cmp(lower_pred_of(bin.op), out, lv, rv))
       @ir.TChar => b.emit(instr_int_cmp(lower_pred_of(bin.op), out, lv, rv))
+      @ir.TStringView => {
+        match bin.op {
+          @sem.BinaryOp::Eq | @sem.BinaryOp::Ne => {
+            let eq = self.runtime_call(
+              b, "运行库_文本视图相等", [lv, rv], @ir.TBool, meta,
+            )
+            if bin.op == @sem.BinaryOp::Ne {
+              let inv = b.new_value(@ir.TBool)
+              b.emit(instr_bool_not(inv, eq))
+              return (inv, @ir.TBool)
+            }
+            return (eq, @ir.TBool)
+          }
+          @sem.BinaryOp::Lt | @sem.BinaryOp::Le | @sem.BinaryOp::Gt | @sem.BinaryOp::Ge => {
+            let cmp = self.runtime_call(
+              b, "运行库_文本视图比较", [lv, rv], ty_i32(), meta,
+            )
+            let zero = self.int_const(b, ty_i32(), 0L)
+            b.emit(instr_int_cmp(lower_pred_of(bin.op), out, cmp, zero))
+            return (out, @ir.TBool)
+          }
+          _ => {
+            self.report(meta, "文本视图不支持该比较运算。")
+            b.emit(instr_const_bool(out, false))
+          }
+        }
+      }
+      @ir.TBytesView => {
+        match bin.op {
+          @sem.BinaryOp::Eq | @sem.BinaryOp::Ne => {
+            let eq = self.runtime_call(
+              b, "运行库_字节视图相等", [lv, rv], @ir.TBool, meta,
+            )
+            if bin.op == @sem.BinaryOp::Ne {
+              let inv = b.new_value(@ir.TBool)
+              b.emit(instr_bool_not(inv, eq))
+              return (inv, @ir.TBool)
+            }
+            return (eq, @ir.TBool)
+          }
+          @sem.BinaryOp::Lt | @sem.BinaryOp::Le | @sem.BinaryOp::Gt | @sem.BinaryOp::Ge => {
+            let cmp = self.runtime_call(
+              b, "运行库_字节视图比较", [lv, rv], ty_i32(), meta,
+            )
+            let zero = self.int_const(b, ty_i32(), 0L)
+            b.emit(instr_int_cmp(lower_pred_of(bin.op), out, cmp, zero))
+            return (out, @ir.TBool)
+          }
+          _ => {
+            self.report(meta, "字节视图不支持该比较运算。")
+            b.emit(instr_const_bool(out, false))
+          }
+        }
+      }
       @ir.TBytes => {
         match bin.op {
           @sem.BinaryOp::Eq | @sem.BinaryOp::Ne => {

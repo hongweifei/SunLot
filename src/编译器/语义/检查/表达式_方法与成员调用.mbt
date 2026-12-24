@@ -324,10 +324,60 @@ fn Checker::check_call_member(
                 func, callee_key, call.args, call.meta, expected,
               )
             }
-            None => self.check_method_call(
-              member_expr.object, member_expr.member_name, call.args,
-              call.arg_labels, call.meta, expected,
-            )
+            None => {
+              let mut builtin_receiver_key = ""
+              match resolve_builtin_scalar_type(qualifier) {
+                Some(ty) => builtin_receiver_key = type_identity_key(ty)
+                None => match resolve_builtin_generic(qualifier) {
+                  Some(kind) => {
+                    let fresh : Array[Type] = []
+                    for _ in 0..<builtin_generic_arity(kind) {
+                      fresh.push(self.fresh_var())
+                    }
+                    let builtin_ty : Type = match kind {
+                      ArrayKind => Array(fresh[0])
+                      FixedArrayKind => FixedArray(fresh[0])
+                      ArrayViewKind => ArrayView(fresh[0])
+                      ArrayViewMutKind => ArrayViewMut(fresh[0])
+                      MapKind => Map(fresh[0], fresh[1])
+                      OptionKind => Option(fresh[0])
+                      ResultKind => Result(fresh[0], fresh[1])
+                      RefKind => Ref(fresh[0])
+                    }
+                    builtin_receiver_key = type_identity_key(builtin_ty)
+                  }
+                  None => ()
+                }
+              }
+              if builtin_receiver_key.length() > 0 {
+                match self.impl_methods.get(
+                  builtin_receiver_key + "::" + member_expr.member_name,
+                ) {
+                  Some(impl_info) => {
+                    let result = self.check_function_call(
+                      impl_info.func_type, call.args, call.arg_labels,
+                      Some(impl_info.param_specs), [], call.meta,
+                    )
+                    self.record_call_resolution({
+                      callee_symbol_key: impl_info.symbol_key,
+                      callee_display_name: member_expr.member_name,
+                      is_builtin: false,
+                      type_arguments: impl_info.trait_arguments,
+                      trait_dispatch: false,
+                      trait_id: None,
+                      trait_method_name: Some(member_expr.member_name),
+                      impl_target: Some(impl_info.symbol_key),
+                    })
+                    return result
+                  }
+                  None => ()
+                }
+              }
+              self.check_method_call(
+                member_expr.object, member_expr.member_name, call.args,
+                call.arg_labels, call.meta, expected,
+              )
+            }
           }
           _ => self.check_method_call(
             member_expr.object, member_expr.member_name, call.args,

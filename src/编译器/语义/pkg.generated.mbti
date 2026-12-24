@@ -86,6 +86,8 @@ pub fn load_symbol_table(Array[@语法树.ModuleNode]) -> SymbolTable raise Sema
 
 pub fn lowering_input(SemanticOutput) -> LoweringInput
 
+pub fn make_builtin_generic_type(BuiltinGeneric, Array[Type]) -> Type
+
 pub fn make_enum_type(NamedTypeId, Array[Type]) -> Type
 
 pub fn make_named_error_type(NamedTypeId, Array[Type]) -> Type
@@ -112,6 +114,8 @@ pub fn meta_diagnostic(@语法树.NodeMeta, String, String) -> @公共.Diagnosti
 
 pub fn meta_diagnostic_at(@语法树.NodeMeta, @公共.SourcePos, String, String) -> @公共.Diagnostic
 
+pub fn meta_is_sunlot(@语法树.NodeMeta) -> Bool
+
 pub fn named_type_parts(Type) -> (NamedTypeId, Array[Type])?
 
 pub fn node_end_pos(@语法树.NodeMeta) -> @公共.SourcePos
@@ -137,6 +141,8 @@ pub fn signed_int(IntWidth) -> Type
 pub fn split_text(String, String) -> Array[String]
 
 pub fn starts_with_ascii_upper(String) -> Bool
+
+pub fn sun_internal_call(String) -> Bool
 
 pub fn test_declaration_input(String, @语法树.Block, @语法树.NodeMeta) -> TestDeclarationInput
 
@@ -522,6 +528,7 @@ pub(all) struct LinkedFunctionSignature {
   param_labels : Array[String?]
   param_kinds : Array[String]
   param_defaults : Array[LinkedDefaultValue?]
+  param_default_exprs : Array[@语法树.Expr?]
 }
 
 pub(all) struct LinkedValueSignature {

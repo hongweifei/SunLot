@@ -195,9 +195,23 @@ pub(all) struct TopItem {
 }
 
 ///|
+/// 再导出声明：把导入包中的值、类型或特质以本包名义公开。
+#derive(Debug, Eq)
+pub(all) struct UsingDecl {
+  path : String
+  package_alias : String?
+  values : Array[String]
+  types : Array[String]
+  traits : Array[String]
+  visibility : Visibility
+  meta : NodeMeta
+}
+
+///|
 /// 顶层项种类。
 #derive(Debug, Eq)
 pub(all) enum TopItemKind {
+  Using(UsingDecl)
   Import(ImportDecl)
   Function(FunctionDecl)
   Struct(StructDecl)

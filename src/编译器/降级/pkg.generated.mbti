@@ -14,7 +14,7 @@ pub fn default_target_params() -> TargetParams
 
 pub fn test_manifest_to_json(TestManifest) -> String
 
-pub fn 生态包使用运行库映射(String) -> Bool
+pub fn 生态包使用编译器内建(String) -> Bool
 
 pub fn 生成测试清单(@语义.SemanticOutput, String, String, Array[String], String) -> TestManifest
 
@@ -34,6 +34,8 @@ type ClosureCompileResult
 type ErrorCapture
 
 type FoldContext
+
+type FunctionValueTarget
 
 type LexCandidate
 

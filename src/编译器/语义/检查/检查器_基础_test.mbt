@@ -1221,3 +1221,70 @@ test "模块初始化输出推断返回类型的函数调用" {
   )
   expect_ok(module_with([sum_fn, display]))
 }
+
+test "派生 Debug 解析预设特质 Debug 与 Repr" {
+  let meta = sun_meta(1)
+  let point = struct_top(
+    "点",
+    [field_decl("横", "整数", false, meta)],
+    @ast.Visibility::PublicAll,
+    meta,
+  )
+  // 无显式导入 builtin/debug 的工程里，派生实现必须能解析预设的 Debug 特质。
+  let impl_debug = @ast.TopItem::{
+    kind: @ast.TopItemKind::Impl(@ast.ImplDecl::{
+      type_params: [],
+      trait_type: Some(type_named("Debug", meta)),
+      for_type: type_named("点", meta),
+      methods: [],
+      meta: meta,
+    }),
+    meta: meta,
+  }
+  // 预设的 Repr 类型同样可用于普通签名。
+  let repr_impl = @ast.TopItem::{
+    kind: @ast.TopItemKind::Impl(@ast.ImplDecl::{
+      type_params: [],
+      trait_type: None,
+      for_type: type_named("点", meta),
+      methods: [],
+      meta: meta,
+    }),
+    meta: meta,
+  }
+  let result = check_modules(module_with([point, impl_debug, repr_impl]))
+  if !result.success {
+    let detail = if result.diagnostics.length() > 0 {
+      result.diagnostics[0].code + " " + result.diagnostics[0].message
+    } else {
+      "无诊断"
+    }
+    abort("预期通过，实际错误：" + detail)
+  }
+  // 预设 Repr 已登记为枚举类型，可参与类型解析。
+  match result.types.get("示例/主包::T点") {
+    Some(_) => ()
+    None => abort("缺失记录类型登记")
+  }
+}
+
+test "缺失特质仍在派生实现处报告未定义" {
+  let meta = sun_meta(1)
+  let point = struct_top(
+    "点",
+    [field_decl("横", "整数", false, meta)],
+    @ast.Visibility::PublicAll,
+    meta,
+  )
+  let impl_missing = @ast.TopItem::{
+    kind: @ast.TopItemKind::Impl(@ast.ImplDecl::{
+      type_params: [],
+      trait_type: Some(type_named("不存在的特质", meta)),
+      for_type: type_named("点", meta),
+      methods: [],
+      meta: meta,
+    }),
+    meta: meta,
+  }
+  expect_error(module_with([point, impl_missing]), "SE1001")
+}

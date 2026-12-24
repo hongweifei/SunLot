@@ -332,13 +332,19 @@ fn derive_type_uses_param(
     @ast.TypeKind::Result(ok, err) =>
       derive_type_uses_param(ok, param) ||
       derive_type_uses_param(err, param)
-    @ast.TypeKind::Function(params, ret) => {
+    @ast.TypeKind::Function(params, ret, effect) => {
       let mut found = any_in(params)
       match ret {
         Some(found_ret) => if derive_type_uses_param(found_ret, param) {
           found = true
         }
         None => ()
+      }
+      match effect {
+        Some(@ast.EffectSpec::RaiseTypes(types)) => if any_in(types) {
+          found = true
+        }
+        _ => ()
       }
       found
     }

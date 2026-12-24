@@ -12,6 +12,7 @@ fn entry_parse_source_error(file : String, source : String) -> @pub.Diagnostic? 
 test "源语言按扩展名判定" {
   assert_eq(source_lang_of("主程序.sun"), Some(@ast.SourceLang::SunLot))
   assert_eq(source_lang_of("工具.mbt"), Some(@ast.SourceLang::MoonBit))
+  assert_eq(source_lang_of("工程.moon"), Some(@ast.SourceLang::MoonBit))
   assert_eq(source_lang_of("说明.txt"), None)
   assert_eq(source_lang_of(".sun"), Some(@ast.SourceLang::SunLot))
   assert_eq(source_lang_of("sun"), None)
@@ -27,6 +28,9 @@ test "单文件分派解析与未知扩展名诊断" {
   let mbt_pkg = parse_source("乙.mbt", "fn answer() -> Int {\n  42\n}\n")
   assert_eq(mbt_pkg.meta.lang, @ast.SourceLang::MoonBit)
   assert_eq(mbt_pkg.items.length(), 1)
+  let moon_pkg = parse_source("丙.moon", "fn answer() -> Int {\n  42\n}\n")
+  assert_eq(moon_pkg.meta.lang, @ast.SourceLang::MoonBit)
+  assert_eq(moon_pkg.items.length(), 1)
   let unknown = try {
     ignore(parse_source("说明.txt", "内容"))
     None
@@ -38,6 +42,7 @@ test "单文件分派解析与未知扩展名诊断" {
       assert_eq(diag.code, @pub.SL_UNSUPPORTED_SYNTAX)
       assert_eq(diag.stage, @pub.Stage::Syntax)
       assert_eq(diag.file, "说明.txt")
+      assert_true(diag.message.contains(".moon"))
     }
     None => assert_true(false)
   }

@@ -206,7 +206,7 @@ fn type_text(type_expr : @ast.TypeExpr) -> String {
       }
       "元组（" + rendered.join("、") + "）"
     }
-    @ast.TypeKind::Function(params, ret) => {
+    @ast.TypeKind::Function(params, ret, effect) => {
       let rendered : Array[String] = []
       for param in params {
         rendered.push(type_text(param))
@@ -215,10 +215,16 @@ fn type_text(type_expr : @ast.TypeExpr) -> String {
         Some(value) => type_text(value)
         None => "空"
       }
-      if rendered.length() == 0 {
+      let core = if rendered.length() == 0 {
         "函数类型返回" + result
       } else {
         "函数类型接受" + rendered.join("、") + "，返回" + result
+      }
+      let effect_text = effect_clause(effect)
+      if effect_text.length() == 0 {
+        core
+      } else {
+        core + "，" + effect_text
       }
     }
     @ast.TypeKind::Array(inner) => "表（" + type_text(inner) + "）"

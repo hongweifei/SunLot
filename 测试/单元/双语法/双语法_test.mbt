@@ -294,6 +294,7 @@ fn ds_canonical_package(pkg : @ast.PackageNode) -> @ast.PackageNode {
           kind: @ast.TopItemKind::TypeAlias(decl),
           meta,
         })
+      @ast.TopItemKind::Using(_) => ()
       @ast.TopItemKind::ModuleInit(block) =>
         items.push(@ast.TopItem::{
           kind: @ast.TopItemKind::ModuleInit(block),

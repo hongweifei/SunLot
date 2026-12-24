@@ -806,6 +806,7 @@ pub(all) struct TopItem {
 
 #derive(Eq, @debug.Debug)
 pub(all) enum TopItemKind {
+  Using(UsingDecl)
   Import(ImportDecl)
   Function(FunctionDecl)
   Struct(StructDecl)
@@ -870,7 +871,7 @@ pub(all) struct TypeExpr {
 pub(all) enum TypeKind {
   Named(String, String?, Array[TypeExpr])
   Tuple(Array[TypeExpr])
-  Function(Array[TypeExpr], TypeExpr?)
+  Function(Array[TypeExpr], TypeExpr?, EffectSpec?)
   Array(TypeExpr)
   FixedArray(TypeExpr)
   Map(TypeExpr, TypeExpr)
@@ -902,6 +903,17 @@ pub(all) enum UnaryOp {
   Pos
   Not
   BitNot
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct UsingDecl {
+  path : String
+  package_alias : String?
+  values : Array[String]
+  types : Array[String]
+  traits : Array[String]
+  visibility : Visibility
+  meta : NodeMeta
 }
 
 #derive(Eq, @debug.Debug)

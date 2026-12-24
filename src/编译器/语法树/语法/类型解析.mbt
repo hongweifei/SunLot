@@ -478,7 +478,7 @@ fn Parser::parse_type(self : Parser) -> @ast.TypeExpr raise @pub.CompileError {
     let ret = self.parse_type()
     let meta = self.meta_from(start)
     let ty : @ast.TypeExpr = {
-      kind: @ast.TypeKind::Function(params, Some(ret)),
+      kind: @ast.TypeKind::Function(params, Some(ret), None),
       meta: meta,
     }
     return ty

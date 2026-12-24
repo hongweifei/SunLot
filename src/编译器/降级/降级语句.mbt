@@ -27,23 +27,37 @@ fn LowerCtx::implicit_unwrap_error(
   ok_ty : Ty,
   meta : @sem.NodeMeta,
 ) -> @ir.ValueId {
-  if self.error_captures.length() == 0 {
-    self.report(meta, "可失败表达式不在尝试执行主体内，无法展开。")
-    return lower_default_value(self, b, ok_ty, meta)
+  if self.error_captures.length() > 0 {
+    let capture = self.error_captures[self.error_captures.length() - 1]
+    let err_ty = b.func.slots[capture.error_slot.to_int()].ty
+    let ok_block = b.add_block(b.fresh_label("尝试取值"))
+    let err_block = b.add_block(b.fresh_label("尝试转错"))
+    b.emit(instr_branch_error(value, ok_block, err_block))
+    b.set_block(err_block)
+    let err_val = b.new_value(err_ty)
+    b.emit(instr_get_error(err_val, value))
+    b.emit(instr_slot_write(capture.error_slot, err_val))
+    b.emit(instr_jump(capture.error_block, []))
+    b.set_block(ok_block)
+    let ok_val = b.new_value(ok_ty)
+    b.emit(instr_unwrap_normal(ok_val, value))
+    return ok_val
   }
-  let capture = self.error_captures[self.error_captures.length() - 1]
-  let ok_block = b.add_block(b.fresh_label("尝试取值"))
-  let err_block = b.add_block(b.fresh_label("尝试转错"))
-  b.emit(instr_branch_error(value, ok_block, err_block))
-  b.set_block(err_block)
-  let err_val = b.new_value(@ir.TError(None))
-  b.emit(instr_get_error(err_val, value))
-  b.emit(instr_slot_write(capture.error_slot, err_val))
-  b.emit(instr_jump(capture.error_block, []))
-  b.set_block(ok_block)
-  let ok_val = b.new_value(ok_ty)
-  b.emit(instr_unwrap_normal(ok_val, value))
-  ok_val
+  if self.current_fallible {
+    let ok_block = b.add_block(b.fresh_label("传播取值"))
+    let err_block = b.add_block(b.fresh_label("传播转错"))
+    b.emit(instr_branch_error(value, ok_block, err_block))
+    b.set_block(err_block)
+    let err_val = b.new_value(@ir.TError(None))
+    b.emit(instr_get_error(err_val, value))
+    self.emit_error_escape(b, err_val, meta)
+    b.set_block(ok_block)
+    let ok_val = b.new_value(ok_ty)
+    b.emit(instr_unwrap_normal(ok_val, value))
+    return ok_val
+  }
+  self.report(meta, "可失败表达式需要错误效应声明或尝试执行主体。")
+  lower_default_value(self, b, ok_ty, meta)
 }
 
 fn LowerCtx::lower_try_body(
@@ -61,23 +75,30 @@ fn LowerCtx::lower_try_body(
         Some(ty) => ty
         None => @ir.TUnit
       }
-      let error_slot = b.add_slot(self.fresh("尝试错误"), @ir.TError(None), true, false)
-      let zero_error = lower_default_value(self, b, @ir.TError(None), meta)
+      let error_ids = match self.checked_errors.get(checked_meta_key(expr.meta)) {
+        Some(found) => found
+        None => []
+      }
+      let err_ty = if error_ids.length() == 1 {
+        self.error_value_ty_for_id(error_ids[0])
+      } else {
+        @ir.TError(None)
+      }
+      let error_slot = b.add_slot(self.fresh("尝试错误"), err_ty, true, false)
+      let zero_error = lower_default_value(self, b, err_ty, meta)
       b.emit(instr_slot_write(error_slot, zero_error))
       let error_block = b.add_block(b.fresh_label("尝试错误"))
       let merge = b.add_block(b.fresh_label("尝试合"))
-      self.error_captures.push({ error_slot, error_block })
-      let (body_val, body_ty) = self.lower_block_value(b, env, block, Some(ok_ty), loops, cleanup_depth)
-      ignore(self.error_captures.pop())
       let result_slot = b.add_slot(
         self.fresh("尝试结果"),
-        @ir.TErrorResult(ok_ty, []),
+        @ir.TErrorResult(ok_ty, error_ids),
         true,
         false,
       )
+      self.error_captures.push({ error_slot, error_block })
+      let (body_val, body_ty) = self.lower_block_value(b, env, block, Some(ok_ty), loops, cleanup_depth)
+      let mut ok_val_opt : @ir.ValueId? = None
       if !b.current_terminated() {
-        let err_val = b.new_value(@ir.TError(None))
-        b.emit(instr_slot_read(err_val, error_slot))
         let ok_val = if body_val < 0 {
           let dummy = b.new_value(ty_i32())
           b.emit(instr_const_int(dummy, 0L))
@@ -85,13 +106,22 @@ fn LowerCtx::lower_try_body(
         } else {
           lower_coerce(self, b, body_val, body_ty, ok_ty, meta)
         }
-        let res = b.new_value(@ir.TErrorResult(ok_ty, []))
-        b.emit(instr_new_error_result(res, ok_val, err_val))
-        b.emit(instr_slot_write(result_slot, res))
-        b.emit(instr_jump(merge, []))
+        ok_val_opt = Some(ok_val)
+      }
+      ignore(self.error_captures.pop())
+      match ok_val_opt {
+        Some(ok_val) => {
+          let err_val = b.new_value(err_ty)
+          b.emit(instr_slot_read(err_val, error_slot))
+          let res = b.new_value(@ir.TErrorResult(ok_ty, error_ids))
+          b.emit(instr_new_error_result(res, ok_val, err_val))
+          b.emit(instr_slot_write(result_slot, res))
+          b.emit(instr_jump(merge, []))
+        }
+        None => ()
       }
       b.set_block(error_block)
-      let err_val = b.new_value(@ir.TError(None))
+      let err_val = b.new_value(err_ty)
       b.emit(instr_slot_read(err_val, error_slot))
       let def = lower_default_value(self, b, ok_ty, meta)
       let ok_val = if def < 0 {
@@ -101,14 +131,14 @@ fn LowerCtx::lower_try_body(
       } else {
         def
       }
-      let res = b.new_value(@ir.TErrorResult(ok_ty, []))
+      let res = b.new_value(@ir.TErrorResult(ok_ty, error_ids))
       b.emit(instr_new_error_result(res, ok_val, err_val))
       b.emit(instr_slot_write(result_slot, res))
       b.emit(instr_jump(merge, []))
       b.set_block(merge)
-      let result = b.new_value(@ir.TErrorResult(ok_ty, []))
+      let result = b.new_value(@ir.TErrorResult(ok_ty, error_ids))
       b.emit(instr_slot_read(result, result_slot))
-      (result, @ir.TErrorResult(ok_ty, []))
+      (result, @ir.TErrorResult(ok_ty, error_ids))
     }
     _ => self.lower_expr(b, env, expr, None)
   }
@@ -227,14 +257,43 @@ fn LowerCtx::lower_stmts_inner(
       @sem.StmtKind::Assign(assign) => self.lower_assign(b, env, assign, meta)
       @sem.StmtKind::Append(app) => {
         let (target, target_ty) = self.lower_expr(b, env, app.target, None)
-        let (value, value_ty) = self.lower_expr(b, env, app.value, None)
         match target_ty {
           @ir.TArray(elem) => {
+            let (value, value_ty) = self.lower_expr(b, env, app.value, Some(elem))
             let v = lower_coerce(self, b, value, value_ty, elem, meta)
             let word = self.value_to_word(b, v, elem, meta)
             let _ = self.runtime_call(b, "运行库_数组压入", [target, word], @ir.TRawPtr, meta)
           }
-          _ => self.report(meta, "追加语句仅支持动态数组。")
+          @ir.TText => {
+            // 追加到文本名称：目标就地求值一次，值转为文本后用连接结果写回。
+            match app.target.kind {
+              @sem.ExprKind::Var(name) => match find_lower_var(env, name) {
+                Some((_, info)) => {
+                  let (value, value_ty) = self.lower_expr(b, env, app.value, None)
+                  let text = self.to_text(b, value, value_ty, meta)
+                  let joined = self.runtime_call(
+                    b, "运行库_文本连接", [target, text], @ir.TText, meta,
+                  )
+                  self.write_lower_var(b, info, joined, meta)
+                }
+                None => match self.globals.get(name) {
+                  Some(gty) => {
+                    let (value, value_ty) = self.lower_expr(b, env, app.value, None)
+                    let text = self.to_text(b, value, value_ty, meta)
+                    let joined = self.runtime_call(
+                      b, "运行库_文本连接", [target, text], @ir.TText, meta,
+                    )
+                    let coerced = lower_coerce(self, b, joined, @ir.TText, gty, meta)
+                    let gi = self.module.find_global(name)
+                    b.emit(instr_set_global(gi, coerced))
+                  }
+                  None => self.report(meta, "追加目标文本名称“" + name + "”未定义。")
+                }
+              }
+              _ => self.report(meta, "文本追加语句的目标必须是文本名称。")
+            }
+          }
+          _ => self.report(meta, "追加语句仅支持动态数组或文本名称。")
         }
       }
       @sem.StmtKind::Display(args) => {
@@ -342,11 +401,12 @@ fn LowerCtx::lower_stmts_inner(
       }
       @sem.StmtKind::Raise(expr) => {
         let (v, vt) = self.lower_expr(b, env, expr, None)
-        if !is_managed(vt) {
-          self.report(meta, "抛出表达式必须产生受管理引用。")
-          b.emit(instr_unreachable())
-        } else {
-          self.emit_error_escape(b, v, meta)
+        match vt {
+          @ir.TError(_) => self.emit_error_escape(b, v, meta)
+          _ => {
+            self.report(meta, "抛出表达式必须产生错误类型。")
+            b.emit(instr_unreachable())
+          }
         }
       }
       @sem.StmtKind::ErrorPropagate(expr) => {
@@ -370,7 +430,12 @@ fn LowerCtx::lower_stmts_inner(
       @sem.StmtKind::TryCatch(try_stmt) => {
         let (v, vt) = self.lower_try_body(b, env, try_stmt.body, meta, loops, depth)
         match vt {
-          @ir.TErrorResult(ok_ty, _) => {
+          @ir.TErrorResult(ok_ty, error_ids) => {
+            let err_ty = if error_ids.length() == 1 {
+              self.error_value_ty_for_id(error_ids[0])
+            } else {
+              @ir.TError(None)
+            }
             let ok = b.add_block(b.fresh_label("尝试正常"))
             let err = b.add_block(b.fresh_label("尝试错误"))
             let merge = b.add_block(b.fresh_label("尝试合"))
@@ -400,10 +465,10 @@ fn LowerCtx::lower_stmts_inner(
             }
             if !b.current_terminated() { b.emit(instr_jump(merge, [])) }
             b.set_block(err)
-            let ev = b.new_value(@ir.TError(None))
+            let ev = b.new_value(err_ty)
             b.emit(instr_get_error(ev, v))
             for arm in try_stmt.catches {
-              let (cond, binds) = self.lower_pattern_test(b, ev, @ir.TError(None), arm.pattern, meta)
+              let (cond, binds) = self.lower_pattern_test(b, ev, err_ty, arm.pattern, meta)
               let arm_block = b.add_block(b.fresh_label("捕获"))
               let next_block = b.add_block(b.fresh_label("捕获下"))
               b.emit(instr_cond_jump(cond, arm_block, [], next_block, []))

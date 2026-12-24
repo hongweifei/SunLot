@@ -524,5 +524,22 @@ fn append_top_item_lines(
       append_refined_type_lines(ctx, decl, level, lines)
     @ast.TopItemKind::Test(decl) =>
       append_test_decl_lines(ctx, decl, level, lines)
+    @ast.TopItemKind::Using(decl) =>
+      lines.push(line_text(level, "再导出：" + using_decl_text(decl) + "。"))
   }
+}
+
+///|
+fn using_decl_text(decl : @ast.UsingDecl) -> String {
+  let parts : Array[String] = []
+  for name in decl.values {
+    parts.push(name)
+  }
+  for name in decl.types {
+    parts.push("类型 " + name)
+  }
+  for name in decl.traits {
+    parts.push("特质 " + name)
+  }
+  "从“" + decl.path + "”再导出 " + parts.join("、")
 }

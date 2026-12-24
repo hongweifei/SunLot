@@ -168,10 +168,33 @@ fn api_summary_type_expr(
       for param in func_type.params {
         params.push(api_summary_type_expr(param, current_pkg, meta))
       }
+      let effect : @ast.EffectSpec? = if func_type.errors.length() == 0 {
+        None
+      } else {
+        let mut polymorphic = false
+        let mut any_error = false
+        let converted : Array[@ast.TypeExpr] = []
+        for error_ty in func_type.errors {
+          match error_ty {
+            GenericParam(name) if name == "__raise_polymorphic__" =>
+              polymorphic = true
+            ErrorType => any_error = true
+            _ => converted.push(api_summary_type_expr(error_ty, current_pkg, meta))
+          }
+        }
+        if polymorphic {
+          Some(@ast.EffectSpec::RaisePolymorphic)
+        } else if any_error {
+          Some(@ast.EffectSpec::RaiseAny)
+        } else {
+          Some(@ast.EffectSpec::RaiseTypes(converted))
+        }
+      }
       @ast.TypeExpr::{
         kind: @ast.TypeKind::Function(
           params,
           Some(api_summary_type_expr(func_type.ret, current_pkg, meta)),
+          effect,
         ),
         meta: meta,
       }
@@ -273,17 +296,23 @@ fn api_summary_params(
   current_pkg : String,
   meta : @ast.NodeMeta,
 ) -> Array[@ast.Param] raise SemanticError {
+  if labels.length() != types.length() || kinds.length() != types.length() {
+    raise api_summary_error(
+      "参数元数据长度不一致：类型 " + types.length().to_string() + "，标签 " +
+      labels.length().to_string() + "，传入方式 " + kinds.length().to_string() +
+      "。",
+    )
+  }
   let result : Array[@ast.Param] = []
   for i in 0..<types.length() {
-    let kind = if i < kinds.length() {
-      match api_param_kind_from_text(kinds[i]) {
-        Some(found) => found
-        None => @ast.ParamKind::Positional
-      }
-    } else {
-      @ast.ParamKind::Positional
+    let kind = match api_param_kind_from_text(kinds[i]) {
+      Some(found) => found
+      None =>
+        raise api_summary_error(
+          "未知参数传入方式：“" + kinds[i] + "”。",
+        )
     }
-    let label = if i < labels.length() { labels[i] } else { None }
+    let label = labels[i]
     result.push(@ast.Param::{
       name: match label { Some(text) => text; None => "参数" + i.to_string() },
       pattern: None,

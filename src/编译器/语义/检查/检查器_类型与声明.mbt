@@ -137,24 +137,21 @@ fn Checker::register_enum_info(
 }
 
 ///|
-/// 登记无类型参数的类型别名。
+/// 登记类型别名，泛型别名保留参数模板以便实例化时替换。
 fn Checker::register_type_alias(
   self : Checker,
   pkg : String,
   decl : @ast.TypeAliasDecl,
 ) -> Unit raise SemanticError {
-  if decl.type_params.length() > 0 {
-    raise SemanticError(
-      meta_diagnostic(
-        decl.meta, SE_UNSUPPORTED,
-        "当前版本尚未支持泛型类型别名“" + decl.name + "”",
-      ),
-    )
-  }
+  let saved = self.current_type_params
+  let params = self.enter_type_params(decl.type_params)
   let target = self.resolve_type_expr(decl.target, false)
+  self.restore_type_params(saved)
   let mapped = map_type_name(decl.name)
-  self.aliases[full_key(pkg, mapped)] = target
-  self.result_types[full_key(pkg, mapped)] = NamedTypeId::{
+  let key = full_key(pkg, mapped)
+  self.aliases[key] = target
+  self.alias_params[key] = params
+  self.result_types[key] = NamedTypeId::{
     pkg: pkg,
     name: mapped,
     display_name: decl.name,

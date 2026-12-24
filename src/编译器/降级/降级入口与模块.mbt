@@ -312,7 +312,11 @@ fn lower_semantic_output(
     "主模块"
   }
   let module = new_module_with_layout(module_name, layout)
-  let current_package = semantic_output.typed_syntax_tree.package_name
+  let current_package = if semantic_output.interface_summary.package_path.length() > 0 {
+    semantic_output.interface_summary.package_path
+  } else {
+    semantic_output.typed_syntax_tree.package_name
+  }
   let package_aliases : Map[String, String] = Map([])
   let package_member_aliases : Map[String, String] = Map([])
   match semantic_output.symbol_table.package_scope(current_package) {
@@ -349,6 +353,11 @@ fn lower_semantic_output(
   }
   for key in input.imported_types.keys() {
     if input.imported_types.get(key) is Some(value) {
+      // 本包自身类型由 collect_types 建立布局，不能再作为导入类型重复建布局。
+      if ctx.current_package_path.length() > 0 &&
+        @pub.text_starts_with(key, ctx.current_package_path + "::") {
+        continue
+      }
       ctx.imported_types[key] = value
     }
   }

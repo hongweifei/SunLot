@@ -186,7 +186,34 @@ pub fn semantic_type_to_ast(
         Some(te) => Some(te)
         None => return None
       }
-      Some(synthetic_type_expr(@ast.TypeKind::Function(params, ret), meta))
+      let effect : @ast.EffectSpec? = if func.errors.length() == 0 {
+        None
+      } else {
+        let mut polymorphic = false
+        let mut any_error = false
+        let converted : Array[@ast.TypeExpr] = []
+        for error_ty in func.errors {
+          match error_ty {
+            GenericParam(name) if name == "__raise_polymorphic__" =>
+              polymorphic = true
+            ErrorType => any_error = true
+            _ => match semantic_type_to_ast(error_ty, meta) {
+              Some(te) => converted.push(te)
+              None => ()
+            }
+          }
+        }
+        if polymorphic {
+          Some(@ast.EffectSpec::RaisePolymorphic)
+        } else if any_error {
+          Some(@ast.EffectSpec::RaiseAny)
+        } else {
+          Some(@ast.EffectSpec::RaiseTypes(converted))
+        }
+      }
+      Some(synthetic_type_expr(
+        @ast.TypeKind::Function(params, ret, effect), meta,
+      ))
     }
     _ => None
   }

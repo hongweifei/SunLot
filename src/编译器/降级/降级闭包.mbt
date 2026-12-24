@@ -449,31 +449,6 @@ fn LowerCtx::build_capture_env(
   lower_coerce(self, b, tuple_val, tuple_ty, @ir.TRawPtr, meta)
 }
 
-fn LowerCtx::closure_effect_info(
-  self : LowerCtx,
-  effect : @sem.EffectSpec?,
-) -> (Bool, Array[@ir.TypeId]) {
-  match effect {
-    Some(@sem.EffectSpec::RaiseAny) | Some(@sem.EffectSpec::RaisePolymorphic) =>
-      (true, [])
-    Some(@sem.EffectSpec::RaiseTypes(types)) => {
-      let ids : Array[@ir.TypeId] = []
-      for type_expr in types {
-        match type_expr.kind {
-          @sem.TypeKind::Named(name, _, _) =>
-            match self.error_ids.get(name) {
-              Some(id) => ids.push(id)
-              None => ids.push(@ir.TypeId::from_int(0))
-            }
-          _ => ids.push(@ir.TypeId::from_int(0))
-        }
-      }
-      (true, ids)
-    }
-    _ => (false, [])
-  }
-}
-
 fn LowerCtx::add_closure_stub(
   self : LowerCtx,
   func_name : String,
@@ -608,7 +583,7 @@ fn LowerCtx::compile_closure_body(
   self.current_fallible = saved_fallible
   self.current_function_name = saved_name
   self.boxed_vars = saved_boxed
-  let finished = cb.finish()
+  let finished = { ..cb.finish(), error_types: errors }
   self.module.replace_function(sig.index, finished)
 }
 
@@ -639,9 +614,9 @@ fn LowerCtx::lower_closure_with_captures(
       mutable: false,
     })
   }
-  let expected_func = match expected {
+  let expected_func = match self.checked_type_of(meta) {
     Some(@ir.TFunc(_, _, _) as found) => Some(found)
-    _ => match self.checked_type_of(meta) {
+    _ => match expected {
       Some(@ir.TFunc(_, _, _) as found) => Some(found)
       _ => None
     }
@@ -670,7 +645,10 @@ fn LowerCtx::lower_closure_with_captures(
       _ => @ir.TUnit
     }
   }
-  let (fallible, errors) = self.closure_effect_info(cl.effect)
+  let (fallible, errors) = match expected_func {
+    Some(@ir.TFunc(_, _, errs)) => (errs.length() > 0, errs)
+    Some(_) | None => self.effect_spec_error_ids(cl.effect, meta)
+  }
   let name = self.fresh("闭包")
   let (sig, _) = self.add_closure_stub(
     name, cl.params, param_tys, ret_ty, fallible, errors,

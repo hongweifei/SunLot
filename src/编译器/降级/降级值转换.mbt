@@ -84,6 +84,8 @@ fn lower_coerce(
     return value
   }
   match (from_ty, to_ty) {
+    (@ir.TErrorResult(ok_ty, _), _) if lower_ty_equal(ok_ty, to_ty) =>
+      ctx.implicit_unwrap_error(b, value, ok_ty, meta)
     (@ir.TInt(fw, fs), @ir.TInt(tw, ts)) => {
       let op = if int_width_bits(tw) < int_width_bits(fw) {
         @ir.IntTrunc
@@ -209,6 +211,29 @@ fn lower_coerce(
       )
       lower_coerce(ctx, b, raw, @ir.TRawPtr, @ir.TText, meta)
     }
+    (@ir.TArray(elem), @ir.TArrayView(target_elem, _)) if lower_ty_equal(elem, target_elem) => {
+      let len = ctx.runtime_call(b, "运行库_数组长度", [value], ty_i32(), meta)
+      let len64 = lower_coerce(ctx, b, len, ty_i32(), ty_i64(), meta)
+      let zero = ctx.int_const(b, ty_i64(), 0L)
+      let raw = ctx.runtime_call(
+        b, "运行库_数组视图构造", [value, zero, len64], @ir.TRawPtr, meta,
+      )
+      lower_coerce(ctx, b, raw, @ir.TRawPtr, to_ty, meta)
+    }
+    (@ir.TFixedArray(elem, _), @ir.TArrayView(target_elem, _)) if lower_ty_equal(elem, target_elem) => {
+      let raw_array = ctx.runtime_call(
+        b, "运行库_定长数组转数组", [value], @ir.TRawPtr, meta,
+      )
+      let arr_ty = @ir.TArray(elem)
+      let array = lower_coerce(ctx, b, raw_array, @ir.TRawPtr, arr_ty, meta)
+      let len = ctx.runtime_call(b, "运行库_数组长度", [array], ty_i32(), meta)
+      let len64 = lower_coerce(ctx, b, len, ty_i32(), ty_i64(), meta)
+      let zero = ctx.int_const(b, ty_i64(), 0L)
+      let raw = ctx.runtime_call(
+        b, "运行库_数组视图构造", [array, zero, len64], @ir.TRawPtr, meta,
+      )
+      lower_coerce(ctx, b, raw, @ir.TRawPtr, to_ty, meta)
+    }
     (@ir.TBytesView, @ir.TBytes) => {
       let view_ptr = b.new_value(@ir.TRawPtr)
       b.emit(instr_convert(@ir.RefToPtr, view_ptr, value))
@@ -238,6 +263,59 @@ fn lower_coerce(
 }
 
 
+
+///|
+/// 通过链接签名调用导入类型的 to_string。
+fn LowerCtx::lower_linked_to_string(
+  self : LowerCtx,
+  b : FuncBuilder,
+  value : @ir.ValueId,
+  value_ty : Ty,
+  meta : @sem.NodeMeta,
+) -> @ir.ValueId? {
+  let type_key = self.lower_value_type_key(value_ty)
+  let suffix = "::" + type_key + "::to_string"
+  let mut found : String? = None
+  for key in self.linked_signatures.keys() {
+    if @pub.text_ends_with(key, suffix) && found is None {
+      found = Some(key)
+    }
+  }
+  match found {
+    Some(key) => match self.linked_signatures.get(key) {
+      Some(decl) => {
+        let temp_name = self.fresh("文本接收者")
+        let temp_slot = b.add_slot(temp_name, value_ty, true, false)
+        b.emit(instr_slot_write(temp_slot, value))
+        let synthetic_args : Array[@sem.Expr] = [{
+          kind: @sem.ExprKind::Var(temp_name),
+          meta,
+        }]
+        let synthetic_call : @sem.CallExpr = {
+          callee: { kind: @sem.ExprKind::Var(temp_name), meta },
+          args: synthetic_args,
+          arg_labels: [None],
+          style: @sem.CallStyle::Direct,
+          type_args: [],
+          meta,
+        }
+        let temp_env : Array[LowerVar] = [{
+          name: temp_name,
+          slot: temp_slot,
+          ty: value_ty,
+          mutable: true,
+        }]
+        let (out, out_ty) = self.lower_linked_call(
+          b, temp_env, key, decl, synthetic_call, meta,
+        )
+        Some(lower_coerce(self, b, out, out_ty, @ir.TText, meta))
+      }
+      None => None
+    }
+    None => None
+  }
+}
+
 fn LowerCtx::to_text(
   self : LowerCtx,
   b : FuncBuilder,
@@ -247,6 +325,7 @@ fn LowerCtx::to_text(
 ) -> @ir.ValueId {
   match ty {
     @ir.TText => value
+    @ir.TStringView => lower_coerce(self, b, value, @ir.TStringView, @ir.TText, meta)
     @ir.TInt(@ir.I32, @ir.Signed) => self.runtime_call(b, "运行库_整数转文本", [value], @ir.TText, meta)
     @ir.TInt(@ir.I64, @ir.Signed) => self.runtime_call(b, "运行库_长整数转文本", [value], @ir.TText, meta)
     @ir.TInt(_, _) => {
@@ -289,12 +368,15 @@ fn LowerCtx::to_text(
             empty
           }
         }
-        None => {
-          self.report(meta, "输出暂不支持类型“" + ty_name(ty) + "”。")
-          let idx = self.module.add_constant(@ir.CText(""))
-          let empty = b.new_value(@ir.TText)
-          b.emit(instr_const_text(empty, idx))
-          empty
+        None => match self.lower_linked_to_string(b, value, ty, meta) {
+          Some(out) => out
+          None => {
+            self.report(meta, "输出暂不支持类型“" + ty_name(ty) + "”。")
+            let idx = self.module.add_constant(@ir.CText(""))
+            let empty = b.new_value(@ir.TText)
+            b.emit(instr_const_text(empty, idx))
+            empty
+          }
         }
       }
     }
@@ -317,12 +399,15 @@ fn LowerCtx::to_text(
             empty
           }
         }
-        None => {
-          self.report(meta, "输出暂不支持类型“" + ty_name(ty) + "”。")
-          let idx = self.module.add_constant(@ir.CText(""))
-          let empty = b.new_value(@ir.TText)
-          b.emit(instr_const_text(empty, idx))
-          empty
+        None => match self.lower_linked_to_string(b, value, ty, meta) {
+          Some(out) => out
+          None => {
+            self.report(meta, "输出暂不支持类型“" + ty_name(ty) + "”。")
+            let idx = self.module.add_constant(@ir.CText(""))
+            let empty = b.new_value(@ir.TText)
+            b.emit(instr_const_text(empty, idx))
+            empty
+          }
         }
       }
     }

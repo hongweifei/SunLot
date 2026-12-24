@@ -586,6 +586,34 @@ fn Checker::check_builtin_call(
       let info1 = self.check_expr(args[1], Some(signed_int(Bits32)))
       { ty: signed_int(Bits32), effects: merge_effects(info0.effects, info1.effects) }
     }
+    StringParseInt | StringParseInt64 | StringParseUint | StringParseUint64 => {
+      if args.length() < 1 || args.length() > 2 {
+        self.require_builtin_args(args, 1, "文本整数解析", meta)
+      }
+      let info0 = self.check_expr(args[0], None)
+      let mut effects = info0.effects
+      if args.length() > 1 {
+        let info1 = self.check_expr(args[1], Some(signed_int(Bits32)))
+        effects = merge_effects(effects, info1.effects)
+      }
+      let result = match func {
+        StringParseInt => signed_int(Bits32)
+        StringParseInt64 => signed_int(Bits64)
+        StringParseUint => unsigned_int(Bits32)
+        _ => unsigned_int(Bits64)
+      }
+      { ty: result, effects }
+    }
+    StringParseBool => {
+      self.require_builtin_args(args, 1, "布尔解析", meta)
+      let info = self.check_expr(args[0], None)
+      { ty: Bool, effects: info.effects }
+    }
+    StringParseDouble => {
+      self.require_builtin_args(args, 1, "浮点解析", meta)
+      let info = self.check_expr(args[0], None)
+      { ty: Float(Double), effects: info.effects }
+    }
     Int64ToDouble => {
       self.require_builtin_args(args, 1, "长整数转数值", meta)
       let info = self.check_expr(args[0], Some(signed_int(Bits64)))

@@ -73,7 +73,10 @@ fn LowerCtx::lower_function_impl(
   self.current_errors = saved_errors
   self.current_function_name = saved_name
   self.boxed_vars = saved_boxed
-  let finished = b.finish()
+  let finished = {
+    ..b.finish(),
+    error_types: if sig.fallible { sig.errors } else { [] },
+  }
   self.module.replace_function(sig.index, finished)
 }
 

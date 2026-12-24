@@ -53,7 +53,13 @@ pub fn SymbolTable::resolve_value(
       match local {
         NotFound => if pkg != "moonbitlang/core/builtin" {
           match self.packages.get("moonbitlang/core/builtin") {
-            Some(scope) => lookup_value(scope, raw_name, pkg)
+            Some(scope) => match lookup_value(scope, raw_name, pkg) {
+              NotFound => match self.packages.get("moonbitlang/core/debug") {
+                Some(debug_scope) => lookup_value(debug_scope, raw_name, pkg)
+                None => NotFound
+              }
+              found => found
+            }
             None => NotFound
           }
         } else {
@@ -111,9 +117,27 @@ pub fn SymbolTable::resolve_type(
         None => NotFound
       }
       match local {
-        NotFound => match self.packages.get("moonbitlang/core/builtin") {
-          Some(scope) => lookup_type(scope, mapped, pkg)
-          None => NotFound
+        NotFound => {
+          // 前导名称按包优先级依次解析：builtin、debug 预设与本包可见的 debug 包。
+          // 预设包不依赖 builtin 是否被导入，避免无导入工程无法解析 Debug 与 Repr。
+          let mut resolved : Resolution = NotFound
+          if pkg != "moonbitlang/core/builtin" {
+            match self.packages.get("moonbitlang/core/builtin") {
+              Some(scope) => resolved = lookup_type(scope, mapped, pkg)
+              None => ()
+            }
+          }
+          match resolved {
+            Found(_) | Invisible(_) | NotAType(_) => resolved
+            NotFound => if mapped == "Repr" || mapped == "Debug" {
+              match self.packages.get("moonbitlang/core/debug") {
+                Some(debug_scope) => lookup_type(debug_scope, mapped, pkg)
+                None => NotFound
+              }
+            } else {
+              NotFound
+            }
+          }
         }
         _ => local
       }

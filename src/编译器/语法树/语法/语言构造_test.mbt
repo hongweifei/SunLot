@@ -269,7 +269,7 @@ test "函数、泛型、外部函数、特质、实现与闭包" {
       match decl.type_expr {
         Some(ty) =>
           match ty.kind {
-            @ast.TypeKind::Function(params, ret) => {
+            @ast.TypeKind::Function(params, ret, _) => {
               assert_eq(params.length(), 1)
               assert_eq(ret is Some(_), true)
             }

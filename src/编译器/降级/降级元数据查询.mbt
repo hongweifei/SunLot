@@ -10,6 +10,10 @@ fn LowerCtx::populate_checked_types(
     let ty = self.semantic_ty_to_ir(node.ty)
     self.checked_types[key] = ty
     self.checked_semantic_types[key] = node.ty
+    let node_errors = self.semantic_error_type_ids(node.effects)
+    if node_errors.length() > 0 {
+      self.checked_errors[key] = node_errors
+    }
     match node.semantic {
       Some(metadata) => {
         match metadata.call {
@@ -33,28 +37,95 @@ fn LowerCtx::populate_checked_types(
   }
 }
 
+///|
+/// 判断链接签名是否仅携带多态错误占位，表示当前调用点无需传播错误。
+fn LowerCtx::linked_signature_is_error_polymorphic(
+  self : LowerCtx,
+  key : String,
+) -> Bool {
+  match self.linked_signatures.get(key) {
+    Some(linked) => if linked.errors.length() > 0 {
+      for error_ty in linked.errors {
+        match error_ty {
+          @sem.Type::GenericParam(name) if name == "__raise_polymorphic__" => ()
+          _ => return false
+        }
+      }
+      true
+    } else {
+      false
+    }
+    None => false
+  }
+}
+
+///|
+/// 判断声明是否为多态错误效应且当前链接签名无实际错误。
+fn LowerCtx::decl_effect_info_with_key(
+  self : LowerCtx,
+  decl : @sem.FunctionDecl,
+  key : String,
+) -> (Bool, Array[@ir.TypeId]) {
+  match decl.effect {
+    Some(@sem.EffectSpec::RaisePolymorphic) =>
+      if self.linked_signature_is_error_polymorphic(key) {
+        (false, [])
+      } else {
+        self.decl_effect_info(decl)
+      }
+    _ => self.decl_effect_info(decl)
+  }
+}
+
 fn LowerCtx::decl_effect_info(
   self : LowerCtx,
   decl : @sem.FunctionDecl,
 ) -> (Bool, Array[@ir.TypeId]) {
+  let semantic_errors : Array[@ir.TypeId]? = if self.ignore_checked_metadata {
+    None
+  } else {
+    match self.checked_function_types.get(checked_meta_key(decl.meta)) {
+      Some(sig) => Some(self.semantic_error_type_ids(sig.errors))
+      None => None
+    }
+  }
   match decl.effect {
-    Some(@sem.EffectSpec::RaiseAny) | Some(@sem.EffectSpec::RaisePolymorphic) =>
-      (true, [])
+    Some(@sem.EffectSpec::RaiseAny) => (true, match semantic_errors {
+      Some(found) => found
+      None => []
+    })
+    Some(@sem.EffectSpec::RaisePolymorphic) =>
+      if self.linked_signature_is_error_polymorphic(
+          self.current_package_path + "::" + decl.name,
+        ) {
+        (false, [])
+      } else {
+        (true, match semantic_errors {
+          Some(found) => found
+          None => []
+        })
+      }
     Some(@sem.EffectSpec::RaiseTypes(types)) => {
-      let ids : Array[@ir.TypeId] = []
-      for te in types {
-        match te.kind {
-          @sem.TypeKind::Named(name, _, _) =>
-            match self.error_ids.get(name) {
-              Some(id) => ids.push(id)
-              None => ids.push(@ir.TypeId::from_int(0))
-            }
-          _ => ids.push(@ir.TypeId::from_int(0))
+      let ids = match semantic_errors {
+        Some(found) => if found.length() > 0 {
+          found
+        } else {
+          self.effect_spec_error_ids(decl.effect, decl.meta).1
         }
+        None => self.effect_spec_error_ids(decl.effect, decl.meta).1
       }
       (true, ids)
     }
-    _ => (false, [])
+    _ => match semantic_errors {
+      Some(found) => if found.length() > 0 {
+        (true, found)
+      } else if decl.effect is Some(@sem.EffectSpec::NoRaise) {
+        (false, [])
+      } else {
+        (false, [])
+      }
+      None => (false, [])
+    }
   }
 }
 

@@ -117,7 +117,7 @@ fn api_build_interface_summary(
     if api_is_public(symbol.visibility) {
       match symbol.kind {
         Function => {
-          let info = match checker.functions.get(full_key(full_pkg, mapped_name)) {
+          let info = match checker.functions.get(full_key(symbol.pkg, mapped_name)) {
             Some(found) => found
             None => abort("内部错误：函数信息缺失")
           }

@@ -178,6 +178,118 @@ fn register_enum_like(
 }
 
 ///|
+/// 按再导出声明把目标包的公开值、类型与特质复制到当前包作用域。
+///|
+/// 复制保留符号的原属包，因此调用在语义层直接绑定到目标包声明的符号，
+/// 降级与链接按目标包的源码或内建原语处理。
+fn register_using_exports(
+  scope : PackageScope,
+  scopes : Map[String, PackageScope],
+  decl : @ast.UsingDecl,
+) -> Unit raise SemanticError {
+  let alias = match decl.package_alias {
+    Some(value) => value
+    None => decl.path
+  }
+  let target_path = match scope.imports.get(alias) {
+    Some(value) => value
+    None => decl.path
+  }
+  let target = match scopes.get(target_path) {
+    Some(found) => found
+    None => raise SemanticError(
+      meta_diagnostic(
+        decl.meta, SE_UNDEFINED_NAME,
+        "再导出声明引用了未导入的包“" + target_path + "”",
+      ),
+    )
+  }
+  let visibility = decl.visibility
+  for name in decl.values {
+    let resolved = match target.symbols.get(name) {
+      Some(symbol) => Some(symbol)
+      None => match target.symbols.get(map_constant_name(name)) {
+        Some(symbol) => Some(symbol)
+        None => target.symbols.get(map_constructor_name(name))
+      }
+    }
+    match resolved {
+      Some(symbol) => {
+        if scope.symbols.get(symbol.name) is None {
+          scope.symbols[symbol.name] = {
+            ..symbol,
+            visibility,
+          }
+        }
+      }
+      None =>
+        raise SemanticError(
+          meta_diagnostic(
+            decl.meta, SE_UNDEFINED_NAME,
+            "再导出声明中的名称“" + name + "”未在包“" + target_path + "”声明",
+          ),
+        )
+    }
+  }
+  for name in decl.types {
+    let mapped = map_type_name(name)
+    let symbol = match target.symbols.get(mapped) {
+      Some(found) => Some(found)
+      None => None
+    }
+    match symbol {
+      Some(found) => {
+        if scope.symbols.get(mapped) is None {
+          scope.symbols[mapped] = {
+            ..found,
+            visibility,
+          }
+        }
+      }
+      None =>
+        raise SemanticError(
+          meta_diagnostic(
+            decl.meta, SE_UNDEFINED_NAME,
+            "再导出声明中的类型“" + name + "”未在包“" + target_path + "”声明",
+          ),
+        )
+    }
+  }
+  for name in decl.traits {
+    let mapped = map_type_name(name)
+    match target.traits.get(mapped) {
+      Some(info) => {
+        if scope.traits.get(mapped) is None {
+          scope.traits[mapped] = info
+        }
+        if scope.symbols.get(mapped) is None {
+          match target.symbols.get(mapped) {
+            Some(symbol) => scope.symbols[mapped] = { ..symbol, visibility }
+            None => ()
+          }
+        }
+        for method in info.methods {
+          let key = mapped + "::" + method
+          if scope.symbols.get(key) is None {
+            match target.symbols.get(key) {
+              Some(symbol) => scope.symbols[key] = { ..symbol, visibility }
+              None => ()
+            }
+          }
+        }
+      }
+      None =>
+        raise SemanticError(
+          meta_diagnostic(
+            decl.meta, SE_UNDEFINED_NAME,
+            "再导出声明中的特质“" + name + "”未在包“" + target_path + "”声明",
+          ),
+        )
+    }
+  }
+}
+
+///|
 /// 加载模块与包，建立模块表、包表、导入别名、符号与构造子表，并检查重复定义、缺失导入与循环依赖。
 pub fn load_symbol_table(
   modules : Array[@ast.ModuleNode],
@@ -293,7 +405,8 @@ pub fn load_symbol_table(
     let public_names = collect_public_names(input.node.items)
     for item in input.node.items {
       match item.kind {
-        Import(_) | Impl(_) | PublicList(_) | ModuleInit(_) | Test(_) => ()
+        Import(_) | Impl(_) | PublicList(_) | ModuleInit(_) | Test(_) |
+        Using(_) => ()
         Statement(stmt) => match stmt.kind {
           VarDecl(decl) => {
             let mapped = if decl.is_mut {
@@ -555,6 +668,18 @@ pub fn load_symbol_table(
       }
     }
     scopes[input.full_name] = scope
+  }
+  for input in inputs {
+    let scope = match scopes.get(input.full_name) {
+      Some(found) => found
+      None => abort("内部错误：包记录缺失")
+    }
+    for item in input.node.items {
+      match item.kind {
+        Using(decl) => register_using_exports(scope, scopes, decl)
+        _ => ()
+      }
+    }
   }
   {
     modules: module_packages,

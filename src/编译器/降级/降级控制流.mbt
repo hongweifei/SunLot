@@ -181,66 +181,6 @@ fn LowerCtx::lower_match_expr(
   (out, result_ty)
 }
 
-fn LowerCtx::lower_closure_expr(
-  self : LowerCtx,
-  b : FuncBuilder,
-  env : Array[LowerVar],
-  cl : @sem.ClosureExpr,
-  meta : @sem.NodeMeta,
-  expected : Ty?,
-) -> (@ir.ValueId, Ty) {
-  let name = self.fresh("闭包")
-  let cb = new_func_builder(name, "sunlot_" + name, @ir.CInternal)
-  let ps : Array[Ty] = []
-  let _env_slot = cb.add_param("环境", @ir.TRawPtr)
-  let cenv : Array[LowerVar] = []
-  for p in cl.params {
-    let ty = match p.type_expr {
-      Some(te) => self.resolve_type(te)
-      None => @ir.TRawPtr
-    }
-    ps.push(ty)
-    let slot = cb.add_param(p.name, ty)
-    cenv.push({ name: p.name, slot, ty, mutable: p.is_mut })
-  }
-  let ret = match cl.return_type {
-    Some(te) => self.resolve_type(te)
-    None => @ir.TUnit
-  }
-  cb.set_return_type(ret)
-  let _ = self.lower_block_value(cb, cenv, cl.body, Some(ret), [], 0)
-  if !cb.current_terminated() {
-    if ty_equal(ret, @ir.TUnit) {
-      cb.emit(instr_return_unit())
-    } else {
-      let def = lower_default_value(self, cb, ret, meta)
-      cb.emit(instr_return(def))
-    }
-  }
-  let idx = self.module.add_function(cb.finish())
-  let all_params : Array[Ty] = [@ir.TRawPtr]
-  for param_ty in ps {
-    all_params.push(param_ty)
-  }
-  self.funcs[name] = {
-    name,
-    index: idx,
-    params: all_params,
-    ret,
-    fallible: false,
-    errors: [],
-    is_external: false,
-    external_index: -1,
-    is_syscall: false,
-    param_specs: [],
-  }
-  let zero = lower_default_value(self, b, @ir.TRawPtr, meta)
-  let fty = @ir.TFunc(ps, ret, [])
-  let result = b.new_value(fty)
-  b.emit(instr_closure_new(result, idx, zero))
-  (result, fty)
-}
-
 ///|
 /// 读取错误结果是否处于错误状态；结果以布尔值给出，供模式条件使用。
 fn LowerCtx::lower_error_flag(

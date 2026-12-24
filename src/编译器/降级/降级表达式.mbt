@@ -103,6 +103,13 @@ fn LowerCtx::lower_semantic_builtin(
   expected : Ty?,
 ) -> (@ir.ValueId, Ty) {
   match func {
+    @builtin.BuiltinFunction::StringParseInt |
+    @builtin.BuiltinFunction::StringParseInt64 |
+    @builtin.BuiltinFunction::StringParseUint |
+    @builtin.BuiltinFunction::StringParseUint64 |
+    @builtin.BuiltinFunction::StringParseBool |
+    @builtin.BuiltinFunction::StringParseDouble =>
+      self.lower_string_parse_builtin(b, env, func, args, meta)
     @builtin.BuiltinFunction::IntAbs32 => {
       if args.length() != 1 {
         self.report(meta, "整数绝对值需要一个整数实参。")
@@ -383,6 +390,15 @@ fn LowerCtx::lower_semantic_builtin(
       b.emit(instr_unreachable())
       (-1, @ir.TUnit)
     }
+    @builtin.BuiltinFunction::Eprintln => {
+      for arg in args {
+        let (value, value_ty) = self.lower_expr(b, env, arg, None)
+        let text = self.to_text(b, value, value_ty, meta)
+        let _ = self.runtime_call(b, "写出错误文本", [text], @ir.TUnit, meta)
+      }
+      let _ = self.runtime_call(b, "写出错误换行", [], @ir.TUnit, meta)
+      (-1, @ir.TUnit)
+    }
     @builtin.BuiltinFunction::Println => {
       for arg in args {
         let (value, value_ty) = self.lower_expr(b, env, arg, None)
@@ -539,9 +555,11 @@ fn LowerCtx::infer_expr_type(
 ) -> Ty? {
   match expr.kind {
     @sem.ExprKind::Var(name) => {
-      for item in env {
-        if item.name == name {
-          return Some(item.ty)
+      let mut lookup = env.length()
+      while lookup > 0 {
+        lookup = lookup - 1
+        if env[lookup].name == name {
+          return Some(env[lookup].ty)
         }
       }
       match self.globals.get(name) {
@@ -578,9 +596,11 @@ fn LowerCtx::infer_expr_type(
     }
     @sem.ExprKind::StringInterp(_) => Some(@ir.TText)
     @sem.ExprKind::Var(name) => {
-      for item in env {
-        if item.name == name {
-          return Some(item.ty)
+      let mut lookup = env.length()
+      while lookup > 0 {
+        lookup = lookup - 1
+        if env[lookup].name == name {
+          return Some(env[lookup].ty)
         }
       }
       match self.globals.get(name) {
@@ -675,6 +695,73 @@ fn LowerCtx::infer_expr_type(
         }
       }
       Some(@ir.TTuple(tys))
+    }
+    @sem.ExprKind::Member(member) => {
+      match self.infer_expr_type(env, member.object) {
+        Some(@ir.TStruct(id)) => {
+          let idx = self.field_index(self.struct_name_of(id), member.member_name)
+          if idx >= 0 {
+            Some(self.struct_field_ty(id, idx))
+          } else {
+            None
+          }
+        }
+        Some(@ir.TEnum(id)) => {
+          let (idx, fty) = self.enum_payload_field(id, member.member_name)
+          if idx >= 0 {
+            Some(fty)
+          } else if member.member_name == "枚举序" {
+            Some(ty_i32())
+          } else if member.member_name == "枚举名" {
+            Some(@ir.TText)
+          } else {
+            None
+          }
+        }
+        Some(@ir.TError(_)) => match member.member_name {
+          "说明" | "message" | "代码" | "code" => Some(@ir.TText)
+          _ => None
+        }
+        Some(ty) => match member.member_name {
+          "length" | "长度" => Some(ty_i32())
+          "start" | "end" => Some(ty_i64())
+          "str" | "text" => Some(@ir.TText)
+          "bytes" => Some(@ir.TBytes)
+          "buf" => match ty {
+            @ir.TArrayView(elem, _) => Some(@ir.TArray(elem))
+            _ => None
+          }
+          _ => None
+        }
+        None => None
+      }
+    }
+    @sem.ExprKind::Index(index) => {
+      match self.infer_expr_type(env, index.object) {
+        Some(@ir.TArray(elem)) | Some(@ir.TFixedArray(elem, _)) |
+        Some(@ir.TArrayView(elem, _)) | Some(@ir.TMap(_, elem)) => Some(elem)
+        Some(@ir.TText) => Some(@ir.TInt(@ir.I16, @ir.Unsigned))
+        Some(@ir.TBytes) => Some(@ir.TInt(@ir.I8, @ir.Unsigned))
+        Some(@ir.TStringView) => Some(@ir.TInt(@ir.I16, @ir.Unsigned))
+        Some(@ir.TBytesView) => Some(@ir.TInt(@ir.I8, @ir.Unsigned))
+        Some(@ir.TTuple(tys)) => match index.index.kind {
+          @sem.ExprKind::Literal(@sem.Literal::Int(i)) =>
+            if i >= 0 && i < tys.length() {
+              Some(tys[i])
+            } else {
+              None
+            }
+          _ => None
+        }
+        _ => None
+      }
+    }
+    @sem.ExprKind::ListComprehension(comp) => {
+      let body_ty = match self.infer_expr_type(env, comp.body) {
+        Some(ty) => ty
+        None => @ir.TRawPtr
+      }
+      Some(@ir.TArray(body_ty))
     }
     @sem.ExprKind::MapLiteral(_) => Some(@ir.TMap(@ir.TRawPtr, @ir.TRawPtr))
     @sem.ExprKind::StructLiteral(lit) => match lit.type_name {
@@ -791,6 +878,69 @@ fn LowerCtx::lower_slice_expr(
       let arr = lower_coerce(self, b, converted, @ir.TRawPtr, arr_ty, meta)
       self.runtime_call(
         b, "运行库_数组视图构造", [arr, start, end], @ir.TRawPtr, meta,
+      )
+    }
+    @ir.TStringView => {
+      let view_ptr = b.new_value(@ir.TRawPtr)
+      b.emit(instr_convert(@ir.RefToPtr, view_ptr, obj))
+      let source_word = lower_view_word(
+        self, b, view_ptr, self.module.layout.view_source_offset(), meta,
+      )
+      let base = lower_view_word(
+        self, b, view_ptr, self.module.layout.view_start_offset(), meta,
+      )
+      let source_ptr = b.new_value(@ir.TRawPtr)
+      b.emit(instr_convert(@ir.IntToPtr, source_ptr, source_word))
+      let source = b.new_value(@ir.TText)
+      b.emit(instr_convert(@ir.PtrToRef, source, source_ptr))
+      let abs_start = b.new_value(ty_i64())
+      b.emit(instr_int_bin(@ir.IntAdd, abs_start, base, start))
+      let abs_end = b.new_value(ty_i64())
+      b.emit(instr_int_bin(@ir.IntAdd, abs_end, base, end))
+      self.runtime_call(
+        b, "运行库_文本视图构造", [source, abs_start, abs_end], @ir.TRawPtr, meta,
+      )
+    }
+    @ir.TBytesView => {
+      let view_ptr = b.new_value(@ir.TRawPtr)
+      b.emit(instr_convert(@ir.RefToPtr, view_ptr, obj))
+      let source_word = lower_view_word(
+        self, b, view_ptr, self.module.layout.view_source_offset(), meta,
+      )
+      let base = lower_view_word(
+        self, b, view_ptr, self.module.layout.view_start_offset(), meta,
+      )
+      let source_ptr = b.new_value(@ir.TRawPtr)
+      b.emit(instr_convert(@ir.IntToPtr, source_ptr, source_word))
+      let source = b.new_value(@ir.TBytes)
+      b.emit(instr_convert(@ir.PtrToRef, source, source_ptr))
+      let abs_start = b.new_value(ty_i64())
+      b.emit(instr_int_bin(@ir.IntAdd, abs_start, base, start))
+      let abs_end = b.new_value(ty_i64())
+      b.emit(instr_int_bin(@ir.IntAdd, abs_end, base, end))
+      self.runtime_call(
+        b, "运行库_字节视图构造", [source, abs_start, abs_end], @ir.TRawPtr, meta,
+      )
+    }
+    @ir.TArrayView(elem, _) => {
+      let view_ptr = b.new_value(@ir.TRawPtr)
+      b.emit(instr_convert(@ir.RefToPtr, view_ptr, obj))
+      let source_word = lower_view_word(
+        self, b, view_ptr, self.module.layout.view_source_offset(), meta,
+      )
+      let base = lower_view_word(
+        self, b, view_ptr, self.module.layout.view_start_offset(), meta,
+      )
+      let source_ptr = b.new_value(@ir.TRawPtr)
+      b.emit(instr_convert(@ir.IntToPtr, source_ptr, source_word))
+      let source = b.new_value(@ir.TArray(elem))
+      b.emit(instr_convert(@ir.PtrToRef, source, source_ptr))
+      let abs_start = b.new_value(ty_i64())
+      b.emit(instr_int_bin(@ir.IntAdd, abs_start, base, start))
+      let abs_end = b.new_value(ty_i64())
+      b.emit(instr_int_bin(@ir.IntAdd, abs_end, base, end))
+      self.runtime_call(
+        b, "运行库_数组视图构造", [source, abs_start, abs_end], @ir.TRawPtr, meta,
       )
     }
     _ => {
@@ -963,32 +1113,22 @@ fn LowerCtx::lower_expr(
         b.emit(instr_enum_new(r, owner, tag, []))
         return (r, rty)
       }
-      match expected {
-        Some(@ir.TFunc(_, _, _) as func_ty) =>
-          if @builtin.resolve_builtin_function(name) is None &&
-            self.find_sig(name) is Some(_) {
-            return self.lower_function_value(b, name, func_ty, meta)
-          }
-        _ => ()
+      let target_ty : Ty? = match expected {
+        Some(@ir.TFunc(_, _, _) as func_ty) => Some(func_ty)
+        _ => match self.checked_type_of(meta) {
+          Some(@ir.TFunc(_, _, _) as func_ty) => Some(func_ty)
+          _ => None
+        }
       }
-      if name.contains("::") {
-        match @builtin.resolve_builtin_function(name) {
-          Some(_) => {
-            let target_ty = match expected {
-              Some(@ir.TFunc(_, _, _) as found) => Some(found)
-              _ => match self.checked_type_of(meta) {
-                Some(@ir.TFunc(_, _, _) as found) => Some(found)
-                _ => None
-              }
-            }
-            match target_ty {
-              Some(func_ty) =>
-                return self.lower_function_value(b, name, func_ty, meta)
-              None => ()
-            }
-          }
+      match target_ty {
+        Some(func_ty) => match self.resolve_function_value_target(
+          name, func_ty, meta,
+        ) {
+          Some(target) =>
+            return self.lower_function_value_target(b, target, func_ty, meta)
           None => ()
         }
+        None => ()
       }
       match self.globals.get(name) {
         Some(ty) => {
@@ -1017,7 +1157,7 @@ fn LowerCtx::lower_expr(
     @sem.ExprKind::Binary(bin) => self.lower_binary(b, env, bin, meta, expected)
     @sem.ExprKind::Unary(un) => self.lower_unary(b, env, un, meta, expected)
     @sem.ExprKind::Call(call) => self.lower_call(b, env, call, meta, expected)
-    @sem.ExprKind::Member(member) => self.lower_member(b, env, member, meta)
+    @sem.ExprKind::Member(member) => self.lower_member(b, env, member, meta, expected)
     @sem.ExprKind::Slice(slice) => self.lower_slice_expr(b, env, slice, meta)
     @sem.ExprKind::Index(index) => self.lower_index(b, env, index, meta)
     @sem.ExprKind::ArrayLiteral(arr) => self.lower_array_literal(b, env, arr, meta, expected)
@@ -1081,7 +1221,7 @@ fn LowerCtx::lower_expr(
       }
       match target_ty {
         Some(func_ty) =>
-          return self.lower_function_value(b, name, func_ty, meta)
+          return self.lower_function_value_expr(b, env, inner, func_ty, meta)
         None => ()
       }
       let idx = self.module.find_function(name)
@@ -1119,7 +1259,12 @@ fn LowerCtx::lower_expr(
     @sem.ExprKind::TryExpr(try_expr) => {
       let (v, ty) = self.lower_try_body(b, env, try_expr.body, meta, [], 0)
       match ty {
-        @ir.TErrorResult(ok_ty, _) => {
+        @ir.TErrorResult(ok_ty, error_ids) => {
+          let err_ty = if error_ids.length() == 1 {
+            self.error_value_ty_for_id(error_ids[0])
+          } else {
+            @ir.TError(None)
+          }
           let result_ty = match self.checked_type_of(meta) {
             Some(found) => found
             None => match expected {
@@ -1183,10 +1328,10 @@ fn LowerCtx::lower_expr(
             b.emit(instr_jump(merge, []))
           }
           b.set_block(err_block)
-          let err_val = b.new_value(@ir.TError(None))
+          let err_val = b.new_value(err_ty)
           b.emit(instr_get_error(err_val, v))
           for arm_index, arm in try_expr.catches {
-            let (cond, binds) = self.lower_pattern_test(b, err_val, @ir.TError(None), arm.pattern, meta)
+            let (cond, binds) = self.lower_pattern_test(b, err_val, err_ty, arm.pattern, meta)
             b.emit(instr_cond_jump(
               cond, arm_blocks[arm_index], [], next_blocks[arm_index], [],
             ))

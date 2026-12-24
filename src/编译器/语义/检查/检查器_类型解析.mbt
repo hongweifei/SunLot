@@ -98,14 +98,29 @@ fn Checker::type_from_resolution(
       RefinedType => self.ensure_refined_type(
         symbol.pkg, symbol.name, symbol.display_name, meta,
       )
-      TypeAlias => match self.aliases.get(full_key(symbol.pkg, symbol.name)) {
-        Some(target) => target
-        None => raise SemanticError(
-          meta_diagnostic(
-            meta, SE_UNDEFINED_NAME,
-            "类型别名“" + symbol.display_name + "”尚未完成解析",
-          ),
-        )
+      TypeAlias => {
+        let key = full_key(symbol.pkg, symbol.name)
+        match self.alias_params.get(key) {
+          Some(params) => if params.length() > 0 {
+            raise SemanticError(
+              meta_diagnostic(
+                meta, SE_ARGUMENT_COUNT,
+                "泛型类型别名“" + symbol.display_name + "”需要 " +
+                params.length().to_string() + " 个类型实参",
+              ),
+            )
+          }
+          None => ()
+        }
+        match self.aliases.get(key) {
+          Some(target) => target
+          None => raise SemanticError(
+            meta_diagnostic(
+              meta, SE_UNDEFINED_NAME,
+              "类型别名“" + symbol.display_name + "”尚未完成解析",
+            ),
+          )
+        }
       }
       _ => raise SemanticError(
         meta_diagnostic(
@@ -246,12 +261,37 @@ fn Checker::named_type_with_args(
     } else {
       self.ensure_refined_type(symbol.pkg, symbol.name, symbol.display_name, meta)
     }
-    TypeAlias => raise SemanticError(
-      meta_diagnostic(
-        meta, SE_UNSUPPORTED,
-        "当前版本尚未支持泛型类型别名实例“" + symbol.display_name + "”",
-      ),
-    )
+    TypeAlias => {
+      let key = full_key(symbol.pkg, symbol.name)
+      let params = match self.alias_params.get(key) {
+        Some(found) => found
+        None => []
+      }
+      if params.length() != resolved_args.length() {
+        raise SemanticError(
+          meta_diagnostic(
+            meta, SE_ARGUMENT_COUNT,
+            "类型别名“" + symbol.display_name + "”需要 " +
+            params.length().to_string() + " 个类型实参，实际为 " +
+            resolved_args.length().to_string() + " 个",
+          ),
+        )
+      }
+      let target = match self.aliases.get(key) {
+        Some(found) => found
+        None => raise SemanticError(
+          meta_diagnostic(
+            meta, SE_UNDEFINED_NAME,
+            "类型别名“" + symbol.display_name + "”尚未完成解析",
+          ),
+        )
+      }
+      let mapping : Map[String, Type] = Map([])
+      for i in 0..<params.length() {
+        mapping[params[i]] = resolved_args[i]
+      }
+      self.instantiate_generic_type(target, mapping)
+    }
     _ => raise SemanticError(
       meta_diagnostic(
         meta, SE_UNDEFINED_NAME,
@@ -293,7 +333,7 @@ fn Checker::resolve_type_expr(
       }
       Tuple(resolved)
     }
-    @ast.TypeKind::Function(params, ret) => {
+    @ast.TypeKind::Function(params, ret, effect) => {
       let param_types : Array[Type] = []
       for param in params {
         param_types.push(self.resolve_type_expr(param, allow_infer))
@@ -302,7 +342,8 @@ fn Checker::resolve_type_expr(
         Some(expr) => self.resolve_type_expr(expr, allow_infer)
         None => Unit
       }
-      Func({ params: param_types, ret: ret_type, errors: [] })
+      let errors = self.resolve_effect_spec(effect, type_expr.meta)
+      Func({ params: param_types, ret: ret_type, errors: errors })
     }
     @ast.TypeKind::Array(elem) => Array(
       self.resolve_type_expr(elem, allow_infer),

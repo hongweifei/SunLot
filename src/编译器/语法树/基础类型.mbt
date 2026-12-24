@@ -182,7 +182,7 @@ pub(all) struct TypeExpr {
 pub(all) enum TypeKind {
   Named(String, String?, Array[TypeExpr])
   Tuple(Array[TypeExpr])
-  Function(Array[TypeExpr], TypeExpr?)
+  Function(Array[TypeExpr], TypeExpr?, EffectSpec?)
   Array(TypeExpr)
   FixedArray(TypeExpr)
   Map(TypeExpr, TypeExpr)

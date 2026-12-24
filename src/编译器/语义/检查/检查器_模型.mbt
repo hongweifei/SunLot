@@ -126,6 +126,7 @@ struct Checker {
   structs : Map[String, StructInfo]
   enums : Map[String, EnumInfo]
   aliases : Map[String, Type]
+  alias_params : Map[String, Array[String]]
   traits : Map[String, CheckedTraitInfo]
   impl_methods : Map[String, ImplMethodInfo]
   checked_impls : Array[CheckedImplInfo]
@@ -166,16 +167,83 @@ struct Checker {
 }
 
 ///|
+///|
+/// 在未显式导入 core/debug 时提供 prelude 中的 Debug 与 Repr 声明。
+fn Checker::ensure_prelude_debug(self : Checker) -> Unit {
+  let pkg = "moonbitlang/core/debug"
+  if self.table.packages.get(pkg) is Some(_) {
+    return
+  }
+  let meta = @ast.meta("<prelude>", @ast.SourceLang::MoonBit, 1, 1, 1, 1)
+  let scope : PackageScope = {
+    full_name: pkg,
+    module_name: "moonbitlang/core",
+    imports: Map([]),
+    member_aliases: Map([]),
+    symbols: Map([]),
+    constructors: Map([]),
+    constructor_groups: Map([]),
+    enum_variants: Map([]),
+    traits: Map([]),
+  }
+  let repr_id : NamedTypeId = {
+    pkg,
+    name: "Repr",
+    display_name: "Repr",
+  }
+  let debug_id : NamedTypeId = {
+    pkg,
+    name: "Debug",
+    display_name: "Debug",
+  }
+  scope.symbols["Repr"] = make_symbol(
+    pkg, "Repr", "Repr", EnumType, @ast.Visibility::Public, meta, None,
+  )
+  scope.symbols["Debug"] = make_symbol(
+    pkg, "Debug", "Debug", TraitType, @ast.Visibility::Public, meta, None,
+  )
+  self.table.packages[pkg] = scope
+  self.enums[repr_id.key()] = {
+    id: repr_id,
+    variants: [],
+    visibility: @ast.Visibility::Public,
+    is_error: false,
+    type_params: [],
+    derives: [],
+    meta,
+  }
+  let trait_method : TraitMethodInfo = {
+    name: "to_repr",
+    type_params: [],
+    func_type: {
+      params: [GenericParam("自身类型")],
+      ret: Enum(repr_id),
+      errors: [],
+    },
+    param_specs: [{
+      label: None,
+      kind: @ast.ParamKind::Positional,
+      default_value: None,
+    }],
+  }
+  self.traits[debug_id.key()] = {
+    id: debug_id,
+    methods: [trait_method],
+    type_params: [],
+  }
+}
+
 fn Checker::make(
   table : SymbolTable,
   package_nodes : Map[String, @ast.PackageNode],
 ) -> Checker {
-  {
+  let checker : Checker = {
     table: table,
     package_nodes: package_nodes,
     structs: Map([]),
     enums: Map([]),
     aliases: Map([]),
+    alias_params: Map([]),
     traits: Map([]),
     impl_methods: Map([]),
     checked_impls: [],
@@ -214,4 +282,6 @@ fn Checker::make(
     subst: Subst::new(),
     next_var: 0,
   }
+  checker.ensure_prelude_debug()
+  checker
 }

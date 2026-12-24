@@ -136,7 +136,7 @@ def test_ir_dump(reporter: Reporter, sun: Path, work: Path) -> None:
         "计算",
         profile="release",
     )
-    optimized = _sun_build(
+    optimized_calc = _sun_build(
         sun,
         project,
         "--dump-ir",
@@ -145,7 +145,7 @@ def test_ir_dump(reporter: Reporter, sun: Path, work: Path) -> None:
         "计算",
         profile="release",
     )
-    final = _sun_build(
+    final_calc = _sun_build(
         sun,
         project,
         "--dump-ir",
@@ -154,26 +154,78 @@ def test_ir_dump(reporter: Reporter, sun: Path, work: Path) -> None:
         "计算",
         profile="release",
     )
+    optimized_entry = _sun_build(
+        sun,
+        project,
+        "--dump-ir",
+        "optimized",
+        "--dump-ir-function",
+        "程序入口",
+        profile="release",
+    )
+    final_entry = _sun_build(
+        sun,
+        project,
+        "--dump-ir",
+        "final",
+        "--dump-ir-function",
+        "程序入口",
+        profile="release",
+    )
     linked_out = _text(linked)
-    optimized_out = _text(optimized)
+    optimized_calc_out = _text(optimized_calc)
+    final_calc_out = _text(final_calc)
+    optimized_entry_out = _text(optimized_entry)
+    final_entry_out = _text(final_entry)
     reporter.check(
         linked.returncode == 0
-        and optimized.returncode == 0
-        and final.returncode == 0
+        and optimized_calc.returncode == 0
+        and final_calc.returncode == 0
+        and optimized_entry.returncode == 0
+        and final_entry.returncode == 0
         and "整数乘" in linked_out
         and "立即2" in linked_out
         and "立即3" in linked_out
         and "立即4" in linked_out
         and "立即14" not in linked_out
-        and "整数乘" not in optimized_out
-        and "立即14" in optimized_out
-        and "==== IR 阶段：final：" in _text(final)
-        and _section_body(_text(final)) == _section_body(optimized_out),
-        "IR 转储 release linked 与 optimized/final 展示折叠差异",
+        and "函数 计算(" not in optimized_calc_out
+        and "==== IR 阶段：optimized：模块 IR转储工程 ====\n" in optimized_calc_out
+        and "（未找到函数：计算）\n" in optimized_calc_out
+        and "==== IR 阶段：final：模块 IR转储工程 ====\n" in final_calc_out
+        and "（未找到函数：计算）\n" in final_calc_out
+        and "函数 程序入口(" in optimized_entry_out
+        and "立即17" in optimized_entry_out
+        and "整数乘" not in optimized_entry_out
+        and "函数 程序入口(" in final_entry_out
+        and "立即17" in final_entry_out
+        and "整数乘" not in final_entry_out
+        and _section_body(final_entry_out) == _section_body(optimized_entry_out),
+        "IR 转储 release linked 与 optimized/final 展示折叠与内联差异",
         (
-            f"linked={detail_of(linked)} optimized={detail_of(optimized)} "
-            f"final={detail_of(final)}"
+            f"linked={detail_of(linked)} calc_opt={detail_of(optimized_calc)} "
+            f"calc_final={detail_of(final_calc)} "
+            f"entry_opt={detail_of(optimized_entry)} "
+            f"entry_final={detail_of(final_entry)}"
         ),
+    )
+
+    missing = _sun_build(
+        sun,
+        project,
+        "--dump-ir",
+        "optimized",
+        "--dump-ir-function",
+        "不存在的函数",
+        profile="release",
+    )
+    missing_out = _text(missing)
+    reporter.check(
+        missing.returncode == 0
+        and "==== IR 阶段：optimized：模块 IR转储工程 ====\n" in missing_out
+        and "（未找到函数：不存在的函数）\n" in missing_out
+        and "模块 运行时{" not in missing_out,
+        "IR 转储过滤未找到函数输出阶段头与确定提示",
+        detail_of(missing),
     )
 
     ir_path = project / "ir-output.txt"
@@ -197,6 +249,31 @@ def test_ir_dump(reporter: Reporter, sun: Path, work: Path) -> None:
         (
             f"{detail_of(ir_out_result)} 文件存在={ir_path.is_file()} "
             f"内容={(ir_path.read_text(encoding='utf-8')[:200] if ir_path.is_file() else '')!r}"
+        ),
+    )
+
+    missing_ir_path = project / "ir-missing.txt"
+    missing_ir_result = _sun_build(
+        sun,
+        project,
+        "--dump-ir",
+        "optimized",
+        "--dump-ir-function",
+        "计算",
+        "--ir-out",
+        str(missing_ir_path),
+        profile="release",
+    )
+    reporter.check(
+        missing_ir_result.returncode == 0
+        and decode(missing_ir_result.stdout) == ""
+        and decode(missing_ir_result.stderr) == ""
+        and missing_ir_path.is_file()
+        and missing_ir_path.read_text(encoding="utf-8") == optimized_calc_out,
+        "IR 转储 --ir-out 写出未找到阶段提示",
+        (
+            f"{detail_of(missing_ir_result)} 文件存在={missing_ir_path.is_file()} "
+            f"内容={(missing_ir_path.read_text(encoding='utf-8')[:200] if missing_ir_path.is_file() else '')!r}"
         ),
     )
 
@@ -245,8 +322,11 @@ def test_ir_dump(reporter: Reporter, sun: Path, work: Path) -> None:
         and all(pos >= 0 for pos in positions)
         and positions == sorted(positions)
         and "函数 计算(" in all_out
+        and all_out.count("函数 计算(") == 3
         and "函数 求和(" not in all_out
         and "函数 平台_" not in all_out
+        and "==== IR 阶段：optimized：模块 IR转储工程 ====\n（未找到函数：计算）\n" in all_out
+        and "==== IR 阶段：final：模块 IR转储工程 ====\n（未找到函数：计算）\n" in all_out
         and _text(all_repeat) == all_out,
         "IR 转储 all 阶段区段有序且重复输出确定",
         detail_of(all_stages),

@@ -15,6 +15,29 @@ fn ir_dump_stage_name(stage : @driver.IrDumpStage) -> String {
 }
 
 ///|
+/// 返回具体阶段在固定输出顺序中的下标；`all` 不直接对应单个区段。
+fn ir_dump_stage_index(stage : @driver.IrDumpStage) -> Int {
+  match stage {
+    @driver.IrDumpStage::Lowered => 0
+    @driver.IrDumpStage::Merged => 1
+    @driver.IrDumpStage::Linked => 2
+    @driver.IrDumpStage::Optimized => 3
+    @driver.IrDumpStage::Final => 4
+    @driver.IrDumpStage::All => -1
+  }
+}
+
+fn ir_dump_stage_by_index(index : Int) -> @driver.IrDumpStage {
+  match index {
+    0 => @driver.IrDumpStage::Lowered
+    1 => @driver.IrDumpStage::Merged
+    2 => @driver.IrDumpStage::Linked
+    3 => @driver.IrDumpStage::Optimized
+    _ => @driver.IrDumpStage::Final
+  }
+}
+
+///|
 /// 判断当前选项是否选择给定阶段。
 fn ir_dump_stage_selected(
   options : @driver.Options,
@@ -39,9 +62,30 @@ fn module_has_dump_function(md : @ir.Module, target : String) -> Bool {
 }
 
 ///|
-/// 校验并追加指定阶段的模块转储；未命中过滤条件时不输出区段。
+/// 单个模块的阶段转储收集器：按阶段下标暂存已命中区段与单条未找到提示，
+/// 待整个模块流水线结束后按固定阶段顺序统一输出，避免多包降级时重复区段头。
+priv struct IrDumpCollector {
+  matched : Array[Array[String]]
+  fallback : Array[String?]
+}
+
+///|
+/// 创建空阶段转储收集器。
+fn new_ir_dump_collector() -> IrDumpCollector {
+  let matched : Array[Array[String]] = []
+  let fallback : Array[String?] = []
+  for _ in 0..<5 {
+    matched.push([])
+    fallback.push(None)
+  }
+  { matched, fallback }
+}
+
+///|
+/// 校验并记录指定阶段的模块转储；过滤未命中时先记录确定性提示，若同阶段
+/// 其他模块命中则丢弃提示，若整个阶段均未命中则输出一条区段头与提示。
 fn append_ir_stage_dump(
-  sections : Array[String],
+  collector : IrDumpCollector,
   options : @driver.Options,
   stage : @driver.IrDumpStage,
   owner_label : String,
@@ -54,18 +98,56 @@ fn append_ir_stage_dump(
   if !verification.通过 {
     return Err(verification.诊断列表)
   }
-  match options.dump_ir_function {
-    Some(target) =>
-      if !module_has_dump_function(md, target) {
-        return Ok(())
-      }
-    None => ()
-  }
-  let body = @ir.dump_module_filtered(md, options.dump_ir_function)
   let header = "==== IR 阶段：" + ir_dump_stage_name(stage) + "：" + owner_label +
     " ====\n"
-  sections.push(header + body)
+  let stage_index = ir_dump_stage_index(stage)
+  match options.dump_ir_function {
+    Some(target) =>
+      if module_has_dump_function(md, target) {
+        let body = @ir.dump_module_filtered(md, Some(target))
+        if stage_index >= 0 && stage_index < collector.matched.length() {
+          collector.matched[stage_index].push(header + body)
+        }
+      } else if stage_index >= 0 && stage_index < collector.fallback.length() &&
+        collector.fallback[stage_index] is None {
+        collector.fallback[stage_index] = Some(
+          header + "（未找到函数：" + target + "）\n",
+        )
+      }
+    None => {
+      let body = @ir.dump_module_filtered(md, None)
+      if stage_index >= 0 && stage_index < collector.matched.length() {
+        collector.matched[stage_index].push(header + body)
+      }
+    }
+  }
   Ok(())
+}
+
+///|
+/// 按固定阶段顺序把收集到的区段写入模块区段列表；选中但全程无命中的阶段
+/// 输出单条区段头与“未找到函数”提示。
+fn flush_ir_dump_collector(
+  collector : IrDumpCollector,
+  options : @driver.Options,
+  sections : Array[String],
+) -> Unit {
+  for index in 0..<5 {
+    let stage = ir_dump_stage_by_index(index)
+    if !ir_dump_stage_selected(options, stage) {
+      continue
+    }
+    if collector.matched[index].length() > 0 {
+      for section in collector.matched[index] {
+        sections.push(section)
+      }
+    } else {
+      match collector.fallback[index] {
+        Some(notice) => sections.push(notice)
+        None => ()
+      }
+    }
+  }
 }
 
 ///|

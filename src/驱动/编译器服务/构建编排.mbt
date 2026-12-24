@@ -294,6 +294,7 @@ fn run_ir_pipeline(
   owner : String,
   sections : Array[String],
 ) -> Result[@ir.Module, Array[@pub.Diagnostic]] {
+  let dump_collector = new_ir_dump_collector()
   let target_params = target_params_for(
     options.target,
     options.debug_info || build_profile_name(options) == "debug",
@@ -377,7 +378,7 @@ fn run_ir_pipeline(
       Err(diagnostics) => return Err(diagnostics)
     }
     match append_ir_stage_dump(
-      sections,
+      dump_collector,
       options,
       @driver.IrDumpStage::Lowered,
       "包 " + source.import_path,
@@ -429,7 +430,7 @@ fn run_ir_pipeline(
       Err(diagnostics) => return Err(diagnostics)
     }
     match append_ir_stage_dump(
-      sections,
+      dump_collector,
       options,
       @driver.IrDumpStage::Lowered,
       "包 " + item.spec.package_name,
@@ -466,7 +467,7 @@ fn run_ir_pipeline(
       Err(diagnostics) => return Err(diagnostics)
     }
     match append_ir_stage_dump(
-      sections,
+      dump_collector,
       options,
       @driver.IrDumpStage::Lowered,
       "包 " + main_item.spec.package_name,
@@ -484,7 +485,7 @@ fn run_ir_pipeline(
     }
   }
   match append_ir_stage_dump(
-    sections,
+    dump_collector,
     options,
     @driver.IrDumpStage::Merged,
     "模块 " + owner,
@@ -504,7 +505,7 @@ fn run_ir_pipeline(
     Err(diagnostics) => return Err(diagnostics)
   }
   match append_ir_stage_dump(
-    sections,
+    dump_collector,
     options,
     @driver.IrDumpStage::Linked,
     "模块 " + owner,
@@ -518,7 +519,7 @@ fn run_ir_pipeline(
     Err(diagnostics) => return Err(diagnostics)
   }
   match append_ir_stage_dump(
-    sections,
+    dump_collector,
     options,
     @driver.IrDumpStage::Optimized,
     "模块 " + owner,
@@ -529,7 +530,7 @@ fn run_ir_pipeline(
   }
   let final_module = if options.opt_level > 0 { optimized } else { linked }
   match append_ir_stage_dump(
-    sections,
+    dump_collector,
     options,
     @driver.IrDumpStage::Final,
     "模块 " + owner,
@@ -538,6 +539,7 @@ fn run_ir_pipeline(
     Err(diagnostics) => return Err(diagnostics)
     Ok(_) => ()
   }
+  flush_ir_dump_collector(dump_collector, options, sections)
   Ok(final_module)
 }
 

@@ -24,7 +24,7 @@ pub fn parse_package_node(
   contents : Map[String, String],
 ) -> Result[@ast.PackageNode, Array[@pub.Diagnostic]] {
   if files.length() == 0 {
-    return Err([@driver.config_error("源文件清单为空：至少需要一个 .sun 或 .mbt 源文件。")])
+    return Err([@driver.config_error("源文件清单为空：至少需要一个 .sun、.mbt 或 .moon 源文件。")])
   }
   let inputs : Array[@entry.SourceFileInput] = []
   for file in files {
@@ -81,16 +81,62 @@ pub(all) struct AnalyzedPackage {
 }
 
 ///|
-/// 为包导入加载依赖模块：优先使用已编译的本地包接口，其次加载生态包接口。
+/// 加载单个生态包导入绑定：优先接口摘要；仅在缺少接口时从本地源码生成绑定。
+fn load_ecosystem_import_binding(
+  roots : @proj.PackageRoots,
+  path : String,
+  compiled_bindings : Map[String, @iface.LoadedModuleBinding],
+) -> Result[@iface.LoadedModuleBinding, Array[@pub.Diagnostic]] {
+  let info = match @ecoiface.ecosystem_package_info(roots, path) {
+    Ok(value) => value
+    Err(diagnostics) => return Err(diagnostics)
+  }
+  match info.binding {
+    Some(binding) => Ok(binding)
+    None => {
+      if !info.has_source() {
+        return Err([
+          @driver.config_error(
+            "生态包「" + path + "」既没有接口摘要，也没有可编译的源文件。",
+          ),
+        ])
+      }
+      let source : @ecoiface.EcosystemSourcePackage = {
+        import_path: info.import_path,
+        directory: info.directory,
+        files: info.files,
+        dependencies: info.dependencies,
+        imports: info.imports,
+      }
+      let analyzed = match analyze_ecosystem_source(
+        roots, source, compiled_bindings,
+      ) {
+        Ok(value) => value
+        Err(diagnostics) => return Err(diagnostics)
+      }
+      let binding = match @iface.load_interface_summary(
+        analyzed.semantic.interface_summary,
+      ) {
+        Ok(value) => value
+        Err(diagnostics) => return Err(diagnostics)
+      }
+      compiled_bindings[path] = binding
+      Ok(binding)
+    }
+  }
+}
+
+///|
+/// 为包导入加载依赖模块：优先使用已编译的本地包接口，其次加载生态包接口或本地源码。
 pub fn load_import_modules(
-  project_root : String,
+  roots : @proj.PackageRoots,
   pkg : @proj.PackageSpec,
   compiled_bindings : Map[String, @iface.LoadedModuleBinding],
 ) -> Result[Array[@ast.ModuleNode], Array[@pub.Diagnostic]] {
   let bindings : Array[@iface.LoadedModuleBinding] = []
   let diagnostics : Array[@pub.Diagnostic] = []
   let seen : Map[String, Bool] = Map([])
-  let queue : Array[String] = []
+  let queue : Array[String] = ["moonbitlang/core/builtin"]
   for import_item in pkg.config.imports {
     queue.push(import_item.path)
   }
@@ -105,7 +151,9 @@ pub fn load_import_modules(
     let binding : @iface.LoadedModuleBinding? = match compiled_bindings.get(path) {
       Some(found) => Some(found)
       None =>
-        match @ecoiface.load_ecosystem_binding(path, Some(project_root)) {
+        match load_ecosystem_import_binding(
+          roots, path, compiled_bindings,
+        ) {
           Ok(found) => Some(found)
           Err(items) => {
             for item in items {
@@ -137,7 +185,7 @@ pub fn load_import_modules(
 ///|
 /// 解析并分析单个包，返回语法树与语义输出。
 pub fn analyze_project_package(
-  project_root : String,
+  roots : @proj.PackageRoots,
   pkg : @proj.PackageSpec,
   compiled_bindings : Map[String, @iface.LoadedModuleBinding],
   contents_all : Map[String, String],
@@ -170,7 +218,7 @@ pub fn analyze_project_package(
     package_node
   }
   let loaded_modules = match load_import_modules(
-    project_root,
+    roots,
     pkg,
     compiled_bindings,
   ) {

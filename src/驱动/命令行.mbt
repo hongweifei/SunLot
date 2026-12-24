@@ -18,6 +18,8 @@ pub(all) enum Subcommand {
   Lock
   Tree
   Metadata
+  Fetch
+  Update
 }
 
 ///|
@@ -71,6 +73,10 @@ pub(all) struct Options {
   library : Bool
   add_name : String?
   add_path : String?
+  /// 只使用本地缓存，不访问注册表。
+  offline : Bool
+  /// 要求依赖与本地缓存完全一致。
+  frozen : Bool
 }
 
 ///|
@@ -102,6 +108,8 @@ fn parse_subcommand_name(text : String) -> Subcommand? {
     "lock" => Some(Subcommand::Lock)
     "tree" => Some(Subcommand::Tree)
     "metadata" => Some(Subcommand::Metadata)
+    "fetch" => Some(Subcommand::Fetch)
+    "update" => Some(Subcommand::Update)
     _ => None
   }
 }
@@ -144,7 +152,7 @@ pub fn parse_command_line(args : Array[String]) -> CommandLineOutcome {
   if args.length() == 0 {
     return command_line_failure(
       ErrorFormat::Json,
-      "缺少子命令：应为 version、new、check、build、run、test、fmt、clean、add、remove、lock、tree 或 metadata 之一。",
+      "缺少子命令：应为 version、new、check、build、run、test、fmt、clean、add、remove、lock、tree、metadata、fetch 或 update 之一。",
     )
   }
   if @pub.text_starts_with(args[0], "-") {
@@ -180,6 +188,8 @@ pub fn parse_command_line(args : Array[String]) -> CommandLineOutcome {
   let mut locked = false
   let mut json_output = false
   let mut library = false
+  let mut offline = false
+  let mut frozen = false
   let mut after_separator = false
   let mut index = 1
   while index < args.length() {
@@ -227,6 +237,32 @@ pub fn parse_command_line(args : Array[String]) -> CommandLineOutcome {
       locked = true
       index = index + 1
       continue
+    }
+    if raw == "--offline" || raw == "--离线" {
+      match subcommand {
+        Subcommand::Fetch | Subcommand::Update | Subcommand::Add | Subcommand::Tree => {
+          offline = true
+          index = index + 1
+          continue
+        }
+        _ =>
+          return command_line_failure(
+            error_format, "选项「--offline」仅用于 fetch、update、add 或 tree 子命令。",
+          )
+      }
+    }
+    if raw == "--frozen" || raw == "--冻结" {
+      match subcommand {
+        Subcommand::Fetch | Subcommand::Tree | Subcommand::Check | Subcommand::Build => {
+          frozen = true
+          index = index + 1
+          continue
+        }
+        _ =>
+          return command_line_failure(
+            error_format, "选项「--frozen」仅用于 fetch、tree、check 或 build 子命令。",
+          )
+      }
     }
     if raw == "--json" {
       json_output = true
@@ -327,7 +363,8 @@ pub fn parse_command_line(args : Array[String]) -> CommandLineOutcome {
   let mut add_name : String? = None
   let mut add_path : String? = None
   match subcommand {
-    Subcommand::Version | Subcommand::Lock | Subcommand::Tree | Subcommand::Metadata => {
+    Subcommand::Version | Subcommand::Lock | Subcommand::Tree | Subcommand::Metadata |
+    Subcommand::Fetch | Subcommand::Update => {
       if positional.length() > 0 {
         return command_line_failure(error_format, "该子命令不接受位置参数。")
       }
@@ -369,11 +406,16 @@ pub fn parse_command_line(args : Array[String]) -> CommandLineOutcome {
       }
     }
     Subcommand::Add => {
-      if positional.length() != 2 {
-        return command_line_failure(error_format, "add 子命令需要 <名称> <路径> 两个参数。")
+      if positional.length() < 1 || positional.length() > 2 {
+        return command_line_failure(
+          error_format,
+          "add 子命令需要 <owner/module[@version]>，或 SunLot 本地依赖的 <名称> <路径>。",
+        )
       }
       add_name = Some(positional[0])
-      add_path = Some(positional[1])
+      if positional.length() == 2 {
+        add_path = Some(positional[1])
+      }
     }
     Subcommand::Remove => {
       if positional.length() != 1 {
@@ -424,6 +466,8 @@ pub fn parse_command_line(args : Array[String]) -> CommandLineOutcome {
       library,
       add_name,
       add_path,
+      offline,
+      frozen,
     }),
     error_format,
     message: "",

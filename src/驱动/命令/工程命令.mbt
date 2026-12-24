@@ -40,6 +40,17 @@ pub fn handle_tree(options : @driver.Options) -> CommandOutcome {
           dep.module_version + " " + dep.directory + "\n",
         )
       }
+      // MoonBit 注册表依赖来自 moon.mod 的 import 区块；已安装时附上实际目录。
+      for dep in module.moon_dependencies {
+        let installed = match project.package_roots.resolve_package_path(dep.module_name) {
+          Some(root) => " 已安装 " + root.directory
+          None => " 未安装"
+        }
+        builder.write_string(
+          "  ~ " + dep.module_name + "@" + dep.version +
+          " [注册表依赖]" + installed + "\n",
+        )
+      }
       for pkg in module.packages {
         if pkg.external {
           continue

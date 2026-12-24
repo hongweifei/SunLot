@@ -17,11 +17,15 @@ pub fn format_source_text(String, String) -> Result[String, @公共.Diagnostic]
 
 pub fn handle_add(@驱动.Options) -> CommandOutcome
 
+pub fn handle_add_module_or_path(@驱动.Options) -> CommandOutcome
+
 pub fn handle_build(@驱动.Options) -> CommandOutcome
 
 pub fn handle_check(@驱动.Options) -> CommandOutcome
 
 pub fn handle_clean(@驱动.Options) -> CommandOutcome
+
+pub fn handle_fetch(@驱动.Options) -> CommandOutcome
 
 pub fn handle_format(@驱动.Options) -> CommandOutcome
 
@@ -33,11 +37,15 @@ pub fn handle_new(@驱动.Options) -> CommandOutcome
 
 pub fn handle_remove(@驱动.Options) -> CommandOutcome
 
+pub fn handle_remove_dependency(@驱动.Options) -> CommandOutcome
+
 pub fn handle_run(@驱动.Options) -> CommandOutcome
 
 pub fn handle_test(@驱动.Options) -> CommandOutcome
 
 pub fn handle_tree(@驱动.Options) -> CommandOutcome
+
+pub fn handle_update(@驱动.Options) -> CommandOutcome
 
 pub fn success_outcome(String) -> CommandOutcome
 

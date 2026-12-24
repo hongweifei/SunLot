@@ -63,7 +63,7 @@ pub fn check_project(options : @driver.Options) -> ServiceReport {
         continue
       }
     }
-    match analyze_project_package(project.root, pkg, bindings, contents) {
+    match analyze_project_package(project.package_roots, pkg, bindings, contents) {
       Err(items) =>
         for item in items {
           diagnostics.push(item)

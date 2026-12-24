@@ -105,7 +105,7 @@ fn analyze_project(
   let analyzed : Array[AnalyzedPackage] = []
   for pkg in project.packages {
     let item = match analyze_project_package(
-      project.root,
+      project.package_roots,
       pkg,
       bindings,
       contents_all,
@@ -155,101 +155,6 @@ fn find_analyzed_package(
     }
   }
   None
-}
-
-///|
-/// 收集需要源码编译的生态包导入；已有运行库映射的包保持原语路径。
-fn ecosystem_source_imports(
-  project : @proj.SunProject,
-  analyzed : Array[AnalyzedPackage],
-) -> Array[String] {
-  let paths : Array[String] = []
-  let seen : Map[String, Bool] = Map([])
-  for item in analyzed {
-    for import_item in item.spec.config.imports {
-      let path = import_item.path
-      if @lower.生态包使用运行库映射(path) || seen.get(path) is Some(_) {
-        continue
-      }
-      seen[path] = true
-      match @ecoiface.ecosystem_source_package(path, Some(project.root)) {
-        Ok(_) => paths.push(path)
-        Err(_) => ()
-      }
-    }
-  }
-  paths
-}
-
-///|
-/// 装载源码包依赖的接口签名，供跨包调用生成链接桩。
-fn load_dependency_signatures(
-  project_root : String,
-  source : @ecoiface.EcosystemSourcePackage,
-  link_signatures : Map[String, @sem.LinkedFunctionSignature],
-  link_values : Map[String, @sem.LinkedValueSignature],
-  imported_types : Map[String, @ast.TopItem],
-  loaded : Map[String, Bool],
-) -> Unit {
-  for dependency in source.dependencies {
-    if loaded.get(dependency) is Some(_) {
-      continue
-    }
-    loaded[dependency] = true
-    match @ecoiface.load_ecosystem_binding(dependency, Some(project_root)) {
-      Ok(binding) => {
-        for package_node in binding.module_node.packages {
-          collect_imported_types(
-            binding.package_path, package_node.items, imported_types,
-          )
-        }
-        if @lower.生态包使用运行库映射(dependency) {
-          continue
-        }
-        let signatures = link_signatures_from_summary(
-          binding.interface_summary,
-        )
-        for key in signatures.keys() {
-          if signatures.get(key) is Some(value) {
-            link_signatures[key] = value
-          }
-        }
-        let values = link_values_from_summary(
-          binding.interface_summary,
-        )
-        for key in values.keys() {
-          if values.get(key) is Some(value) {
-            link_values[key] = value
-          }
-        }
-      }
-      Err(_) => ()
-    }
-  }
-}
-
-///|
-/// 把源码包路径加入待编译队列，已入队或已编译的路径跳过。
-fn enqueue_source(
-  root : String,
-  path : String,
-  queued : Map[String, Bool],
-  compiled : Map[String, Bool],
-  queue : Array[String],
-) -> Unit {
-  if queued.get(path) is Some(_) || compiled.get(path) is Some(_) {
-    return
-  }
-  if @lower.生态包使用运行库映射(path) {
-    return
-  }
-  match @ecoiface.ecosystem_source_package(path, Some(root)) {
-    Ok(_) => {
-      queued[path] = true
-      queue.push(path)
-    }
-    Err(_) => ()
-  }
 }
 
 ///|
@@ -312,58 +217,95 @@ fn run_ir_pipeline(
   let link_values : Map[String, @sem.LinkedValueSignature] = Map([])
   let generic_sources : Map[String, @ast.TopItem] = Map([])
   let imported_types : Map[String, @ast.TopItem] = Map([])
-  let source_initializers : Array[String] = []
-  let source_queue : Array[String] = []
-  let queued : Map[String, Bool] = Map([])
-  let compiled_sources : Map[String, Bool] = Map([])
-  let loaded_signatures : Map[String, Bool] = Map([])
-  for path in ecosystem_source_imports(project, analyzed) {
-    enqueue_source(project.root, path, queued, compiled_sources, source_queue)
+  let project_packages = project_package_set(analyzed)
+  let seeds = ecosystem_graph_seeds(analyzed)
+  let direct_packages : Map[String, Bool] = Map([])
+  for seed in seeds {
+    direct_packages[seed] = true
   }
-  let mut source_index = 0
-  while source_index < source_queue.length() {
-    let path = source_queue[source_index]
-    source_index = source_index + 1
-    if compiled_sources.get(path) is Some(_) {
+  let nodes = match collect_ecosystem_dependency_nodes(
+    project.package_roots, seeds, project_packages,
+  ) {
+    Ok(value) => value
+    Err(diagnostics) => return Err(diagnostics)
+  }
+  let compile_sources = ecosystem_source_compile_set(
+    nodes, seeds, project_packages, direct_packages,
+  )
+  let ordered_nodes = order_ecosystem_dependency_nodes(nodes)
+  let known_bindings : Map[String, @iface.LoadedModuleBinding] = Map([])
+  for item in analyzed {
+    match @iface.load_interface_summary(item.semantic.interface_summary) {
+      Ok(value) => known_bindings[item.spec.package_name] = value
+      Err(diagnostics) => return Err(diagnostics)
+    }
+  }
+  for node in ordered_nodes {
+    match node.info.binding {
+      Some(binding) => known_bindings[node.path] = binding
+      None => ()
+    }
+  }
+  match register_ecosystem_interface_metadata(
+    ordered_nodes, link_signatures, link_values, imported_types,
+  ) {
+    Ok(_) => ()
+    Err(diagnostics) => return Err(diagnostics)
+  }
+  match register_project_interface_metadata(
+    analyzed,
+    main_package,
+    link_signatures,
+    link_values,
+    generic_sources,
+    imported_types,
+  ) {
+    Ok(_) => ()
+    Err(diagnostics) => return Err(diagnostics)
+  }
+  let source_initializers : Array[String] = []
+  let analyzed_sources : Map[String, AnalyzedPackage] = Map([])
+  let source_order : Array[String] = []
+  for node in ordered_nodes {
+    if !node.info.has_source() {
       continue
     }
-    let source = match @ecoiface.ecosystem_source_package(path, Some(project.root)) {
-      Ok(value) => value
-      Err(diagnostics) => return Err(diagnostics)
+    let selected_for_compile = compile_sources.get(node.path) is Some(_)
+    let needs_symbol_analysis = node_requires_symbol_analysis(node)
+    if !selected_for_compile && !needs_symbol_analysis {
+      continue
     }
-    load_dependency_signatures(
-      project.root, source, link_signatures, link_values, imported_types,
-      loaded_signatures,
-    )
-    let source_item = match analyze_ecosystem_source(
-      project.root, source, Map([]),
-    ) {
-      Ok(value) => value
-      Err(diagnostics) => return Err(diagnostics)
-    }
-    let signatures = link_signatures_from_analyzed(source_item)
-    for key in signatures.keys() {
-      if signatures.get(key) is Some(value) {
-        link_signatures[key] = value
-      }
-    }
-    let values = link_values_from_summary(
-      source_item.semantic.interface_summary,
-    )
-    for key in values.keys() {
-      if values.get(key) is Some(value) {
-        link_values[key] = value
-      }
-    }
-    collect_generic_sources(
-      source.import_path,
-      source_item.package_node.items,
-      source_item.semantic.interface_summary.impls,
+    let analysis = analyze_and_register_ecosystem_source(
+      project.package_roots,
+      node,
+      known_bindings,
+      link_signatures,
+      link_values,
       generic_sources,
+      imported_types,
     )
-    collect_imported_types(
-      source.import_path, source_item.package_node.items, imported_types,
-    )
+    match analysis {
+      Ok(source_item) => {
+        analyzed_sources[node.path] = source_item
+        if selected_for_compile {
+          source_order.push(node.path)
+        }
+      }
+      Err(diagnostics) => {
+        if selected_for_compile {
+          return Err(diagnostics)
+        }
+        // 仅为补全隐藏公开符号的预分析失败时保留接口绑定；
+        // 若同模块源码实际引用这些符号，后续降级链接会给出精确诊断。
+      }
+    }
+  }
+  let lowered_sources : Map[String, Bool] = Map([])
+  for path in source_order {
+    let source_item = match analyzed_sources.get(path) {
+      Some(value) => value
+      None => continue
+    }
     let source_ir = match lower_ecosystem_source(
       source_item,
       runtime_declarations,
@@ -381,16 +323,14 @@ fn run_ir_pipeline(
       dump_collector,
       options,
       @driver.IrDumpStage::Lowered,
-      "包 " + source.import_path,
+      "包 " + path,
       source_ir,
     ) {
       Err(diagnostics) => return Err(diagnostics)
       Ok(_) => ()
     }
-    let entry_name = "__生态包入口_" + @driver.safe_file_stem(source.import_path)
-    source_initializers.push(
-      ecosystem_function_name(source.import_path, entry_name),
-    )
+    let entry_name = "__生态包入口_" + @driver.safe_file_stem(path)
+    source_initializers.push(ecosystem_function_name(path, entry_name))
     merged = match @ir.合并模块(merged, source_ir) {
       Ok(value) => value
       Err(message) =>
@@ -398,12 +338,84 @@ fn run_ir_pipeline(
           @driver.internal_error("SI1001", "中间表示合并失败：" + message, None),
         ])
     }
-    compiled_sources[path] = true
-    for dependency in @lower.缺失链接包(merged) {
-      enqueue_source(
-        project.root, dependency, queued, compiled_sources, source_queue,
-      )
+    lowered_sources[path] = true
+  }
+  // 核心包按接口消费时，若已编译源码实际链接到其他本地核心包，
+  // 按确定性顺序补充编译这些包并重复到闭包稳定。
+  let mut next_missing = @lower.缺失链接包(merged)
+  while next_missing.length() > 0 {
+    let pending : Array[String] = []
+    for path in sorted_unique_paths(next_missing) {
+      if lowered_sources.get(path) is Some(_) ||
+        compile_sources.get(path) is Some(_) {
+        continue
+      }
+      match nodes.get(path) {
+        Some(node) =>
+          if node.info.has_source() &&
+            !@lower.生态包使用编译器内建(path) {
+            pending.push(path)
+          }
+        None => ()
+      }
     }
+    if pending.length() == 0 {
+      break
+    }
+    let mut compiled_any = false
+    for path in pending {
+      let node = match nodes.get(path) {
+        Some(found) => found
+        None => continue
+      }
+      let source_item = match analyzed_sources.get(path) {
+        Some(cached) => cached
+        None => {
+          let analyzed_source = match analyze_and_register_ecosystem_source(
+            project.package_roots,
+            node,
+            known_bindings,
+            link_signatures,
+            link_values,
+            generic_sources,
+            imported_types,
+          ) {
+            Ok(value) => value
+            Err(diagnostics) => return Err(diagnostics)
+          }
+          analyzed_sources[path] = analyzed_source
+          analyzed_source
+        }
+      }
+      let source_ir = match lower_ecosystem_source(
+        source_item,
+        runtime_declarations,
+        target_params,
+        preserved_names,
+        link_signatures,
+        link_values,
+        generic_sources,
+        imported_types,
+      ) {
+        Ok(value) => value
+        Err(diagnostics) => return Err(diagnostics)
+      }
+      let entry_name = "__生态包入口_" + @driver.safe_file_stem(path)
+      source_initializers.push(ecosystem_function_name(path, entry_name))
+      merged = match @ir.合并模块(merged, source_ir) {
+        Ok(value) => value
+        Err(message) =>
+          return Err([
+            @driver.internal_error("SI1001", "中间表示合并失败：" + message, None),
+          ])
+      }
+      lowered_sources[path] = true
+      compiled_any = true
+    }
+    if !compiled_any {
+      break
+    }
+    next_missing = @lower.缺失链接包(merged)
   }
   for item in analyzed {
     collect_generic_sources(
@@ -440,8 +452,17 @@ fn run_ir_pipeline(
       Ok(_) => ()
     }
     let entry_name = "__模块入口_" + @driver.safe_file_stem(item.spec.package_name)
+    let had_entry = lowered.entry_func >= 0
     let detached = detach_module_entry(lowered, entry_name)
-    merged = match @ir.合并模块(merged, detached) {
+    let prefixed = prefix_ecosystem_module(
+      detached, item.spec.package_name, preserved_names,
+    )
+    if had_entry {
+      source_initializers.push(
+        ecosystem_function_name(item.spec.package_name, entry_name),
+      )
+    }
+    merged = match @ir.合并模块(merged, prefixed) {
       Ok(value) => value
       Err(message) =>
         return Err([
@@ -483,6 +504,10 @@ fn run_ir_pipeline(
           @driver.internal_error("SI1001", "中间表示合并失败：" + message, None),
         ])
     }
+  }
+  let missing = @lower.缺失链接包(merged)
+  if missing.length() > 0 {
+    return Err(interface_only_missing_diagnostics(missing, nodes))
   }
   match append_ir_stage_dump(
     dump_collector,

@@ -155,6 +155,8 @@ pub(all) struct Options {
   library : Bool
   add_name : String?
   add_path : String?
+  offline : Bool
+  frozen : Bool
 }
 
 #derive(Eq, @debug.Debug)
@@ -172,6 +174,8 @@ pub(all) enum Subcommand {
   Lock
   Tree
   Metadata
+  Fetch
+  Update
 }
 
 // Type aliases

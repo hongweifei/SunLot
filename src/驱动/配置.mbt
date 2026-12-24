@@ -131,9 +131,9 @@ pub fn is_sunlot_source(path : String) -> Bool {
 }
 
 ///|
-/// 判断路径是否指向 MoonBit 源文件。
+/// 判断路径是否指向 MoonBit 语法源文件（`.mbt` 或 `.moon`）。
 pub fn is_moonbit_source(path : String) -> Bool {
-  @pub.text_ends_with(path, ".mbt")
+  @pub.text_ends_with(path, ".mbt") || @pub.text_ends_with(path, ".moon")
 }
 
 ///|
@@ -228,7 +228,7 @@ pub fn collect_source_paths(
         input_error(
           path,
           SF_READ_SOURCE,
-          "无法识别源文件「" + path + "」：仅支持 .sun 或 .mbt 文件。",
+          "无法识别源文件「" + path + "」：仅支持 .sun、.mbt 或 .moon 文件。",
         ),
       )
     }

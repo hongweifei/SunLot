@@ -10,7 +10,7 @@ pub fn handle_format(options : @driver.Options) -> CommandOutcome {
   }
   if files.length() == 0 {
     return finalize_outcome(
-      failure_outcome(@driver.config_error("未找到可格式化的 .sun 或 .mbt 源文件。")),
+      failure_outcome(@driver.config_error("未找到可格式化的 .sun、.mbt 或 .moon 源文件。")),
       Map([]),
     )
   }

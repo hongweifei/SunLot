@@ -219,7 +219,7 @@ pub fn run_tests(options : @driver.Options) -> ServiceReport {
   let analyzed_all : Array[AnalyzedPackage] = []
   let diagnostics : Array[@pub.Diagnostic] = []
   for pkg in project.packages {
-    match analyze_project_package(project.root, pkg, bindings, contents) {
+    match analyze_project_package(project.package_roots, pkg, bindings, contents) {
       Err(items) =>
         for item in items {
           diagnostics.push(item)

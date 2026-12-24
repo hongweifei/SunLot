@@ -9,7 +9,7 @@ fn ensure_format_source(file : String) -> Result[Unit, @pub.Diagnostic] {
   } else {
     Err(
       @driver.config_error(
-        "无法格式化「" + file + "」：仅支持扩展名为 .sun 或 .mbt 的源文件。",
+        "无法格式化「" + file + "」：仅支持扩展名为 .sun、.mbt 或 .moon 的源文件。",
       ),
     )
   }

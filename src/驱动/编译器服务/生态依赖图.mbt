@@ -1,0 +1,555 @@
+///|
+/// 生态源码包依赖图：从工程包导入、生态包清单与接口摘要中发现传递本地源码依赖。
+
+///|
+/// 依赖图节点：包路径与已解析的目录、源码、接口和依赖集合。
+struct EcosystemDependencyNode {
+  path : String
+  info : @ecoiface.EcosystemPackageInfo
+}
+
+///|
+/// 去重并按字典序排列包路径。
+fn sorted_unique_paths(paths : Array[String]) -> Array[String] {
+  let sorted = paths.copy()
+  sorted.mut_view().stable_sort_by(@pub.lexical_compare_text)
+  let result : Array[String] = []
+  for path in sorted {
+    if path.length() == 0 {
+      continue
+    }
+    let mut duplicate = false
+    for existing in result {
+      if existing == path {
+        duplicate = true
+      }
+    }
+    if !duplicate {
+      result.push(path)
+    }
+  }
+  result
+}
+
+///|
+/// 收集从初始导入可达的全部生态包节点；跳过工程自带包与运行库映射包。
+fn collect_ecosystem_dependency_nodes(
+  roots : @proj.PackageRoots,
+  seeds : Array[String],
+  project_packages : Map[String, Bool],
+) -> Result[Map[String, EcosystemDependencyNode], Array[@pub.Diagnostic]] {
+  let nodes : Map[String, EcosystemDependencyNode] = Map([])
+  let queue : Array[String] = sorted_unique_paths(seeds)
+  let queued : Map[String, Bool] = Map([])
+  for path in queue {
+    queued[path] = true
+  }
+  let mut index = 0
+  while index < queue.length() {
+    let path = queue[index]
+    index = index + 1
+    if project_packages.get(path) is Some(_) {
+      continue
+    }
+    if nodes.get(path) is Some(_) {
+      continue
+    }
+    let info = match @ecoiface.ecosystem_package_info(roots, path) {
+      Ok(value) => value
+      Err(diagnostics) => return Err(diagnostics)
+    }
+    let dependencies = sorted_unique_paths(info.dependencies)
+    nodes[path] = { path, info }
+    if @lower.生态包使用编译器内建(path) {
+      continue
+    }
+    for dependency in dependencies {
+      if queued.get(dependency) is None &&
+        project_packages.get(dependency) is None {
+        queued[dependency] = true
+        queue.push(dependency)
+      }
+    }
+  }
+  Ok(nodes)
+}
+
+///|
+/// 判断接口绑定是否声明了可消费的公开符号。
+fn interface_binding_has_symbols(
+  binding : @iface.LoadedModuleBinding,
+) -> Bool {
+  let summary = binding.interface_summary
+  summary.functions.length() > 0 ||
+  summary.values.length() > 0 ||
+  summary.types.length() > 0 ||
+  summary.error_types.length() > 0 ||
+  summary.traits.length() > 0 ||
+  summary.impls.length() > 0
+}
+///|
+/// 判断源码文本中是否存在 `#doc(hidden)` 标注的公开函数。
+/// `.mbti` 不导出这类符号，依赖方必须改从本地源码分析。
+fn source_text_has_hidden_public_function(text : String) -> Bool {
+  let lines = @pub.text_split_char(text, '\n')
+  for index in 0..<lines.length() {
+    let trimmed = lines[index].trim()
+    if trimmed == "#doc(hidden)" || trimmed.has_prefix("#doc(hidden)") {
+      let mut cursor = index + 1
+      let limit = if index + 8 < lines.length() {
+        index + 8
+      } else {
+        lines.length()
+      }
+      while cursor < limit {
+        let candidate = lines[cursor].trim()
+        if candidate.length() == 0 || candidate.has_prefix("///") ||
+          candidate.has_prefix("#") {
+          cursor = cursor + 1
+          continue
+        }
+        return candidate.has_prefix("pub fn ") ||
+          candidate.has_prefix("pub fn\t")
+      }
+    }
+  }
+  false
+}
+
+///|
+/// 判断本地源码是否声明了接口摘要不可见的公开函数。
+fn source_has_hidden_public_function(
+  node : EcosystemDependencyNode,
+) -> Bool {
+  if !node.info.has_source() {
+    return false
+  }
+  for file in node.info.files {
+    if !@pub.text_ends_with(file, ".mbt") &&
+      !@pub.text_ends_with(file, ".moon") &&
+      !@pub.text_ends_with(file, ".sun") {
+      continue
+    }
+    let text = try {
+      @fs.read_file_to_string(file)
+    } catch {
+      _ => ""
+    }
+    if source_text_has_hidden_public_function(text) {
+      return true
+    }
+  }
+  false
+}
+
+///|
+/// 判断节点是否需要源码分析以取得完整接口符号：
+/// 接口缺失符号或源码含 `#doc(hidden)` 公开函数。仅登记接口绑定，不决定源码降级。
+fn node_requires_symbol_analysis(node : EcosystemDependencyNode) -> Bool {
+  if @lower.生态包使用编译器内建(node.path) || !node.info.has_source() {
+    return false
+  }
+  match node.info.binding {
+    None => true
+    Some(binding) =>
+      !interface_binding_has_symbols(binding) ||
+      source_has_hidden_public_function(node)
+  }
+}
+///|
+/// 判断依赖是否因接口符号缺失而必须进入源码编译集。
+fn dependency_requires_source(
+  nodes : Map[String, EcosystemDependencyNode],
+  dependency : String,
+) -> Bool {
+  if @lower.生态包使用编译器内建(dependency) {
+    return false
+  }
+  match nodes.get(dependency) {
+    Some(node) => {
+      if !node.info.has_source() {
+        false
+      } else {
+        match node.info.binding {
+          None => true
+          Some(binding) => !interface_binding_has_symbols(binding)
+        }
+      }
+    }
+    None => false
+  }
+}
+///|
+/// 计算需要源码降级的包集合：核心包之间的标准库依赖默认按接口消费，
+/// 仅当接口摘要暂缺公开符号且本地有源码时纳入源码编译；
+/// 隐藏公开函数包只做符号分析，待实际链接缺口出现后再补编译源码。
+fn ecosystem_source_compile_set(
+  nodes : Map[String, EcosystemDependencyNode],
+  seeds : Array[String],
+  project_packages : Map[String, Bool],
+  direct_packages : Map[String, Bool],
+) -> Map[String, Bool] {
+  let compile : Map[String, Bool] = Map([])
+  let queue : Array[String] = sorted_unique_paths(seeds)
+  let queued : Map[String, Bool] = Map([])
+  for path in queue {
+    queued[path] = true
+  }
+  let mut index = 0
+  while index < queue.length() {
+    let path = queue[index]
+    index = index + 1
+    if project_packages.get(path) is Some(_) ||
+      @lower.生态包使用编译器内建(path) ||
+      compile.get(path) is Some(_) {
+      continue
+    }
+    let node = match nodes.get(path) {
+      Some(found) => found
+      None => continue
+    }
+    compile[path] = true
+    let parent_is_core = @pub.text_starts_with(path, "moonbitlang/core/")
+    for dependency in sorted_unique_paths(node.info.dependencies) {
+      if parent_is_core &&
+        @pub.text_starts_with(dependency, "moonbitlang/core/") &&
+        direct_packages.get(dependency) is None &&
+        !dependency_requires_source(nodes, dependency) {
+        continue
+      }
+      if queued.get(dependency) is None &&
+        project_packages.get(dependency) is None &&
+        !@lower.生态包使用编译器内建(dependency) {
+        queued[dependency] = true
+        queue.push(dependency)
+      }
+    }
+  }
+  compile
+}
+
+///|
+/// 计算依赖图的确定性编译顺序：依赖优先，循环依赖按字典序打破。
+fn order_ecosystem_dependency_nodes(
+  nodes : Map[String, EcosystemDependencyNode],
+) -> Array[EcosystemDependencyNode] {
+  let paths : Array[String] = []
+  for path in nodes.keys() {
+    paths.push(path)
+  }
+  paths.mut_view().stable_sort_by(@pub.lexical_compare_text)
+  let remaining : Array[String] = []
+  for path in paths {
+    remaining.push(path)
+  }
+  let emitted : Map[String, Bool] = Map([])
+  let ordered : Array[EcosystemDependencyNode] = []
+  while remaining.length() > 0 {
+    let next_remaining : Array[String] = []
+    let mut progressed = false
+    for path in remaining {
+      let node = match nodes.get(path) {
+        Some(found) => found
+        None => continue
+      }
+      let mut ready = true
+      for dependency in node.info.dependencies {
+        if dependency != path &&
+          nodes.get(dependency) is Some(_) &&
+          emitted.get(dependency) is None {
+          ready = false
+          break
+        }
+      }
+      if ready {
+        ordered.push(node)
+        emitted[path] = true
+        progressed = true
+      } else {
+        next_remaining.push(path)
+      }
+    }
+    if !progressed {
+      for path in next_remaining {
+        match nodes.get(path) {
+          Some(node) => {
+            ordered.push(node)
+            emitted[path] = true
+          }
+          None => ()
+        }
+      }
+      break
+    }
+    remaining.clear()
+    for path in next_remaining {
+      remaining.push(path)
+    }
+  }
+  ordered
+}
+
+///|
+/// 登记依赖图中接口摘要提供的值、类型、泛型与方法链接签名。
+fn register_ecosystem_interface_metadata(
+  nodes : Array[EcosystemDependencyNode],
+  link_signatures : Map[String, @sem.LinkedFunctionSignature],
+  link_values : Map[String, @sem.LinkedValueSignature],
+  imported_types : Map[String, @ast.TopItem],
+) -> Result[Unit, Array[@pub.Diagnostic]] {
+  for node in nodes {
+    match node.info.binding {
+      Some(binding) => {
+        for package_node in binding.module_node.packages {
+          collect_imported_types(
+            node.path, package_node.items, imported_types,
+          )
+        }
+        if @lower.生态包使用编译器内建(node.path) {
+          continue
+        }
+        let signatures = match link_signatures_from_summary(
+          binding.interface_summary,
+        ) {
+          Ok(value) => value
+          Err(diagnostics) => return Err(diagnostics)
+        }
+        for key in signatures.keys() {
+          if signatures.get(key) is Some(value) {
+            link_signatures[key] = value
+          }
+        }
+        let values = link_values_from_summary(binding.interface_summary)
+        for key in values.keys() {
+          if values.get(key) is Some(value) {
+            link_values[key] = value
+          }
+        }
+      }
+      None => ()
+    }
+  }
+  Ok(())
+}
+
+///|
+/// 清除指定包此前登记的接口摘要元数据，避免源码声明被陈旧接口覆盖。
+fn clear_package_metadata(
+  package_path : String,
+  link_signatures : Map[String, @sem.LinkedFunctionSignature],
+  link_values : Map[String, @sem.LinkedValueSignature],
+  imported_types : Map[String, @ast.TopItem],
+) -> Unit {
+  let prefix = package_path + "::"
+  let signature_keys : Array[String] = []
+  for key in link_signatures.keys() {
+    if @pub.text_starts_with(key, prefix) {
+      signature_keys.push(key)
+    }
+  }
+  for key in signature_keys {
+    link_signatures.remove(key)
+  }
+  let value_keys : Array[String] = []
+  for key in link_values.keys() {
+    if @pub.text_starts_with(key, prefix) {
+      value_keys.push(key)
+    }
+  }
+  for key in value_keys {
+    link_values.remove(key)
+  }
+  let type_keys : Array[String] = []
+  for key in imported_types.keys() {
+    if @pub.text_starts_with(key, prefix) {
+      type_keys.push(key)
+    }
+  }
+  for key in type_keys {
+    imported_types.remove(key)
+  }
+}
+
+///|
+/// 登记工程本地非主包源码分析得到的接口元数据，供跨包链接与布局使用。
+fn register_project_interface_metadata(
+  analyzed : Array[AnalyzedPackage],
+  main_package : String,
+  link_signatures : Map[String, @sem.LinkedFunctionSignature],
+  link_values : Map[String, @sem.LinkedValueSignature],
+  generic_sources : Map[String, @ast.TopItem],
+  imported_types : Map[String, @ast.TopItem],
+) -> Result[Unit, Array[@pub.Diagnostic]] {
+  for item in analyzed {
+    if item.spec.package_name == main_package {
+      continue
+    }
+    let signatures = match link_signatures_from_analyzed(item) {
+      Ok(value) => value
+      Err(diagnostics) => return Err(diagnostics)
+    }
+    for key in signatures.keys() {
+      if signatures.get(key) is Some(value) {
+        link_signatures[key] = value
+      }
+    }
+    let values = link_values_from_summary(item.semantic.interface_summary)
+    for key in values.keys() {
+      if values.get(key) is Some(value) {
+        link_values[key] = value
+      }
+    }
+    collect_generic_sources(
+      item.spec.package_name,
+      item.package_node.items,
+      item.semantic.interface_summary.impls,
+      generic_sources,
+    )
+    collect_imported_types(
+      item.spec.package_name, item.package_node.items, imported_types,
+    )
+  }
+  Ok(())
+}
+
+///|
+/// 由依赖节点构造生态源码包描述。
+fn ecosystem_source_from_node(
+  node : EcosystemDependencyNode,
+) -> @ecoiface.EcosystemSourcePackage {
+  {
+    import_path: node.info.import_path,
+    directory: node.info.directory,
+    files: node.info.files,
+    dependencies: node.info.dependencies,
+    imports: node.info.imports,
+  }
+}
+
+///|
+/// 分析单个生态源码包并登记其源码优先的接口元数据。
+fn analyze_and_register_ecosystem_source(
+  roots : @proj.PackageRoots,
+  node : EcosystemDependencyNode,
+  known_bindings : Map[String, @iface.LoadedModuleBinding],
+  link_signatures : Map[String, @sem.LinkedFunctionSignature],
+  link_values : Map[String, @sem.LinkedValueSignature],
+  generic_sources : Map[String, @ast.TopItem],
+  imported_types : Map[String, @ast.TopItem],
+) -> Result[AnalyzedPackage, Array[@pub.Diagnostic]] {
+  let source = ecosystem_source_from_node(node)
+  let source_item = match analyze_ecosystem_source(
+    roots, source, known_bindings,
+  ) {
+    Ok(value) => value
+    Err(diagnostics) => {
+      let wrapped : Array[@pub.Diagnostic] = []
+      for diag in diagnostics {
+        wrapped.push({
+          ..diag,
+          message: "生态源码包「" + node.path + "」分析失败：" + diag.message,
+        })
+      }
+      return Err(wrapped)
+    }
+  }
+  match @iface.load_interface_summary(source_item.semantic.interface_summary) {
+    Ok(binding) => known_bindings[node.path] = binding
+    Err(diagnostics) => return Err(diagnostics)
+  }
+  clear_package_metadata(
+    node.path, link_signatures, link_values, imported_types,
+  )
+  let signatures = match link_signatures_from_analyzed(source_item) {
+    Ok(value) => value
+    Err(diagnostics) => return Err(diagnostics)
+  }
+  for key in signatures.keys() {
+    if signatures.get(key) is Some(value) {
+      link_signatures[key] = value
+    }
+  }
+  let values = link_values_from_summary(
+    source_item.semantic.interface_summary,
+  )
+  for key in values.keys() {
+    if values.get(key) is Some(value) {
+      link_values[key] = value
+    }
+  }
+  collect_generic_sources(
+    source.import_path,
+    source_item.package_node.items,
+    source_item.semantic.interface_summary.impls,
+    generic_sources,
+  )
+  collect_imported_types(
+    source.import_path, source_item.package_node.items, imported_types,
+  )
+  Ok(source_item)
+}
+
+///|
+/// 收集全部工程包导入路径作为依赖图种子。
+fn ecosystem_graph_seeds(analyzed : Array[AnalyzedPackage]) -> Array[String] {
+  let seeds : Array[String] = []
+  for item in analyzed {
+    for import_item in item.spec.config.imports {
+      seeds.push(import_item.path)
+    }
+  }
+  sorted_unique_paths(seeds)
+}
+
+///|
+/// 由分析结果构造工程包路径集合。
+fn project_package_set(analyzed : Array[AnalyzedPackage]) -> Map[String, Bool] {
+  let result : Map[String, Bool] = Map([])
+  for item in analyzed {
+    result[item.spec.package_name] = true
+  }
+  result
+}
+
+///|
+/// 为接口包缺失源码实现生成精确诊断。
+fn interface_only_missing_diagnostics(
+  missing : Array[String],
+  nodes : Map[String, EcosystemDependencyNode],
+) -> Array[@pub.Diagnostic] {
+  let diagnostics : Array[@pub.Diagnostic] = []
+  let sorted = sorted_unique_paths(missing)
+  for path in sorted {
+    match nodes.get(path) {
+      Some(node) =>
+        if node.info.has_source() {
+          diagnostics.push(
+            @driver.internal_error(
+              "SI1001",
+              "生态源码包「" + path + "」已发现本地源码但缺少链接实现。",
+              None,
+            ),
+          )
+        } else if node.info.has_interface() {
+          diagnostics.push(
+            @driver.config_error(
+              "生态包「" + path + "」仅提供接口摘要，缺少可编译的 .mbt 或 .moon 源码实现，无法完成跨包调用链接。",
+            ),
+          )
+        } else {
+          diagnostics.push(
+            @driver.config_error(
+              "生态包「" + path + "」缺少源码实现，无法完成跨包调用链接。",
+            ),
+          )
+        }
+      None =>
+        diagnostics.push(
+          @driver.config_error(
+            "生态包「" + path + "」缺少源码实现，无法完成跨包调用链接。",
+          ),
+        )
+    }
+  }
+  diagnostics
+}

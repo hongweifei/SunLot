@@ -62,6 +62,77 @@ test "SUNI1 文本可加载为语义模块并用于跨包检查" {
 }
 
 ///|
+test "接口摘要构造链接签名保留参数标签、方法元数据与方法键" {
+  let summary : @sem.InterfaceSummary = {
+    module_name: "示例",
+    package_name: "库",
+    package_path: "示例/库",
+    interface_version: "2",
+    dependencies: [],
+    functions: [{
+      name: "调用",
+      symbol_name: "调用",
+      type_params: [],
+      param_types: [@sem.Type::Int(@sem.IntType::{
+        signedness: @sem.IntSignedness::Signed,
+        width: @sem.IntWidth::Bits32,
+      })],
+      param_labels: [Some("flag")],
+      param_kinds: ["default"],
+      return_type: @sem.Type::Unit,
+      error_effects: [@sem.Type::ErrorType],
+      signature: "调用",
+    }],
+    values: [],
+    types: [],
+    error_types: [],
+    traits: [],
+    impls: [{
+      trait_name: None,
+      trait_package: None,
+      type_params: [],
+      trait_arguments: [],
+      for_type: @sem.Type::Text,
+      methods: [{
+        name: "长度",
+        type_params: [],
+        param_types: [@sem.Type::Text],
+        param_labels: [None],
+        param_kinds: ["positional"],
+        return_type: @sem.Type::Int(@sem.IntType::{
+          signedness: @sem.IntSignedness::Signed,
+          width: @sem.IntWidth::Bits32,
+        }),
+        error_effects: [],
+        signature: "长度",
+      }],
+      signature: "固有实现",
+    }],
+    digest: "fnv1a64-0",
+  }
+  let signatures = match link_signatures_from_summary(summary) {
+    Ok(value) => value
+    Err(diagnostics) => abort("链接签名构造失败：" + diagnostics[0].message)
+  }
+  let call = match signatures.get("示例/库::调用") {
+    Some(value) => value
+    None => abort("缺少函数链接签名")
+  }
+  assert_eq(call.param_labels, [Some("flag")])
+  assert_eq(call.param_kinds, ["default"])
+  assert_eq(call.fallible, true)
+  assert_eq(call.param_defaults.length(), 1)
+  assert_true(call.param_defaults[0] is None)
+  assert_true(call.param_default_exprs[0] is None)
+  let method = match signatures.get("示例/库::#impl:String::长度") {
+    Some(value) => value
+    None => abort("缺少方法链接签名")
+  }
+  assert_eq(method.param_labels, [None])
+  assert_eq(method.param_kinds, ["positional"])
+}
+
+///|
 test "非法源码生成接口摘要返回语义诊断" {
   let result = interface_text_from_source(
     "错误.sun",

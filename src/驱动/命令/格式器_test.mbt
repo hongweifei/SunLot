@@ -40,6 +40,8 @@ test "格式化公开接口输出规范文本并校验差异" {
   let moon = "fn add(a : Int, b : Int) -> Int {\n    a + b\n}\n"
   assert_eq(format_source_text("格式.mbt", moon), Ok(moon))
   assert_eq(format_check_text("格式.mbt", moon), Ok(""))
+  assert_eq(format_source_text("格式.moon", moon), Ok(moon))
+  assert_eq(format_check_text("格式.moon", moon), Ok(""))
 }
 
 ///|
@@ -48,6 +50,8 @@ test "MoonBit 格式化保留原始排版并统一换行" {
   let expected = "fn f() {\n  // 注释\n}\n"
   assert_eq(format_source_text("主程序.mbt", source), Ok(expected))
   assert_eq(format_source_text("主程序.mbt", expected), Ok(expected))
+  assert_eq(format_source_text("主程序.moon", source), Ok(expected))
+  assert_eq(format_check_text("主程序.moon", expected), Ok(""))
 }
 
 ///|
@@ -81,4 +85,5 @@ test "格式化与差异检查的语法错误返回源码诊断" {
     Err(diag) => diag
   }
   assert_eq(unknown.code, @driver.SF_CONFIG_ERROR)
+  assert_true(unknown.message.contains(".moon"))
 }

@@ -57,11 +57,13 @@ fn dispatch_command(options : @driver.Options) -> @cmd.CommandOutcome {
     @driver.Subcommand::Test => @cmd.handle_test(options)
     @driver.Subcommand::Format => @cmd.handle_format(options)
     @driver.Subcommand::Clean => @cmd.handle_clean(options)
-    @driver.Subcommand::Add => @cmd.handle_add(options)
-    @driver.Subcommand::Remove => @cmd.handle_remove(options)
+    @driver.Subcommand::Add => @cmd.handle_add_module_or_path(options)
+    @driver.Subcommand::Remove => @cmd.handle_remove_dependency(options)
     @driver.Subcommand::Lock => @cmd.handle_lock(options)
     @driver.Subcommand::Tree => @cmd.handle_tree(options)
     @driver.Subcommand::Metadata => @cmd.handle_metadata(options)
+    @driver.Subcommand::Fetch => @cmd.handle_fetch(options)
+    @driver.Subcommand::Update => @cmd.handle_update(options)
   }
 }
 

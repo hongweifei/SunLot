@@ -589,6 +589,17 @@ fn Checker::check_field_access(
   let object_info = self.check_expr(member_expr.object, None)
   let object_ty = self.strip_refined(object_info.ty)
   match object_ty {
+    Type::Any => {
+      self.record_field_resolution({
+        owner_type_id: None,
+        owner_kind: FieldOwnerBuiltin,
+        field_name: member_expr.member_name,
+        field_type: Some(Type::Any),
+        mutable: true,
+        method_target: None,
+      })
+      return { ty: Type::Any, effects: object_info.effects }
+    }
     ErrorType => match member_expr.member_name {
       "代码" | "说明" => {
         self.record_field_resolution({

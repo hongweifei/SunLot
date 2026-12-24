@@ -156,6 +156,7 @@ pub fn Subst::unify(self : Subst, left : Type, right : Type) -> Bool {
     (TypeVar(x), TypeVar(y)) => if x == y { true } else { self.bind_var(x, b) }
     (TypeVar(x), other) => self.bind_var(x, other)
     (other, TypeVar(y)) => self.bind_var(y, other)
+    (Type::Any, _) | (_, Type::Any) => true
     (Struct(x), Struct(y)) => x.key() == y.key()
     (StructInst(x, xs), StructInst(y, ys)) =>
       x.key() == y.key() && self.unify_type_arrays(xs, ys)

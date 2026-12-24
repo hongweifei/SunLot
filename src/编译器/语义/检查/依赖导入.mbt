@@ -113,6 +113,7 @@ using @sem {
   make_named_error_type,
   make_struct_type,
   make_symbol,
+  make_inferred_table_symbol,
   make_trait_object_type,
   map_constant_name,
   map_constructor_name,

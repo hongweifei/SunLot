@@ -66,8 +66,9 @@ struct CheckedImplInfo {
 ///|
 /// 顶层名称与固定名称检查信息。
 struct GlobalInfo {
-  ty : Type
+  mut ty : Type
   mutable : Bool
+  inferred_table : Bool
 }
 
 ///|
@@ -137,6 +138,11 @@ struct Checker {
   refinements : Map[String, RefinementMetadata]
   refined_asts : Map[String, @ast.RefinedTypeDecl]
   refined_visiting : Map[String, Bool]
+  refined_node_ids : Array[Int]
+  refined_const_decls : Map[String, @ast.Expr]
+  inferring_returns : Bool
+  inferred_return_candidates : Array[(Type, Bool)]
+  mut inference_unresolved : Map[String, Bool]
   result_functions : Map[String, FuncType]
   result_types : Map[String, NamedTypeId]
   mut current_pkg : String
@@ -254,6 +260,11 @@ fn Checker::make(
     refinements: Map([]),
     refined_asts: Map([]),
     refined_visiting: Map([]),
+    refined_node_ids: [],
+    refined_const_decls: Map([]),
+    inferring_returns: false,
+    inferred_return_candidates: [],
+    inference_unresolved: Map([]),
     result_functions: Map([]),
     result_types: Map([]),
     current_pkg: "",

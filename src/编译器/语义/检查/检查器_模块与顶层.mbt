@@ -18,6 +18,7 @@ fn Checker::register_global_annotated(
       let info : GlobalInfo = {
         ty: ty,
         mutable: decl.is_mut,
+        inferred_table: false,
       }
       self.globals[full_key(pkg, mapped)] = info
       self.table.set_symbol_type(pkg, mapped, ty)
@@ -62,6 +63,7 @@ fn Checker::register_const_annotated(
   let info : GlobalInfo = {
     ty: ty,
     mutable: false,
+    inferred_table: false,
   }
   self.globals[full_key(pkg, mapped)] = info
   self.table.set_symbol_type(pkg, mapped, ty)
@@ -118,6 +120,7 @@ fn Checker::check_global_var_decl(
             let info : GlobalInfo = {
               ty: inferred,
               mutable: decl.is_mut,
+              inferred_table: inferred is Array(_),
             }
             self.globals[full_key(pkg, mapped)] = info
             self.table.set_symbol_type(pkg, mapped, inferred)
@@ -327,6 +330,23 @@ fn Checker::check_all(self : Checker) -> Unit raise SemanticError {
           let key = full_key(pkg, map_type_name(decl.name))
           self.refined_asts[key] = decl
         }
+        @ast.TopItemKind::ConstDecl(decl) => {
+          self.refined_const_decls[decl.name] = decl.value
+          self.refined_const_decls[map_constant_name(decl.name)] = decl.value
+        }
+        @ast.TopItemKind::VarDecl(decl) => if !decl.is_mut {
+          match decl.value {
+            Some(value) => self.refined_const_decls[decl.name] = value
+            None => ()
+          }
+        }
+        @ast.TopItemKind::Statement(stmt) => match stmt.kind {
+          @ast.StmtKind::ConstDecl(decl) => {
+            self.refined_const_decls[decl.name] = decl.value
+            self.refined_const_decls[map_constant_name(decl.name)] = decl.value
+          }
+          _ => ()
+        }
         _ => ()
       }
     }
@@ -338,6 +358,7 @@ fn Checker::check_all(self : Checker) -> Unit raise SemanticError {
     }
     self.pass1_package(pkg, node)
   }
+  self.infer_return_types()
   for pkg in order {
     let node = match self.package_nodes.get(pkg) {
       Some(found) => found

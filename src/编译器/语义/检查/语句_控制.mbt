@@ -173,6 +173,22 @@ fn Checker::check_return_stmt(
   expr : @ast.Expr?,
   meta : @ast.NodeMeta,
 ) -> ExprInfo raise SemanticError {
+  if self.inferring_returns {
+    match expr {
+      None => {
+        self.inferred_return_candidates.push((Unit, false))
+        return { ty: Bottom, effects: [] }
+      }
+      Some(value) => {
+        let unresolved = self.expr_references_unresolved(value)
+        let info = self.check_expr(value, None)
+        self.inferred_return_candidates.push((
+          self.subst.apply(info.ty), unresolved,
+        ))
+        return { ty: Bottom, effects: info.effects }
+      }
+    }
+  }
   if self.current_return_allowed.length() > 0 {
     match expr {
       None => {

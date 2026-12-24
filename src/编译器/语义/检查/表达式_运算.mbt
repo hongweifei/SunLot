@@ -88,7 +88,7 @@ fn Checker::require_equality_type(
 ) -> Unit raise SemanticError {
   let resolved = self.subst.apply(ty)
   match resolved {
-    Bool | Char | Text | StringView | Byte | Bytes | BytesView | Unit | ErrorType | Int(_) | Float(_) |
+    Any | Bool | Char | Text | StringView | Byte | Bytes | BytesView | Unit | ErrorType | Int(_) | Float(_) |
     Struct(_) | StructInst(_, _) | Enum(_) | EnumInst(_, _) | NamedError(_) | NamedErrorInst(_, _) |
     BigInt | TypeVar(_) => ()
     Refined(_, base) => self.require_equality_type(base, meta)
@@ -140,6 +140,16 @@ fn Checker::binary_result_type(
 ) -> Type raise SemanticError {
   let mut left = self.strip_refined(left_ty)
   let mut right = self.strip_refined(right_ty)
+  let op_text = binary_op_text(op)
+  match (left, right) {
+    (Type::Any, _) | (_, Type::Any) => match op {
+      @ast.BinaryOp::Eq | @ast.BinaryOp::Ne | @ast.BinaryOp::Lt |
+      @ast.BinaryOp::Le | @ast.BinaryOp::Gt | @ast.BinaryOp::Ge |
+      @ast.BinaryOp::And | @ast.BinaryOp::Or => return Bool
+      _ => return Any
+    }
+    _ => ()
+  }
   match (left, right) {
     (TypeVar(_), TypeVar(_)) => {
       let _ = self.subst.unify(left, right)
@@ -486,6 +496,7 @@ fn Checker::check_unary(
   let operand_ty = self.strip_refined(operand_info.ty)
   let result_ty = match unary.op {
     @ast.UnaryOp::Neg => match operand_ty {
+      Type::Any => Type::Any
       Int(_) | Float(_) => operand_ty
       _ => raise SemanticError(
         meta_diagnostic(
@@ -495,6 +506,7 @@ fn Checker::check_unary(
       )
     }
     @ast.UnaryOp::Pos => match operand_ty {
+      Type::Any => Type::Any
       Int(_) | Float(_) => operand_ty
       _ => raise SemanticError(
         meta_diagnostic(
@@ -515,6 +527,7 @@ fn Checker::check_unary(
       Bool
     }
     @ast.UnaryOp::BitNot => match operand_ty {
+      Type::Any => Type::Any
       Int(_) => operand_ty
       _ => raise SemanticError(
         meta_diagnostic(
@@ -544,9 +557,21 @@ fn Checker::check_is_expr(
       )
       match resolution {
         Found(symbol) => {
-          let _ = self.type_from_resolution(
+          let target_ty = self.type_from_resolution(
             Found(symbol), name, is_expr.pattern.meta,
           )
+          match target_ty {
+            Refined(_, base) =>
+              if !type_assignable(ty, base) && !type_equal(ty, target_ty) {
+                raise SemanticError(
+                  type_mismatch_diag(
+                    is_expr.expr.meta, base, ty,
+                    "细化类型“" + name + "”的基础类型",
+                  ),
+                )
+              }
+            _ => ()
+          }
         }
         Invisible(symbol) => raise SemanticError(
           meta_diagnostic(

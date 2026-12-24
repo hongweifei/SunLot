@@ -70,6 +70,13 @@ fn Checker::check_index(
     }
     _ => ()
   }
+  if object_ty is Any {
+    let index_info = self.check_expr(index.index, None)
+    return {
+      ty: Any,
+      effects: merge_effects(object_info.effects, index_info.effects),
+    }
+  }
   let expected_index : Type = match object_ty {
     Array(_) | FixedArray(_) | ArrayView(_) | ArrayViewMut(_) | Text | Bytes |
     BytesView | StringView => signed_int(Bits32)

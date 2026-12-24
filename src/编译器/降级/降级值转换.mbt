@@ -316,6 +316,26 @@ fn LowerCtx::lower_linked_to_string(
   }
 }
 
+///|
+/// 把容器或动态值装箱后调用动态文本化，输出与运行时一致的中文表示。
+fn LowerCtx::dynamic_text_of(
+  self : LowerCtx,
+  b : FuncBuilder,
+  value : @ir.ValueId,
+  _value_ty : Ty,
+  tag : Int,
+  meta : @sem.NodeMeta,
+) -> (@ir.ValueId, Ty) {
+  let tag_value = self.int_const(b, ty_i32(), tag.to_int64())
+  let type_id = self.int_const(b, ty_i64(), 0L)
+  let payload = lower_coerce(self, b, value, _value_ty, ty_i64(), meta)
+  let boxed = self.runtime_call(
+    b, "运行库_动态装箱", [tag_value, type_id, payload], @ir.TRawPtr, meta,
+  )
+  let text = self.runtime_call(b, "运行库_动态转文本", [boxed], @ir.TText, meta)
+  (text, @ir.TText)
+}
+
 fn LowerCtx::to_text(
   self : LowerCtx,
   b : FuncBuilder,
@@ -344,6 +364,18 @@ fn LowerCtx::to_text(
     @ir.TRawPtr => {
       let i64 = lower_coerce(self, b, value, @ir.TRawPtr, ty_i64(), meta)
       self.runtime_call(b, "运行库_长整数转文本", [i64], @ir.TText, meta)
+    }
+    @ir.TArray(elem) => {
+      let text = self.dynamic_text_of(b, value, @ir.TArray(elem), 7, meta)
+      text.0
+    }
+    @ir.TFixedArray(elem, _) => {
+      let text = self.dynamic_text_of(b, value, @ir.TFixedArray(elem, 0), 7, meta)
+      text.0
+    }
+    @ir.TMap(_, _) => {
+      let text = self.dynamic_text_of(b, value, ty, 8, meta)
+      text.0
     }
     @ir.TStruct(id) => if id == self.string_builder_layout {
       let text = b.new_value(@ir.TText)

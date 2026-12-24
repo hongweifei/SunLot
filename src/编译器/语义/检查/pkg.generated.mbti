@@ -17,6 +17,7 @@ pub fn analyze_package_parts_with_tests(@语法树.PackageNode, String, String, 
 pub fn check_modules(Array[@语法树.ModuleNode]) -> CheckResult
 
 // Errors
+type ConstEval
 
 // Types and methods
 pub(all) struct CheckResult {
@@ -34,6 +35,10 @@ type Checker
 
 type ClosureCaptureFrame
 
+type ConstEvalContext
+
+type ConstValue
+
 type CovSample
 
 type ErrorEffect
@@ -47,6 +52,8 @@ type GlobalInfo
 type ImplMethodInfo
 
 type ParamSpec
+
+type PendingReturn
 
 type ResolvedCtor
 

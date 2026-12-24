@@ -119,6 +119,8 @@ pub(all) struct Symbol {
   visibility : @ast.Visibility
   meta : @ast.NodeMeta
   mut ty : Type?
+  /// 未标注类型的表变量可在异质追加时放宽为动态表。
+  inferred_table : Bool
 }
 
 ///|
@@ -140,6 +142,30 @@ pub fn make_symbol(
     visibility: visibility,
     meta: meta,
     ty: ty,
+    inferred_table: false,
+  }
+}
+
+///|
+/// 构造可放宽的未标注表变量符号。
+pub fn make_inferred_table_symbol(
+  pkg : String,
+  name : String,
+  display_name : String,
+  kind : SymbolKind,
+  visibility : @ast.Visibility,
+  meta : @ast.NodeMeta,
+  ty : Type?,
+) -> Symbol {
+  {
+    pkg: pkg,
+    name: name,
+    display_name: display_name,
+    kind: kind,
+    visibility: visibility,
+    meta: meta,
+    ty: ty,
+    inferred_table: true,
   }
 }
 
@@ -221,6 +247,30 @@ pub fn ScopeStack::lookup_with_scope_index(
     }
   }
   found
+}
+
+///|
+/// 把可放宽表变量的静态类型改写为新的表类型。
+pub fn ScopeStack::widen_inferred_table(
+  self : ScopeStack,
+  name : String,
+  ty : Type,
+) -> Bool {
+  let mut index = self.scopes.length()
+  while index > 0 {
+    index = index - 1
+    match self.scopes[index].bindings.get(name) {
+      Some(symbol) => if symbol.inferred_table {
+        symbol.ty = Some(ty)
+        self.scopes[index].bindings[name] = symbol
+        return true
+      } else {
+        return false
+      }
+      None => ()
+    }
+  }
+  false
 }
 
 ///|

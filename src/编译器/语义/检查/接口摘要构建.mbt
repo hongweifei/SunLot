@@ -466,6 +466,9 @@ fn api_build_checked_declarations(
       wanted[id] = true
     }
   }
+  for id in checker.refined_node_ids {
+    wanted[id] = true
+  }
   let nodes : Array[CheckedTypedNode] = []
   for node in checker.typed_nodes {
     if wanted.get(node.node_id) is Some(_) {

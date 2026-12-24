@@ -9,7 +9,9 @@ fn Checker::require_showable_type(
 ) -> Unit raise SemanticError {
   let resolved = self.subst.apply(ty)
   match resolved {
-    Unit | Bool | Char | Text | Byte | Bytes | Int(_) | Float(_) | BigInt => ()
+    Unit | Bool | Char | Text | Byte | Bytes | Int(_) | Float(_) | BigInt |
+    Any | Array(_) | FixedArray(_) | Map(_, _) => ()
+    Refined(_, _) => ()
     GenericParam(param_name) => {
       let constraints : Array[NamedTypeId] = match self.functions.get(
         self.current_function_symbol,

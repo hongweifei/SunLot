@@ -311,7 +311,7 @@ fn Checker::check_expr_inner(
     )
     @ast.ExprKind::ForLoop(state_loop) => self.check_for_loop(state_loop, expected)
   }
-  self.enforce_expected(info, expected, expr.meta)
+  self.enforce_expected(info, expected, expr, expr.meta)
 }
 
 ///|
@@ -320,6 +320,7 @@ fn Checker::enforce_expected(
   self : Checker,
   info : ExprInfo,
   expected : Type?,
+  expr : @ast.Expr,
   meta : @ast.NodeMeta,
 ) -> ExprInfo raise SemanticError {
   match expected {
@@ -330,6 +331,7 @@ fn Checker::enforce_expected(
       match actual {
         Bottom => info
         _ => match target {
+          Type::Any => { ty: Type::Any, effects: info.effects }
           Refined(id, base) => {
             let resolved_base = self.subst.apply(base)
             if !self.subst.unify(actual, resolved_base) {
@@ -337,6 +339,7 @@ fn Checker::enforce_expected(
                 type_mismatch_diag(meta, target, actual, ""),
               )
             }
+            self.validate_refinement_use(expr, actual, target, meta)
             { ty: Refined(id, self.subst.apply(resolved_base)), effects: info.effects }
           }
           TraitObject(id) | TraitObjectInst(id, _) =>

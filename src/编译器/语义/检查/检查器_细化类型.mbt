@@ -1,59 +1,5 @@
 ///|
-/// 细化类型：常量谓词判定、细化声明登记与按需补全。
-
-///|
-/// 判断表达式是否为可常量求值的纯表达式。
-fn expr_is_constant(expr : @ast.Expr, value_name : String) -> Bool {
-  match expr.kind {
-    @ast.ExprKind::Literal(_) => true
-    @ast.ExprKind::Var(name) => name == value_name
-    @ast.ExprKind::Unary(unary) => expr_is_constant(unary.operand, value_name)
-    @ast.ExprKind::Binary(binary) =>
-      expr_is_constant(binary.left, value_name) &&
-      expr_is_constant(binary.right, value_name)
-    @ast.ExprKind::Tuple(items) => {
-      let mut ok = true
-      for item in items {
-        if !expr_is_constant(item, value_name) {
-          ok = false
-        }
-      }
-      ok
-    }
-    @ast.ExprKind::Range(range) => {
-      let ok_start = match range.start {
-        Some(start) => expr_is_constant(start, value_name)
-        None => true
-      }
-      let ok_end = match range.end {
-        Some(end) => expr_is_constant(end, value_name)
-        None => true
-      }
-      ok_start && ok_end
-    }
-    @ast.ExprKind::Conversion(conversion) =>
-      expr_is_constant(conversion.expr, value_name)
-    _ => false
-  }
-}
-
-///|
-/// 判断细化类型校验谓词是否满足编译期常量求值约束。
-fn block_is_constant_predicate(block : @ast.Block, value_name : String) -> Bool {
-  for stmt in block.stmts {
-    match stmt.kind {
-      @ast.StmtKind::Comment(_) => ()
-      @ast.StmtKind::ExprStmt(expr) => if !expr_is_constant(expr, value_name) {
-        return false
-      }
-      _ => return false
-    }
-  }
-  match block.tail {
-    Some(expr) => expr_is_constant(expr, value_name)
-    None => false
-  }
-}
+/// 细化类型：声明注册、编译期谓词求值与绑定处校验。
 
 ///|
 /// 判断细化类型基础类型是否合法。
@@ -133,9 +79,11 @@ fn Checker::register_refined_decl(
   self.current_return = Bool
   self.current_return_allowed = []
   self.current_function_name = decl.name
+  let predicate_start = self.typed_nodes.length()
   let predicate_info = self.check_block(decl.body, Some(Bool))
+  let predicate_end = self.typed_nodes.length()
   let predicate_ty = self.subst.apply(predicate_info.ty)
-  if !type_equal(predicate_ty, Bool) {
+  if !type_equal(predicate_ty, Bool) && !type_equal(predicate_ty, Bottom) {
     raise SemanticError(
       meta_diagnostic(
         decl.body.meta, SE_RETURN_TYPE,
@@ -152,14 +100,17 @@ fn Checker::register_refined_decl(
       ),
     )
   }
-  if decl.compile_time && !block_is_constant_predicate(decl.body, decl.value_name) {
+  if decl.compile_time && !compile_predicate_is_pure(decl.body) {
     raise SemanticError(
       meta_diagnostic(
         decl.body.meta, SE_DECLARATION,
         "编译期细化类型“" + decl.name +
-        "”的校验谓词必须为可常量求值的纯表达式",
+        "”的校验谓词不能调用函数或产生副作用",
       ),
     )
+  }
+  for node_index in predicate_start..<predicate_end {
+    self.refined_node_ids.push(self.typed_nodes[node_index].node_id)
   }
   self.scopes.pop()
   self.current_return = saved_return
@@ -184,6 +135,93 @@ fn Checker::register_refined_decl(
     },
   }
   self.refined_visiting[key] = false
+}
+
+///|
+/// 收集细化类型链路中的全部类型键，由外到内。
+fn refined_chain_keys(ty : Type) -> Array[String] {
+  let keys : Array[String] = []
+  let mut current = ty
+  while true {
+    match current {
+      Refined(id, base) => {
+        keys.push(id.key())
+        current = base
+      }
+      _ => break
+    }
+  }
+  keys
+}
+
+///|
+/// 在绑定位置校验目标细化类型的每一层；编译时模式立即求值谓词。
+fn Checker::validate_refinement_use(
+  self : Checker,
+  expr : @ast.Expr,
+  actual_ty : Type,
+  target_ty : Type,
+  meta : @ast.NodeMeta,
+) -> Unit raise SemanticError {
+  let resolved_target = self.subst.apply(target_ty)
+  match resolved_target {
+    Refined(id, base) => {
+      self.validate_refinement_use(expr, actual_ty, base, meta)
+      let actual_keys = refined_chain_keys(self.subst.apply(actual_ty))
+      let mut already_checked = false
+      for key in actual_keys {
+        if key == id.key() {
+          already_checked = true
+        }
+      }
+      if already_checked {
+        return
+      }
+      match self.refinements.get(id.key()) {
+        Some(_) => ()
+        None => return
+      }
+      let decl = match self.refined_asts.get(id.key()) {
+        Some(found) => found
+        None => return
+      }
+      if !decl.compile_time {
+        return
+      }
+      let constant = match eval_constant_expression(expr, self.refined_const_decls) {
+        Ok(value) => value
+        Err(message) =>
+          raise SemanticError(
+            meta_diagnostic(
+              meta, SE_TYPE_MISMATCH,
+              "编译时校验无法求值：“" + decl.name + "”的校验程序需要常量，" +
+              message,
+            ),
+          )
+      }
+      match eval_refinement_predicate(
+        decl.body, decl.value_name, constant, self.refined_const_decls,
+      ) {
+        Ok(valid) => if !valid {
+          raise SemanticError(
+            meta_diagnostic(
+              meta, SE_TYPE_MISMATCH,
+              "值不符合细化类型“" + decl.name + "”",
+            ),
+          )
+        }
+        Err(message) =>
+          raise SemanticError(
+            meta_diagnostic(
+              meta, SE_TYPE_MISMATCH,
+              "编译时校验无法求值：“" + decl.name + "”的校验程序需要常量，" +
+              message,
+            ),
+          )
+      }
+    }
+    _ => ()
+  }
 }
 
 ///|

@@ -49,7 +49,6 @@ fn new_lower_ctx(
     current_package_path: "",
     generic_params: Map([]),
     globals: Map([]),
-    const_exprs: Map([]),
     diagnostics: [],
     source_file,
     package_aliases,

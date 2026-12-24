@@ -1136,9 +1136,6 @@ fn LowerCtx::lower_expr(
         }
         None => ()
       }
-      if self.const_exprs.get(name) is Some(const_expr) {
-        return self.lower_expr(b, env, const_expr, expected)
-      }
       match self.globals.get(name) {
         Some(ty) => {
           let gi = self.module.find_global(name)

@@ -195,7 +195,6 @@ struct LowerCtx {
   mut current_package_path : String
   mut generic_params : Map[String, Bool]
   globals : Map[String, Ty]
-  const_exprs : Map[String, @sem.Expr]
   diagnostics : Array[@pub.Diagnostic]
   source_file : String
   package_aliases : Map[String, String]

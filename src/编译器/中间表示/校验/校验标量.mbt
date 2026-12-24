@@ -437,10 +437,11 @@ fn check_port_read(
   msg : String,
 ) -> Unit raise ValidationError {
   let port_ty = value_type(func, port, msg)
-  check(
-    ty_equal(port_ty, TInt(I16, Unsigned)),
-    msg + "：端口号必须为十六位无符号整数。",
-  )
+  let port_ok = ty_equal(port_ty, TInt(I16, Unsigned) ) == true
+  let port_ok_32 = ty_equal(port_ty, TInt(I32, Signed))
+  let port_ok_64 = ty_equal(port_ty, TInt(I64, Signed))
+  let port_is_int = if port_ok { true } else if port_ok_32 { true } else { port_ok_64 }
+  check(port_is_int, msg + "：端口号必须为整数类型。")
   let result_ty = value_type(func, result, msg)
   check(is_integer(result_ty), msg + "：端口读结果必须为整数类型。")
   check(
@@ -459,10 +460,11 @@ fn check_port_write(
   msg : String,
 ) -> Unit raise ValidationError {
   let port_ty = value_type(func, port, msg)
-  check(
-    ty_equal(port_ty, TInt(I16, Unsigned)),
-    msg + "：端口号必须为十六位无符号整数。",
-  )
+  let port_ok = ty_equal(port_ty, TInt(I16, Unsigned) ) == true
+  let port_ok_32 = ty_equal(port_ty, TInt(I32, Signed))
+  let port_ok_64 = ty_equal(port_ty, TInt(I64, Signed))
+  let port_is_int = if port_ok { true } else if port_ok_32 { true } else { port_ok_64 }
+  check(port_is_int, msg + "：端口号必须为整数类型。")
   let value_ty = value_type(func, value, msg)
   check(is_integer(value_ty), msg + "：端口写值必须为整数类型。")
   check(

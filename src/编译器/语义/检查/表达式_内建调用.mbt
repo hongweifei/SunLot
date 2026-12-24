@@ -585,34 +585,24 @@ fn Checker::check_builtin_call(
     PortReadByte => {
       self.require_builtin_args(args, 1, "读端口字节", meta)
       let info = self.check_expr(args[0], Some(unsigned_int(Bits16)))
-      { ty: Byte, effects: with_error_effect(info.effects, ErrorType, meta) }
+      { ty: Byte, effects: info.effects }
     }
     PortWriteByte => {
       self.require_builtin_args(args, 2, "写端口字节", meta)
       let info0 = self.check_expr(args[0], Some(unsigned_int(Bits16)))
       let info1 = self.check_expr(args[1], Some(Byte))
-      {
-        ty: Unit,
-        effects: with_error_effect(
-          merge_effects(info0.effects, info1.effects), ErrorType, meta,
-        ),
-      }
+      { ty: Unit, effects: merge_effects(info0.effects, info1.effects) }
     }
     PortReadWord => {
       self.require_builtin_args(args, 1, "读端口双字", meta)
       let info = self.check_expr(args[0], Some(unsigned_int(Bits16)))
-      { ty: signed_int(Bits32), effects: with_error_effect(info.effects, ErrorType, meta) }
+      { ty: signed_int(Bits32), effects: info.effects }
     }
     PortWriteWord => {
       self.require_builtin_args(args, 2, "写端口双字", meta)
       let info0 = self.check_expr(args[0], Some(unsigned_int(Bits16)))
       let info1 = self.check_expr(args[1], Some(signed_int(Bits32)))
-      {
-        ty: Unit,
-        effects: with_error_effect(
-          merge_effects(info0.effects, info1.effects), ErrorType, meta,
-        ),
-      }
+      { ty: Unit, effects: merge_effects(info0.effects, info1.effects) }
     }
     MemBarrier => {
       self.require_builtin_args(args, 0, "内存屏障", meta)

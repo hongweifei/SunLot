@@ -126,6 +126,134 @@ fn LowerCtx::lower_semantic_builtin(
     @builtin.BuiltinFunction::StringParseBool |
     @builtin.BuiltinFunction::StringParseDouble =>
       self.lower_string_parse_builtin(b, env, func, args, meta)
+    @builtin.BuiltinFunction::MemReadByte => {
+      let values : Array[@ir.ValueId] = []
+      for arg in args {
+        let (v, _) = self.lower_expr(b, env, arg, None)
+        values.push(v)
+      }
+      self.lower_builtin(b, "读内存字节", values, meta)
+    }
+    @builtin.BuiltinFunction::MemWriteByte => {
+      let values : Array[@ir.ValueId] = []
+      for arg in args {
+        let (v, _) = self.lower_expr(b, env, arg, None)
+        values.push(v)
+      }
+      self.lower_builtin(b, "写内存字节", values, meta)
+    }
+    @builtin.BuiltinFunction::MemReadHalf => {
+      let values : Array[@ir.ValueId] = []
+      for arg in args {
+        let (v, _) = self.lower_expr(b, env, arg, None)
+        values.push(v)
+      }
+      self.lower_builtin(b, "读内存半字", values, meta)
+    }
+    @builtin.BuiltinFunction::MemWriteHalf => {
+      let values : Array[@ir.ValueId] = []
+      for arg in args {
+        let (v, _) = self.lower_expr(b, env, arg, None)
+        values.push(v)
+      }
+      self.lower_builtin(b, "写内存半字", values, meta)
+    }
+    @builtin.BuiltinFunction::MemReadWord => {
+      let values : Array[@ir.ValueId] = []
+      for arg in args {
+        let (v, _) = self.lower_expr(b, env, arg, None)
+        values.push(v)
+      }
+      self.lower_builtin(b, "读内存双字", values, meta)
+    }
+    @builtin.BuiltinFunction::MemWriteWord => {
+      let values : Array[@ir.ValueId] = []
+      for arg in args {
+        let (v, _) = self.lower_expr(b, env, arg, None)
+        values.push(v)
+      }
+      self.lower_builtin(b, "写内存双字", values, meta)
+    }
+    @builtin.BuiltinFunction::MemReadLong => {
+      let values : Array[@ir.ValueId] = []
+      for arg in args {
+        let (v, _) = self.lower_expr(b, env, arg, None)
+        values.push(v)
+      }
+      self.lower_builtin(b, "读内存长字", values, meta)
+    }
+    @builtin.BuiltinFunction::MemWriteLong => {
+      let values : Array[@ir.ValueId] = []
+      for arg in args {
+        let (v, _) = self.lower_expr(b, env, arg, None)
+        values.push(v)
+      }
+      self.lower_builtin(b, "写内存长字", values, meta)
+    }
+    @builtin.BuiltinFunction::MemReadNumber => {
+      let values : Array[@ir.ValueId] = []
+      for arg in args {
+        let (v, _) = self.lower_expr(b, env, arg, None)
+        values.push(v)
+      }
+      self.lower_builtin(b, "读内存数值", values, meta)
+    }
+    @builtin.BuiltinFunction::MemWriteNumber => {
+      let values : Array[@ir.ValueId] = []
+      for arg in args {
+        let (v, _) = self.lower_expr(b, env, arg, None)
+        values.push(v)
+      }
+      self.lower_builtin(b, "写内存数值", values, meta)
+    }
+    @builtin.BuiltinFunction::PortReadByte => {
+      let values : Array[@ir.ValueId] = []
+      for arg in args {
+        let (v, _) = self.lower_expr(b, env, arg, None)
+        values.push(v)
+      }
+      self.lower_builtin(b, "读端口字节", values, meta)
+    }
+    @builtin.BuiltinFunction::PortWriteByte => {
+      let values : Array[@ir.ValueId] = []
+      for arg in args {
+        let (v, _) = self.lower_expr(b, env, arg, None)
+        values.push(v)
+      }
+      self.lower_builtin(b, "写端口字节", values, meta)
+    }
+    @builtin.BuiltinFunction::PortReadWord => {
+      let values : Array[@ir.ValueId] = []
+      for arg in args {
+        let (v, _) = self.lower_expr(b, env, arg, None)
+        values.push(v)
+      }
+      self.lower_builtin(b, "读端口双字", values, meta)
+    }
+    @builtin.BuiltinFunction::PortWriteWord => {
+      let values : Array[@ir.ValueId] = []
+      for arg in args {
+        let (v, _) = self.lower_expr(b, env, arg, None)
+        values.push(v)
+      }
+      self.lower_builtin(b, "写端口双字", values, meta)
+    }
+    @builtin.BuiltinFunction::MemBarrier => {
+      let values : Array[@ir.ValueId] = []
+      for arg in args {
+        let (v, _) = self.lower_expr(b, env, arg, None)
+        values.push(v)
+      }
+      self.lower_builtin(b, "内存屏障", values, meta)
+    }
+    @builtin.BuiltinFunction::TextAddress => {
+      let values : Array[@ir.ValueId] = []
+      for arg in args {
+        let (v, _) = self.lower_expr(b, env, arg, None)
+        values.push(v)
+      }
+      self.lower_builtin(b, "文本地址", values, meta)
+    }
     @builtin.BuiltinFunction::IntAbs32 => {
       if args.length() != 1 {
         self.report(meta, "整数绝对值需要一个整数实参。")
@@ -537,19 +665,30 @@ fn LowerCtx::lower_builtin(
       // 不生成会在运行期触发的特权指令。
       if self.arch != "x86_64" {
         self.report(meta, "端口访问只支持 x86 架构，当前目标架构为“" + self.arch + "”。")
-        return (lower_default_value(self, b, @ir.TUnit, meta), @ir.TUnit)
+        let fallback_ty = if name == "读端口字节" {
+          @ir.TInt(@ir.I8, @ir.Unsigned)
+        } else if name == "读端口双字" {
+          ty_i32()
+        } else {
+          @ir.TUnit
+        }
+        return (lower_default_value(self, b, fallback_ty, meta), fallback_ty)
       }
+      // 端口号统一按十六位无符号整数传给端口指令，调用边界允许整数字面量。
+      let port = args[0]
       if name == "读端口字节" {
         let r = b.new_value(@ir.TInt(@ir.I8, @ir.Unsigned))
-        b.emit(instr_port_read(r, args[0], @ir.W8))
+        b.emit(instr_port_read(r, port, @ir.W8))
         (r, @ir.TInt(@ir.I8, @ir.Unsigned))
       } else if name == "读端口双字" {
         let r = b.new_value(i32)
-        b.emit(instr_port_read(r, args[0], @ir.W32))
+        b.emit(instr_port_read(r, port, @ir.W32))
         (r, i32)
       } else {
         let width = if name == "写端口字节" { @ir.W8 } else { @ir.W32 }
-        b.emit(instr_port_write(args[0], args[1], width))
+        let value_ty = if name == "写端口字节" { @ir.TInt(@ir.I8, @ir.Unsigned) } else { i32 }
+        let value = args[1]
+        b.emit(instr_port_write(port, value, width))
         (-1, @ir.TUnit)
       }
     }

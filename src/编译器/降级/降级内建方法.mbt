@@ -536,17 +536,17 @@ fn LowerCtx::lower_builtin_receiver_method(
         return Some((out, @ir.TBool))
       }
       if name == "code_units" {
-        let raw = self.runtime_call(
-          b, "运行库_文本视图转定长码元", [receiver], @ir.TRawPtr, meta,
-        )
         let elem_ty = @ir.TInt(@ir.I16, @ir.Unsigned)
-        let fixed_ty = @ir.TFixedArray(elem_ty, 0)
-        let fixed = lower_coerce(self, b, raw, @ir.TRawPtr, fixed_ty, meta)
-        let len = self.runtime_call(b, "运行库_定长数组长度", [fixed], ty_i32(), meta)
+        let raw = self.runtime_call(
+          b, "运行库_文本视图转码元数组", [receiver], @ir.TRawPtr, meta,
+        )
+        let array_ty = @ir.TArray(elem_ty)
+        let array = lower_coerce(self, b, raw, @ir.TRawPtr, array_ty, meta)
+        let len = self.runtime_call(b, "运行库_数组长度", [array], ty_i32(), meta)
         let len64 = lower_coerce(self, b, len, ty_i32(), ty_i64(), meta)
         let zero = self.int_const(b, ty_i64(), 0L)
         let view_raw = self.runtime_call(
-          b, "运行库_数组视图构造", [fixed, zero, len64], @ir.TRawPtr, meta,
+          b, "运行库_数组视图构造", [array, zero, len64], @ir.TRawPtr, meta,
         )
         let view_ty = @ir.TArrayView(elem_ty, @ir.ViewReadOnly)
         let view = lower_coerce(self, b, view_raw, @ir.TRawPtr, view_ty, meta)

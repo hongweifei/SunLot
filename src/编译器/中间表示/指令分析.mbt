@@ -32,7 +32,8 @@ pub fn Instr::result_id(self : Instr) -> ValueId {
     | ClosureNew(result~, ..)
     | ClosureEntry(result~, ..) | ClosureEnv(result~, ..)
     | CallFallible(result~, ..) | NewErrorResult(result~, ..)
-    | UnwrapNormal(result~, ..) | GetError(result~, ..) => result
+    | UnwrapNormal(result~, ..) | GetError(result~, ..)
+    | PortRead(result~, ..) => result
     Call(result~, ..) | CallIndirect(result~, ..) | CallExternal(result~, ..)
     | Syscall(result~, ..) | PlatformPrim(result~, ..) =>
       match result {
@@ -73,6 +74,11 @@ pub fn Instr::uses(self : Instr) -> Array[ValueId] {
     }
     VectorHalfExtract(vector~, ..) => push(vector)
     RefCellGet(cell~, ..) => push(cell)
+    PortRead(port~, ..) => push(port)
+    PortWrite(port~, value~, ..) => {
+      push(port)
+      push(value)
+    }
     RefIsNull(value~, ..) | RefNonNull(value~, ..) | EnumTag(value~, ..)
     | EnumPayload(value~, ..) => push(value)
     PtrOffset(ptr~, offset~, ..) => {

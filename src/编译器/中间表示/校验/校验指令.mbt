@@ -257,6 +257,10 @@ fn check_instr(
     RootPush(value~) | RootPop(value~) =>
       check_ref_count_op(func, value.to_int(), msg)
     MemBarrier => ()
+    PortRead(result~, port~, width~) =>
+      check_port_read(module.layout, func, result.to_int(), port.to_int(), width, msg)
+    PortWrite(port~, value~, width~) =>
+      check_port_write(module.layout, func, port.to_int(), value.to_int(), width, msg)
     CleanupPush(action~) => check_cleanup_push(func, action.to_int(), msg)
     CleanupPop => ()
     CleanupExitTo(depth~) => check_cleanup_exit_to(depth, msg)

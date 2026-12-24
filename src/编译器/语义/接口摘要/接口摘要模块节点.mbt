@@ -70,6 +70,10 @@ fn api_summary_type_expr(
       kind: @ast.TypeKind::Named("地址", None, []),
       meta: meta,
     }
+    RawPtr => @ast.TypeExpr::{
+      kind: @ast.TypeKind::Named("裸指针", None, []),
+      meta: meta,
+    }
     Any => @ast.TypeExpr::{
       kind: @ast.TypeKind::Named("任意", None, []),
       meta: meta,

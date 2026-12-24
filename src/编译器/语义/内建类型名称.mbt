@@ -37,6 +37,7 @@ pub fn resolve_builtin_scalar_type(name : String) -> Type? {
     "文本视图" | "StringView" => Some(StringView)
     "128 位向量" | "128位向量" | "向量" | "V128" => Some(V128)
     "地址" | "Address" => Some(Address)
+    "裸指针" | "RawPtr" => Some(RawPtr)
     "任意" | "Any" => Some(Any)
     "错误" | "Error" | "Failure" => Some(ErrorType)
     "数据" | "Json" => Some(Json)

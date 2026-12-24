@@ -82,6 +82,10 @@ fn write_elf64_generic(
   is_aarch64 : Bool,
   build_stub : (UInt64, UInt64) -> Array[Byte],
 ) -> Array[Byte] {
+  if compiled.imports.length() > 0 {
+    // 存在外部导入时切换为动态 ET_EXEC 布局；静态路径不再接受导入重定位。
+    return write_elf64_dynamic(compiled, data, machine, stub_size, is_aarch64, build_stub)
+  }
   if compiled.entry_func < 0 || compiled.entry_func >= compiled.func_offsets.length() {
     abort("ELF64 写出器：入口函数编号越界。")
   }
@@ -125,7 +129,8 @@ fn write_elf64_generic(
         }
         code_vaddr + compiled.func_offsets[index].to_int64().reinterpret_as_uint64()
       }
-      @backend.FExternal(_) => abort("ELF64 写出器：静态 ELF 不支持外部导入重定位。")
+      @backend.FExternal(_) =>
+        abort("ELF64 写出器：静态 ELF 不支持外部导入重定位（导入表存在时应走动态写出器）。")
     }
     apply_fixup_to_code(code, fixup, target_base, code_vaddr, is_aarch64, "ELF64 写出器")
   }

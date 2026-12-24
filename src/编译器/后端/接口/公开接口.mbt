@@ -26,6 +26,65 @@ fn target_is_windows(target : @pub.Target) -> Bool {
   }
 }
 
+fn target_is_baremetal(target : @pub.Target) -> Bool {
+  match target {
+    @pub.Target::BareMetalX86_64 | @pub.Target::BareMetalAarch64 => true
+    _ => false
+  }
+}
+
+/// 目标格式能力预检：确保每个外部导入重定位都有匹配的导入项，
+/// 并拒绝目标格式无法表达的动态导入。返回诊断而非中止编译。
+fn preflight_imports(
+  compiled : @backend.CompiledCode,
+  target : @pub.Target,
+) -> @pub.Diagnostic? {
+  for fixup in compiled.fixups {
+    if fixup.target is @backend.FExternal(index) {
+      if index < 0 || index >= compiled.external_imports.length() {
+        return Some(
+          backend_diag(
+            "SB1003",
+            "外部导入重定位编号越界：目标「" +
+            @pub.target_text(target) + "」无法解析外部声明编号 " +
+            index.to_string() + "。",
+          ),
+        )
+      }
+      let entry = compiled.external_imports[index]
+      let mut matched = false
+      for item in compiled.imports {
+        if item.library == entry.library && item.symbol == entry.symbol {
+          matched = true
+        }
+      }
+      if !matched {
+        let qualified = if entry.library.length() > 0 {
+          entry.library + "!" + entry.symbol
+        } else {
+          entry.symbol
+        }
+        return Some(
+          backend_diag(
+            "SB1003",
+            "外部符号「" + qualified + "」缺少匹配的导入项，目标「" +
+            @pub.target_text(target) + "」无法生成动态导入。",
+          ),
+        )
+      }
+    }
+  }
+  if target_is_baremetal(target) && compiled.imports.length() > 0 {
+    return Some(
+      backend_diag(
+        "SB1004",
+        "裸机目标「" + @pub.target_text(target) + "」不支持外部动态导入：请移除外部函数声明或改用系统目标。",
+      ),
+    )
+  }
+  None
+}
+
 fn compile_for_target(
   module : @ir.Module,
   target : @pub.Target,
@@ -88,6 +147,13 @@ pub fn 编译到目标(
   let compiled = match compile_for_target(module, target) {
     Ok(value) => value
     Err(diag) => return Err([diag])
+  }
+  // 目标格式能力预检：每个外部导入重定位都必须有库名与符号名匹配的导入项，
+  // 裸机映像不支持动态导入。预检失败返回诊断，不进入格式写出器。
+  let preflight = preflight_imports(compiled, target)
+  match preflight {
+    Some(diag) => return Err([diag])
+    None => ()
   }
   let data = @backend.build_data(module)
   match write_for_target(compiled, data, target) {

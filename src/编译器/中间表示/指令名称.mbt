@@ -67,7 +67,7 @@ pub fn touches_memory(instr : Instr) -> Bool {
     | GetGlobal(..) | SetGlobal(..) | GlobalAddr(..) | RefReplace(..)
     | RefCellGet(..) | RefCellSet(..)
     | RefInc(..) | RefDec(..) | RootPush(..) | RootPop(..)
-    | MemBarrier => true
+    | MemBarrier | PortRead(..) | PortWrite(..) => true
     _ => false
   }
 }
@@ -275,6 +275,8 @@ pub fn kind_name(kind : InstrKind) -> String {
     RootPush(..) => "根临时压入"
     RootPop(..) => "根临时弹出"
     MemBarrier => "内存屏障"
+    PortRead(..) => "端口读"
+    PortWrite(..) => "端口写"
     CleanupPush(..) => "清理压入"
     CleanupPop => "清理弹出"
     CleanupExitTo(..) => "清理退至"

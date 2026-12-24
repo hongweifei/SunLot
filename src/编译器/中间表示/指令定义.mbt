@@ -257,6 +257,10 @@ pub(all) enum InstrKind {
   RootPush(value~ : ValueId)
   RootPop(value~ : ValueId)
   MemBarrier
+  /// 端口读：从 I/O 端口读取指定宽度值到结果槽；仅 x86 目标可发射真实指令。
+  PortRead(result~ : ValueId, port~ : ValueId, width~ : MemWidth)
+  /// 端口写：把指定宽度值写入 I/O 端口；仅 x86 目标可发射真实指令。
+  PortWrite(port~ : ValueId, value~ : ValueId, width~ : MemWidth)
   CleanupPush(action~ : CleanupId)
   CleanupPop
   CleanupExitTo(depth~ : Int)

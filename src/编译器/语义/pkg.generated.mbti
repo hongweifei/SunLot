@@ -825,6 +825,7 @@ pub(all) enum Type {
   BigInt
   V128
   Address
+  RawPtr
   Any
   Json
   Regex

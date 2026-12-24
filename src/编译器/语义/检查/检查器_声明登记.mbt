@@ -301,6 +301,31 @@ fn Checker::register_function_signature(
       None => Unit
     }
   }
+  if decl.kind == @ast.FunctionKind::Extern {
+    // 外部函数按本机 ABI 传递与返回标量；裸指针、文本、容器等非标量类型
+    // 必须在调用边界显式转换，因此声明阶段直接拒绝。
+    for i in 0..<param_types.length() {
+      if !is_external_scalar_type(param_types[i]) {
+        raise SemanticError(
+          meta_diagnostic(
+            decl.params[i].meta, SE_SIGNATURE_ANNOTATION,
+            "外部函数“" + decl.name + "”的参数“" + decl.params[i].name +
+            "”类型为“" + type_text(param_types[i]) +
+            "”，不是外部标量类型；可用类型为空、真伪、数值、地址、字节与八种定宽整数。",
+          ),
+        )
+      }
+    }
+    if !is_external_scalar_type(ret_type) {
+      raise SemanticError(
+        meta_diagnostic(
+          decl.meta, SE_SIGNATURE_ANNOTATION,
+          "外部函数“" + decl.name + "”的返回类型为“" + type_text(ret_type) +
+          "”，不是外部标量类型；可用类型为空、真伪、数值、地址、字节与八种定宽整数。",
+        ),
+      )
+    }
+  }
   match decl.body {
     None => match decl.kind {
       @ast.FunctionKind::Extern => ()
@@ -877,5 +902,17 @@ fn func_type_matches(actual : FuncType, expected : FuncType) -> Bool {
       }
     }
     same
+  }
+}
+
+///|
+/// 外部函数 ABI 允许的类型：空、真伪、数值、地址、字节与八种定宽整数。
+/// 裸指针、文本、容器与函数类型必须在调用边界显式转换。
+fn is_external_scalar_type(ty : Type) -> Bool {
+  match ty {
+    Unit | Bool | Float(Double) | Address | Byte => true
+    Int(_) => true
+    TypeVar(_) => true
+    _ => false
   }
 }

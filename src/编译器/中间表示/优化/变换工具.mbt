@@ -368,6 +368,10 @@ pub fn map_instr(
     RootPush(value~) => InstrKind::RootPush(value=vm(value))
     RootPop(value~) => InstrKind::RootPop(value=vm(value))
     MemBarrier => InstrKind::MemBarrier
+    PortRead(result~, port~, width~) =>
+      InstrKind::PortRead(result=rm(result), port=vm(port), width~)
+    PortWrite(port~, value~, width~) =>
+      InstrKind::PortWrite(port=vm(port), value=vm(value), width~)
     CleanupPush(action~) =>
       InstrKind::CleanupPush(action=cm(action))
     CleanupPop => InstrKind::CleanupPop

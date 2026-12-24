@@ -139,6 +139,8 @@ fn api_write_type(builder : StringBuilder, ty : Type) -> Unit {
     BigInt => api_write_token(builder, "BigInt")
     V128 => api_write_token(builder, "V128")
     Address => api_write_token(builder, "Address")
+    /// 裸指针视图使用独立记号，避免与裸地址在接口摘要中混淆。
+    RawPtr => api_write_token(builder, "RawPtr")
     Any => api_write_token(builder, "Any")
     Json => api_write_token(builder, "Json")
     Regex => api_write_token(builder, "Regex")

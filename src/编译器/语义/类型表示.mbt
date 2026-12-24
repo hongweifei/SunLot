@@ -73,6 +73,8 @@ pub(all) enum Type {
   BigInt
   V128
   Address
+  /// 裸指针视图：受管理的可访问范围视图，不等同于裸地址。
+  RawPtr
   Any
   Json
   Regex
@@ -224,6 +226,7 @@ pub fn type_text(ty : Type) -> String {
     BigInt => "BigInt"
     V128 => "128 位向量"
     Address => "地址"
+    RawPtr => "裸指针"
     Any => "任意"
     Json => "数据"
     Regex => "正则"
@@ -369,6 +372,7 @@ pub fn type_equal(left : Type, right : Type) -> Bool {
     (BigInt, BigInt) => true
     (V128, V128) => true
     (Address, Address) => true
+    (RawPtr, RawPtr) => true
     (Any, Any) => true
     (Json, Json) => true
     (Regex, Regex) => true

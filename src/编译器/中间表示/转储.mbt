@@ -417,6 +417,10 @@ pub fn dump_instr(instr : Instr) -> String {
     RootPush(value~) => out = out + dump_uses([value])
     RootPop(value~) => out = out + dump_uses([value])
     MemBarrier => ()
+    PortRead(result~, port~, width~) =>
+      out = out + dump_def(result, [port]) + " 宽度" + width_name(width)
+    PortWrite(port~, value~, width~) =>
+      out = out + dump_uses([port, value]) + " 宽度" + width_name(width)
     CleanupPush(action~) => out = out + " 动作" + action.to_int().to_string()
     CleanupPop => ()
     CleanupExitTo(depth~) => out = out + " 深度" + depth.to_string()

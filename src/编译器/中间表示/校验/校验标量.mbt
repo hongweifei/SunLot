@@ -426,3 +426,47 @@ fn check_deref(func : Function, result : Int, ptr : Int, msg : String) -> Unit r
   let ty = value_type(func, result, msg)
   check(!ty_equal(ty, TUnit), msg + "：解引用结果不得为单元类型。")
 }
+
+/// 端口读校验：端口号必须为 16 位无符号整数，结果按端口宽度取值。
+fn check_port_read(
+  layout : TargetLayout,
+  func : Function,
+  result : Int,
+  port : Int,
+  width : MemWidth,
+  msg : String,
+) -> Unit raise ValidationError {
+  let port_ty = value_type(func, port, msg)
+  check(
+    ty_equal(port_ty, TInt(I16, Unsigned)),
+    msg + "：端口号必须为十六位无符号整数。",
+  )
+  let result_ty = value_type(func, result, msg)
+  check(is_integer(result_ty), msg + "：端口读结果必须为整数类型。")
+  check(
+    layout.ty_size(result_ty) >= mem_width_bytes(width),
+    msg + "：端口读宽度超过结果类型宽度。",
+  )
+}
+
+/// 端口写校验：端口号必须为 16 位无符号整数，写入值为与宽度相容的整数。
+fn check_port_write(
+  layout : TargetLayout,
+  func : Function,
+  port : Int,
+  value : Int,
+  width : MemWidth,
+  msg : String,
+) -> Unit raise ValidationError {
+  let port_ty = value_type(func, port, msg)
+  check(
+    ty_equal(port_ty, TInt(I16, Unsigned)),
+    msg + "：端口号必须为十六位无符号整数。",
+  )
+  let value_ty = value_type(func, value, msg)
+  check(is_integer(value_ty), msg + "：端口写值必须为整数类型。")
+  check(
+    layout.ty_size(value_ty) >= mem_width_bytes(width),
+    msg + "：端口写宽度超过值类型宽度。",
+  )
+}

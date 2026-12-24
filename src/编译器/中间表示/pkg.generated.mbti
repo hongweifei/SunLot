@@ -719,6 +719,8 @@ pub(all) enum InstrKind {
   RootPush(value~ : ValueId)
   RootPop(value~ : ValueId)
   MemBarrier
+  PortRead(result~ : ValueId, port~ : ValueId, width~ : MemWidth)
+  PortWrite(port~ : ValueId, value~ : ValueId, width~ : MemWidth)
   CleanupPush(action~ : CleanupId)
   CleanupPop
   CleanupExitTo(depth~ : Int32)

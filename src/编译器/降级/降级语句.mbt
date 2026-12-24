@@ -492,7 +492,7 @@ fn LowerCtx::lower_stmts_inner(
           line: meta.span.start.line,
           col: meta.span.start.column,
         })
-        b.emit(instr_cleanup_push(action_index))
+        b.emit(instr_cleanup_push(@ir.CleanupId::from_int(action_index)))
         deferred.push(action_index)
         depth = depth + 1
       }

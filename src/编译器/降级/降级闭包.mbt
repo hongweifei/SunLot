@@ -609,7 +609,7 @@ fn LowerCtx::compile_closure_body(
   self.current_function_name = saved_name
   self.boxed_vars = saved_boxed
   let finished = cb.finish()
-  self.module.functions[sig.index.to_int()] = finished
+  self.module.replace_function(sig.index, finished)
 }
 
 fn LowerCtx::lower_closure_with_captures(

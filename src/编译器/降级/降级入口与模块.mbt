@@ -293,7 +293,6 @@ fn lower_semantic_output(
   let semantic_output = input.semantic
   let layout = @ir.target_layout_from_params(
     target_params.pointer_width,
-    target_params.endian,
     target_params.stack_align,
   )
   let _ = options
@@ -371,7 +370,7 @@ fn lower_semantic_output(
     }
   }
   let entry_index = ctx.lower_entry_function(entry_stmts)
-  let finished_module : Module = { ..ctx.module, entry_func: entry_index }
+  let finished_module : Module = ctx.module.with_entry(entry_index)
   if ctx.diagnostics.length() > 0 {
     return Err(ctx.diagnostics)
   }
@@ -476,7 +475,7 @@ fn link_external_stub(
   }
   if target_is_result && is_generic_error_result(actual.ret_ty) {
     actual = specialize_error_result_function(actual, stub.ret_ty)
-    module.functions[actual_index.to_int()] = actual
+    module.replace_function(actual_index, actual)
   }
   if !ty_equal(actual.ret_ty, stub.ret_ty) {
     return Err(
@@ -527,7 +526,7 @@ fn link_external_stub(
     error_types: actual.error_types,
     frame_size: 0,
   }
-  module.functions[stub_index] = linked
+  module.replace_function(@ir.FunctionId::from_int(stub_index), linked)
   Ok(())
 }
 
@@ -607,7 +606,7 @@ fn link_external_value_stub(
     cleanups: [],
     frame_size: 0,
   }
-  module.functions[stub_index] = linked
+  module.replace_function(@ir.FunctionId::from_int(stub_index), linked)
   Ok(())
 }
 

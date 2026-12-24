@@ -99,13 +99,9 @@ pub fn detach_module_entry(
     name: entry_name,
     symbol: "sunlot_" + entry_name,
   }
-  let detached = {
-    ..ir_module,
-    functions,
-    entry_func: @ir.FunctionId::from_int(-1),
-  }
-  detached.rebuild_symbols()
-  detached
+  ir_module
+    .with_functions(functions)
+    .with_entry(@ir.FunctionId::from_int(-1))
 }
 
 ///|
@@ -172,7 +168,7 @@ pub fn compile_runtime_module(
   }
   for i in 0..<runtime_module.functions.length() {
     let func = runtime_module.functions[i]
-    runtime_module.functions[i] = { ..func, is_runtime: true }
+    runtime_module.replace_function(@ir.FunctionId::from_int(i), { ..func, is_runtime: true })
   }
   let signatures = runtime_function_declarations(
     runtime_semantic.typed_syntax_tree.package_node,

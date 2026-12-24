@@ -15,7 +15,7 @@ fn ensure_valid(m : @ir.Module) -> Unit raise {
 fn module_from(func : @ir.Function) -> @ir.Module {
   let m = @ir.new_module("边界")
   ignore(m.add_function(func))
-  { ..m, entry_func: 0 }
+  m.with_entry(0)
 }
 
 test "常量传播：循环块参数收敛为非恒定值" {
@@ -174,7 +174,7 @@ test "小函数内联：多返回与块参数重映射" {
   caller_b.emit(@ir.instr_call(callee_index, [arg], result))
   caller_b.emit(@ir.instr_return(result))
   let caller_index = m.add_function(caller_b.finish())
-  let module = { ..m, entry_func: caller_index }
+  let module = m.with_entry(caller_index)
   ensure_valid(module)
   assert_true(inline_module(module))
   ensure_valid(module)
@@ -232,7 +232,7 @@ test "小函数内联：可错调用跳过而体内可错调用保留" {
   caller_b.emit(@ir.instr_call(wrapper_index, [], -1))
   caller_b.emit(@ir.instr_return_unit())
   let caller_index = m.add_function(caller_b.finish())
-  let module = { ..m, entry_func: caller_index }
+  let module = m.with_entry(caller_index)
   ensure_valid(module)
   assert_true(inline_module(module))
   ensure_valid(module)
@@ -276,7 +276,7 @@ test "小函数内联：尾调用与不完整清理路径被跳过" {
   let action = m.add_function(action_b.finish())
   let bad_cleanup_b = @ir.new_func_builder("残留清理", "sunlot_残留清理", @ir.CInternal)
   bad_cleanup_b.set_return_type(@ir.TUnit)
-  bad_cleanup_b.emit(@ir.instr_cleanup_push(0))
+  bad_cleanup_b.emit(@ir.instr_cleanup_push(@ir.CleanupId::from_int(0)))
   bad_cleanup_b.emit(@ir.instr_return_unit())
   let mut bad_cleanup = bad_cleanup_b.finish()
   bad_cleanup = {
@@ -289,7 +289,7 @@ test "小函数内联：尾调用与不完整清理路径被跳过" {
   bad_caller_b.emit(@ir.instr_call(bad_cleanup_index, [], -1))
   bad_caller_b.emit(@ir.instr_return_unit())
   let bad_caller = m.add_function(bad_caller_b.finish())
-  let module = { ..m, entry_func: tail_caller }
+  let module = m.with_entry(tail_caller)
   ensure_valid(module)
   assert_true(!inline_module(module))
   ensure_valid(module)
@@ -317,7 +317,7 @@ test "遍管理：运行库函数不参与模块遍与内联" {
   user_b.emit(@ir.instr_int_bin(@ir.IntMul, user_dead, uv, uv))
   user_b.emit(@ir.instr_return(uv))
   let user_index = m.add_function(user_b.finish())
-  let module = { ..m, entry_func: user_index }
+  let module = m.with_entry(user_index)
   ensure_valid(module)
   let config = optimization_config_for_level(2)
   match run_optimization_pipeline(module, config) {
@@ -355,7 +355,7 @@ test "遍管理：运行库函数不参与模块遍与内联" {
   caller_b.emit(@ir.instr_call(rt_index, [], cr))
   caller_b.emit(@ir.instr_return(cr))
   let caller_index = m2.add_function(caller_b.finish())
-  let module2 = { ..m2, entry_func: caller_index }
+  let module2 = m2.with_entry(caller_index)
   ensure_valid(module2)
   assert_true(!inline_module(module2))
   ensure_valid(module2)
@@ -376,7 +376,7 @@ test "遍管理：内联遍使用缓存的调用图并在效应后失效" {
   caller_b.emit(@ir.instr_call(callee, [], r))
   caller_b.emit(@ir.instr_return(r))
   let caller = m.add_function(caller_b.finish())
-  let module = { ..m, entry_func: caller }
+  let module = m.with_entry(caller)
   ensure_valid(module)
   let cache = new_analysis_cache(module)
   let _ = cache.call_graph(module)

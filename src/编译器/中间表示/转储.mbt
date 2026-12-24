@@ -378,9 +378,10 @@ pub fn dump_instr(instr : Instr) -> String {
     Syscall(result~, number~, args~) =>
       out = out + dump_opt_def(result, []) + " 编号" + number.to_int().to_string() +
         " 实参" + dump_value_list(args)
-    PlatformPrim(result~, name~, args~) =>
-      out = out + dump_opt_def(result, []) + " 原语" + name + " 实参" +
-        dump_value_list(args)
+    PlatformPrim(result~, intrinsic~, target~, args~) =>
+      out = out + dump_opt_def(result, []) + " 原语" +
+        platform_primitive_name(intrinsic) + " 函数" +
+        target.to_int().to_string() + " 实参" + dump_value_list(args)
     Jump(target~) => out = out + dump_branch_targets([target])
     CondJump(cond~, then_target~, else_target~) =>
       out = out + dump_uses([cond]) +
@@ -410,11 +411,12 @@ pub fn dump_instr(instr : Instr) -> String {
     RefReplace(slot~, value~) =>
       out = out + dump_uses([value]) + " 槽" + slot.to_int().to_string()
     Safepoint(kind~, live_slots~) =>
-      out = out + " 活跃槽" + dump_slot_list(live_slots) + " 种类" + kind
+      out = out + " 活跃槽" + dump_slot_list(live_slots) + " 种类" +
+        safepoint_kind_name(kind)
     RootPush(value~) => out = out + dump_uses([value])
     RootPop(value~) => out = out + dump_uses([value])
     MemBarrier => ()
-    CleanupPush(action~) => out = out + " 动作" + action.to_string()
+    CleanupPush(action~) => out = out + " 动作" + action.to_int().to_string()
     CleanupPop => ()
     CleanupExitTo(depth~) => out = out + " 深度" + depth.to_string()
   }
@@ -526,7 +528,7 @@ pub fn dump_function(func : Function) -> String {
   }
   for sp in func.safepoints {
     out = out + "  安全点 块#" + sp.block.to_int().to_string() + " 指令#" +
-      sp.instr_index.to_string() + " 种类=" + sp.kind + " 活跃槽" +
+      sp.instr_index.to_string() + " 种类=" + safepoint_kind_name(sp.kind) + " 活跃槽" +
       dump_slot_list(sp.live_slots) + "\n"
   }
   for i, action in func.cleanups {

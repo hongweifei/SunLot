@@ -40,7 +40,7 @@ pub(all) struct Param {
 pub(all) struct Safepoint {
   block : BlockId
   instr_index : Int
-  kind : String
+  kind : SafepointKind
   /// 安全点处活跃的受管理槽位编号。
   live_slots : Array[SlotId]
 }

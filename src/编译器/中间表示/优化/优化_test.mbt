@@ -14,7 +14,7 @@ test "优化：常量折叠与死代码删除" {
   b.emit(@ir.instr_return(sum))
   let m = @ir.new_module("测试")
   ignore(m.add_function(b.finish()))
-  let module = { ..m, entry_func: 0 }
+  let module = m.with_entry(0)
   optimize_module(module)
   let instrs = module.functions[0].blocks[0].instrs
   assert_true(instrs.length() == 2)

@@ -1,15 +1,8 @@
 /// SunLot 中间表示目标布局契约。
 ///
-/// 布局契约集中描述目标指针宽度、对齐与端序，并据此计算类型大小、对齐、
+/// 布局契约集中描述目标指针宽度与对齐，并据此计算类型大小、对齐、
 /// 对象头、载荷字段、枚举判别子、错误载荷与视图句柄偏移。
 /// 后端、校验器与类型描述构造统一读取本契约，不在各层硬编码目标常量。
-
-/// 目标端序。
-#derive(Eq)
-pub(all) enum Endianness {
-  Little
-  Big
-}
 
 /// 目标数据布局。
 #derive(Eq)
@@ -20,24 +13,16 @@ pub(all) struct TargetLayout {
   pointer_align : Int
   /// 栈帧与调用参数区对齐字节数。
   stack_align : Int
-  /// 目标端序。
-  endian : Endianness
 }
 
 /// 默认 64 位小端布局。
 pub fn default_target_layout() -> TargetLayout {
-  {
-    pointer_bytes: 8,
-    pointer_align: 8,
-    stack_align: 16,
-    endian: Endianness::Little,
-  }
+  { pointer_bytes: 8, pointer_align: 8, stack_align: 16 }
 }
 
 /// 由目标参数构造布局契约；指针宽度低于 64 位时按字节取自然对齐。
 pub fn target_layout_from_params(
   pointer_width : Int,
-  endian : String,
   stack_align : Int,
 ) -> TargetLayout {
   let pointer_bytes = if pointer_width >= 8 {
@@ -46,16 +31,7 @@ pub fn target_layout_from_params(
     8
   }
   let pointer_align = if pointer_bytes >= 8 { 8 } else { pointer_bytes }
-  let ordered = match endian {
-    "big" | "Big" | "大端" => Endianness::Big
-    _ => Endianness::Little
-  }
-  {
-    pointer_bytes,
-    pointer_align,
-    stack_align,
-    endian: ordered,
-  }
+  { pointer_bytes, pointer_align, stack_align }
 }
 
 /// 判断布局契约是否有效。
@@ -66,7 +42,7 @@ pub fn TargetLayout::is_valid(self : TargetLayout) -> Bool {
 /// 判断当前后端是否支持该布局契约的机器码生成。
 pub fn TargetLayout::is_supported_native(self : TargetLayout) -> Bool {
   self.pointer_bytes == 8 && self.pointer_align == 8 &&
-  self.stack_align >= 8 && self.endian is Endianness::Little
+  self.stack_align >= 8
 }
 
 /// 机器字字节数。

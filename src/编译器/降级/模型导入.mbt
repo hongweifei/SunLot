@@ -42,7 +42,6 @@ using @ir {
   type FloatWidth,
   type VecShape,
   type ViewMutability,
-  type Endianness,
   type TargetLayout,
   type Ty,
   new_function,

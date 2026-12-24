@@ -15,7 +15,7 @@ fn assert_verified_module(m : @ir.Module) -> Unit raise {
 fn single_function_module(func : @ir.Function) -> @ir.Module {
   let m = @ir.new_module("优化遍")
   ignore(m.add_function(func))
-  { ..m, entry_func: 0 }
+  m.with_entry(0)
 }
 
 fn find_instr(func : @ir.Function, block_index : Int, instr_index : Int) -> @ir.Instr {
@@ -506,7 +506,7 @@ test "死代码删除：安全点表随指令删除重编号" {
   b.emit(@ir.instr_const_int(dead, 1L))
   let live = b.new_value(@ir.ty_i32())
   b.emit(@ir.instr_const_int(live, 2L))
-  b.emit(@ir.instr_safepoint("调用", []))
+  b.emit(@ir.instr_safepoint(@ir.SafepointKind::Call, []))
   let extra = b.new_value(@ir.ty_i32())
   b.emit(@ir.instr_int_bin(@ir.IntAdd, extra, live, live))
   b.emit(@ir.instr_return(extra))
@@ -516,7 +516,7 @@ test "死代码删除：安全点表随指令删除重编号" {
     safepoints: [{
       block: 0,
       instr_index: 2,
-      kind: "调用",
+      kind: @ir.SafepointKind::Call,
       live_slots: [],
     }],
   }
@@ -550,7 +550,7 @@ test "死代码删除：未读取局部槽位写入被删除而根槽位保留" 
   let m = @ir.new_module("槽死写")
   let _ = m.add_constant(@ir.CText("保留"))
   ignore(m.add_function(b.finish()))
-  let module = { ..m, entry_func: 0 }
+  let module = m.with_entry(0)
   assert_verified_module(module)
   assert_true(eliminate_dead_function(module.functions[0]))
   assert_verified_module(module)

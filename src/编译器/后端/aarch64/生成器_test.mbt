@@ -40,7 +40,7 @@ test "生成器：双精度与单精度浮点运算、比较和转换" {
   b.emit(@ir.instr_return(to_i32))
   let m = @ir.new_module("测试")
   ignore(m.add_function(b.finish()))
-  let module = { ..m, entry_func: 0 }
+  let module = m.with_entry(0)
   assert_true(@verify.validate_module(module).通过)
   let compiled = compile_module(module)
   assert_true(compiled.code.length() > 0)
@@ -76,7 +76,7 @@ test "生成器：整数扩展、零扩展、截断与位宽转换" {
   b.emit(@ir.instr_return(r2))
   let m = @ir.new_module("测试")
   ignore(m.add_function(b.finish()))
-  let module = { ..m, entry_func: 0 }
+  let module = m.with_entry(0)
   assert_true(@verify.validate_module(module).通过)
   let compiled = compile_module(module)
   assert_true(compiled.code.length() > 0)
@@ -115,7 +115,7 @@ test "生成器：超过八个整数参数的栈传递调用" {
   b.emit(@ir.instr_call(callee, args, result))
   b.emit(@ir.instr_return(result))
   ignore(m.add_function(b.finish()))
-  let module = { ..m, entry_func: 1 }
+  let module = m.with_entry(1)
   assert_true(@verify.validate_module(module).通过)
   let compiled = compile_module(module)
   assert_true(compiled.code.length() > 0)

@@ -133,7 +133,7 @@ test "模块合并：前向递归类型、表和指令重映射与确定性" {
   caller_b.emit(instr_get_global(global_value, global_index))
   let call_value = caller_b.new_value(ty_i32())
   caller_b.emit(instr_call(callee_index, [], call_value))
-  caller_b.emit(instr_cleanup_push(0))
+  caller_b.emit(instr_cleanup_push(CleanupId::from_int(0)))
   caller_b.emit(instr_cleanup_pop())
   caller_b.emit(instr_return(call_value))
   let caller_func = {
@@ -273,12 +273,11 @@ test "模块合并：入口、初始化与导出按强类型函数编号重映�
   let init_id = extra.add_function(merge_const_func("初始化", "sunlot_初始化"))
   let export_id = extra.add_function(merge_const_func("导出", "sunlot_导出"))
   let entry_id = extra.add_function(merge_const_func("程序入口", "sunlot_程序入口"))
-  let extra_module = {
-    ..extra,
-    initializers: [init_id],
-    exports: [{ name: "导出", func: export_id }],
-    entry_func: entry_id,
-  }
+  let export_item : Export = { name: "导出", func: export_id }
+  let extra_module = extra
+    .with_initializers([init_id])
+    .with_exports([export_item])
+    .with_entry(entry_id)
   let merged = match 合并模块(base, extra_module) {
     Ok(value) => value
     Err(message) => fail("合并失败：" + message)
@@ -291,4 +290,29 @@ test "模块合并：入口、初始化与导出按强类型函数编号重映�
   assert_eq(merged.function_at(merged.initializers[0]).name, "初始化")
   assert_eq(merged.function_at(merged.exports[0].func).name, "导出")
   assert_true(merged.symbol_table_issues().length() == 0)
+}
+
+
+test "模块索引：重命名与替换函数同步更新索引且可登记入口表项" {
+  let m = new_module("变更接口")
+  let f0 = m.add_function(merge_const_func("甲", "sunlot_甲"))
+  let f1 = m.add_function(merge_const_func("乙", "sunlot_乙"))
+  m.rename_function(f1, "乙改", "sunlot_乙改")
+  assert_true(!m.find_function("乙").is_valid())
+  assert_eq(m.find_function("乙改"), f1)
+  assert_eq(m.find_function_by_symbol("sunlot_乙改"), f1)
+  assert_true(m.symbol_table_issues().length() == 0)
+
+  m.replace_function(f1, { ..m.function_at(f1), name: "丙", symbol: "sunlot_丙" })
+  assert_true(!m.find_function("乙改").is_valid())
+  assert_eq(m.find_function("丙"), f1)
+  assert_eq(m.find_function_by_symbol("sunlot_丙"), f1)
+  assert_true(m.symbol_table_issues().length() == 0)
+
+  m.add_initializer(f0)
+  m.add_export({ name: "对外", func: f1 })
+  m.set_entry_function(f0)
+  assert_eq(m.initializers[0], f0)
+  assert_eq(m.exports[0].func, f1)
+  assert_eq(m.entry_func, f0)
 }

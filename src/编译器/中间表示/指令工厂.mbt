@@ -318,13 +318,15 @@ pub fn instr_syscall(number : ValueId, args : Array[ValueId], result : ValueId) 
 }
 pub fn instr_platform_prim(
   result : ValueId,
-  name : String,
+  intrinsic : PlatformPrimitive,
+  target : FunctionId,
   args : Array[ValueId],
 ) -> Instr {
   instr_of(
     InstrKind::PlatformPrim(
       result=optional_result_id(result),
-      name~,
+      intrinsic~,
+      target~,
       args~,
     ),
   )
@@ -396,7 +398,7 @@ pub fn instr_ref_dec(value : ValueId) -> Instr {
 pub fn instr_ref_replace(slot : SlotId, value : ValueId) -> Instr {
   instr_of(InstrKind::RefReplace(slot~, value~))
 }
-pub fn instr_safepoint(kind : String, live_slots : Array[SlotId]) -> Instr {
+pub fn instr_safepoint(kind : SafepointKind, live_slots : Array[SlotId]) -> Instr {
   instr_of(InstrKind::Safepoint(kind~, live_slots~))
 }
 pub fn instr_root_push(value : ValueId) -> Instr {
@@ -408,7 +410,7 @@ pub fn instr_root_pop(value : ValueId) -> Instr {
 pub fn instr_mem_barrier() -> Instr {
   instr_of(InstrKind::MemBarrier)
 }
-pub fn instr_cleanup_push(action : Int) -> Instr {
+pub fn instr_cleanup_push(action : CleanupId) -> Instr {
   instr_of(InstrKind::CleanupPush(action~))
 }
 pub fn instr_cleanup_pop() -> Instr {

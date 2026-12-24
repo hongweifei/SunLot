@@ -227,18 +227,20 @@ fn emit_instruction_calls(
         }
       }
     }
-    @ir.PlatformPrim(result~, name~, args~) => {
-      let target_func = module.find_function(name)
-      if target_func < 0 {
-        abort("AArch64 后端：平台原语“" + name + "”未在静态链接中提供。")
+    @ir.PlatformPrim(result~, intrinsic~, target~, args~) => {
+      if !target.is_valid() || target.to_int() >= module.functions.length() {
+        abort(
+          "AArch64 后端：平台原语“" + @ir.platform_primitive_name(intrinsic) +
+          "”目标函数编号越界。",
+        )
       }
-      let callee = module.functions[target_func.to_int()]
+      let callee = module.function_at(target)
       let total = emit_call_args(asm, value_offsets, callee, args)
       ignore(
         asm.mov_abs_placeholder(
           16,
           @backend.FAbs64,
-          @backend.FFunc(target_func.to_int()),
+          @backend.FFunc(target.to_int()),
           0,
         ),
       )

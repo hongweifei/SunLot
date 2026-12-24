@@ -727,7 +727,7 @@ pub fn compute_flow_depths(func : Function) -> FlowDepthInfo {
       let instrs = func.blocks[b].instrs
       for instr in instrs {
         match instr.kind {
-          CleanupPush(action~) => stack.push(action)
+          CleanupPush(action~) => stack.push(action.to_int())
           CleanupPop => if stack.length() > 0 {
             ignore(stack.pop())
           } else {
@@ -785,7 +785,7 @@ pub fn compute_flow_depths(func : Function) -> FlowDepthInfo {
         cleanup_before[b][i] = stack.length()
         root_before[b][i] = root_depth
         match instrs[i].kind {
-          CleanupPush(action~) => stack.push(action)
+          CleanupPush(action~) => stack.push(action.to_int())
           CleanupPop => if stack.length() > 0 {
             ignore(stack.pop())
           } else {
@@ -847,12 +847,10 @@ pub fn compute_call_graph(module : Module) -> CallGraph {
             if func.is_valid() && func.to_int() < n {
               add_unique_int(callees[fi], func.to_int())
             }
-          PlatformPrim(name~, ..) => {
-            let target = module.find_function(name)
-            if target.is_valid() {
+          PlatformPrim(target~, ..) =>
+            if target.is_valid() && target.to_int() < n {
               add_unique_int(callees[fi], target.to_int())
             }
-          }
           CallIndirect(..) => may_call_indirect[fi] = true
           _ => ()
         }

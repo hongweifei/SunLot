@@ -18,6 +18,9 @@ fn validate_function(module : Module, func : Function) -> Unit raise ValidationE
   for value_ty in func.values {
     validate_ty_references(module, value_ty, fname + "值类型")
   }
+  for error_id in func.error_types {
+    check_error_type_ref(module, error_id, fname + "错误集合")
+  }
   for p in func.params {
     check_slot_index(func, p.slot.to_int(), fname + "参数")
     check(func.slot_at(p.slot).is_param, fname + "：参数“" + p.name + "”未对应参数槽位。")
@@ -83,7 +86,12 @@ fn validate_function(module : Module, func : Function) -> Unit raise ValidationE
       sp.instr_index >= 0 && sp.instr_index < func.block_at(sp.block).instrs.length(),
       fname + "：安全点表指令下标越界。",
     )
-    check(sp.kind.length() > 0, fname + "：安全点表种类名称不得为空。")
+    let sp_instr = func.block_at(sp.block).instrs[sp.instr_index]
+    check(sp_instr.is_safepoint(), fname + "：安全点表条目未指向安全点指令。")
+    check(
+      sp.kind == sp_instr.safepoint_kind(),
+      fname + "：安全点表种类与目标指令的安全点种类不一致。",
+    )
     for slot in sp.live_slots {
       check_slot_index(func, slot.to_int(), fname + "安全点表")
       check(func.slot_at(slot).root, fname + "：安全点表活跃槽位必须为根槽位。")
@@ -114,7 +122,7 @@ fn validate_function(module : Module, func : Function) -> Unit raise ValidationE
                 action >= 0 && action < func.cleanups.length(),
                 fname + "：清理压入的动作下标越界。",
               )
-              stack.push(action)
+              stack.push(action.to_int())
             }
             CleanupPop => {
               check(stack.length() > 0, fname + "：清理弹出时清理栈下溢。")
@@ -276,19 +284,76 @@ fn validate_function(module : Module, func : Function) -> Unit raise ValidationE
       }
     }
   }
-  // 栈上根压入与弹出保持平衡。
-  let mut root_depth = 0
-  for block in func.blocks {
-    for instr in block.instrs {
+  // 栈上根压入与弹出沿控制流保持平衡。
+  validate_root_balance(func, fname)
+}
+
+/// 沿控制流传播临时根栈深度，要求各路径不欠压、合并点一致并在退出口归零。
+fn validate_root_balance(func : Function, fname : String) -> Unit raise ValidationError {
+  let n = func.blocks.length()
+  if n == 0 {
+    return
+  }
+  let depths : Array[Int] = Array::make(n, -1)
+  depths[0] = 0
+  let mut changed = true
+  while changed {
+    changed = false
+    for b in 0..<n {
+      if depths[b] < 0 {
+        continue
+      }
+      let mut depth = depths[b]
+      let instrs = func.blocks[b].instrs
+      for instr in instrs {
+        match instr.kind {
+          RootPush(..) => depth = depth + 1
+          RootPop(..) => {
+            depth = depth - 1
+            check(depth >= 0, fname + "：临时根弹出次数多于压入次数。")
+          }
+          _ => ()
+        }
+      }
+      let term = instrs[instrs.length() - 1]
+      match term.kind {
+        Return(..) | ReturnError(..) | Raise(..) | Unreachable =>
+          check(depth == 0, fname + "：临时根在函数退出路径未全部弹出。")
+        _ => ()
+      }
+      for target in term.successors() {
+        let tb = target.to_int()
+        if tb >= 0 && tb < n {
+          if depths[tb] < 0 {
+            depths[tb] = depth
+            changed = true
+          } else if depths[tb] != depth {
+            raise ValidationError(fname + "：合并点临时根栈深度不一致。")
+          }
+        }
+      }
+    }
+  }
+  for b in 0..<n {
+    if depths[b] >= 0 {
+      continue
+    }
+    let mut depth = 0
+    for instr in func.blocks[b].instrs {
       match instr.kind {
-        RootPush(..) => root_depth = root_depth + 1
+        RootPush(..) => depth = depth + 1
         RootPop(..) => {
-          root_depth = root_depth - 1
-          check(root_depth >= 0, fname + "：临时根弹出次数多于压入次数。")
+          depth = depth - 1
+          check(depth >= 0, fname + "：临时根弹出次数多于压入次数。")
         }
         _ => ()
       }
     }
+    let term = func.blocks[b].instrs[func.blocks[b].instrs.length() - 1]
+    match term.kind {
+      Return(..) | ReturnError(..) | Raise(..) | Unreachable =>
+        check(depth == 0, fname + "：临时根在函数退出路径未全部弹出。")
+      _ => ()
+    }
   }
-  check(root_depth == 0, fname + "：临时根压入与弹出未成对。")
 }

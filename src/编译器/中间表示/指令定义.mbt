@@ -4,7 +4,9 @@
 /// 结果值、操作数、立即数、类型或模块表索引、目标块及其块实参。
 /// 重复的运算模式使用小型算子枚举分组，使非法字段组合无法表示。
 /// 指令引用函数内的值编号、槽位编号、基本块编号与模块表索引；物理寄存器由后端分配。
-/// 值、槽位、块与模块实体编号使用强类型标识，普通下标、标签与立即数保持 Int。
+/// 值、槽位、块、清理动作与模块实体编号使用强类型标识。
+/// 立即数约定：结构字段下标、元组字段下标、枚举载荷下标、枚举判别子、switch 标签、
+/// 错误码、字符码点与清理退出深度为非负整数立即数，不属于值/槽位/块编号空间。
 
 /// 比较谓词。
 #derive(Eq)
@@ -215,7 +217,12 @@ pub(all) enum InstrKind {
   TailCall(func~ : FunctionId, args~ : Array[ValueId])
   CallExternal(result~ : ValueId?, external~ : ExternalId, args~ : Array[ValueId])
   Syscall(result~ : ValueId?, number~ : ValueId, args~ : Array[ValueId])
-  PlatformPrim(result~ : ValueId?, name~ : String, args~ : Array[ValueId])
+  PlatformPrim(
+    result~ : ValueId?,
+    intrinsic~ : PlatformPrimitive,
+    target~ : FunctionId,
+    args~ : Array[ValueId],
+  )
   // 控制流
   Jump(target~ : BranchTarget)
   CondJump(cond~ : ValueId, then_target~ : BranchTarget, else_target~ : BranchTarget)
@@ -233,11 +240,11 @@ pub(all) enum InstrKind {
   RefInc(value~ : ValueId)
   RefDec(value~ : ValueId)
   RefReplace(slot~ : SlotId, value~ : ValueId)
-  Safepoint(kind~ : String, live_slots~ : Array[SlotId])
+  Safepoint(kind~ : SafepointKind, live_slots~ : Array[SlotId])
   RootPush(value~ : ValueId)
   RootPop(value~ : ValueId)
   MemBarrier
-  CleanupPush(action~ : Int)
+  CleanupPush(action~ : CleanupId)
   CleanupPop
   CleanupExitTo(depth~ : Int)
 }

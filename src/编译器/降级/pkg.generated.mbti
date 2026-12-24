@@ -62,7 +62,6 @@ type PatternBind
 pub(all) struct TargetParams {
   arch : String
   pointer_width : Int32
-  endian : String
   stack_align : Int32
   debug_info : Bool
 }

@@ -15,7 +15,7 @@ test "生态模块：前缀改写后重建索引并可合并与包装入口" {
   let base_entry = base_builder.add_function(
     eco_test_func("程序入口", "sunlot_程序入口"),
   )
-  let base = { ..base_builder, entry_func: base_entry }
+  let base = base_builder.with_entry(base_entry)
 
   let eco = @ir.new_module("生态样本")
   let make_id = eco.add_function(eco_test_func("make", "sunlot_make"))
@@ -51,11 +51,10 @@ test "生态模块：前缀改写后重建索引并可合并与包装入口" {
       ),
     ),
   )
-  let eco_module = {
-    ..eco,
-    exports: [{ name: "点", func: make_id }],
-    entry_func: init_entry,
-  }
+  let export_item : @ir.Export = { name: "点", func: make_id }
+  let eco_module = eco
+    .with_exports([export_item])
+    .with_entry(init_entry)
   let detached = detach_module_entry(
     eco_module, "__生态包入口_moonbitlang_core_cmp",
   )

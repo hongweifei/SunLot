@@ -83,7 +83,9 @@ pub fn map_instr(
   let rm = fn(v : ValueId) -> ValueId { map_value(result_map, v) }
   let bm = fn(v : BlockId) -> BlockId { map_block(block_map, v) }
   let sm = fn(v : SlotId) -> SlotId { map_slot(slot_map, v) }
-  let cm = fn(v : Int) -> Int { map_index(cleanup_map, v) }
+  let cm = fn(v : @ir.CleanupId) -> @ir.CleanupId {
+    @ir.CleanupId::from_int(map_index(cleanup_map, v.to_int()))
+  }
   let kind = match instr.kind {
     ConstInt(result~, value~) => InstrKind::ConstInt(result=rm(result), value~)
     ConstFloat(result~, value~) =>
@@ -309,9 +311,9 @@ pub fn map_instr(
         result=map_optional_value(result_map, result), number=vm(number),
         args=map_value_array(value_map, args),
       )
-    PlatformPrim(result~, name~, args~) =>
+    PlatformPrim(result~, intrinsic~, target~, args~) =>
       InstrKind::PlatformPrim(
-        result=map_optional_value(result_map, result), name~,
+        result=map_optional_value(result_map, result), intrinsic~, target~,
         args=map_value_array(value_map, args),
       )
     Jump(target~) =>

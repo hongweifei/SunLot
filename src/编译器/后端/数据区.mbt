@@ -27,11 +27,7 @@ fn push_word(
 ) -> Unit {
   let bytes = layout.word_bytes()
   for i in 0..<bytes {
-    let shift_index = match layout.endian {
-      @ir.Endianness::Little => i
-      @ir.Endianness::Big => bytes - 1 - i
-    }
-    data.push(((value >> (8 * shift_index)) & 0xFFUL).to_int().to_byte())
+    data.push(((value >> (8 * i)) & 0xFFUL).to_int().to_byte())
   }
 }
 

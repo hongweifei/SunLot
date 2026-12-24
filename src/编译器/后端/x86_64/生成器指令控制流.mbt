@@ -22,15 +22,17 @@ fn emit_instruction_control_a(
         None => ()
       }
     }
-    @ir.PlatformPrim(result~, name~, args~) => {
-      let target_func = module.find_function(name)
-      if target_func < 0 {
-        abort("x86_64 后端：平台原语“" + name + "”未在静态链接中提供。")
+    @ir.PlatformPrim(result~, intrinsic~, target~, args~) => {
+      if !target.is_valid() || target.to_int() >= module.functions.length() {
+        abort(
+          "x86_64 后端：平台原语“" + @ir.platform_primitive_name(intrinsic) +
+          "”目标函数编号越界。",
+        )
       }
-      let callee = module.functions[target_func.to_int()]
+      let callee = module.function_at(target)
       let total = emit_call_args(asm, value_offsets, module, callee, args)
       let offset = asm.call_rel32_placeholder()
-      asm.add_fixup(offset, @backend.FRel32, @backend.FFunc(target_func.to_int()), 0)
+      asm.add_fixup(offset, @backend.FRel32, @backend.FFunc(target.to_int()), 0)
       if total > 0 {
         asm.add_rsp_imm(total)
       }

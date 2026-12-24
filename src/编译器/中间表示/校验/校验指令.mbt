@@ -218,9 +218,9 @@ fn check_instr(
         func, value_id_opt_to_int(result), number.to_int(),
         value_ids_to_ints(args), msg,
       )
-    PlatformPrim(result~, name~, args~) =>
+    PlatformPrim(result~, intrinsic~, target~, args~) =>
       check_platform_prim(
-        module, func, value_id_opt_to_int(result), name,
+        module, func, value_id_opt_to_int(result), intrinsic, target,
         value_ids_to_ints(args), msg,
       )
     Jump(target~) => check_jump(func, target, msg)
@@ -254,7 +254,7 @@ fn check_instr(
     RootPush(value~) | RootPop(value~) =>
       check_ref_count_op(func, value.to_int(), msg)
     MemBarrier => ()
-    CleanupPush(action~) => check_cleanup_push(func, action, msg)
+    CleanupPush(action~) => check_cleanup_push(func, action.to_int(), msg)
     CleanupPop => ()
     CleanupExitTo(depth~) => check_cleanup_exit_to(depth, msg)
   }

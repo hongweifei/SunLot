@@ -8,7 +8,7 @@ fn backend_test_module() -> @ir.Module {
   builder.emit(@ir.instr_return(value))
   let module = @ir.new_module("后端接口测试")
   ignore(module.add_function(builder.finish()))
-  { ..module, entry_func: 0 }
+  module.with_entry(0)
 }
 
 test "后端接口：按公共目标枚举生成 ELF64" {

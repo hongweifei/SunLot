@@ -190,10 +190,12 @@ pub fn prefix_ecosystem_module(
       name: ecosystem_function_name(package_path, item.name),
     })
   }
-  let prefixed = { ..module, types, globals, externals, functions, exports }
-  // 前缀改写会改变类型、全局、外部声明与函数名称，必须同步重建模块索引。
-  prefixed.rebuild_symbols()
-  prefixed
+  module
+    .with_types(types)
+    .with_globals(globals)
+    .with_externals(externals)
+    .with_functions(functions)
+    .with_exports(exports)
 }
 
 ///|
@@ -539,13 +541,7 @@ pub fn prepend_entry_initializers(
   }
   let original_index = module.entry_func
   let original = module.functions[original_index.to_int()]
-  module.functions[original_index.to_int()] = {
-    ..original,
-    name: "__用户入口",
-    symbol: "sunlot___用户入口",
-  }
-  // 原入口改名后立即重建索引，避免旧入口名与新包装入口在索引中错位。
-  module.rebuild_symbols()
+  module.rename_function(original_index, "__用户入口", "sunlot___用户入口")
   let builder = @ir.new_func_builder(
     "程序入口",
     "sunlot_程序入口",
@@ -564,5 +560,5 @@ pub fn prepend_entry_initializers(
     builder.emit(@ir.instr_return(result))
   }
   let wrapper_index = module.add_function(builder.finish())
-  Ok({ ..module, entry_func: wrapper_index })
+  Ok(module.with_entry(wrapper_index))
 }

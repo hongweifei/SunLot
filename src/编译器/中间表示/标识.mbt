@@ -139,6 +139,26 @@ pub fn SlotId::text(self : SlotId) -> String {
   "槽" + self.0.to_string()
 }
 
+/// 函数内清理动作表编号。
+#derive(Eq, Hash, Compare, Debug)
+pub(all) struct CleanupId(Int)
+
+pub fn CleanupId::from_int(raw : Int) -> CleanupId {
+  CleanupId(raw)
+}
+
+pub fn CleanupId::to_int(self : CleanupId) -> Int {
+  self.0
+}
+
+pub fn CleanupId::is_valid(self : CleanupId) -> Bool {
+  self.0 >= 0
+}
+
+pub fn CleanupId::text(self : CleanupId) -> String {
+  "清理" + self.0.to_string()
+}
+
 /// 函数内基本块编号。
 #derive(Eq, Hash, Compare, Debug)
 pub(all) struct BlockId(Int)

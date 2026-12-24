@@ -114,9 +114,9 @@ fn build_dump_module() -> Module {
   b.emit(instr_call_external(1, [v_int, v_text], v_external))
   b.emit(instr_struct_get(v_struct, v_text, 1))
   b.emit(instr_alloc(v_alloc, 1))
-  b.emit(instr_platform_prim(v_prim, "读时钟", [v_int]))
-  b.emit(instr_safepoint("调用", [0, 1]))
-  b.emit(instr_cleanup_push(0))
+  b.emit(instr_platform_prim(v_prim, PlatformPrimitive::MonotonicNanoseconds, 0, [v_int]))
+  b.emit(instr_safepoint(SafepointKind::Call, [0, 1]))
+  b.emit(instr_cleanup_push(CleanupId::from_int(0)))
   b.emit(instr_cleanup_pop())
   b.emit(instr_cond_jump(v_cmp, then_block, [bp], else_block, [v_int]))
   b.set_block(then_block)
@@ -138,7 +138,7 @@ fn build_dump_module() -> Module {
     frame_size: 32,
     root_frame_offset: 8,
     error_types: [3],
-    safepoints: [{ block: 0, instr_index: 15, kind: "调用", live_slots: [0, 1] }],
+    safepoints: [{ block: 0, instr_index: 15, kind: SafepointKind::Call, live_slots: [0, 1] }],
     cleanups: [{ func_index: 0, args: [v_int], line: 7, col: 8 }],
     file: "源.sun",
     line: 5,
@@ -158,13 +158,12 @@ fn build_dump_module() -> Module {
   }
   ignore(m.add_function(func0))
   ignore(m.add_function(func1))
-  {
-    ..m,
-    source_file: "示例.sun",
-    entry_func: 0,
-    exports: [{ name: "对外", func: 0 }],
-    initializers: [1],
-  }
+  let export_item : Export = { name: "对外", func: 0 }
+  m
+    .with_source_file("示例.sun")
+    .with_entry(0)
+    .with_exports([export_item])
+    .with_initializers([1])
 }
 
 test "转储：模块表、函数结构与指令完整且确定" {
@@ -260,7 +259,7 @@ test "转储：模块表、函数结构与指令完整且确定" {
     "    指令#11 调用外部 %10=[%1,%5] 外部1\n" +
     "    指令#12 结构取字段 %11=[%5] 字段1\n" +
     "    指令#13 分配 %12= 类型1\n" +
-    "    指令#14 平台原语 %13= 原语读时钟 实参[%1]\n" +
+    "    指令#14 平台原语 %13= 原语平台_单调纳秒 函数0 实参[%1]\n" +
     "    指令#15 安全点 活跃槽[0,1] 种类调用\n" +
     "    指令#16 清理压入 动作0\n" +
     "    指令#17 清理弹出\n" +
@@ -321,12 +320,12 @@ test "转储：单条指令携带合法字段与源位置" {
   assert_eq(dump_instr(instr_const_bool(8, false)), "常数.布尔 %8= 立即假")
   assert_eq(dump_instr(instr_const_char(9, 65)), "常数.字符 %9= 码点65")
   assert_eq(
-    dump_instr(instr_safepoint("边界", [0, 3])),
+    dump_instr(instr_safepoint(SafepointKind::Boundary, [0, 3])),
     "安全点 活跃槽[0,3] 种类边界",
   )
   assert_eq(
-    dump_instr(instr_platform_prim(10, "屏障", [1])),
-    "平台原语 %10= 原语屏障 实参[%1]",
+    dump_instr(instr_platform_prim(10, PlatformPrimitive::MemoryBarrier, 0, [1])),
+    "平台原语 %10= 原语平台_内存屏障 函数0 实参[%1]",
   )
   assert_eq(
     dump_instr(instr_call(2, [0, 1], -1)),

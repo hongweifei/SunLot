@@ -15,7 +15,7 @@ fn ref_assert_verified(m : @ir.Module) -> Unit raise {
 fn ref_module(func : @ir.Function) -> @ir.Module {
   let m = @ir.new_module("引用优化")
   ignore(m.add_function(func))
-  { ..m, entry_func: 0 }
+  m.with_entry(0)
 }
 
 fn count_ref_kind(func : @ir.Function, name : String) -> Int {
@@ -86,7 +86,7 @@ test "引用优化：安全点或不同值之间的引用根操作保留" {
   b.emit(@ir.instr_slot_read(v1, slot1))
   b.emit(@ir.instr_slot_read(v2, slot2))
   b.emit(@ir.instr_ref_inc(v1))
-  b.emit(@ir.instr_safepoint("检查", []))
+  b.emit(@ir.instr_safepoint(@ir.SafepointKind::Check, []))
   b.emit(@ir.instr_ref_dec(v1))
   b.emit(@ir.instr_root_push(v1))
   b.emit(@ir.instr_root_pop(v2))
@@ -113,7 +113,7 @@ test "引用优化：被覆盖的非根槽位写入被删除且安全点重编�
   b.emit(@ir.instr_slot_write(slot, second))
   let out = b.new_value(@ir.ty_i32())
   b.emit(@ir.instr_slot_read(out, slot))
-  b.emit(@ir.instr_safepoint("调用", []))
+  b.emit(@ir.instr_safepoint(@ir.SafepointKind::Call, []))
   b.emit(@ir.instr_return(out))
   let func = b.finish()
   let func_with_sp = {
@@ -121,7 +121,7 @@ test "引用优化：被覆盖的非根槽位写入被删除且安全点重编�
     safepoints: [{
       block: 0,
       instr_index: 5,
-      kind: "调用",
+      kind: @ir.SafepointKind::Call,
       live_slots: [],
     }],
   }

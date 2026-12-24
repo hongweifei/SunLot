@@ -567,7 +567,7 @@ pub fn 合并模块(base : Module, extra : Module) -> Result[Module, String] {
     if !mapped.is_valid() || mapped.to_int() >= result.functions.length() {
       return Err("初始化函数编号 " + init.text() + " 越界。")
     }
-    result.initializers.push(mapped)
+    result.add_initializer(mapped)
   }
   for export_item in extra.exports {
     let mapped = match remap_func(func_map, export_item.func) {
@@ -577,7 +577,7 @@ pub fn 合并模块(base : Module, extra : Module) -> Result[Module, String] {
     if !mapped.is_valid() || mapped.to_int() >= result.functions.length() {
       return Err("导出项“" + export_item.name + "”指向的函数编号越界。")
     }
-    result.exports.push({ ..export_item, func: mapped })
+    result.add_export({ ..export_item, func: mapped })
   }
   let entry = if result.entry_func.is_valid() {
     if result.entry_func.to_int() >= result.functions.length() {
@@ -596,7 +596,7 @@ pub fn 合并模块(base : Module, extra : Module) -> Result[Module, String] {
   } else {
     FunctionId::from_int(-1)
   }
-  let merged = { ..result, entry_func: entry }
+  let merged = result.with_entry(entry)
   merged.rebuild_symbols()
   let issues = merged.symbol_table_issues()
   if issues.length() > 0 {

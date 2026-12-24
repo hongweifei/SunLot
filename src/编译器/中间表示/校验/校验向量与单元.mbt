@@ -1,5 +1,16 @@
 /// 向量与引用单元指令校验。
 
+fn vector_lane_scalar_ty(shape : VecShape) -> Ty {
+  match shape {
+    V128Bits | I64x2 => TInt(I64, Signed)
+    I8x16 => TInt(I8, Signed)
+    I16x8 => TInt(I16, Signed)
+    I32x4 => TInt(I32, Signed)
+    F32x4 => TFloat(F32)
+    F64x2 => TFloat(F64)
+  }
+}
+
 fn check_vector_make(
   func : Function,
   result : Int,
@@ -12,8 +23,16 @@ fn check_vector_make(
     ty_equal(result_ty, TVector(V128Bits)),
     msg + "：向量构造结果类型必须为 128 位向量，实际为 " + ty_name(result_ty) + "。",
   )
-  check_integer_operand(func, low, msg)
-  check_integer_operand(func, high, msg)
+  for value in [low, high] {
+    let value_ty = value_type(func, value, msg)
+    check(
+      match value_ty {
+        TInt(I64, _) => true
+        _ => false
+      },
+      msg + "：向量构造半部操作数必须为整数64，实际为 " + ty_name(value_ty) + "。",
+    )
+  }
 }
 
 fn check_vector_splat(
@@ -30,20 +49,12 @@ fn check_vector_splat(
     ty_name(result_ty) + "。",
   )
   let value_ty = value_type(func, value, msg)
-  match shape {
-    V128Bits =>
-      check(
-        match value_ty {
-          TInt(I64, _) => true
-          _ => false
-        },
-        msg + "：通用向量广播标量必须为整数64，实际为 " + ty_name(value_ty) + "。",
-      )
-    I8x16 | I16x8 | I32x4 | I64x2 =>
-      check(is_integer(value_ty), msg + "：整数通道向量广播标量必须为整数类型。")
-    F32x4 | F64x2 =>
-      check(is_float(value_ty), msg + "：浮点通道向量广播标量必须为浮点类型。")
-  }
+  let lane_ty = vector_lane_scalar_ty(shape)
+  check(
+    ty_equal(value_ty, lane_ty),
+    msg + "：向量[" + vec_shape_name(shape) + "]广播标量必须为 " + ty_name(lane_ty) +
+    "，实际为 " + ty_name(value_ty) + "。",
+  )
 }
 
 fn check_vector_half_extract(
@@ -56,8 +67,8 @@ fn check_vector_half_extract(
   let _ = half
   let vector_ty = value_type(func, vector, msg)
   check(
-    is_vector(vector_ty),
-    msg + "：向量取半操作数必须为向量类型，实际为 " + ty_name(vector_ty) + "。",
+    ty_equal(vector_ty, TVector(V128Bits)),
+    msg + "：向量取半操作数必须为 128 位向量类型，实际为 " + ty_name(vector_ty) + "。",
   )
   let result_ty = value_type(func, result, msg)
   check(

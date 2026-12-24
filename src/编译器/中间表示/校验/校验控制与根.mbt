@@ -200,11 +200,11 @@ fn check_ref_replace(
 
 fn check_safepoint(
   func : Function,
-  kind : String,
+  kind : SafepointKind,
   live_slots : Array[Int],
   msg : String,
 ) -> Unit raise ValidationError {
-  check(kind.length() > 0, msg + "：安全点种类名称不得为空。")
+  let _ = kind
   for slot in live_slots {
     check_slot_index(func, slot, msg)
     check(func.slots[slot].root, msg + "：安全点根映射引用了非根槽位 " + slot.to_string() + "。")

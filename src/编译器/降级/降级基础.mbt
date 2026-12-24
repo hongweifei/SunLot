@@ -10,13 +10,12 @@
 pub(all) struct TargetParams {
   arch : String
   pointer_width : Int
-  endian : String
   stack_align : Int
   debug_info : Bool
 }
 
 pub fn default_target_params() -> TargetParams {
-  { arch: "x86_64", pointer_width: 64, endian: "little", stack_align: 16, debug_info: false }
+  { arch: "x86_64", pointer_width: 64, stack_align: 16, debug_info: false }
 }
 
 pub(all) struct LowerOptions {

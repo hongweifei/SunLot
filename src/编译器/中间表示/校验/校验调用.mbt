@@ -107,20 +107,25 @@ fn check_platform_prim(
   module : Module,
   func : Function,
   result : Int?,
-  name : String,
+  intrinsic : PlatformPrimitive,
+  target : FunctionId,
   args : Array[Int],
   msg : String,
 ) -> Unit raise ValidationError {
-  check(name.length() > 0, msg + "：平台原语名称不得为空。")
-  let target = module.find_function(name)
-  if !target.is_valid() {
-    raise ValidationError(msg + "：平台原语“" + name + "”未在模块函数表中提供。")
-  }
+  let canonical = platform_primitive_name(intrinsic)
+  check(
+    target.is_valid() && target.to_int() < module.functions.length(),
+    msg + "：平台原语“" + canonical + "”目标函数编号越界。",
+  )
   let callee = module.function_at(target)
   check(
     callee.is_platform || callee.is_runtime || callee.is_external ||
     callee.is_syscall_bridge,
-    msg + "：平台原语“" + name + "”目标函数未标记为平台、运行库、外部或系统调用入口。",
+    msg + "：平台原语“" + canonical + "”目标函数未标记为平台、运行库、外部或系统调用入口。",
+  )
+  check(
+    callee.name == canonical,
+    msg + "：平台原语“" + canonical + "”绑定的目标函数名为“" + callee.name + "”。",
   )
   check_call_signature(
     func,

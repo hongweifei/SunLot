@@ -43,7 +43,7 @@ pub(all) struct StackMapEntry {
   /// 安全点对应代码偏移。
   code_offset : Int
   /// 安全点种类。
-  kind : String
+  kind : @ir.SafepointKind
   /// 活跃受管理值或槽位的栈偏移（相对 rbp）。
   live_managed : Array[Int]
 }

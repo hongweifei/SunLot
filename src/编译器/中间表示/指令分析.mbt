@@ -258,8 +258,13 @@ pub fn Instr::deep_clone(self : Instr) -> Instr {
       InstrKind::CallExternal(result~, external~, args=args.copy())
     Syscall(result~, number~, args~) =>
       InstrKind::Syscall(result~, number~, args=args.copy())
-    PlatformPrim(result~, name~, args~) =>
-      InstrKind::PlatformPrim(result~, name~, args=args.copy())
+    PlatformPrim(result~, intrinsic~, target~, args~) =>
+      InstrKind::PlatformPrim(
+        result~,
+        intrinsic~,
+        target~,
+        args=args.copy(),
+      )
     CallFallible(result~, func~, args~) =>
       InstrKind::CallFallible(result~, func~, args=args.copy())
     Jump(target~) => InstrKind::Jump(target=clone_branch_target(target))

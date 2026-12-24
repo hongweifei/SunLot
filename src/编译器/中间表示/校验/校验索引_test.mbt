@@ -8,26 +8,23 @@ fn index_valid_module() -> Module {
   b.emit(instr_return(v))
   let m = new_module("索引校验")
   ignore(m.add_function(b.finish()))
-  { ..m, entry_func: 0 }
+  m.with_entry(0)
 }
 
 test "校验：模块索引过期时拒绝" {
   let m = index_valid_module()
-  let funcs = m.functions.copy()
-  funcs.push({
+  m.functions.push({
     ..m.functions[0],
     name: "额外函数",
     symbol: "sunlot_额外函数",
   })
-  let stale = { ..m, functions: funcs }
-  let result = validate_module(stale)
+  let result = validate_module(m)
   assert_true(!result.通过)
   assert_true(result.诊断列表.length() > 0)
   assert_true(result.诊断列表[0].message.contains("索引不一致"))
 
-  let renamed_funcs = m.functions.copy()
-  renamed_funcs[0] = { ..renamed_funcs[0], name: "改名函数" }
-  let renamed = { ..m, functions: renamed_funcs }
+  let renamed = index_valid_module()
+  renamed.functions[0] = { ..renamed.functions[0], name: "改名函数" }
   let renamed_result = validate_module(renamed)
   assert_true(!renamed_result.通过)
   assert_true(renamed_result.诊断列表[0].message.contains("索引不一致"))
@@ -42,7 +39,7 @@ test "校验：指令类型表引用越界被拒绝" {
   b.emit(instr_return_unit())
   let m = new_module("坏指令索引")
   ignore(m.add_function(b.finish()))
-  let result = validate_module({ ..m, entry_func: 0 })
+  let result = validate_module(m.with_entry(0))
   assert_true(!result.通过)
   assert_true(result.诊断列表[0].message.contains("类型编号"))
 }

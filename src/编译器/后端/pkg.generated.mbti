@@ -63,7 +63,7 @@ pub(all) struct StackMapEntry {
   block : Int32
   instr_index : Int32
   code_offset : Int32
-  kind : String
+  kind : @中间表示.SafepointKind
   live_managed : Array[Int32]
 }
 

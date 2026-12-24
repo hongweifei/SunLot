@@ -15,7 +15,7 @@ fn assert_module_ok(m : @ir.Module) -> Unit raise {
 fn module_of(func : @ir.Function) -> @ir.Module {
   let m = @ir.new_module("控制流遍")
   ignore(m.add_function(func))
-  { ..m, entry_func: 0 }
+  m.with_entry(0)
 }
 
 test "控制流化简：跳转穿透、块参数消除与规范顺序" {
@@ -67,7 +67,7 @@ test "控制流化简：跳转穿透、块参数消除与规范顺序" {
   b2.emit(@ir.instr_const_int(c1, 1L))
   b2.emit(@ir.instr_return(c1))
   b2.set_block(b_two)
-  b2.emit(@ir.instr_safepoint("调用", []))
+  b2.emit(@ir.instr_safepoint(@ir.SafepointKind::Call, []))
   b2.emit(@ir.instr_jump(b_one, []))
   b2.set_block(b_dead)
   let c2 = b2.new_value(@ir.ty_i32())
@@ -79,7 +79,7 @@ test "控制流化简：跳转穿透、块参数消除与规范顺序" {
     safepoints: [{
       block: 2,
       instr_index: 0,
-      kind: "调用",
+      kind: @ir.SafepointKind::Call,
       live_slots: [],
     }],
   }
@@ -150,7 +150,7 @@ test "小函数内联：基本内联、源位置与结果继续块" {
   })
   caller_b.emit(@ir.instr_return(result))
   let caller_index = m.add_function(caller_b.finish())
-  let module = { ..m, entry_func: caller_index }
+  let module = m.with_entry(caller_index)
   assert_module_ok(module)
   assert_true(inline_module(module))
   assert_module_ok(module)
@@ -304,7 +304,7 @@ test "小函数内联：内联提示、体积限制、递归与外部规则" {
   caller_addr_b.emit(@ir.instr_return_unit())
   let caller_addr = m.add_function(caller_addr_b.finish())
 
-  let module = { ..m, entry_func: caller_small }
+  let module = m.with_entry(caller_small)
   assert_module_ok(module)
   assert_true(inline_module(module))
   assert_module_ok(module)
@@ -336,8 +336,8 @@ test "小函数内联：保留清理、根、引用计数与安全点" {
   })
   callee_b.emit(@ir.instr_root_push(tv))
   callee_b.emit(@ir.instr_root_pop(tv))
-  callee_b.emit(@ir.instr_safepoint("调用", [pslot]))
-  callee_b.emit(@ir.instr_cleanup_push(0))
+  callee_b.emit(@ir.instr_safepoint(@ir.SafepointKind::Call, [pslot]))
+  callee_b.emit(@ir.instr_cleanup_push(@ir.CleanupId::from_int(0)))
   callee_b.emit(@ir.instr_cleanup_pop())
   callee_b.emit(@ir.instr_return(tv))
   let mut callee = callee_b.finish()
@@ -347,7 +347,7 @@ test "小函数内联：保留清理、根、引用计数与安全点" {
     safepoints: [{
       block: 0,
       instr_index: 5,
-      kind: "调用",
+      kind: @ir.SafepointKind::Call,
       live_slots: [pslot],
     }],
   }
@@ -362,7 +362,7 @@ test "小函数内联：保留清理、根、引用计数与安全点" {
   caller_b.emit(@ir.instr_call(callee_index, [cv], result))
   caller_b.emit(@ir.instr_return(result))
   let caller_index = m.add_function(caller_b.finish())
-  let module = { ..m, entry_func: caller_index }
+  let module = m.with_entry(caller_index)
   assert_module_ok(module)
   assert_true(inline_module(module))
   assert_module_ok(module)
@@ -424,7 +424,7 @@ test "小函数内联：清理退出深度按调用者清理栈调整" {
 
   let callee_b = @ir.new_func_builder("清理被调", "sunlot_清理被调", @ir.CInternal)
   callee_b.set_return_type(@ir.TUnit)
-  callee_b.emit(@ir.instr_cleanup_push(0))
+  callee_b.emit(@ir.instr_cleanup_push(@ir.CleanupId::from_int(0)))
   callee_b.emit(@ir.instr_cleanup_exit_to(0))
   callee_b.emit(@ir.instr_return_unit())
   let mut callee = callee_b.finish()
@@ -436,7 +436,7 @@ test "小函数内联：清理退出深度按调用者清理栈调整" {
 
   let caller_b = @ir.new_func_builder("清理调用者", "sunlot_清理调用者", @ir.CInternal)
   caller_b.set_return_type(@ir.TUnit)
-  caller_b.emit(@ir.instr_cleanup_push(0))
+  caller_b.emit(@ir.instr_cleanup_push(@ir.CleanupId::from_int(0)))
   caller_b.emit(@ir.instr_call(callee_index, [], -1))
   caller_b.emit(@ir.instr_cleanup_pop())
   caller_b.emit(@ir.instr_return_unit())
@@ -446,7 +446,7 @@ test "小函数内联：清理退出深度按调用者清理栈调整" {
     cleanups: [{ func_index: action_index, args: [], line: 1, col: 1 }],
   }
   let caller_index = m.add_function(caller)
-  let module = { ..m, entry_func: caller_index }
+  let module = m.with_entry(caller_index)
   assert_module_ok(module)
   assert_true(inline_module(module))
   assert_module_ok(module)
@@ -482,7 +482,7 @@ test "遍管理：固定点收敛、迭代上界、追踪确定性与校验门�
     caller_b.emit(@ir.instr_call(callee_index, [], r))
     caller_b.emit(@ir.instr_return(r))
     let caller_index = m.add_function(caller_b.finish())
-    { ..m, entry_func: caller_index }
+    m.with_entry(caller_index)
   }
   let mut bounded = optimization_config_for_level(2)
   bounded = { ..bounded, max_iterations: 1 }

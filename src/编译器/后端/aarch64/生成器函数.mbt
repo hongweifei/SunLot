@@ -93,20 +93,12 @@ fn compile_function(
     for i in 0..<block.instrs.length() {
       let instr = block.instrs[i]
       if @gen.is_safepoint(instr) {
-        let kind = match instr.kind {
-          @ir.Safepoint(kind~, ..) => if kind.length() > 0 {
-            kind
-          } else {
-            @ir.kind_name(instr.kind)
-          }
-          _ => @ir.kind_name(instr.kind)
-        }
         maps.push({
           function_index: func_index,
           block: b,
           instr_index: i,
           code_offset: asm.pos(),
-          kind,
+          kind: instr.safepoint_kind(),
           live_managed: live_at[b][i],
         })
       }

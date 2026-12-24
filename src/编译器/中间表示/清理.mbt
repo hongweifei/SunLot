@@ -30,10 +30,10 @@ pub fn cleanup_entry_stacks(func : Function) -> Array[Array[Int]] {
       for instr in instrs {
         match instr.kind {
           CleanupPush(action~) => {
-            if action < 0 || action >= func.cleanups.length() {
+            if !action.is_valid() || action.to_int() >= func.cleanups.length() {
               abort("清理区分析：清理动作下标越界。")
             }
-            stack.push(action)
+            stack.push(action.to_int())
           }
           CleanupPop => {
             if stack.length() == 0 {
@@ -83,7 +83,7 @@ pub fn cleanup_instr_stacks(func : Function) -> Array[Array[Array[Int]]] {
     for instr in instrs {
       per.push(stack.copy())
       match instr.kind {
-        CleanupPush(action~) => stack.push(action)
+        CleanupPush(action~) => stack.push(action.to_int())
         CleanupPop => {
           if stack.length() > 0 {
             ignore(stack.pop())

@@ -29,7 +29,7 @@ fn build_cfg_module() -> @ir.Module {
   b.emit(@ir.instr_return(dead))
   let m = @ir.new_module("分析")
   ignore(m.add_function(b.finish()))
-  { ..m, entry_func: 0 }
+  m.with_entry(0)
 }
 
 test "分析：CFG、支配关系与不可达块" {
@@ -161,7 +161,7 @@ test "分析：清理栈与根栈深度传播" {
   b.set_return_type(@ir.TUnit)
   let val = b.new_value(@ir.TText)
   b.emit(@ir.instr_root_push(val))
-  b.emit(@ir.instr_cleanup_push(0))
+  b.emit(@ir.instr_cleanup_push(@ir.CleanupId::from_int(0)))
   b.emit(@ir.instr_cleanup_pop())
   b.emit(@ir.instr_root_pop(val))
   b.emit(@ir.instr_return_unit())
@@ -177,7 +177,7 @@ test "分析：清理栈与根栈深度传播" {
 
   let bad = @ir.new_func_builder("坏深度", "sunlot_坏深度", @ir.CInternal)
   bad.set_return_type(@ir.TUnit)
-  bad.emit(@ir.instr_cleanup_push(0))
+  bad.emit(@ir.instr_cleanup_push(@ir.CleanupId::from_int(0)))
   bad.emit(@ir.instr_return_unit())
   let bad_f = bad.finish()
   let bad_depths = compute_flow_depths(bad_f)

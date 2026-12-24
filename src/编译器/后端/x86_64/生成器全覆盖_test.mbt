@@ -213,7 +213,7 @@ test "生成器：聚合、容器、字符串与内存指令全覆盖" {
     }),
   )
   make_runtime_stubs(m)
-  let module = { ..m, entry_func: 1 }
+  let module = m.with_entry(1)
   assert_true(@verify.validate_module(module).通过)
   let compiled = compile_module(module)
   assert_true(compiled.code.length() > 0)
@@ -267,7 +267,7 @@ test "生成器：错误分支、抛出、返回错误与不可达" {
   b3.emit(@ir.instr_unreachable())
   ignore(m.add_function(b3.finish()))
   make_runtime_stubs(m)
-  let module = { ..m, entry_func: 0 }
+  let module = m.with_entry(0)
   assert_true(@verify.validate_module(module).通过)
   let compiled = compile_module(module)
   assert_true(compiled.code.length() > 0)
@@ -293,7 +293,7 @@ test "生成器：栈映射覆盖调用点活跃受管理值" {
   b.emit(@ir.instr_const_int(c, 0L))
   b.emit(@ir.instr_return(c))
   ignore(m.add_function(b.finish()))
-  let module = { ..m, entry_func: 1 }
+  let module = m.with_entry(1)
   assert_true(@verify.validate_module(module).通过)
   let compiled = compile_module(module)
   assert_true(compiled.stack_maps.length() > 0)

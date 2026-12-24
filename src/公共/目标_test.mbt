@@ -14,6 +14,8 @@ test "目标列表覆盖全部受支持目标且可往返解析" {
   assert_eq(parse_target("wasm"), None)
   assert_eq(parse_target("wasm32"), None)
   assert_eq(parse_target("windows-x86_64-extra"), None)
+  assert_eq(parse_target("linux-x86_64-big"), None)
+  assert_eq(parse_target("大端-linux-x86_64"), None)
   assert_eq(parse_target(""), None)
 }
 

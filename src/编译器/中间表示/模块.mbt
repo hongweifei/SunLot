@@ -129,7 +129,7 @@ fn record_unique_type_name(
 }
 
 /// 中间表示模块。
-pub(all) struct Module {
+pub struct Module {
   name : String
   source_file : String
   /// 模块采用的目标布局契约。
@@ -142,9 +142,9 @@ pub(all) struct Module {
   initializers : Array[FunctionId]
   exports : Array[Export]
   /// 入口函数编号；无效标识表示无入口。
-  entry_func : FunctionId
+  mut entry_func : FunctionId
   /// 模块名称与常量内容索引；与表内容同步。
-  mut symbols : ModuleSymbols
+  priv mut symbols : ModuleSymbols
 }
 
 /// 创建采用默认 64 位布局的空模块。
@@ -205,6 +205,111 @@ fn symbols_from_tables(module : Module) -> ModuleSymbols {
 /// 根据当前公开表数组重建全部模块索引。
 pub fn Module::rebuild_symbols(self : Module) -> Unit {
   self.symbols = symbols_from_tables(self)
+}
+
+/// 返回替换模块名称后的模块；名称不参与符号索引。
+pub fn Module::with_name(self : Module, name : String) -> Module {
+  { ..self, name }
+}
+
+/// 返回替换源文件路径后的模块；路径不参与符号索引。
+pub fn Module::with_source_file(self : Module, source_file : String) -> Module {
+  { ..self, source_file }
+}
+
+/// 返回替换目标布局后的模块。
+pub fn Module::with_layout(self : Module, layout : TargetLayout) -> Module {
+  { ..self, layout }
+}
+
+/// 返回设置入口函数后的模块。
+pub fn Module::with_entry(self : Module, entry : FunctionId) -> Module {
+  { ..self, entry_func: entry }
+}
+
+/// 返回替换类型表并重建索引后的模块。
+pub fn Module::with_types(self : Module, types : Array[TypeDesc]) -> Module {
+  let updated = { ..self, types }
+  updated.rebuild_symbols()
+  updated
+}
+
+/// 返回替换全局表并重建索引后的模块。
+pub fn Module::with_globals(self : Module, globals : Array[Global]) -> Module {
+  let updated = { ..self, globals }
+  updated.rebuild_symbols()
+  updated
+}
+
+/// 返回替换外部声明表并重建索引后的模块。
+pub fn Module::with_externals(self : Module, externals : Array[ExternDecl]) -> Module {
+  let updated = { ..self, externals }
+  updated.rebuild_symbols()
+  updated
+}
+
+/// 返回替换函数表并重建索引后的模块。
+pub fn Module::with_functions(self : Module, functions : Array[Function]) -> Module {
+  let updated = { ..self, functions }
+  updated.rebuild_symbols()
+  updated
+}
+
+/// 返回替换初始化表后的模块；初始化表不参与符号索引。
+pub fn Module::with_initializers(
+  self : Module,
+  initializers : Array[FunctionId],
+) -> Module {
+  { ..self, initializers }
+}
+
+/// 返回替换导出表后的模块；导出项不参与符号索引。
+pub fn Module::with_exports(self : Module, exports : Array[Export]) -> Module {
+  { ..self, exports }
+}
+
+/// 设置入口函数编号；调用方不得写入越界编号。
+pub fn Module::set_entry_function(self : Module, entry : FunctionId) -> Unit {
+  self.entry_func = entry
+}
+
+/// 登记初始化函数编号。
+pub fn Module::add_initializer(self : Module, id : FunctionId) -> Unit {
+  self.initializers.push(id)
+}
+
+/// 登记导出项。
+pub fn Module::add_export(self : Module, item : Export) -> Unit {
+  self.exports.push(item)
+}
+
+/// 原地替换函数表中的函数；名称或符号变化时同步重建符号索引。
+/// 函数编号越界属于模块内部不变量破坏，直接终止并报告编号。
+pub fn Module::replace_function(self : Module, id : FunctionId, func : Function) -> Unit {
+  let raw = id.to_int()
+  if raw < 0 || raw >= self.functions.length() {
+    abort("模块修改：函数编号 " + id.text() + " 越界。")
+  }
+  let old = self.functions[raw]
+  self.functions[raw] = func
+  if old.name != func.name || old.symbol != func.symbol {
+    self.rebuild_symbols()
+  }
+}
+
+/// 原地重命名函数并重建符号索引。
+pub fn Module::rename_function(
+  self : Module,
+  id : FunctionId,
+  name : String,
+  symbol : String,
+) -> Unit {
+  let raw = id.to_int()
+  if raw < 0 || raw >= self.functions.length() {
+    abort("模块重命名：函数编号 " + id.text() + " 越界。")
+  }
+  self.functions[raw] = { ..self.functions[raw], name, symbol }
+  self.rebuild_symbols()
 }
 
 /// 返回模块索引与当前表内容不一致的诊断文本；一致时返回空数组。

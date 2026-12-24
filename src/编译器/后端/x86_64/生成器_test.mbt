@@ -18,7 +18,7 @@ test "生成器：多路跳转生成比较与分支" {
   b.emit(@ir.instr_return(c2))
   let m = @ir.new_module("测试")
   ignore(m.add_function(b.finish()))
-  let module = { ..m, entry_func: 0 }
+  let module = m.with_entry(0)
   assert_true(@verify.validate_module(module).通过)
   let compiled = compile_module(module)
   assert_true(compiled.code.length() > 0)
@@ -38,7 +38,7 @@ test "生成器：间接调用读取闭包入口与环境" {
   b.emit(@ir.instr_return(result))
   let m = @ir.new_module("测试")
   ignore(m.add_function(b.finish()))
-  let module = { ..m, entry_func: 0 }
+  let module = m.with_entry(0)
   assert_true(@verify.validate_module(module).通过)
   let compiled = compile_module(module)
   assert_true(compiled.code.length() > 0)
@@ -56,7 +56,7 @@ test "生成器：引用替换更新槽位" {
   b.emit(@ir.instr_return_unit())
   let m = @ir.new_module("测试")
   ignore(m.add_function(b.finish()))
-  let module = { ..m, entry_func: 0 }
+  let module = m.with_entry(0)
   assert_true(@verify.validate_module(module).通过)
   let compiled = compile_module(module)
   assert_true(compiled.code.length() > 0)
@@ -73,7 +73,7 @@ test "生成器：数组长度与定长数组长度读取对象字段" {
   b.emit(@ir.instr_return(len))
   let m = @ir.new_module("测试")
   ignore(m.add_function(b.finish()))
-  let module = { ..m, entry_func: 0 }
+  let module = m.with_entry(0)
   assert_true(@verify.validate_module(module).通过)
   let compiled = compile_module(module)
   assert_true(compiled.code.length() > 0)

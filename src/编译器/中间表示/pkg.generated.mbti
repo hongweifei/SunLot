@@ -110,7 +110,7 @@ pub fn instr_cleanup_exit_to(Int32) -> Instr
 
 pub fn instr_cleanup_pop() -> Instr
 
-pub fn instr_cleanup_push(Int32) -> Instr
+pub fn instr_cleanup_push(CleanupId) -> Instr
 
 pub fn instr_closure_entry(ValueId, ValueId) -> Instr
 
@@ -212,7 +212,7 @@ pub fn instr_object_type_id(ValueId, ValueId) -> Instr
 
 pub fn instr_of(InstrKind) -> Instr
 
-pub fn instr_platform_prim(ValueId, String, Array[ValueId]) -> Instr
+pub fn instr_platform_prim(ValueId, PlatformPrimitive, FunctionId, Array[ValueId]) -> Instr
 
 pub fn instr_ptr_offset(ValueId, ValueId, ValueId) -> Instr
 
@@ -244,7 +244,7 @@ pub fn instr_root_pop(ValueId) -> Instr
 
 pub fn instr_root_push(ValueId) -> Instr
 
-pub fn instr_safepoint(String, Array[SlotId]) -> Instr
+pub fn instr_safepoint(SafepointKind, Array[SlotId]) -> Instr
 
 pub fn instr_set_global(GlobalId, ValueId) -> Instr
 
@@ -350,7 +350,11 @@ pub fn object_kind_name(ObjectKind) -> String
 
 pub fn pack_meta(UInt64, ObjectKind, UInt64, UInt64) -> UInt64
 
+pub fn platform_primitive_name(PlatformPrimitive) -> String
+
 pub fn pred_name(Pred) -> String
+
+pub fn safepoint_kind_name(SafepointKind) -> String
 
 pub fn signedness_equal(Signedness, Signedness) -> Bool
 
@@ -360,7 +364,7 @@ pub fn struct_type_desc(TargetLayout, TypeId, String, Array[StructFieldDesc], St
 
 pub fn switch_case(Int32, BlockId, Array[ValueId]) -> SwitchCase
 
-pub fn target_layout_from_params(Int32, String, Int32) -> TargetLayout
+pub fn target_layout_from_params(Int32, Int32) -> TargetLayout
 
 pub fn text_code_unit_count(String) -> Int32
 
@@ -436,6 +440,13 @@ pub(all) struct CleanupAction {
   col : Int32
 }
 
+#derive(Compare, Eq, Hash, @debug.Debug)
+pub(all) struct CleanupId(Int32)
+pub fn CleanupId::from_int(Int32) -> Self
+pub fn CleanupId::is_valid(Self) -> Bool
+pub fn CleanupId::text(Self) -> String
+pub fn CleanupId::to_int(Self) -> Int32
+
 #derive(Eq)
 pub(all) enum ConstPoolEntry {
   CText(String)
@@ -464,12 +475,6 @@ pub(all) enum ConvertOp {
   PtrToRef
   PtrToInt
   IntToPtr
-}
-
-#derive(Eq)
-pub(all) enum Endianness {
-  Little
-  Big
 }
 
 pub(all) struct EnumCaseDesc {
@@ -593,7 +598,9 @@ pub(all) struct Instr {
   pos : SourcePos
 }
 pub fn Instr::deep_clone(Self) -> Self
+pub fn Instr::is_safepoint(Self) -> Bool
 pub fn Instr::result_id(Self) -> ValueId
+pub fn Instr::safepoint_kind(Self) -> SafepointKind
 pub fn Instr::successors(Self) -> Array[BlockId]
 pub fn Instr::uses(Self) -> Array[ValueId]
 
@@ -686,7 +693,7 @@ pub(all) enum InstrKind {
   TailCall(func~ : FunctionId, args~ : Array[ValueId])
   CallExternal(result~ : ValueId?, external~ : ExternalId, args~ : Array[ValueId])
   Syscall(result~ : ValueId?, number~ : ValueId, args~ : Array[ValueId])
-  PlatformPrim(result~ : ValueId?, name~ : String, args~ : Array[ValueId])
+  PlatformPrim(result~ : ValueId?, intrinsic~ : PlatformPrimitive, target~ : FunctionId, args~ : Array[ValueId])
   Jump(target~ : BranchTarget)
   CondJump(cond~ : ValueId, then_target~ : BranchTarget, else_target~ : BranchTarget)
   Switch(scrutinee~ : ValueId, cases~ : Array[SwitchCase])
@@ -702,11 +709,11 @@ pub(all) enum InstrKind {
   RefInc(value~ : ValueId)
   RefDec(value~ : ValueId)
   RefReplace(slot~ : SlotId, value~ : ValueId)
-  Safepoint(kind~ : String, live_slots~ : Array[SlotId])
+  Safepoint(kind~ : SafepointKind, live_slots~ : Array[SlotId])
   RootPush(value~ : ValueId)
   RootPop(value~ : ValueId)
   MemBarrier
-  CleanupPush(action~ : Int32)
+  CleanupPush(action~ : CleanupId)
   CleanupPop
   CleanupExitTo(depth~ : Int32)
 }
@@ -741,7 +748,7 @@ pub(all) enum MemWidth {
   W64
 }
 
-pub(all) struct Module {
+pub struct Module {
   name : String
   source_file : String
   layout : TargetLayout
@@ -752,13 +759,15 @@ pub(all) struct Module {
   externals : Array[ExternDecl]
   initializers : Array[FunctionId]
   exports : Array[Export]
-  entry_func : FunctionId
-  mut symbols : ModuleSymbols
+  mut entry_func : FunctionId
+  // private fields
 }
 pub fn Module::add_constant(Self, ConstPoolEntry) -> ConstantId
+pub fn Module::add_export(Self, Export) -> Unit
 pub fn Module::add_external(Self, ExternDecl) -> ExternalId
 pub fn Module::add_function(Self, Function) -> FunctionId
 pub fn Module::add_global(Self, Global) -> GlobalId
+pub fn Module::add_initializer(Self, FunctionId) -> Unit
 pub fn Module::add_type(Self, TypeDesc) -> TypeId
 pub fn Module::constant_at(Self, ConstantId) -> ConstPoolEntry
 pub fn Module::external_at(Self, ExternalId) -> ExternDecl
@@ -772,8 +781,21 @@ pub fn Module::find_type_by_name(Self, String) -> TypeId
 pub fn Module::function_at(Self, FunctionId) -> Function
 pub fn Module::global_at(Self, GlobalId) -> Global
 pub fn Module::rebuild_symbols(Self) -> Unit
+pub fn Module::rename_function(Self, FunctionId, String, String) -> Unit
+pub fn Module::replace_function(Self, FunctionId, Function) -> Unit
+pub fn Module::set_entry_function(Self, FunctionId) -> Unit
 pub fn Module::symbol_table_issues(Self) -> Array[String]
 pub fn Module::type_at(Self, TypeId) -> TypeDesc
+pub fn Module::with_entry(Self, FunctionId) -> Self
+pub fn Module::with_exports(Self, Array[Export]) -> Self
+pub fn Module::with_externals(Self, Array[ExternDecl]) -> Self
+pub fn Module::with_functions(Self, Array[Function]) -> Self
+pub fn Module::with_globals(Self, Array[Global]) -> Self
+pub fn Module::with_initializers(Self, Array[FunctionId]) -> Self
+pub fn Module::with_layout(Self, TargetLayout) -> Self
+pub fn Module::with_name(Self, String) -> Self
+pub fn Module::with_source_file(Self, String) -> Self
+pub fn Module::with_types(Self, Array[TypeDesc]) -> Self
 
 pub(all) struct ModuleSymbols {
   function_by_name : Map[String, FunctionId]
@@ -812,6 +834,34 @@ pub(all) struct Param {
 }
 
 #derive(Eq)
+pub(all) enum PlatformPrimitive {
+  Initialize
+  WriteOut
+  Exit
+  AllocatePages
+  FreePages
+  MonotonicNanoseconds
+  SetCommandLineArgs
+  CommandLineArgCount
+  CommandLineArg
+  CommandLineArgEncoding
+  OpenFile
+  ReadFile
+  WriteFile
+  CloseFile
+  ReadConsole
+  FileSize
+  CreatePort
+  BindPort
+  ConnectPort
+  SendPort
+  ReceivePort
+  ClosePort
+  MemoryBarrier
+  CompareExchange
+}
+
+#derive(Eq)
 pub(all) enum Pred {
   PEqual
   PNotEqual
@@ -824,8 +874,16 @@ pub(all) enum Pred {
 pub(all) struct Safepoint {
   block : BlockId
   instr_index : Int32
-  kind : String
+  kind : SafepointKind
   live_slots : Array[SlotId]
+}
+
+#derive(Eq)
+pub(all) enum SafepointKind {
+  Call
+  Allocation
+  Check
+  Boundary
 }
 
 #derive(Eq)
@@ -873,7 +931,6 @@ pub(all) struct TargetLayout {
   pointer_bytes : Int32
   pointer_align : Int32
   stack_align : Int32
-  endian : Endianness
 }
 pub fn TargetLayout::align_up(Self, Int32, Int32) -> Int32
 pub fn TargetLayout::array_buffer_offset(Self) -> Int32

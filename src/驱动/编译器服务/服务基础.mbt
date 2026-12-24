@@ -198,7 +198,6 @@ pub fn target_params_for(
   {
     arch,
     pointer_width: @pub.target_pointer_bits(target),
-    endian: "little",
     stack_align: 16,
     debug_info,
   }
@@ -262,7 +261,7 @@ fn clone_module_for_optimization(md : @ir.Module) -> @ir.Module {
       cleanups,
     })
   }
-  { ..md, functions }
+  md.with_functions(functions)
 }
 
 ///|

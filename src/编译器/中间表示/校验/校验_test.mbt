@@ -11,7 +11,7 @@ fn build_valid_module() -> Module {
   b.emit(instr_return(r))
   let m = new_module("测试")
   ignore(m.add_function(b.finish()))
-  { ..m, entry_func: 0 }
+  m.with_entry(0)
 }
 
 test "校验：合法模块通过并生成转储" {
@@ -25,7 +25,7 @@ test "校验：合法模块通过并生成转储" {
 
 test "校验：非法模块返回 SI1xxx 诊断列表" {
   let m = build_valid_module()
-  let bad = { ..m, name: "" }
+  let bad = m.with_name("")
   let result = validate_module(bad)
   assert_true(!result.通过)
   assert_true(result.诊断列表.length() == 1)
@@ -36,7 +36,7 @@ test "校验：非法模块返回 SI1xxx 诊断列表" {
 fn negative_module(b : FuncBuilder) -> Module {
   let m = new_module("校验负例")
   ignore(m.add_function(b.finish()))
-  { ..m, entry_func: 0 }
+  m.with_entry(0)
 }
 
 fn assert_invalid(m : Module, needle : String) -> Unit raise {
@@ -125,7 +125,7 @@ test "校验：结构体构造字段数量与不可变字段写入被拒绝" {
   b.emit(instr_const_int(z, 0L))
   b.emit(instr_return(z))
   ignore(m.add_function(b.finish()))
-  assert_invalid({ ..m, entry_func: 0 }, "构造字段数量")
+  assert_invalid(m.with_entry(0), "构造字段数量")
 
   let m2 = new_module("结构负例2")
   ignore(
@@ -147,7 +147,7 @@ test "校验：结构体构造字段数量与不可变字段写入被拒绝" {
   b3.emit(instr_const_int(z3, 0L))
   b3.emit(instr_return(z3))
   ignore(m2.add_function(b3.finish()))
-  assert_invalid({ ..m2, entry_func: 0 }, "不可写入不可变结构体字段")
+  assert_invalid(m2.with_entry(0), "不可写入不可变结构体字段")
 }
 
 test "校验：数组、枚举与元组聚合索引和类型被拒绝" {
@@ -179,7 +179,7 @@ test "校验：数组、枚举与元组聚合索引和类型被拒绝" {
   b2.emit(instr_const_int(z, 0L))
   b2.emit(instr_return(z))
   ignore(m.add_function(b2.finish()))
-  assert_invalid({ ..m, entry_func: 0 }, "不存在判别子 3")
+  assert_invalid(m.with_entry(0), "不存在判别子 3")
 
   let b3 = new_func_builder("元组越界", "sunlot_元组越界", CInternal)
   b3.set_return_type(ty_i32())
@@ -196,9 +196,14 @@ test "校验：数组、枚举与元组聚合索引和类型被拒绝" {
 test "校验：平台原语、多路跳转与错误结果协议被拒绝" {
   let b = new_func_builder("缺原语", "sunlot_缺原语", CInternal)
   b.set_return_type(TUnit)
-  b.emit(instr_platform_prim(-1, "缺失原语", []))
+  b.emit(
+    instr_platform_prim(
+      @ir.ValueId::from_int(-1), PlatformPrimitive::Initialize,
+      @ir.FunctionId::from_int(99), [],
+    ),
+  )
   b.emit(instr_return_unit())
-  assert_invalid(negative_module(b), "未在模块函数表中提供")
+  assert_invalid(negative_module(b), "目标函数编号越界")
 
   let b2 = new_func_builder("空多路", "sunlot_空多路", CInternal)
   b2.set_return_type(ty_i32())
@@ -236,7 +241,7 @@ test "校验：间接调用校验完整结果与错误效应签名" {
   b.emit(instr_call_indirect(callee, [arg], r))
   b.emit(instr_return(r))
   ignore(m.add_function(b.finish()))
-  assert_invalid({ ..m, entry_func: 0 }, "结果类型")
+  assert_invalid(m.with_entry(0), "结果类型")
 
   let m2 = new_module("间接效应2")
   ignore(m2.add_constant(CText("错")))
@@ -258,7 +263,7 @@ test "校验：间接调用校验完整结果与错误效应签名" {
   b2.emit(instr_const_int(z, 0L))
   b2.emit(instr_return(z))
   ignore(m2.add_function(b2.finish()))
-  assert_invalid({ ..m2, entry_func: 0 }, "第 1 个实参类型不匹配")
+  assert_invalid(m2.with_entry(0), "第 1 个实参类型不匹配")
 
   let ok_module = build_valid_module()
   ignore(
@@ -280,7 +285,7 @@ test "校验：间接调用校验完整结果与错误效应签名" {
   ok_builder.emit(instr_unwrap_normal(normal, er))
   ok_builder.emit(instr_return(normal))
   ignore(ok_module.add_function(ok_builder.finish()))
-  assert_true(validate_module({ ..ok_module, entry_func: 0 }).通过)
+  assert_true(validate_module(ok_module.with_entry(0)).通过)
 }
 
 test "校验：聚合类型载荷、映射值类型与闭包入口签名被拒绝" {
@@ -298,7 +303,7 @@ test "校验：聚合类型载荷、映射值类型与闭包入口签名被拒�
   b.emit(instr_const_int(z, 0L))
   b.emit(instr_return(z))
   ignore(map_module.add_function(b.finish()))
-  assert_invalid({ ..map_module, entry_func: 0 }, "类型应兼容")
+  assert_invalid(map_module.with_entry(0), "类型应兼容")
 
   let b2 = new_func_builder("元组元素类型", "sunlot_元组元素类型", CInternal)
   b2.set_return_type(ty_i32())
@@ -329,7 +334,7 @@ test "校验：聚合类型载荷、映射值类型与闭包入口签名被拒�
   b3.emit(instr_closure_new(cl, 0, envp))
   b3.emit(instr_return_unit())
   ignore(m.add_function(b3.finish()))
-  assert_invalid({ ..m, entry_func: 1 }, "闭包入口函数参数数量")
+  assert_invalid(m.with_entry(1), "闭包入口函数参数数量")
 
   let em = new_module("错误载荷负例")
   ignore(em.add_constant(CText("消息")))
@@ -352,7 +357,7 @@ test "校验：聚合类型载荷、映射值类型与闭包入口签名被拒�
   eb.emit(instr_const_int(z, 0L))
   eb.emit(instr_return(z))
   ignore(em.add_function(eb.finish()))
-  assert_invalid({ ..em, entry_func: 0 }, "错误载荷类型")
+  assert_invalid(em.with_entry(0), "错误载荷类型")
 }
 
 test "校验：类型描述布局、错误名、多路标签与平台原语契约被拒绝" {
@@ -362,7 +367,7 @@ test "校验：类型描述布局、错误名、多路标签与平台原语契�
   lb.emit(instr_return_unit())
   let lm = new_module_with_layout("坏布局", bad_layout)
   ignore(lm.add_function(lb.finish()))
-  assert_invalid({ ..lm, entry_func: 0 }, "目标布局契约无效")
+  assert_invalid(lm.with_entry(0), "目标布局契约无效")
 
   let m = new_module("类型描述负例")
   let mut desc = struct_type_desc(
@@ -375,7 +380,7 @@ test "校验：类型描述布局、错误名、多路标签与平台原语契�
   b.set_return_type(TUnit)
   b.emit(instr_return_unit())
   ignore(m.add_function(b.finish()))
-  assert_invalid({ ..m, entry_func: 0 }, "结构体大小")
+  assert_invalid(m.with_entry(0), "结构体大小")
 
   let em = new_module("错误名负例")
   let mut err_desc = error_type_desc(
@@ -387,7 +392,7 @@ test "校验：类型描述布局、错误名、多路标签与平台原语契�
   eb.set_return_type(TUnit)
   eb.emit(instr_return_unit())
   ignore(em.add_function(eb.finish()))
-  assert_invalid({ ..em, entry_func: 0 }, "未对应类型名称")
+  assert_invalid(em.with_entry(0), "未对应类型名称")
 
   let local_m = new_module("字段负例")
   ignore(local_m.add_type(enum_type_desc(
@@ -405,26 +410,42 @@ test "校验：类型描述布局、错误名、多路标签与平台原语契�
   b2.emit(instr_const_int(r, 0L))
   b2.emit(instr_return(r))
   ignore(local_m.add_function(b2.finish()))
-  assert_invalid({ ..local_m, entry_func: 0 }, "判别标签")
+  assert_invalid(local_m.with_entry(0), "判别标签")
 
   let b3 = new_func_builder("平台契约", "sunlot_平台契约", CInternal)
   b3.set_return_type(ty_i32())
   let z = b3.new_value(ty_i32())
   b3.emit(instr_const_int(z, 0L))
-  b3.emit(instr_platform_prim(z, "普通", []))
+  b3.emit(
+    instr_platform_prim(
+      z, PlatformPrimitive::Initialize, @ir.FunctionId::from_int(0), [],
+    ),
+  )
   b3.emit(instr_return(z))
   let pm = new_module("平台负例")
-  let pb = new_func_builder("普通", "sunlot_普通", CInternal)
+  let pb = new_func_builder("平台_初始化", "sunlot_平台_初始化", CInternal)
   pb.set_return_type(ty_i32())
   let pv = pb.new_value(ty_i32())
   pb.emit(instr_const_int(pv, 0L))
   pb.emit(instr_return(pv))
   ignore(pm.add_function(pb.finish()))
   ignore(pm.add_function(b3.finish()))
-  assert_invalid({ ..pm, entry_func: 1 }, "未标记为平台")
+  assert_invalid(pm.with_entry(1), "未标记为平台")
+
+  let mismatch = new_module("平台名不匹配")
+  let wrong_target = new_func_builder("普通", "sunlot_普通", CInternal)
+  wrong_target.set_return_type(ty_i32())
+  let wv = wrong_target.new_value(ty_i32())
+  wrong_target.emit(instr_const_int(wv, 0L))
+  wrong_target.emit(instr_return(wv))
+  let mut wrong_func = wrong_target.finish()
+  wrong_func = { ..wrong_func, is_platform: true }
+  ignore(mismatch.add_function(wrong_func))
+  ignore(mismatch.add_function(b3.finish()))
+  assert_invalid(mismatch.with_entry(1), "绑定的目标函数名")
 
   let ok_platform = new_module("平台正例")
-  let ok_target = new_func_builder("平台", "sunlot_平台", CInternal)
+  let ok_target = new_func_builder("平台_初始化", "sunlot_平台_初始化", CInternal)
   ok_target.set_return_type(ty_i32())
   let tv = ok_target.new_value(ty_i32())
   ok_target.emit(instr_const_int(tv, 0L))
@@ -435,10 +456,14 @@ test "校验：类型描述布局、错误名、多路标签与平台原语契�
   let ok_caller = new_func_builder("平台调用", "sunlot_平台调用", CInternal)
   ok_caller.set_return_type(ty_i32())
   let rv = ok_caller.new_value(ty_i32())
-  ok_caller.emit(instr_platform_prim(rv, "平台", []))
+  ok_caller.emit(
+    instr_platform_prim(
+      rv, PlatformPrimitive::Initialize, @ir.FunctionId::from_int(0), [],
+    ),
+  )
   ok_caller.emit(instr_return(rv))
   ignore(ok_platform.add_function(ok_caller.finish()))
-  assert_true(validate_module({ ..ok_platform, entry_func: 1 }).通过)
+  assert_true(validate_module(ok_platform.with_entry(1)).通过)
 }
 test "校验：可错调用目标与清理根协议被拒绝" {
   let m = new_module("可错负例")
@@ -456,13 +481,13 @@ test "校验：可错调用目标与清理根协议被拒绝" {
   b.emit(instr_call_fallible(callee, [], res))
   b.emit(instr_return(c))
   ignore(m.add_function(b.finish()))
-  assert_invalid({ ..m, entry_func: 1 }, "可错调用目标返回类型必须为错误结果")
+  assert_invalid(m.with_entry(1), "可错调用目标返回类型必须为错误结果")
 
   let b2 = new_func_builder("清理越界", "sunlot_清理越界", CInternal)
   b2.set_return_type(ty_i32())
   let c2 = b2.new_value(ty_i32())
   b2.emit(instr_const_int(c2, 0L))
-  b2.emit(instr_cleanup_push(0))
+  b2.emit(instr_cleanup_push(CleanupId::from_int(0)))
   b2.emit(instr_return(c2))
   assert_invalid(negative_module(b2), "清理动作下标 0 越界")
 
@@ -472,7 +497,127 @@ test "校验：可错调用目标与清理根协议被拒绝" {
   let c3 = b3.new_value(ty_i32())
   b3.emit(instr_const_int(c3, 0L))
   b3.emit(instr_slot_write(slot, c3))
-  b3.emit(instr_safepoint("调用", [slot]))
+  b3.emit(instr_safepoint(SafepointKind::Call, [slot]))
   b3.emit(instr_return(c3))
   assert_invalid(negative_module(b3), "安全点根映射引用了非根槽位")
+}
+
+
+test "校验：向量构造、广播与取半的形状和标量类型被严格检查" {
+  let b = new_func_builder("向量半部类型", "sunlot_向量半部类型", CInternal)
+  b.set_return_type(TVector(V128Bits))
+  let low = b.new_value(ty_i32())
+  b.emit(instr_const_int(low, 1L))
+  let high = b.new_value(ty_i64())
+  b.emit(instr_const_int(high, 2L))
+  let vec = b.new_value(TVector(V128Bits))
+  b.emit(instr_vector_make(vec, low, high))
+  b.emit(instr_return(vec))
+  assert_invalid(negative_module(b), "向量构造半部操作数必须为整数64")
+
+  let b2 = new_func_builder("向量广播通道", "sunlot_向量广播通道", CInternal)
+  b2.set_return_type(TVector(I8x16))
+  let scalar = b2.new_value(ty_i32())
+  b2.emit(instr_const_int(scalar, 1L))
+  let vec2 = b2.new_value(TVector(I8x16))
+  b2.emit(instr_vector_splat(vec2, scalar, I8x16))
+  b2.emit(instr_return(vec2))
+  assert_invalid(negative_module(b2), "广播标量必须为")
+
+  let b3 = new_func_builder("向量取半源形状", "sunlot_向量取半源形状", CInternal)
+  b3.set_return_type(ty_i64())
+  let lane = b3.new_value(TInt(I8, Signed))
+  b3.emit(instr_const_int(lane, 1L))
+  let zero = b3.new_value(TVector(I8x16))
+  b3.emit(instr_vector_splat(zero, lane, I8x16))
+  let out = b3.new_value(ty_i64())
+  b3.emit(instr_vector_half_extract(out, zero, LowHalf))
+  b3.emit(instr_return(out))
+  assert_invalid(negative_module(b3), "向量取半操作数必须为 128 位向量")
+}
+
+test "校验：安全点表与指令不一致及根栈不平衡被拒绝" {
+  let b = new_func_builder("非安全点条目", "sunlot_非安全点条目", CInternal)
+  b.set_return_type(ty_i32())
+  let v = b.new_value(ty_i32())
+  b.emit(instr_const_int(v, 0L))
+  b.emit(instr_return(v))
+  let bad_sp = {
+    ..b.finish(),
+    safepoints: [{
+      block: @ir.BlockId::from_int(0),
+      instr_index: 0,
+      kind: SafepointKind::Call,
+      live_slots: [],
+    }],
+  }
+  let m = new_module("安全点表非指令")
+  ignore(m.add_function(bad_sp))
+  assert_invalid(m.with_entry(0), "未指向安全点指令")
+
+  let b2 = new_func_builder("种类不一致", "sunlot_种类不一致", CInternal)
+  b2.set_return_type(ty_i32())
+  let v2 = b2.new_value(ty_i32())
+  b2.emit(instr_const_int(v2, 0L))
+  b2.emit(instr_safepoint(SafepointKind::Check, []))
+  b2.emit(instr_return(v2))
+  let bad_kind = {
+    ..b2.finish(),
+    safepoints: [{
+      block: @ir.BlockId::from_int(0),
+      instr_index: 1,
+      kind: SafepointKind::Call,
+      live_slots: [],
+    }],
+  }
+  let m2 = new_module("安全点表种类")
+  ignore(m2.add_function(bad_kind))
+  assert_invalid(m2.with_entry(0), "种类与目标指令的安全点种类不一致")
+
+  let b3 = new_func_builder("根栈欠压", "sunlot_根栈欠压", CInternal)
+  b3.set_return_type(TUnit)
+  let p = b3.add_param("文本", TText)
+  let text = b3.new_value(TText)
+  b3.emit(instr_slot_read(text, p))
+  b3.emit(instr_root_pop(text))
+  b3.emit(instr_return_unit())
+  assert_invalid(negative_module(b3), "临时根弹出次数多于压入次数")
+}
+
+
+test "校验：转换位宽、内存存储宽度与尾调用返回类型被严格检查" {
+  let b = new_func_builder("截断同宽", "sunlot_截断同宽", CInternal)
+  b.set_return_type(ty_i32())
+  let p = b.add_param("值", ty_i32())
+  let src = b.new_value(ty_i32())
+  b.emit(instr_slot_read(src, p))
+  let dst = b.new_value(ty_i32())
+  b.emit(instr_convert(IntTrunc, dst, src))
+  b.emit(instr_return(dst))
+  assert_invalid(negative_module(b), "整数截断要求目标位宽小于源位宽")
+
+  let b2 = new_func_builder("存储超宽", "sunlot_存储超宽", CInternal)
+  b2.set_return_type(TUnit)
+  let pa = b2.add_param("地址", TRawPtr)
+  let addr = b2.new_value(TRawPtr)
+  b2.emit(instr_slot_read(addr, pa))
+  let val = b2.new_value(ty_i32())
+  b2.emit(instr_const_int(val, 1L))
+  b2.emit(instr_mem_store(addr, val, W64))
+  b2.emit(instr_return_unit())
+  assert_invalid(negative_module(b2), "存储宽度超过值类型宽度")
+
+  let m = new_module("尾调用负例")
+  let cb = new_func_builder("长返回", "sunlot_长返回", CInternal)
+  cb.set_return_type(ty_i64())
+  let cv = cb.new_value(ty_i64())
+  cb.emit(instr_const_int(cv, 1L))
+  cb.emit(instr_return(cv))
+  let callee = m.add_function(cb.finish())
+  let tb = new_func_builder("尾调用者", "sunlot_尾调用者", CInternal)
+  tb.set_return_type(ty_i32())
+  tb.emit(instr_tail_call(callee, []))
+  tb.emit(instr_unreachable())
+  ignore(m.add_function(tb.finish()))
+  assert_invalid(m.with_entry(1), "尾调用目标返回类型应为")
 }

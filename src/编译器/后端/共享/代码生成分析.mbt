@@ -5,17 +5,7 @@
 
 /// 判断指令是否为安全点，用于记录栈映射。
 pub fn is_safepoint(instr : @ir.Instr) -> Bool {
-  match instr.kind {
-    @ir.Call(..) | @ir.CallIndirect(..) | @ir.CallFallible(..)
-    | @ir.CallExternal(..) | @ir.Syscall(..) | @ir.PlatformPrim(..)
-    | @ir.Safepoint(..) | @ir.Alloc(..) | @ir.StructNew(..)
-    | @ir.TupleNew(..) | @ir.ArrayNew(..) | @ir.FixedArrayNew(..)
-    | @ir.StringNew(..) | @ir.TextConcat(..) | @ir.TextSlice(..)
-    | @ir.BytesNew(..) | @ir.MapNew(..) | @ir.MapIter(..)
-    | @ir.TableNew(..) | @ir.EnumNew(..) | @ir.ErrorNew(..)
-    | @ir.ClosureNew(..) | @ir.RefReplace(..) | @ir.RefCellNew(..) => true
-    _ => false
-  }
+  instr.is_safepoint()
 }
 
 fn instruction_use_def(

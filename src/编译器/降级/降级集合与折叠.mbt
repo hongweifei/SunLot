@@ -619,7 +619,7 @@ fn LowerCtx::lower_iter_literal(
   ignore(cb.add_param("环境", @ir.TRawPtr))
   let none = self.lower_option_none(cb, option_ty, meta)
   cb.emit(instr_return(none))
-  self.module.functions[index.to_int()] = cb.finish()
+  self.module.replace_function(index, cb.finish())
   let env_ptr = lower_default_value(self, b, @ir.TRawPtr, meta)
   let result = b.new_value(iter_ty)
   b.emit(instr_closure_new(result, index, env_ptr))

@@ -212,7 +212,6 @@ fn LowerCtx::semantic_ty_to_ir(self : LowerCtx, ty : @sem.Type) -> Ty {
     @sem.Type::Byte => @ir.TInt(@ir.I8, @ir.Unsigned)
     @sem.Type::Bytes => @ir.TBytes
     @sem.Type::Address => @ir.TRawPtr
-    @sem.Type::RawPtr => @ir.TRawView
     @sem.Type::ErrorType => @ir.TError(None)
     @sem.Type::NamedError(id) => {
       @ir.TError(Some(self.semantic_error_type_id(ty)))

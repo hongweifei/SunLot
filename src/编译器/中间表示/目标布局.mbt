@@ -244,7 +244,7 @@ pub fn TargetLayout::ty_size(self : TargetLayout, ty : Ty) -> Int {
     TFloat(w) => float_width_bits(w) / 8
     TChar => 4
     TVector(_) => self.vector_bytes()
-    TRawPtr | TRawView => self.pointer_bytes
+    TRawPtr => self.pointer_bytes
     TText | TBytes | TRefCell(_) | TArray(_) | TFixedArray(_, _)
     | TTable(_, _) | TMap(_, _) | TTuple(_) | TStruct(_) | TEnum(_)
     | TError(_) | TFunc(_, _, _) | TErrorResult(_, _) | TOption(_)
@@ -261,7 +261,7 @@ pub fn TargetLayout::ty_align(self : TargetLayout, ty : Ty) -> Int {
     TFloat(w) => float_width_bits(w) / 8
     TChar => 4
     TVector(_) => self.vector_align()
-    TRawPtr | TRawView => self.pointer_align
+    TRawPtr => self.pointer_align
     TText | TBytes | TRefCell(_) | TArray(_) | TFixedArray(_, _)
     | TTable(_, _) | TMap(_, _) | TTuple(_) | TStruct(_) | TEnum(_)
     | TError(_) | TFunc(_, _, _) | TErrorResult(_, _) | TOption(_)

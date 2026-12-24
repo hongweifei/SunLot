@@ -125,18 +125,6 @@ pub(all) enum BuiltinFunction {
   MemBarrier
   /// 文本数据起始地址。
   TextAddress
-  /// 原始内存分配与裸指针视图。
-  RawAllocate
-  RawResize
-  RawFree
-  RawOffset
-  RawLength
-  RawAddress
-  RawReadByte
-  RawWriteByte
-  RawCopy
-  RawFill
-  RawExternal
   AddressToInt64
   Int64ToAddress
   TextToInt64

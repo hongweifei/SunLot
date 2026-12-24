@@ -127,17 +127,6 @@ pub(all) enum BuiltinFunction {
   PortWriteWord
   MemBarrier
   TextAddress
-  RawAllocate
-  RawResize
-  RawFree
-  RawOffset
-  RawLength
-  RawAddress
-  RawReadByte
-  RawWriteByte
-  RawCopy
-  RawFill
-  RawExternal
   AddressToInt64
   Int64ToAddress
   TextToInt64

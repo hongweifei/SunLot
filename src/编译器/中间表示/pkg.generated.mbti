@@ -1000,7 +1000,6 @@ pub(all) enum Ty {
   TBytes
   TVector(VecShape)
   TRawPtr
-  TRawView
   TRefCell(Ty)
   TArray(Ty)
   TFixedArray(Ty, Int32)

@@ -203,7 +203,7 @@ fn fn_top(
     is_async: false,
     effect: effect,
     extern_platform: None,
-    extern_symbols: [],
+    extern_name: None,
     meta: meta,
   }
   @ast.TopItem::{ kind: @ast.TopItemKind::Function(decl), meta: meta }
@@ -1070,7 +1070,7 @@ test "语义错误诊断覆盖" {
     is_async: false,
     effect: None,
     extern_platform: None,
-    extern_symbols: [],
+    extern_name: None,
     meta: meta,
   }
   expect_ok(

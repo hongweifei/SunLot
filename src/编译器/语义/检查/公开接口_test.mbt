@@ -314,7 +314,7 @@ test "语义公开入口分析并过滤接口摘要" {
     is_async: false,
     effect: None,
     extern_platform: None,
-    extern_symbols: [],
+    extern_name: None,
     meta: meta,
   }
   let impl_item = api_impl_decl(

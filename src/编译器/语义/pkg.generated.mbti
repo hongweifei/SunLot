@@ -930,6 +930,8 @@ pub using @语法树 {type Expr}
 
 pub using @语法树 {type ExprKind}
 
+pub using @语法树 {type ExternName}
+
 pub using @语法树 {type FieldDecl}
 
 pub using @语法树 {type FieldPattern}

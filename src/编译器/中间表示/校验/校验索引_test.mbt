@@ -73,6 +73,7 @@ test "校验：重复全局名、外部名与类型名被拒绝" {
   let ext = new_module("外部重复")
   ignore(ext.add_external({
     name: "外部",
+    library: "",
     symbol: "外部符号",
     params: [],
     ret_ty: TUnit,
@@ -81,6 +82,7 @@ test "校验：重复全局名、外部名与类型名被拒绝" {
   }))
   ignore(ext.add_external({
     name: "外部",
+    library: "",
     symbol: "外部符号二",
     params: [],
     ret_ty: TUnit,

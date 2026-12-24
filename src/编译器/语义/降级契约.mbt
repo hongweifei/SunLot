@@ -26,6 +26,7 @@ pub using @ast {
   type FoldLoopExpr,
   type ForLoopExpr,
   type FunctionDecl,
+  type ExternName,
   type FunctionKind,
   type IfExpr,
   type ImportDecl,

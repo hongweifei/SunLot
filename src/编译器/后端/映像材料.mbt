@@ -59,6 +59,13 @@ pub(all) struct FunctionMeta {
   source_line : Int
 }
 
+/// 外部导入项：动态库名与导入符号名分别记录，库名为空时由格式写出器选择默认库。
+#derive(Eq, Debug)
+pub(all) struct ImportSymbol {
+  library : String
+  symbol : String
+}
+
 /// 编译后的机器码与重定位记录。
 pub(all) struct CompiledCode {
   code : Array[Byte]
@@ -71,8 +78,8 @@ pub(all) struct CompiledCode {
   stack_maps : Array[StackMapEntry]
   /// 函数元数据与源位置。
   functions : Array[FunctionMeta]
-  /// 需要导入的外部符号名（去重，按出现顺序）。
-  imports : Array[String]
-  /// 外部声明编号到符号名的映射。
-  external_symbols : Array[String]
+  /// 需要导入的外部符号（按库名与符号名去重，按出现顺序）。
+  imports : Array[ImportSymbol]
+  /// 外部声明编号到导入项的映射，与中间表示外部声明表一一对应。
+  external_imports : Array[ImportSymbol]
 }

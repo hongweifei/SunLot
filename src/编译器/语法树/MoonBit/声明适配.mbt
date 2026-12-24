@@ -24,7 +24,7 @@ fn mb_func_from_ast(
     is_async: func.is_async is Some(_),
     effect: mb_effect(file, source, func.error_type),
     extern_platform: None,
-    extern_symbols: [],
+    extern_name: None,
     meta: mb_meta(file, source, loc),
   }
 }
@@ -46,28 +46,34 @@ fn mb_type_name_expr(
 ///|
 fn mb_fun_stub_info(
   stubs : @mb_ast.FuncStubs,
-) -> (String?, Array[String]) {
+) -> (String?, @ast.ExternName?) {
   match stubs {
+    // MoonBit 双字符串形式 `= "库名" "符号名"`：第一段为动态库名，第二段为导入符号名；
+    // 单字符串形式与内嵌代码只给出符号名，库名保持为空并交给目标默认库。
     @mb_ast.FuncStubs::Import(module_name~, func_name~, language~) => {
-      let symbols : Array[String] = []
-      if module_name.length() > 0 {
-        symbols.push(module_name)
+      let name : @ast.ExternName? = if func_name.length() > 0 {
+        let value : @ast.ExternName = { library: module_name, symbol: func_name }
+        Some(value)
+      } else if module_name.length() > 0 {
+        let value : @ast.ExternName = { library: "", symbol: module_name }
+        Some(value)
+      } else {
+        None
       }
-      if func_name.length() > 0 && func_name != module_name {
-        symbols.push(func_name)
-      }
-      (language, symbols)
+      (language, name)
     }
     @mb_ast.FuncStubs::Embedded(language~, code~) => {
-      let symbols : Array[String] = []
-      match code {
+      let name : @ast.ExternName? = match code {
         @mb_ast.EmbeddedCode::CodeString(symbol) =>
           if symbol.length() > 0 {
-            symbols.push(symbol)
+            let value : @ast.ExternName = { library: "", symbol }
+            Some(value)
+          } else {
+            None
           }
-        @mb_ast.EmbeddedCode::CodeMultilineString(_) => ()
+        @mb_ast.EmbeddedCode::CodeMultilineString(_) => None
       }
-      (language, symbols)
+      (language, name)
     }
   }
 }
@@ -97,7 +103,7 @@ fn mb_function_from_top(
   let mut body : @ast.Block? = None
   let mut kind = base_kind
   let mut extern_platform : String? = None
-  let mut extern_symbols : Array[String] = []
+  let mut extern_name : @ast.ExternName? = None
   match decl_body {
     @mb_ast.DeclBody::DeclBody(expr~) =>
       body = Some(mb_block_of_expr(file, source, expr))
@@ -106,15 +112,15 @@ fn mb_function_from_top(
       match stubs {
         @mb_ast.FuncStubs::Import(..) => {
           kind = @ast.FunctionKind::Extern
-          let (platform, symbols) = mb_fun_stub_info(stubs)
+          let (platform, stub_name) = mb_fun_stub_info(stubs)
           extern_platform = platform
-          extern_symbols = symbols
+          extern_name = stub_name
         }
         @mb_ast.FuncStubs::Embedded(code=@mb_ast.EmbeddedCode::CodeString(_), ..) => {
           kind = @ast.FunctionKind::Extern
-          let (platform, symbols) = mb_fun_stub_info(stubs)
+          let (platform, stub_name) = mb_fun_stub_info(stubs)
           extern_platform = platform
-          extern_symbols = symbols
+          extern_name = stub_name
         }
         @mb_ast.FuncStubs::Embedded(..) =>
           unsupported_node(file, source, fun_decl.loc, "多行内嵌代码外部函数")
@@ -132,7 +138,7 @@ fn mb_function_from_top(
     is_async: fun_decl.is_async is Some(_),
     effect: mb_effect(file, source, fun_decl.error_type),
     extern_platform: extern_platform,
-    extern_symbols: extern_symbols,
+    extern_name: extern_name,
     meta: mb_meta(file, source, loc),
   }
 }

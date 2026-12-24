@@ -244,8 +244,8 @@ test "函数、泛型、外部函数、特质、实现与闭包" {
   match pkg.items[7].kind {
     @ast.TopItemKind::Function(decl) => {
       assert_eq(decl.kind, @ast.FunctionKind::Extern)
-      assert_eq(decl.extern_symbols.length(), 1)
-      assert_eq(decl.extern_symbols[0], "putchar")
+      assert_eq(decl.extern_name.unwrap().symbol, "putchar")
+      assert_eq(decl.extern_name.unwrap().library, "")
     }
     _ => assert_true(false)
   }

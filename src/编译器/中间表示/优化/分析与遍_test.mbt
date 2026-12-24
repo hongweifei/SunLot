@@ -164,6 +164,7 @@ test "别名与效果：地址逃逸、分配逃逸与过程间单调摘要" {
   ext_b.set_return_type(@ir.TUnit)
   let ext_index = m.add_external({
     name: "外部",
+    library: "",
     symbol: "外部符号",
     params: [],
     ret_ty: @ir.TUnit,

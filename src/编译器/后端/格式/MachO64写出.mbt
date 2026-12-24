@@ -63,16 +63,36 @@ fn write_macho64_arch(
     abort("Mach-O 写出器：入口函数没有代码偏移。")
   }
   let is_aarch64 = arch == "aarch64"
-  let dylib_path = "/usr/lib/libSystem.B.dylib"
   let dylinker_path = "/usr/lib/dyld"
-  let dylib_cmd_size = align_up(24 + dylib_path.length() + 1, 8)
   let dylinker_cmd_size = align_up(12 + dylinker_path.length() + 1, 8)
+  // 按导入顺序收集去重后的动态库名；空库名使用系统默认库。
+  let dylib_paths : Array[String] = []
+  for entry in compiled.imports {
+    let path = if entry.library.length() > 0 {
+      entry.library
+    } else {
+      "/usr/lib/libSystem.B.dylib"
+    }
+    let mut exists = false
+    for item in dylib_paths {
+      if item == path {
+        exists = true
+      }
+    }
+    if !exists {
+      dylib_paths.push(path)
+    }
+  }
+  let mut dylib_cmd_total = 0
+  for path in dylib_paths {
+    dylib_cmd_total = dylib_cmd_total + align_up(24 + path.length() + 1, 8)
+  }
   // 计算装载命令总大小。
   let text_cmd_size = MO_SEGMENT_CMD_SIZE + MO_SECTION_SIZE
   let data_cmd_size = MO_SEGMENT_CMD_SIZE + MO_SECTION_SIZE
   let linkedit_cmd_size = MO_SEGMENT_CMD_SIZE
   let mut sizeofcmds = MO_SEGMENT_CMD_SIZE + text_cmd_size + data_cmd_size + linkedit_cmd_size +
-    48 + dylib_cmd_size + dylinker_cmd_size + 24 + 24
+    48 + dylib_cmd_total + dylinker_cmd_size + 24 + 24
   if is_aarch64 {
     sizeofcmds = sizeofcmds + 16
   }
@@ -84,7 +104,7 @@ fn write_macho64_arch(
   let data_content_size = iat_offset + compiled.imports.length() * 8
   let data_vmsize = align_up(data_content_size, MO_PAGE_SIZE)
   let linkedit_off = data_off + data_vmsize
-  let bind_stream = mo_build_bind_stream(compiled.imports, iat_offset)
+  let bind_stream = mo_build_bind_stream(compiled.imports, dylib_paths, iat_offset)
   let sig_offset = align_up(linkedit_off + bind_stream.length(), 16)
   let mut sig_size = 0
   if is_aarch64 {
@@ -196,15 +216,18 @@ fn write_macho64_arch(
   put_u32(out, cmd + 40, 0) // export_off
   put_u32(out, cmd + 44, 0) // export_size
   cmd = cmd + 48
-  // LC_LOAD_DYLIB
-  put_u32(out, cmd, MO_LC_LOAD_DYLIB)
-  put_u32(out, cmd + 4, dylib_cmd_size)
-  put_u32(out, cmd + 8, 24) // name offset
-  put_u32(out, cmd + 12, 2) // timestamp
-  put_u32(out, cmd + 16, 0x10000) // current_version
-  put_u32(out, cmd + 20, 0x10000) // compatibility_version
-  write_string(out, cmd + 24, dylib_path)
-  cmd = cmd + dylib_cmd_size
+  // 每条导入库生成一个 LC_LOAD_DYLIB，序号从 1 起对应绑定流中的库序号。
+  for path in dylib_paths {
+    let size = align_up(24 + path.length() + 1, 8)
+    put_u32(out, cmd, MO_LC_LOAD_DYLIB)
+    put_u32(out, cmd + 4, size)
+    put_u32(out, cmd + 8, 24) // name offset
+    put_u32(out, cmd + 12, 2) // timestamp
+    put_u32(out, cmd + 16, 0x10000) // current_version
+    put_u32(out, cmd + 20, 0x10000) // compatibility_version
+    write_string(out, cmd + 24, path)
+    cmd = cmd + size
+  }
   // LC_LOAD_DYLINKER
   put_u32(out, cmd, MO_LC_LOAD_DYLINKER)
   put_u32(out, cmd + 4, dylinker_cmd_size)
@@ -262,18 +285,19 @@ fn write_macho64_arch(
         code_vaddr + compiled.func_offsets[index].to_int64().reinterpret_as_uint64()
       }
       @backend.FExternal(index) => {
-        if index < 0 || index >= compiled.external_symbols.length() {
+        if index < 0 || index >= compiled.external_imports.length() {
           abort("Mach-O 写出器：外部声明编号越界。")
         }
-        let symbol = compiled.external_symbols[index]
+        let entry = compiled.external_imports[index]
         let mut slot = -1
         for i in 0..<compiled.imports.length() {
-          if compiled.imports[i] == symbol {
+          if compiled.imports[i].library == entry.library &&
+            compiled.imports[i].symbol == entry.symbol {
             slot = i
           }
         }
         if slot < 0 {
-          abort("Mach-O 写出器：外部符号“" + symbol + "”未在导入表中。")
+          abort("Mach-O 写出器：外部符号“" + entry.symbol + "”未在导入表中。")
         }
         data_vaddr + (iat_offset + slot * 8).to_int64().reinterpret_as_uint64()
       }

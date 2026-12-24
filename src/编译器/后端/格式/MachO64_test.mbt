@@ -55,8 +55,8 @@ fn mo_test_compiled(is_aarch64 : Bool) -> @backend.CompiledCode {
     fixups: [],
     stack_maps: [],
     functions: [],
-    imports: ["_puts"],
-    external_symbols: ["_puts"],
+    imports: [{ library: "", symbol: "_puts" }],
+    external_imports: [{ library: "", symbol: "_puts" }],
   }
 }
 

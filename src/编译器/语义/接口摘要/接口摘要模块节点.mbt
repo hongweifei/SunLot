@@ -564,7 +564,7 @@ fn api_summary_module_node(
           is_async: false,
           effect: api_summary_effect(method.error_effects, current_pkg, meta),
           extern_platform: None,
-          extern_symbols: [],
+    extern_name: None,
           meta: meta,
         })
       }
@@ -603,7 +603,7 @@ fn api_summary_module_node(
             function_summary.error_effects, current_pkg, meta,
           ),
           extern_platform: None,
-          extern_symbols: [],
+    extern_name: None,
           meta: meta,
         }),
         meta: meta,

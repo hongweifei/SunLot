@@ -108,7 +108,7 @@ test "降级：函数、参数与算术表达式生成合法 IR 模块" {
     is_async: false,
     effect: None,
     extern_platform: None,
-    extern_symbols: [],
+    extern_name: None,
     meta,
   }
   let item : @ast.TopItem = { kind: @ast.TopItemKind::Function(func), meta }
@@ -233,7 +233,7 @@ fn lower_test_function(
     is_async: false,
     effect: None,
     extern_platform: None,
-    extern_symbols: [],
+    extern_name: None,
     meta,
   }
 }

@@ -442,7 +442,7 @@ test "降级对接：特质方法分派与具体实现目标" {
         is_async: false,
         effect: None,
         extern_platform: None,
-        extern_symbols: [],
+    extern_name: None,
         meta: meta,
       },
     ],

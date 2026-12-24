@@ -313,11 +313,14 @@ fn LowerCtx::collect_functions(
     }
     let (ret, params) = self.resolve_decl_type(decl)
     let (fallible, errors) = self.decl_effect_info(decl)
-    if decl.kind == @sem.FunctionKind::Extern || decl.extern_symbols.length() > 0 {
-      let symbol = if decl.extern_symbols.length() > 0 {
-        decl.extern_symbols[0]
-      } else {
-        decl.name
+    let extern_parts = match decl.extern_name {
+      Some(found) => Some((found.library, found.symbol))
+      None => None
+    }
+    if decl.kind == @sem.FunctionKind::Extern || extern_parts is Some(_) {
+      let (library, symbol) = match extern_parts {
+        Some(found) => found
+        None => ("", decl.name)
       }
       if symbol.starts_with("%") {
         let ir_ret = if fallible { @ir.TErrorResult(ret, errors) } else { ret }
@@ -347,6 +350,7 @@ fn LowerCtx::collect_functions(
       let ir_ret = if fallible { @ir.TErrorResult(ret, errors) } else { ret }
       let ext_index = self.module.add_external({
         name: decl.name,
+        library,
         symbol,
         params,
         ret_ty: ir_ret,

@@ -10,7 +10,7 @@ test "ELF64：头部与程序头布局" {
     stack_maps: [],
     functions: [],
     imports: [],
-    external_symbols: [],
+    external_imports: [],
   }
   let data : @backend.DataLayout = {
     data: [(1).to_byte(), (2).to_byte(), (3).to_byte(), (4).to_byte()],
@@ -52,7 +52,7 @@ test "ELF64：AArch64 头部、入口桩与绝对地址修正" {
     stack_maps: [],
     functions: [],
     imports: [],
-    external_symbols: [],
+    external_imports: [],
   }
   let data : @backend.DataLayout = {
     data: [(1).to_byte(), (2).to_byte(), (3).to_byte(), (4).to_byte()],

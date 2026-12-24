@@ -175,7 +175,7 @@ fn Parser::parse_function_common(
     is_async: false,
     effect: effect,
     extern_platform: None,
-    extern_symbols: [],
+    extern_name: None,
     meta: meta,
   }
 }
@@ -190,7 +190,7 @@ fn Parser::parse_extern_function_rest(
   self.expect("由外部提供", "外部函数声明缺少「由外部提供」。")
   let mut params : Array[@ast.Param] = []
   let mut return_type : @ast.TypeExpr? = None
-  let symbols : Array[String] = []
+  let mut extern_name : @ast.ExternName? = None
   let mut running = true
   while running {
     if self.scanner.consume_char_if('，') {
@@ -206,23 +206,33 @@ fn Parser::parse_extern_function_rest(
     }
     if self.scanner.consume_text("外部名是") || self.scanner.consume_text("外部名") {
       let symbol_pos = self.scanner.position()
-      let symbol = self.parse_string_plain_text("外部名缺少字符串。")
-      let _ = symbol_pos
-      // 拆分为库名与符号名的形式（库名!符号名）
-      let chars = symbol.to_array()
+      let text = self.parse_string_plain_text("外部名缺少字符串。")
+      // 规范形式为「库名!符号名」：第一个「!」之前是动态库名，之后是导入符号名。
+      // 没有「!」时整段都是符号名，库名为空，表示使用目标平台默认库。
+      let chars = text.to_array()
       let mut bang = -1
       let mut index = 0
       while index < chars.length() {
         if chars[index] == '!' {
           bang = index
+          break
         }
         index = index + 1
       }
       if bang >= 0 {
-        symbols.push(String::from_array(chars[0:bang]))
-        symbols.push(String::from_array(chars[bang + 1:chars.length()]))
+        let library = String::from_array(chars[0:bang])
+        let symbol = String::from_array(chars[bang + 1:chars.length()])
+        if symbol.length() == 0 {
+          self.error_at(symbol_pos, @pub.SL_SYNTAX, "外部名缺少「!」之后的符号名。")
+        }
+        let value : @ast.ExternName = { library, symbol }
+        extern_name = Some(value)
       } else {
-        symbols.push(symbol)
+        if text.length() == 0 {
+          self.error_at(symbol_pos, @pub.SL_SYNTAX, "外部名不能为空。")
+        }
+        let value : @ast.ExternName = { library: "", symbol: text }
+        extern_name = Some(value)
       }
       continue
     }
@@ -240,8 +250,12 @@ fn Parser::parse_extern_function_rest(
   }
   self.register_function_name(name)
   self.register_function_arity(name, params.length())
-  if symbols.length() == 0 {
-    symbols.push(name)
+  let resolved_name = match extern_name {
+    Some(found) => found
+    None => {
+      let fallback : @ast.ExternName = { library: "", symbol: name }
+      fallback
+    }
   }
   let meta = self.meta_from(start)
   self.last_terminated = true
@@ -256,7 +270,7 @@ fn Parser::parse_extern_function_rest(
     is_async: false,
     effect: None,
     extern_platform: None,
-    extern_symbols: symbols,
+    extern_name: Some(resolved_name),
     meta: meta,
   }
   {

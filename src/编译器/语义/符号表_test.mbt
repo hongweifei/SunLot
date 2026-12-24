@@ -49,7 +49,7 @@ fn fn_item(
     is_async: false,
     effect: None,
     extern_platform: None,
-    extern_symbols: [],
+    extern_name: None,
     meta: m,
   }
   @ast.TopItem::{ kind: @ast.TopItemKind::Function(decl), meta: m }

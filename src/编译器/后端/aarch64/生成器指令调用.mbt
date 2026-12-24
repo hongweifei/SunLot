@@ -191,7 +191,7 @@ fn emit_instruction_calls(
             }
             None => ()
           }
-        } else if target == "windows" || target == "macos" {
+        } else if target == "windows" || target == "macos" || target == "linux" {
           let total = emit_external_args(asm, value_offsets, decl.params, args)
           ignore(
             asm.mov_abs_placeholder(

@@ -37,6 +37,7 @@ test "生态模块：前缀改写后重建索引并可合并与包装入口" {
   ignore(
     eco.add_external({
       name: "ext",
+      library: "",
       symbol: "sunlot_ext",
       params: [],
       ret_ty: @ir.ty_i32(),

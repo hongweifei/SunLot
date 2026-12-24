@@ -8,10 +8,13 @@ fn LowerCtx::try_lower_primitive_body(
   decl : @sem.FunctionDecl,
   sig : LowerSig,
 ) -> Bool {
-  if decl.body is Some(_) || decl.extern_symbols.length() == 0 {
+  let symbol = match decl.extern_name {
+    Some(found) => found.symbol
+    None => return false
+  }
+  if decl.body is Some(_) {
     return false
   }
-  let symbol = decl.extern_symbols[0]
   if !symbol.starts_with("%") {
     return false
   }

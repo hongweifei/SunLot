@@ -8,8 +8,8 @@ test "PE32+：头部、两节、导入表与入口桩" {
     fixups: [],
     stack_maps: [],
     functions: [],
-    imports: ["GetStdHandle", "WriteFile", "ExitProcess"],
-    external_symbols: ["GetStdHandle", "WriteFile", "ExitProcess"],
+    imports: ["GetStdHandle", "WriteFile", "ExitProcess"].map(fn(s) { ({ library: "kernel32.dll", symbol: s } : @backend.ImportSymbol) }),
+    external_imports: ["GetStdHandle", "WriteFile", "ExitProcess"].map(fn(s) { ({ library: "kernel32.dll", symbol: s } : @backend.ImportSymbol) }),
   }
   let data : @backend.DataLayout = {
     data: [(1).to_byte(), (2).to_byte(), (3).to_byte(), (4).to_byte()],
@@ -57,8 +57,8 @@ test "PE32+：ARM64 机器类型、入口桩与导入表" {
     fixups: [],
     stack_maps: [],
     functions: [],
-    imports: ["GetStdHandle", "ExitProcess", "WSAStartup"],
-    external_symbols: ["GetStdHandle", "ExitProcess", "WSAStartup"],
+    imports: ["GetStdHandle", "ExitProcess"].map(fn(s) { ({ library: "kernel32.dll", symbol: s } : @backend.ImportSymbol) }) + ["WSAStartup"].map(fn(s) { ({ library: "ws2_32.dll", symbol: s } : @backend.ImportSymbol) }),
+    external_imports: ["GetStdHandle", "ExitProcess"].map(fn(s) { ({ library: "kernel32.dll", symbol: s } : @backend.ImportSymbol) }) + ["WSAStartup"].map(fn(s) { ({ library: "ws2_32.dll", symbol: s } : @backend.ImportSymbol) }),
   }
   let data : @backend.DataLayout = {
     data: [(1).to_byte(), (2).to_byte(), (3).to_byte(), (4).to_byte()],

@@ -216,7 +216,7 @@ fn derive_method(
     is_async: false,
     effect: None,
     extern_platform: None,
-    extern_symbols: [],
+    extern_name: None,
     meta,
   }
 }

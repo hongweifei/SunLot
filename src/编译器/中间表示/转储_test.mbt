@@ -63,6 +63,7 @@ fn build_dump_module() -> Module {
   ])))
   ignore(m.add_external({
     name: "外部函数",
+    library: "",
     symbol: "ext_sym",
     params: [ty_i32(), TText],
     ret_ty: ty_i64(),
@@ -71,6 +72,7 @@ fn build_dump_module() -> Module {
   }))
   ignore(m.add_external({
     name: "系统调用",
+    library: "",
     symbol: "__syscall",
     params: [ty_u64()],
     ret_ty: ty_u64(),

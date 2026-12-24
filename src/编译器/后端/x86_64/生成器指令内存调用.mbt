@@ -293,7 +293,7 @@ fn emit_instruction_calls(
             }
             None => ()
           }
-        } else if target == "macos" {
+        } else if target == "macos" || target == "linux" {
           let total = emit_external_args(asm, value_offsets, decl.params, args)
           let start = asm.pos()
           asm.mov_reg_imm64(R11, 0UL)

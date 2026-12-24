@@ -289,6 +289,12 @@ pub(all) enum ExprKind {
 }
 
 #derive(Eq, @debug.Debug)
+pub(all) struct ExternName {
+  library : String
+  symbol : String
+}
+
+#derive(Eq, @debug.Debug)
 pub(all) struct FieldDecl {
   name : String
   type_expr : TypeExpr
@@ -346,7 +352,7 @@ pub(all) struct FunctionDecl {
   is_async : Bool
   effect : EffectSpec?
   extern_platform : String?
-  extern_symbols : Array[String]
+  extern_name : ExternName?
   meta : NodeMeta
 }
 

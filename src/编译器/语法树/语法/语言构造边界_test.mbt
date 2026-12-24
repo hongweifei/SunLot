@@ -27,8 +27,8 @@ test "外部函数省略符号、实现多方法与范围表元组字符模式" 
   match pkg.items[1].kind {
     @ast.TopItemKind::Function(decl) => {
       assert_eq(decl.kind, @ast.FunctionKind::Extern)
-      assert_eq(decl.extern_symbols.length(), 1)
-      assert_eq(decl.extern_symbols[0], "输出字符")
+      assert_eq(decl.extern_name.unwrap().symbol, "输出字符")
+      assert_eq(decl.extern_name.unwrap().library, "")
     }
     _ => assert_true(false)
   }
@@ -168,7 +168,7 @@ test "规范同义关键字与句式覆盖" {
   match pkg.items[3].kind {
     @ast.TopItemKind::Function(decl) => {
       assert_eq(decl.kind, @ast.FunctionKind::Extern)
-      assert_eq(decl.extern_symbols, ["putchar"])
+      assert_eq(decl.extern_name, Some({ library: "", symbol: "putchar" }))
     }
     _ => assert_true(false)
   }

@@ -2,6 +2,7 @@
 package "sunlot/编译器/后端"
 
 import {
+  "moonbitlang/core/debug",
   "sunlot/编译器/中间表示",
 }
 
@@ -18,8 +19,8 @@ pub(all) struct CompiledCode {
   fixups : Array[Fixup]
   stack_maps : Array[StackMapEntry]
   functions : Array[FunctionMeta]
-  imports : Array[String]
-  external_symbols : Array[String]
+  imports : Array[ImportSymbol]
+  external_imports : Array[ImportSymbol]
 }
 
 pub(all) struct DataLayout {
@@ -56,6 +57,12 @@ pub(all) struct FunctionMeta {
   root_frame_offset : Int32
   source_file : String
   source_line : Int32
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct ImportSymbol {
+  library : String
+  symbol : String
 }
 
 pub(all) struct StackMapEntry {

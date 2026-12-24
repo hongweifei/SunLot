@@ -20,6 +20,8 @@ pub(all) struct Global {
 /// 外部函数声明。
 pub(all) struct ExternDecl {
   name : String
+  /// 外部函数所属动态库名；空串表示使用目标格式的默认库。
+  library : String
   symbol : String
   params : Array[Ty]
   ret_ty : Ty

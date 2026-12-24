@@ -38,6 +38,14 @@ pub(all) enum FunctionKind {
 }
 
 ///|
+/// 外部函数名：动态库名与导入符号名分别保存；空库名表示使用目标默认库。
+#derive(Debug, Eq)
+pub(all) struct ExternName {
+  library : String
+  symbol : String
+}
+
+///|
 /// 函数声明。
 #derive(Debug, Eq)
 pub(all) struct FunctionDecl {
@@ -51,7 +59,7 @@ pub(all) struct FunctionDecl {
   is_async : Bool
   effect : EffectSpec?
   extern_platform : String?
-  extern_symbols : Array[String]
+  extern_name : ExternName?
   meta : NodeMeta
 }
 

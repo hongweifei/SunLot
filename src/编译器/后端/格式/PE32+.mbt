@@ -19,21 +19,20 @@ fn pe_write_import_name(out : Array[Byte], offset : Int, name : String) -> Unit 
   out[offset + 2 + name.length()] = (0).to_byte()
 }
 
-fn pe_find_import(imports : Array[String], symbol : String) -> Int {
+fn pe_find_import(imports : Array[@backend.ImportSymbol], symbol : String) -> Int {
   for i in 0..<imports.length() {
-    if imports[i] == symbol {
+    if imports[i].symbol == symbol {
       return i
     }
   }
   -1
 }
 
-fn pe_dll_for_symbol(symbol : String) -> String {
-  match symbol {
-    "WSAStartup" | "WSACleanup" | "socket" | "bind" | "connect" | "send" | "recv" | "sendto"
-    | "recvfrom" | "closesocket" | "shutdown" | "setsockopt" | "getsockopt" => "ws2_32.dll"
-    "CommandLineToArgvW" | "ShellExecuteW" => "shell32.dll"
-    _ => "kernel32.dll"
+fn pe_import_library(entry : @backend.ImportSymbol) -> String {
+  if entry.library.length() > 0 {
+    entry.library
+  } else {
+    "ucrtbase.dll"
   }
 }
 
@@ -77,7 +76,7 @@ fn write_pe32plus_arch(
   let dll_names : Array[String] = []
   let dll_groups : Array[Array[Int]] = []
   for i in 0..<compiled.imports.length() {
-    let dll = pe_dll_for_symbol(compiled.imports[i])
+    let dll = pe_import_library(compiled.imports[i])
     let mut group = -1
     for g in 0..<dll_names.length() {
       if dll_names[g] == dll {
@@ -142,7 +141,7 @@ fn write_pe32plus_arch(
     }
     let off = section.length()
     name_offsets[index] = off
-    let symbol = compiled.imports[index]
+    let symbol = compiled.imports[index].symbol
     let aligned = align_up(off + 2 + symbol.length() + 1, 2)
     append_zeros(section, aligned - off)
     pe_write_import_name(section, off, symbol)
@@ -270,13 +269,13 @@ fn write_pe32plus_arch(
         PE_IMAGE_BASE + (PE_TEXT_RVA + stub_size + compiled.func_offsets[index]).to_int64().reinterpret_as_uint64()
       }
       @backend.FExternal(index) => {
-        if index < 0 || index >= compiled.external_symbols.length() {
+        if index < 0 || index >= compiled.external_imports.length() {
           abort("PE32+ 写出器：外部声明编号越界。")
         }
-        let symbol = compiled.external_symbols[index]
-        let slot = pe_find_import(compiled.imports, symbol)
+        let entry = compiled.external_imports[index]
+        let slot = pe_find_import(compiled.imports, entry.symbol)
         if slot < 0 {
-          abort("PE32+ 写出器：外部符号“" + symbol + "”未在导入表中。")
+          abort("PE32+ 写出器：外部符号“" + entry.symbol + "”未在导入表中。")
         }
         PE_IMAGE_BASE + (data_rva + iat_slot_offsets[slot]).to_int64().reinterpret_as_uint64()
       }

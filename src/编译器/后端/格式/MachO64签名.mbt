@@ -119,14 +119,45 @@ fn mo_uleb128(value : Int) -> Array[Byte] {
   out
 }
 
-fn mo_build_bind_stream(imports : Array[String], iat_offset : Int) -> Array[Byte] {
+fn mo_build_bind_stream(
+  imports : Array[@backend.ImportSymbol],
+  libraries : Array[String],
+  iat_offset : Int,
+) -> Array[Byte] {
   let out : Array[Byte] = []
   for i in 0..<imports.length() {
-    // SET_DYLIB_ORDINAL_IMM (ordinal 1)
-    out.push((0x10 | 1).to_byte())
-    // SET_SYMBOL_TRAILING_FLAGS_IMM (flags 0) + symbol + 0
+    let entry = imports[i]
+    if entry.symbol.length() == 0 {
+      abort("Mach-O 写出器：导入符号名不能为空。")
+    }
+    let library = if entry.library.length() > 0 {
+      entry.library
+    } else {
+      "/usr/lib/libSystem.B.dylib"
+    }
+    let mut ordinal = 1
+    for j in 0..<libraries.length() {
+      if libraries[j] == library {
+        ordinal = j + 1
+      }
+    }
+    // SET_DYLIB_ORDINAL_IMM：库序号对应 LC_LOAD_DYLIB 顺序。
+    out.push((0x10 | (ordinal & 0x0F)).to_byte())
+    let symbol = if entry.symbol.length() > 0 && entry.symbol.at(0) != '_' {
+      "_" + entry.symbol
+    } else {
+      entry.symbol
+    }
+    if ordinal > 15 {
+      // SET_DYLIB_ORDINAL_ULEB
+      out.push((0x20).to_byte())
+      for b in mo_uleb128(ordinal) {
+        out.push(b)
+      }
+    }
+    // SET_SYMBOL_TRAILING_FLAGS_IMM (flags 0) + Mach-O C 符号下划线 + 0
     out.push((0x40).to_byte())
-    append_string(out, imports[i])
+    append_string(out, symbol)
     out.push((0).to_byte())
     // SET_TYPE_IMM (pointer = 1)
     out.push((0x50 | 1).to_byte())

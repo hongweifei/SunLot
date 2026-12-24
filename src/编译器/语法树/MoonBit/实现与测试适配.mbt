@@ -84,7 +84,7 @@ fn mb_impl_decl(
     }
     let mut method_kind = @ast.FunctionKind::Normal
     let mut extern_platform : String? = None
-    let mut extern_symbols : Array[String] = []
+    let mut extern_name : @ast.ExternName? = None
     let method_body : @ast.Block? = match body {
       None => None
       Some(decl_body) =>
@@ -95,15 +95,15 @@ fn mb_impl_decl(
             match stubs {
               @mb_ast.FuncStubs::Import(..) => {
                 method_kind = @ast.FunctionKind::Extern
-                let (platform, symbols) = mb_fun_stub_info(stubs)
+                let (platform, stub_name) = mb_fun_stub_info(stubs)
                 extern_platform = platform
-                extern_symbols = symbols
+                extern_name = stub_name
               }
               @mb_ast.FuncStubs::Embedded(code=@mb_ast.EmbeddedCode::CodeString(_), ..) => {
                 method_kind = @ast.FunctionKind::Extern
-                let (platform, symbols) = mb_fun_stub_info(stubs)
+                let (platform, stub_name) = mb_fun_stub_info(stubs)
                 extern_platform = platform
-                extern_symbols = symbols
+                extern_name = stub_name
               }
               @mb_ast.FuncStubs::Embedded(..) =>
                 unsupported_node(file, source, loc, "实现方法的多行内嵌代码函数桩")
@@ -128,7 +128,7 @@ fn mb_impl_decl(
       is_async: false,
       effect: effect,
       extern_platform: extern_platform,
-      extern_symbols: extern_symbols,
+      extern_name: extern_name,
       meta: mb_meta(file, source, loc),
     })
   }

@@ -21,20 +21,21 @@ pub fn compile_module(module : @ir.Module, target~ : String = "linux") -> @backe
   let func_offsets : Array[Int] = Array::make(module.functions.length(), -1)
   let stack_maps : Array[@backend.StackMapEntry] = []
   let metas : Array[@backend.FunctionMeta] = []
-  let imports : Array[String] = []
-  let external_symbols : Array[String] = []
+  let imports : Array[@backend.ImportSymbol] = []
+  let external_imports : Array[@backend.ImportSymbol] = []
   for decl in module.externals {
-    external_symbols.push(decl.symbol)
-    if (target == "windows" || target == "macos") && !decl.is_syscall &&
+    external_imports.push({ library: decl.library, symbol: decl.symbol })
+    let entry : @backend.ImportSymbol = { library: decl.library, symbol: decl.symbol }
+    if !decl.is_syscall &&
       module.find_function(decl.symbol) < 0 && module.find_function(decl.name) < 0 {
       let mut exists = false
       for item in imports {
-        if item == decl.symbol {
+        if item.library == entry.library && item.symbol == entry.symbol {
           exists = true
         }
       }
       if !exists {
-        imports.push(decl.symbol)
+        imports.push(entry)
       }
     }
   }
@@ -56,7 +57,7 @@ pub fn compile_module(module : @ir.Module, target~ : String = "linux") -> @backe
     stack_maps,
     functions: metas,
     imports,
-    external_symbols,
+    external_imports,
   }
 }
 

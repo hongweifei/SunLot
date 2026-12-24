@@ -121,17 +121,16 @@ fn extern_function_text(
     }
     None => ()
   }
-  match decl.extern_symbols {
-    symbols if symbols.length() == 2 =>
+  match decl.extern_name {
+    Some(external) if external.library != "" =>
       builder.write_string(
-        "，外部名是" + string_plain_literal(symbols[0] + "!" + symbols[1]),
+        "，外部名是" +
+        string_plain_literal(external.library + "!" + external.symbol),
       )
-    symbols if symbols.length() == 1 =>
-      if symbols[0] != decl.name {
-        builder.write_string(
-          "，外部名是" + string_plain_literal(symbols[0]),
-        )
-      }
+    Some(external) if external.symbol != decl.name =>
+      builder.write_string(
+        "，外部名是" + string_plain_literal(external.symbol),
+      )
     _ => ()
   }
   builder.write_string("。")

@@ -205,6 +205,7 @@ test "生成器：聚合、容器、字符串与内存指令全覆盖" {
   ignore(
     m.add_external({
       name: "外部桩",
+      library: "",
       symbol: "运行库_分配对象",
       params: [@ir.ty_i32()],
       ret_ty: result_ty,

@@ -4,6 +4,10 @@
 /// 畸形映像必须被拒绝。
 
 fn fs_test_compiled(is_aarch64 : Bool, imports : Array[String]) -> @backend.CompiledCode {
+  let import_entries : Array[@backend.ImportSymbol] = []
+  for symbol in imports {
+    import_entries.push({ library: "", symbol })
+  }
   let code : Array[Byte] = if is_aarch64 {
     [(0xC0).to_byte(), (0x03).to_byte(), (0x5F).to_byte(), (0xD6).to_byte()]
   } else {
@@ -16,8 +20,8 @@ fn fs_test_compiled(is_aarch64 : Bool, imports : Array[String]) -> @backend.Comp
     fixups: [],
     stack_maps: [],
     functions: [],
-    imports,
-    external_symbols: imports,
+    imports: import_entries,
+    external_imports: import_entries,
   }
 }
 

@@ -65,7 +65,7 @@ fn derive_one(
         is_async: false,
         effect: None,
         extern_platform: None,
-        extern_symbols: ["%derive.debug"],
+        extern_name: Some({ library: "", symbol: "%derive.debug" }),
         meta,
       })
     }

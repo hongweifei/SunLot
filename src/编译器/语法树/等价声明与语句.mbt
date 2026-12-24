@@ -175,7 +175,7 @@ fn eq_function_decl(left : FunctionDecl, right : FunctionDecl) -> Bool {
   if left.name != right.name || left.kind != right.kind ||
     left.visibility != right.visibility || left.is_async != right.is_async ||
     left.extern_platform != right.extern_platform ||
-    !eq_array_string(left.extern_symbols, right.extern_symbols) ||
+    left.extern_name != right.extern_name ||
     !eq_type_params(left.type_params, right.type_params) ||
     !eq_params(left.params, right.params) ||
     !eq_opt_type(left.return_type, right.return_type) ||

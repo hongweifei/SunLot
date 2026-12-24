@@ -494,6 +494,7 @@ pub(all) struct Export {
 
 pub(all) struct ExternDecl {
   name : String
+  library : String
   symbol : String
   params : Array[Ty]
   ret_ty : Ty

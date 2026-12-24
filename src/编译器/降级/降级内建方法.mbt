@@ -2,6 +2,102 @@
 /// 降级内建方法：内建容器/文本接收者方法与限定标量静态方法调用。
 
 ///|
+/// 取文本或文本视图的底层文本（视图物化为文本）。
+fn LowerCtx::lower_text_source(
+  self : LowerCtx,
+  b : FuncBuilder,
+  value : @ir.ValueId,
+  value_ty : Ty,
+  meta : @sem.NodeMeta,
+) -> @ir.ValueId {
+  match value_ty {
+    @ir.TStringView =>
+      lower_coerce(self, b, value, @ir.TStringView, @ir.TText, meta)
+    _ => value
+  }
+}
+
+///|
+/// 构造文本视图的切片结果。
+fn LowerCtx::lower_text_view_slice(
+  self : LowerCtx,
+  b : FuncBuilder,
+  source : @ir.ValueId,
+  start : @ir.ValueId,
+  end : @ir.ValueId,
+  meta : @sem.NodeMeta,
+) -> @ir.ValueId {
+  let raw = self.runtime_call(
+    b, "运行库_文本视图构造", [source, start, end], @ir.TRawPtr, meta,
+  )
+  lower_coerce(self, b, raw, @ir.TRawPtr, @ir.TStringView, meta)
+}
+
+///|
+/// 实现文本/文本视图的前后缀剥离，返回 StringView?。
+fn LowerCtx::lower_text_strip(
+  self : LowerCtx,
+  b : FuncBuilder,
+  env : Array[LowerVar],
+  receiver : @ir.ValueId,
+  receiver_ty : Ty,
+  is_prefix : Bool,
+  call : @sem.CallExpr,
+  meta : @sem.NodeMeta,
+) -> (@ir.ValueId, Ty) {
+  let source = self.lower_text_source(b, receiver, receiver_ty, meta)
+  let option_ty = @ir.TOption(@ir.TStringView)
+  if call.args.length() < 1 {
+    self.report(meta, "剥离前后缀需要一个实参。")
+    return (lower_default_value(self, b, option_ty, meta), option_ty)
+  }
+  let (arg_raw, arg_ty) = self.lower_expr(b, env, call.args[0], None)
+  let arg_text = self.lower_text_source(b, arg_raw, arg_ty, meta)
+  let src_len = self.runtime_call(b, "运行库_文本长度", [source], ty_i32(), meta)
+  let matched : @ir.ValueId = if is_prefix {
+    let plen = self.runtime_call(
+      b, "运行库_文本前缀长度", [source, arg_text], ty_i32(), meta,
+    )
+    let zero = self.int_const(b, ty_i32(), 0L)
+    let cond = b.new_value(@ir.TBool)
+    b.emit(instr_int_cmp(@ir.PGreaterEqual, cond, plen, zero))
+    cond
+  } else {
+    self.runtime_call(b, "运行库_尾段匹配", [source, arg_text], @ir.TBool, meta)
+  }
+  let slot = b.add_slot(self.fresh("剥离结果"), option_ty, true, false)
+  let yes_block = b.add_block(b.fresh_label("剥离有"))
+  let no_block = b.add_block(b.fresh_label("剥离无"))
+  let merge = b.add_block(b.fresh_label("剥离合"))
+  b.emit(instr_cond_jump(matched, yes_block, [], no_block, []))
+  b.set_block(yes_block)
+  let (start32, end32) = if is_prefix {
+    let plen = self.runtime_call(b, "运行库_文本前缀长度", [source, arg_text], ty_i32(), meta)
+    (plen, src_len)
+  } else {
+    let arg_len = self.runtime_call(b, "运行库_文本长度", [arg_text], ty_i32(), meta)
+    let diff = b.new_value(ty_i32())
+    b.emit(instr_int_bin(@ir.IntSub, diff, src_len, arg_len))
+    let zero = self.int_const(b, ty_i32(), 0L)
+    (zero, diff)
+  }
+  let start = lower_coerce(self, b, start32, ty_i32(), ty_i64(), meta)
+  let end = lower_coerce(self, b, end32, ty_i32(), ty_i64(), meta)
+  let view = self.lower_text_view_slice(b, source, start, end, meta)
+  let some = self.lower_option_some(b, view, option_ty, meta)
+  b.emit(instr_slot_write(slot, some))
+  b.emit(instr_jump(merge, []))
+  b.set_block(no_block)
+  let none = self.lower_option_none(b, option_ty, meta)
+  b.emit(instr_slot_write(slot, none))
+  b.emit(instr_jump(merge, []))
+  b.set_block(merge)
+  let out = b.new_value(option_ty)
+  b.emit(instr_slot_read(out, slot))
+  (out, option_ty)
+}
+
+///|
 /// 处理内建容器、文本与标量接收者方法。
 fn LowerCtx::lower_builtin_receiver_method(
   self : LowerCtx,
@@ -14,6 +110,22 @@ fn LowerCtx::lower_builtin_receiver_method(
   expected : Ty?,
 ) -> (@ir.ValueId, Ty)? {
   let rv_ty = b.value_ty(receiver)
+  match rv_ty {
+    @ir.TText | @ir.TStringView => match self.lower_text_extension_method(
+      b, env, receiver, rv_ty, name, call, meta, expected,
+    ) {
+      Some(found) => return Some(found)
+      None => ()
+    }
+    @ir.TFunc([], @ir.TOption(_), _) =>
+      if name == "to_array" || name == "collect" {
+        match self.lower_iter_to_array(b, receiver, rv_ty, meta) {
+          Some(found) => return Some(found)
+          None => ()
+        }
+      }
+    _ => ()
+  }
   match rv_ty {
     @ir.TArray(elem_ty) => {
       if name == "map" {
@@ -86,8 +198,71 @@ fn LowerCtx::lower_builtin_receiver_method(
         return Some((out, out_ty))
       }
       if name == "join" && call.args.length() >= 1 {
-        let (sep, sep_ty) = self.lower_expr(b, env, call.args[0], Some(@ir.TText))
-        let sep_text = lower_coerce(self, b, sep, sep_ty, @ir.TText, meta)
+        let (sep, sep_ty) = self.lower_expr(b, env, call.args[0], None)
+        let sep_text = self.lower_text_source(b, sep, sep_ty, meta)
+        if elem_ty is @ir.TText || elem_ty is @ir.TStringView {
+          let len64 = self.collection_len_i64(b, receiver, rv_ty, meta)
+          let result_slot = b.add_slot(self.fresh("连接结果"), @ir.TText, true, false)
+          let empty_idx = self.module.add_constant(@ir.CText(""))
+          let empty = b.new_value(@ir.TText)
+          b.emit(instr_const_text(empty, empty_idx))
+          b.emit(instr_slot_write(result_slot, empty))
+          let idx_slot = b.add_slot(self.fresh("连接索引"), ty_i64(), true, false)
+          let zero = self.int_const(b, ty_i64(), 0L)
+          let one = self.int_const(b, ty_i64(), 1L)
+          b.emit(instr_slot_write(idx_slot, zero))
+          let cond_block = b.add_block(b.fresh_label("连接条件"))
+          let body_block = b.add_block(b.fresh_label("连接体"))
+          let step_block = b.add_block(b.fresh_label("连接步"))
+          let exit_block = b.add_block(b.fresh_label("连接出"))
+          b.emit(instr_jump(cond_block, []))
+          b.set_block(cond_block)
+          let idx = b.new_value(ty_i64())
+          b.emit(instr_slot_read(idx, idx_slot))
+          let cond = b.new_value(@ir.TBool)
+          b.emit(instr_int_cmp(@ir.PLess, cond, idx, len64))
+          b.emit(instr_cond_jump(cond, body_block, [], exit_block, []))
+          b.set_block(body_block)
+          let current = b.new_value(@ir.TText)
+          b.emit(instr_slot_read(current, result_slot))
+          let first_part = b.new_value(@ir.TText)
+          let is_first = b.new_value(@ir.TBool)
+          let zero2 = self.int_const(b, ty_i64(), 0L)
+          b.emit(instr_int_cmp(@ir.PEqual, is_first, idx, zero2))
+          let with_sep_block = b.add_block(b.fresh_label("连接分隔"))
+          let join_block = b.add_block(b.fresh_label("连接拼接"))
+          let after_sep_slot = b.add_slot(self.fresh("连接前缀"), @ir.TText, true, false)
+          b.emit(instr_slot_write(after_sep_slot, current))
+          let skip_sep_block = b.add_block(b.fresh_label("连接无隔"))
+          b.emit(instr_cond_jump(is_first, skip_sep_block, [], with_sep_block, []))
+          b.set_block(with_sep_block)
+          let with_sep = b.new_value(@ir.TText)
+          b.emit(instr_text_concat(with_sep, current, sep_text))
+          b.emit(instr_slot_write(after_sep_slot, with_sep))
+          b.emit(instr_jump(skip_sep_block, []))
+          b.set_block(skip_sep_block)
+          b.emit(instr_jump(join_block, []))
+          b.set_block(join_block)
+          let prefix_text = b.new_value(@ir.TText)
+          b.emit(instr_slot_read(prefix_text, after_sep_slot))
+          let elem = self.collection_item_at(b, receiver, rv_ty, idx, elem_ty, meta)
+          let elem_text = self.lower_text_source(b, elem, elem_ty, meta)
+          let joined = b.new_value(@ir.TText)
+          b.emit(instr_text_concat(joined, prefix_text, elem_text))
+          b.emit(instr_slot_write(result_slot, joined))
+          b.emit(instr_jump(step_block, []))
+          b.set_block(step_block)
+          let idx2 = b.new_value(ty_i64())
+          b.emit(instr_slot_read(idx2, idx_slot))
+          let next = b.new_value(ty_i64())
+          b.emit(instr_int_bin(@ir.IntAdd, next, idx2, one))
+          b.emit(instr_slot_write(idx_slot, next))
+          b.emit(instr_jump(cond_block, []))
+          b.set_block(exit_block)
+          let out = b.new_value(@ir.TText)
+          b.emit(instr_slot_read(out, result_slot))
+          return Some((out, @ir.TText))
+        }
         let out = self.runtime_call(
           b, "运行库_表连接文本", [receiver, sep_text], @ir.TText, meta,
         )
@@ -116,8 +291,8 @@ fn LowerCtx::lower_builtin_receiver_method(
       if name == "trim" {
         let chars = match call_optional_arg(call, "chars", 0) {
           Some(expr) => {
-            let (v, vt) = self.lower_expr(b, env, expr, Some(@ir.TText))
-            lower_coerce(self, b, v, vt, @ir.TText, meta)
+            let (v, vt) = self.lower_expr(b, env, expr, None)
+            self.lower_text_source(b, v, vt, meta)
           }
           None => {
             let idx = self.module.add_constant(@ir.CText("\t\n\r "))
@@ -126,8 +301,23 @@ fn LowerCtx::lower_builtin_receiver_method(
             v
           }
         }
-        let out = self.runtime_call(b, "运行库_文本修剪", [receiver, chars], @ir.TText, meta)
-        return Some((out, @ir.TText))
+        let trimmed = self.runtime_call(b, "运行库_文本修剪", [receiver, chars], @ir.TText, meta)
+        let out = lower_coerce(self, b, trimmed, @ir.TText, @ir.TStringView, meta)
+        return Some((out, @ir.TStringView))
+      }
+      if name == "has_prefix" && call.args.length() >= 1 {
+        let (arg_raw, arg_ty) = self.lower_expr(b, env, call.args[0], None)
+        let arg = self.lower_text_source(b, arg_raw, arg_ty, meta)
+        let plen = self.runtime_call(b, "运行库_文本前缀长度", [receiver, arg], ty_i32(), meta)
+        let zero = self.int_const(b, ty_i32(), 0L)
+        let out = b.new_value(@ir.TBool)
+        b.emit(instr_int_cmp(@ir.PGreaterEqual, out, plen, zero))
+        return Some((out, @ir.TBool))
+      }
+      if (name == "strip_prefix" || name == "strip_suffix") && call.args.length() >= 1 {
+        return Some(self.lower_text_strip(
+          b, env, receiver, rv_ty, name == "strip_prefix", call, meta,
+        ))
       }
       if name == "escape" {
         let quote = match call_optional_arg(call, "quote", 0) {
@@ -147,68 +337,10 @@ fn LowerCtx::lower_builtin_receiver_method(
         return Some((out, @ir.TText))
       }
       if name == "has_suffix" && call.args.length() >= 1 {
-        let (suf, suf_ty) = self.lower_expr(b, env, call.args[0], Some(@ir.TText))
-        let suffix = lower_coerce(self, b, suf, suf_ty, @ir.TText, meta)
+        let (suf, suf_ty) = self.lower_expr(b, env, call.args[0], None)
+        let suffix = self.lower_text_source(b, suf, suf_ty, meta)
         let out = self.runtime_call(b, "运行库_尾段匹配", [receiver, suffix], @ir.TBool, meta)
         return Some((out, @ir.TBool))
-      }
-      if name == "strip_prefix" && call.args.length() >= 1 {
-        let (pre, pre_ty) = self.lower_expr(b, env, call.args[0], Some(@ir.TText))
-        let prefix = lower_coerce(self, b, pre, pre_ty, @ir.TText, meta)
-        let plen = self.runtime_call(b, "运行库_文本前缀长度", [receiver, prefix], ty_i32(), meta)
-        let zero = self.int_const(b, ty_i32(), 0L)
-        let cond = b.new_value(@ir.TBool)
-        b.emit(instr_int_cmp(@ir.PGreaterEqual, cond, plen, zero))
-        let slot = b.add_slot(self.fresh("去前缀结果"), @ir.TOption(@ir.TText), true, false)
-        let yes_block = b.add_block(b.fresh_label("去前缀有"))
-        let no_block = b.add_block(b.fresh_label("去前缀无"))
-        let merge = b.add_block(b.fresh_label("去前缀合"))
-        b.emit(instr_cond_jump(cond, yes_block, [], no_block, []))
-        b.set_block(yes_block)
-        let rest = self.runtime_call(b, "运行库_文本后缀", [receiver, plen], @ir.TText, meta)
-        let some = self.lower_option_some(b, rest, @ir.TOption(@ir.TText), meta)
-        b.emit(instr_slot_write(slot, some))
-        b.emit(instr_jump(merge, []))
-        b.set_block(no_block)
-        let none = self.lower_option_none(b, @ir.TOption(@ir.TText), meta)
-        b.emit(instr_slot_write(slot, none))
-        b.emit(instr_jump(merge, []))
-        b.set_block(merge)
-        let out = b.new_value(@ir.TOption(@ir.TText))
-        b.emit(instr_slot_read(out, slot))
-        return Some((out, @ir.TOption(@ir.TText)))
-      }
-      if name == "strip_suffix" && call.args.length() >= 1 {
-        let (suf, suf_ty) = self.lower_expr(b, env, call.args[0], Some(@ir.TText))
-        let suffix = lower_coerce(self, b, suf, suf_ty, @ir.TText, meta)
-        let matched = self.runtime_call(b, "运行库_尾段匹配", [receiver, suffix], @ir.TBool, meta)
-        let slot = b.add_slot(self.fresh("去后缀结果"), @ir.TOption(@ir.TText), true, false)
-        let yes_block = b.add_block(b.fresh_label("去后缀有"))
-        let no_block = b.add_block(b.fresh_label("去后缀无"))
-        let merge = b.add_block(b.fresh_label("去后缀合"))
-        b.emit(instr_cond_jump(matched, yes_block, [], no_block, []))
-        b.set_block(yes_block)
-        let src_len = self.runtime_call(b, "运行库_文本长度", [receiver], ty_i32(), meta)
-        let suf_len = self.runtime_call(b, "运行库_文本长度", [suffix], ty_i32(), meta)
-        let diff = b.new_value(ty_i32())
-        b.emit(instr_int_bin(@ir.IntSub, diff, src_len, suf_len))
-        let diff64 = lower_coerce(self, b, diff, ty_i32(), ty_i64(), meta)
-        let zero64 = self.int_const(b, ty_i64(), 0L)
-        let raw = self.runtime_call(
-          b, "运行库_文本切片", [receiver, zero64, diff64], @ir.TRawPtr, meta,
-        )
-        let text = lower_coerce(self, b, raw, @ir.TRawPtr, @ir.TText, meta)
-        let some = self.lower_option_some(b, text, @ir.TOption(@ir.TText), meta)
-        b.emit(instr_slot_write(slot, some))
-        b.emit(instr_jump(merge, []))
-        b.set_block(no_block)
-        let none = self.lower_option_none(b, @ir.TOption(@ir.TText), meta)
-        b.emit(instr_slot_write(slot, none))
-        b.emit(instr_jump(merge, []))
-        b.set_block(merge)
-        let out = b.new_value(@ir.TOption(@ir.TText))
-        b.emit(instr_slot_read(out, slot))
-        return Some((out, @ir.TOption(@ir.TText)))
       }
     }
     @ir.TBytes => {
@@ -235,6 +367,15 @@ fn LowerCtx::lower_builtin_receiver_method(
       }
     }
     @ir.TArrayView(elem_ty, mutability) => {
+      if name == "map" {
+        return Some(self.lower_sequence_map(b, env, receiver, rv_ty, call, meta, expected))
+      }
+      if name == "filter" {
+        return Some(self.lower_array_filter(b, env, receiver, elem_ty, call, meta, expected))
+      }
+      if name == "all" {
+        return Some(self.lower_array_all(b, env, receiver, elem_ty, call, meta))
+      }
       if name == "length" || name == "长度" {
         let len = self.runtime_call(b, "运行库_数组视图长度", [receiver], ty_i32(), meta)
         return Some((len, ty_i32()))
@@ -295,6 +436,86 @@ fn LowerCtx::lower_builtin_receiver_method(
         )
         return Some((result, @ir.TInt(@ir.I16, @ir.Unsigned)))
       }
+      if name == "to_owned" {
+        let out = self.runtime_call(
+          b, "运行库_文本视图转文本", [receiver], @ir.TText, meta,
+        )
+        return Some((out, @ir.TText))
+      }
+      if name == "data" || name == "str" {
+        let out = lower_coerce(
+          self, b, receiver, @ir.TStringView, @ir.TText, meta,
+        )
+        return Some((out, @ir.TText))
+      }
+      if name == "start_offset" {
+        let view_ptr = b.new_value(@ir.TRawPtr)
+        b.emit(instr_convert(@ir.RefToPtr, view_ptr, receiver))
+        let word = lower_view_word(
+          self, b, view_ptr, self.module.layout.view_start_offset(), meta,
+        )
+        let out = lower_coerce(self, b, word, ty_i64(), ty_i32(), meta)
+        return Some((out, ty_i32()))
+      }
+      if name == "trim" {
+        let source = lower_coerce(self, b, receiver, @ir.TStringView, @ir.TText, meta)
+        let chars = match call_optional_arg(call, "chars", 0) {
+          Some(expr) => {
+            let (v, vt) = self.lower_expr(b, env, expr, None)
+            self.lower_text_source(b, v, vt, meta)
+          }
+          None => {
+            let idx = self.module.add_constant(@ir.CText("\t\n\r "))
+            let v = b.new_value(@ir.TText)
+            b.emit(instr_const_text(v, idx))
+            v
+          }
+        }
+        let trimmed = self.runtime_call(b, "运行库_文本修剪", [source, chars], @ir.TText, meta)
+        let out = lower_coerce(self, b, trimmed, @ir.TText, @ir.TStringView, meta)
+        return Some((out, @ir.TStringView))
+      }
+      if (name == "strip_prefix" || name == "strip_suffix") && call.args.length() >= 1 {
+        return Some(self.lower_text_strip(
+          b, env, receiver, rv_ty, name == "strip_prefix", call, meta,
+        ))
+      }
+      if name == "has_prefix" || name == "has_suffix" {
+        let source = lower_coerce(self, b, receiver, @ir.TStringView, @ir.TText, meta)
+        if call.args.length() < 1 {
+          self.report(meta, "前后缀匹配需要一个实参。")
+          return Some((self.bool_const(b, false), @ir.TBool))
+        }
+        let (arg_raw, arg_ty) = self.lower_expr(b, env, call.args[0], None)
+        let arg = self.lower_text_source(b, arg_raw, arg_ty, meta)
+        if name == "has_prefix" {
+          let plen = self.runtime_call(b, "运行库_文本前缀长度", [source, arg], ty_i32(), meta)
+          let zero = self.int_const(b, ty_i32(), 0L)
+          let out = b.new_value(@ir.TBool)
+          b.emit(instr_int_cmp(@ir.PGreaterEqual, out, plen, zero))
+          return Some((out, @ir.TBool))
+        }
+        let out = self.runtime_call(b, "运行库_尾段匹配", [source, arg], @ir.TBool, meta)
+        return Some((out, @ir.TBool))
+      }
+      if name == "map" {
+        return Some(self.lower_sequence_map(b, env, receiver, rv_ty, call, meta, expected))
+      }
+      if name == "all" {
+        return Some(self.lower_array_all(b, env, receiver, @ir.TInt(@ir.I16, @ir.Unsigned), call, meta))
+      }
+      if name == "escape" {
+        let source = lower_coerce(self, b, receiver, @ir.TStringView, @ir.TText, meta)
+        let quote = match call_optional_arg(call, "quote", 0) {
+          Some(expr) => {
+            let (v, vt) = self.lower_expr(b, env, expr, Some(@ir.TBool))
+            lower_coerce(self, b, v, vt, @ir.TBool, meta)
+          }
+          None => self.bool_const(b, true)
+        }
+        let out = self.runtime_call(b, "运行库_文本转义", [source, quote], @ir.TText, meta)
+        return Some((out, @ir.TText))
+      }
     }
     @ir.TBytesView => {
       if name == "length" || name == "长度" {
@@ -319,6 +540,41 @@ fn LowerCtx::lower_builtin_receiver_method(
           self, b, raw, ty_i32(), @ir.TInt(@ir.I8, @ir.Unsigned), meta,
         )
         return Some((result, @ir.TInt(@ir.I8, @ir.Unsigned)))
+      }
+      if name == "to_array" {
+        let raw = self.runtime_call(
+          b, "运行库_字节视图转数组", [receiver], @ir.TRawPtr, meta,
+        )
+        let elem_ty = @ir.TInt(@ir.I8, @ir.Unsigned)
+        let result_ty = @ir.TArray(elem_ty)
+        let out = lower_coerce(self, b, raw, @ir.TRawPtr, result_ty, meta)
+        return Some((out, result_ty))
+      }
+      if name == "to_owned" {
+        let raw = self.runtime_call(
+          b, "运行库_字节视图转字节", [receiver], @ir.TRawPtr, meta,
+        )
+        let out = lower_coerce(self, b, raw, @ir.TRawPtr, @ir.TBytes, meta)
+        return Some((out, @ir.TBytes))
+      }
+      if name == "data" || name == "bytes" {
+        let out = lower_coerce(self, b, receiver, @ir.TBytesView, @ir.TBytes, meta)
+        return Some((out, @ir.TBytes))
+      }
+      if name == "start_offset" {
+        let view_ptr = b.new_value(@ir.TRawPtr)
+        b.emit(instr_convert(@ir.RefToPtr, view_ptr, receiver))
+        let word = lower_view_word(
+          self, b, view_ptr, self.module.layout.view_start_offset(), meta,
+        )
+        let out = lower_coerce(self, b, word, ty_i64(), ty_i32(), meta)
+        return Some((out, ty_i32()))
+      }
+      if name == "map" {
+        return Some(self.lower_sequence_map(b, env, receiver, rv_ty, call, meta, expected))
+      }
+      if name == "all" {
+        return Some(self.lower_array_all(b, env, receiver, @ir.TInt(@ir.I8, @ir.Unsigned), call, meta))
       }
     }
     @ir.TOption(ok_ty) => {

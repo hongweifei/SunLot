@@ -1,0 +1,6 @@
+[包]
+类型 = "可执行"
+
+[导入]
+"moonbitlang/itest/a" = "a"
+"moonbitlang/itest/b" = "b"

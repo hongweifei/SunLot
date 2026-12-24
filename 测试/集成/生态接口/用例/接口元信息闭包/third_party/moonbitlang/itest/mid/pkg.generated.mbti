@@ -1,0 +1,10 @@
+package "moonbitlang/itest/mid"
+import {
+  "moonbitlang/itest/shape",
+}
+// Values
+pub fn first(Int32) -> Int32
+// Errors
+// Types and methods
+// Type aliases
+// Traits

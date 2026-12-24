@@ -1,0 +1,8 @@
+[包]
+类型 = "可执行"
+
+[导入]
+"moonbitlang/core/int" = "int"
+"moonbitlang/core/cmp" = "cmp"
+"moonbitlang/core/result" = "result"
+"moonbitlang/core/unit" = "unit"

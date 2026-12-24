@@ -7,9 +7,14 @@ import {
   "moonbitlang/parser/mbti_parser" @mbti_parser,
   "moonbitlang/parser/mbti_ast" @mbti_ast,
   "moonbitlang/parser/syntax" @mbti_syntax,
+  "moonbitlang/parser/attribute" @mb_attribute,
   "moonbitlang/core/list" @list,
   "moonbitlang/core/env" @env,
   "moonbitlang/x/fs" @fs,
 }
+
+import {
+  "moonbitlang/core/random" @random,
+} for "test"
 
 warnings = "-test_unqualified_package"

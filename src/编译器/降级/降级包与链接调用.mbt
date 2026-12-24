@@ -19,104 +19,6 @@ fn LowerCtx::resolve_package_member(
   }
 }
 
-/// 把 moonbitlang/core 包限定成员映射到内建原语对应的运行库函数。
-fn core_package_runtime_function(pkg_path : String, member : String) -> String? {
-  match pkg_path {
-    "moonbitlang/core/env" =>
-      if member == "exit" || member == "退出" {
-        Some("退出")
-      } else {
-        None
-      }
-    "moonbitlang/core/string" => match member {
-      "length" => Some("运行库_文本长度")
-      "get" | "at" | "unsafe_get" => Some("运行库_文本取码元")
-      "add" | "concat" => Some("运行库_文本连接")
-      "equal" | "eq" => Some("运行库_文本相等")
-      "compare" => Some("运行库_文本比较")
-      "substring" => Some("运行库_文本切片")
-      "view" | "clamped_view" => Some("运行库_文本视图构造")
-      _ => None
-    }
-    "moonbitlang/core/bytes" => match member {
-      "length" => Some("运行库_字节串长度")
-      "get" | "at" | "unsafe_get" => Some("运行库_字节串取字节")
-      "make" | "new" => Some("运行库_字节串新建")
-      "equal" | "eq" => Some("运行库_字节串相等")
-      "compare" => Some("运行库_字节串比较")
-      "view" | "clamped_view" => Some("运行库_字节视图构造")
-      _ => None
-    }
-    "moonbitlang/core/array" => match member {
-      "length" => Some("运行库_数组长度")
-      "get" | "unsafe_get" => Some("运行库_数组取")
-      "set" | "unsafe_set" => Some("运行库_数组置")
-      "make" | "new" => Some("运行库_数组分配")
-      "view" | "clamped_view" => Some("运行库_数组视图构造")
-      "rev_iter" => Some("运行库_创建数组迭代器")
-      _ => None
-    }
-    "moonbitlang/core/fixedarray" => match member {
-      "length" => Some("运行库_定长数组长度")
-      "get" | "unsafe_get" => Some("运行库_定长数组取")
-      "set" | "unsafe_set" => Some("运行库_定长数组置")
-      "make" | "make_uninit" => Some("运行库_定长数组新建")
-      "copy" => Some("运行库_定长数组复制")
-      "fill" => Some("运行库_定长数组填充")
-      _ => None
-    }
-    "moonbitlang/core/arrayview" | "moonbitlang/core/mutarrayview"
-    | "moonbitlang/core/readonlyarray" => match member {
-      "length" => Some("运行库_数组视图长度")
-      "get" | "unsafe_get" => Some("运行库_数组视图取")
-      "set" | "unsafe_set" => Some("运行库_数组视图置")
-      "view" | "clamped_view" => Some("运行库_数组视图构造")
-      "buf" => Some("运行库_视图持有缓冲")
-      _ => None
-    }
-    "moonbitlang/core/builtin" => match member {
-      "abort" => Some("运行库_中止")
-      "panic" => Some("运行库_恐慌")
-      "eprintln" => Some("写出错误文本")
-      _ => None
-    }
-    _ => None
-  }
-}
-
-fn LowerCtx::lower_runtime_call_checked(
-  self : LowerCtx,
-  b : FuncBuilder,
-  env : Array[LowerVar],
-  runtime_name : String,
-  args : Array[@sem.Expr],
-  meta : @sem.NodeMeta,
-) -> (@ir.ValueId, Ty) {
-  let sig = match self.find_sig(runtime_name) {
-    Some(s) => s
-    None => {
-      self.report(meta, "包限定调用映射到运行库函数“" + runtime_name + "”，但当前模块缺少该运行库函数。")
-      return (lower_default_value(self, b, @ir.TRawPtr, meta), @ir.TRawPtr)
-    }
-  }
-  if args.length() != sig.params.length() {
-    self.report(
-      meta,
-      "包限定调用映射到运行库函数“" + runtime_name + "”需要 " +
-      sig.params.length().to_string() + " 个实参，实际为 " + args.length().to_string() + "。",
-    )
-    return (lower_default_value(self, b, sig.ret, meta), sig.ret)
-  }
-  let values : Array[@ir.ValueId] = []
-  for i in 0..<args.length() {
-    let (v, vt) = self.lower_expr(b, env, args[i], Some(sig.params[i]))
-    values.push(lower_coerce(self, b, v, vt, sig.params[i], meta))
-  }
-  let result = if ty_equal(sig.ret, @ir.TUnit) { @ir.ValueId::from_int(-1) } else { b.new_value(sig.ret) }
-  b.emit(instr_call(sig.index, values, result))
-  (result, sig.ret)
-}
-
 ///|
 /// 为已编译源码包的函数创建链接桩并返回调用结果。
 ///|
@@ -172,6 +74,113 @@ fn LowerCtx::lower_linked_default(
 }
 
 ///|
+/// 确保源码链接函数的桩存在并返回其签名。
+fn LowerCtx::ensure_linked_stub(
+  self : LowerCtx,
+  key : String,
+  fallible : Bool,
+  stub_ret : Ty,
+  params : Array[Ty],
+  error_ids : Array[@ir.TypeId],
+  meta : @sem.NodeMeta,
+) -> LowerSig {
+  match self.linked_stubs.get(key) {
+    Some(found) => {
+      if !ty_equal(found.ret, stub_ret) {
+        self.report(
+          meta,
+          "链接函数“" + key + "”在不同调用点的返回类型不一致，需要单态化。",
+        )
+      }
+      found
+    }
+    None => {
+      let name = 链接桩名称(key)
+      let stub_builder = new_func_builder(name, "sunlot_" + name, @ir.CInternal)
+      stub_builder.set_return_type(stub_ret)
+      for index, ty in params {
+        ignore(stub_builder.add_param("参数" + index.to_string(), ty))
+      }
+      let default_value = lower_default_value(self, stub_builder, stub_ret, meta)
+      if ty_equal(stub_ret, @ir.TUnit) {
+        stub_builder.emit(instr_return_unit())
+      } else {
+        stub_builder.emit(instr_return(default_value))
+      }
+      let finished = { ..stub_builder.finish(), error_types: error_ids }
+      let index = self.module.add_function(finished)
+      let found : LowerSig = {
+        name,
+        index,
+        params: params,
+        ret: stub_ret,
+        fallible,
+        errors: error_ids,
+        is_external: false,
+        external_index: -1,
+        is_syscall: false,
+        param_specs: [],
+      }
+      self.linked_stubs[key] = found
+      found
+    }
+  }
+}
+
+///|
+/// 以已降级实参调用源码链接函数，供函数值包装等内部场景使用。
+fn LowerCtx::call_linked_values(
+  self : LowerCtx,
+  b : FuncBuilder,
+  key : String,
+  decl : @sem.LinkedFunctionSignature,
+  values_in : Array[@ir.ValueId],
+  tys_in : Array[Ty],
+  base_ret : Ty,
+  meta : @sem.NodeMeta,
+) -> (@ir.ValueId, Ty) {
+  let error_ids = self.semantic_error_type_ids(decl.errors)
+  let stub_ret = if decl.fallible {
+    @ir.TErrorResult(base_ret, error_ids)
+  } else {
+    base_ret
+  }
+  let params : Array[Ty] = []
+  for param_ty in decl.params {
+    params.push(self.semantic_ty_to_ir(param_ty))
+  }
+  if params.length() != values_in.length() {
+    self.report(
+      meta,
+      "链接函数“" + key + "”需要 " + params.length().to_string() +
+      " 个实参，实际为 " + values_in.length().to_string() + " 个。",
+    )
+    return (lower_default_value(self, b, stub_ret, meta), stub_ret)
+  }
+  let sig = self.ensure_linked_stub(
+    key, decl.fallible, stub_ret, params, error_ids, meta,
+  )
+  let values : Array[@ir.ValueId] = []
+  for i in 0..<params.length() {
+    let value_ty = if i < tys_in.length() { tys_in[i] } else { params[i] }
+    values.push(
+      lower_coerce(self, b, values_in[i], value_ty, params[i], meta),
+    )
+  }
+  let result = if ty_equal(sig.ret, @ir.TUnit) {
+    @ir.ValueId::from_int(-1)
+  } else {
+    b.new_value(sig.ret)
+  }
+  if decl.fallible {
+    b.emit(instr_call_fallible(sig.index, values, result))
+  } else {
+    b.emit(instr_call(sig.index, values, result))
+  }
+  (result, sig.ret)
+}
+
+///|
 /// 取可选参数的内部类型。
 fn linked_optional_inner(ty : Ty) -> Ty {
   match ty {
@@ -195,14 +204,16 @@ fn LowerCtx::lower_linked_call(
     Some(found) => found
     None => ret_ir
   }
-  let error_ids : Array[@ir.TypeId] = []
+  let error_ids = self.semantic_error_type_ids(decl.errors)
+  let mut error_polymorphic_only = decl.errors.length() > 0
   for error_ty in decl.errors {
-    match self.semantic_ty_to_ir(error_ty) {
-      @ir.TError(Some(id)) => error_ids.push(id)
-      _ => ()
+    match error_ty {
+      @sem.Type::GenericParam(name) if name == "__raise_polymorphic__" => ()
+      _ => error_polymorphic_only = false
     }
   }
-  let stub_ret = if decl.fallible {
+  let effective_fallible = decl.fallible && !error_polymorphic_only
+  let stub_ret = if effective_fallible {
     @ir.TErrorResult(base_ret, error_ids)
   } else {
     base_ret
@@ -319,46 +330,9 @@ fn LowerCtx::lower_linked_call(
       return (lower_default_value(self, b, fallback_ty, meta), fallback_ty)
     }
   }
-  let sig = match self.linked_stubs.get(key) {
-    Some(found) => {
-      if !ty_equal(found.ret, stub_ret) {
-        self.report(
-          meta,
-          "链接函数“" + key + "”在不同调用点的返回类型不一致，需要单态化。",
-        )
-      }
-      found
-    }
-    None => {
-      let name = 链接桩名称(key)
-      let stub_builder = new_func_builder(name, "sunlot_" + name, @ir.CInternal)
-      stub_builder.set_return_type(stub_ret)
-      for index, ty in params {
-        ignore(stub_builder.add_param("参数" + index.to_string(), ty))
-      }
-      let default_value = lower_default_value(self, stub_builder, stub_ret, meta)
-      if ty_equal(stub_ret, @ir.TUnit) {
-        stub_builder.emit(instr_return_unit())
-      } else {
-        stub_builder.emit(instr_return(default_value))
-      }
-      let index = self.module.add_function(stub_builder.finish())
-      let found : LowerSig = {
-        name,
-        index,
-        params: params,
-        ret: stub_ret,
-        fallible: decl.fallible,
-        errors: [],
-        is_external: false,
-        external_index: -1,
-        is_syscall: false,
-        param_specs: [],
-      }
-      self.linked_stubs[key] = found
-      found
-    }
-  }
+  let sig = self.ensure_linked_stub(
+    key, effective_fallible, stub_ret, params, error_ids, meta,
+  )
   let values : Array[@ir.ValueId] = []
   for index in 0..<params.length() {
     values.push(
@@ -373,7 +347,7 @@ fn LowerCtx::lower_linked_call(
   } else {
     b.new_value(sig.ret)
   }
-  if decl.fallible {
+  if effective_fallible {
     b.emit(instr_call_fallible(sig.index, values, result))
   } else {
     b.emit(instr_call(sig.index, values, result))
@@ -439,16 +413,26 @@ fn LowerCtx::lower_package_call(
     }
     None => ()
   }
-  if target == "moonbitlang/core/env" &&
-    (actual_member == "exit" || actual_member == "退出" || member == "退出") {
-    if call.args.length() != 1 {
-      self.report(meta, "包限定调用“@" + alias + "." + member + "”：退出需要且仅需要一个整数实参。")
-      return (-1, @ir.TUnit)
+  // 包限定调用的内建原语分派：按统一内建目录解析，不依赖包成员名映射表。
+  match @builtin.resolve_builtin_function(actual_member) {
+    Some(func) => match func {
+      @builtin.BuiltinFunction::Panic | @builtin.BuiltinFunction::Eprintln |
+      @builtin.BuiltinFunction::Exit =>
+        return self.lower_semantic_builtin(b, env, func, call.args, meta, expected)
+      @builtin.BuiltinFunction::StringParseInt |
+      @builtin.BuiltinFunction::StringParseInt64 |
+      @builtin.BuiltinFunction::StringParseUint |
+      @builtin.BuiltinFunction::StringParseUint64 |
+      @builtin.BuiltinFunction::StringParseBool |
+      @builtin.BuiltinFunction::StringParseDouble =>
+        if target == "moonbitlang/core/string" {
+          return self.lower_semantic_builtin(
+            b, env, func, call.args, meta, expected,
+          )
+        }
+      _ => ()
     }
-    let (value, vt) = self.lower_expr(b, env, call.args[0], Some(ty_i32()))
-    let coerced = lower_coerce(self, b, value, vt, ty_i32(), meta)
-    let _ = self.runtime_call(b, "退出", [coerced], @ir.TUnit, meta)
-    return (-1, @ir.TUnit)
+    None => ()
   }
   if target == "moonbitlang/core/builtin" && actual_member == "not" {
     if call.args.length() != 1 {
@@ -504,6 +488,36 @@ fn LowerCtx::lower_package_call(
     let _ = self.runtime_call(b, "写出换行", [], @ir.TUnit, meta)
     return (-1, @ir.TUnit)
   }
+  match self.checked_enum_constructs.get(checked_meta_key(meta)) {
+    Some(resolution) => {
+      let base = resolution.enum_type_id.pkg + "::" +
+        resolution.enum_type_id.display_name
+      match self.imported_types.get(base) {
+        Some(item) => match item.kind {
+          @sem.TopItemKind::Enum(decl) | @sem.TopItemKind::ErrorType(decl) => {
+            let mut variant_index = -1
+            for i in 0..<decl.variants.length() {
+              let variant = decl.variants[i]
+              if variant.name == resolution.variant_display_name ||
+                variant_matches_member(variant.name, resolution.variant_name) {
+                variant_index = i
+              }
+            }
+            if variant_index >= 0 {
+              let (v, ty) = self.lower_imported_variant_construct(
+                b, env, base, decl, variant_index,
+                call.args, call.arg_labels, meta, expected,
+              )
+              return (v, ty)
+            }
+          }
+          _ => ()
+        }
+        None => ()
+      }
+    }
+    None => ()
+  }
   let constructor_key = target + "::#impl:" + actual_member + "::" +
     actual_member
   match self.linked_signatures.get(constructor_key) {
@@ -513,7 +527,15 @@ fn LowerCtx::lower_package_call(
       )
     None => ()
   }
-  let key = target + "::" + actual_member
+  // 再导出声明使成员绑定到定义包的符号：链接键改按符号属包与名称构造。
+  let mut key = target + "::" + actual_member
+  match self.checked_calls.get(checked_meta_key(meta)) {
+    Some(resolution) if resolution.callee_symbol_key.length() > 0 &&
+      !@pub.text_starts_with(resolution.callee_symbol_key, target + "::") => {
+        key = resolution.callee_symbol_key
+      }
+    _ => ()
+  }
   match self.imported_types.get(key) {
     Some(item) => match item.kind {
       @sem.TopItemKind::Struct(decl) => {
@@ -522,16 +544,17 @@ fn LowerCtx::lower_package_call(
         )
         return (v, ty)
       }
-      @sem.TopItemKind::Enum(decl) => {
+      @sem.TopItemKind::Enum(decl) | @sem.TopItemKind::ErrorType(decl) => {
         let mut variant_index = -1
         for i in 0..<decl.variants.length() {
-          if decl.variants[i].name == actual_member {
+          if variant_matches_member(decl.variants[i].name, actual_member) {
             variant_index = i
           }
         }
         if variant_index >= 0 {
-          let (v, ty) = self.lower_imported_enum_ctor_call(
-            b, env, key, decl, variant_index, call, meta, expected,
+          let (v, ty) = self.lower_imported_variant_construct(
+            b, env, key, decl, variant_index,
+            call.args, call.arg_labels, meta, expected,
           )
           return (v, ty)
         }
@@ -542,8 +565,9 @@ fn LowerCtx::lower_package_call(
   }
   match self.find_imported_enum_variant(target, actual_member) {
     Some((base, decl, variant_index)) => {
-      let (v, ty) = self.lower_imported_enum_ctor_call(
-        b, env, base, decl, variant_index, call, meta, expected,
+      let (v, ty) = self.lower_imported_variant_construct(
+        b, env, base, decl, variant_index,
+        call.args, call.arg_labels, meta, expected,
       )
       return (v, ty)
     }
@@ -574,28 +598,23 @@ fn LowerCtx::lower_package_call(
     Some(decl) => return self.lower_linked_call(b, env, key, decl, call, meta)
     None => ()
   }
-  match core_package_runtime_function(target, actual_member) {
-    Some(runtime_name) => self.lower_runtime_call_checked(b, env, runtime_name, call.args, meta)
-    None => {
-      self.report(
-        meta,
-        "包限定调用“@" + alias + "." + member + "”（包“" + target +
-        "”）没有可用的内建原语或运行库映射。",
-      )
-      (lower_default_value(self, b, fallback_ty, meta), fallback_ty)
-    }
-  }
+  self.report(
+    meta,
+    "包限定调用“@" + alias + "." + member + "”（包“" + target +
+    "”）既不是已编译源码函数，也不是编译器内建原语。",
+  )
+  (lower_default_value(self, b, fallback_ty, meta), fallback_ty)
 }
 
 ///|
-/// 判断包是否由内建原语或运行库函数提供，避免源码编译与运行库映射重复。
-pub fn 生态包使用运行库映射(pkg_path : String) -> Bool {
+/// 判断包是否由编译器内建原语提供，避免源码编译与内建原语重复。
+///|
+/// builtin 声明语言内建原语，env 由平台层提供，string/bytes 的公开入口由
+/// 文本/字节串内建原语与专用降级承担；其余 core 包按源码编译。
+pub fn 生态包使用编译器内建(pkg_path : String) -> Bool {
   match pkg_path {
     "moonbitlang/core/builtin" | "moonbitlang/core/env" |
-    "moonbitlang/core/string" | "moonbitlang/core/bytes" |
-    "moonbitlang/core/array" | "moonbitlang/core/fixedarray" |
-    "moonbitlang/core/arrayview" | "moonbitlang/core/mutarrayview" |
-    "moonbitlang/core/readonlyarray" => true
+    "moonbitlang/core/string" | "moonbitlang/core/bytes" => true
     _ => false
   }
 }

@@ -1,0 +1,12 @@
+package "moonbitlang/itest/shape"
+
+// Values
+
+// Errors
+
+// Types and methods
+pub(all) struct Point(Int32, Int32)
+
+// Type aliases
+
+// Traits

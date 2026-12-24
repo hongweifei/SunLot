@@ -1,0 +1,15 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "moonbitlang/itest/meta"
+
+// Values
+pub fn sum(Int32, y? : Int32, z? : Int32) -> Int32
+
+// Errors
+
+// Types and methods
+pub(all) struct Box(Int32)
+pub fn Box::get(Box) -> Int32
+
+// Type aliases
+
+// Traits

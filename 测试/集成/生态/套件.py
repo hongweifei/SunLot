@@ -14,6 +14,7 @@ from 辅助 import (
     Reporter,
     WorkDir,
     build_project,
+    install_vendored_packages,
     decode,
     detail_of,
     diagnostic_codes,
@@ -95,9 +96,8 @@ def _run_sun_case(reporter: Reporter, sun: Path, work: Path, label: str, fixture
     manifest = FIXTURES / fixture / "sun.pkg"
     if manifest.is_file():
         shutil.copyfile(manifest, project / "src" / "sun.pkg")
-    third_party = FIXTURES / fixture / "third_party"
-    if third_party.is_dir():
-        shutil.copytree(third_party, project / "third_party")
+    vendored = FIXTURES / fixture / "third_party"
+    install_vendored_packages(project, vendored)
     compiled, artifacts = build_project(sun, project, "windows-x86_64")
     if compiled.returncode != 0 or not artifacts:
         reporter.fail(f"{label} 构建", f"期望生成产物；实际 {detail_of(compiled)}")
@@ -202,9 +202,7 @@ def _compare_cross_package_error(reporter: Reporter, sun: Path, work: Path) -> N
     fixture = FIXTURES / "跨包错误"
     project = make_project(work / "cross_package_error_sun", fixture / "main.mbt")
     shutil.copyfile(fixture / "sun.pkg", project / "src" / "sun.pkg")
-    shutil.copytree(
-        fixture / "third_party", project / "third_party",
-    )
+    install_vendored_packages(project, fixture / "third_party")
     compiled, artifacts = build_project(sun, project, "windows-x86_64")
     if compiled.returncode != 0 or not artifacts:
         reporter.fail("跨包错误 moonc 对照", f"sun 构建失败：{detail_of(compiled)}")

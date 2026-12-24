@@ -14,12 +14,15 @@ test "mbti 接口摘要解析标签、可选参数与外部特质" {
   assert_eq(function_summary.name, "pick")
   assert_eq(function_summary.param_labels.length(), 3)
   assert_eq(function_summary.param_labels[0], Some("x"))
-  assert_eq(function_summary.param_kinds[0], "optional")
+  assert_eq(function_summary.param_labels[1], Some("y"))
+  assert_eq(function_summary.param_labels[2], Some("z"))
+  assert_eq(function_summary.param_kinds[0], "default")
   assert_eq(function_summary.param_kinds[1], "labelled")
   assert_eq(function_summary.param_kinds[2], "labelled")
+  // `.mbti` 不携带默认表达式；不得伪造 Option 包装或默认值。
   match function_summary.param_types[0] {
-    @sem.Type::Option(_) => ()
-    _ => abort("可选参数应包装为 Option 类型")
+    @sem.Type::Int(_) => ()
+    _ => abort("可选参数类型应保留原始 Int32，而不是伪造 Option")
   }
   assert_eq(summary.impls.length(), 1)
   assert_eq(summary.impls[0].trait_name, Some("Show"))
@@ -119,4 +122,116 @@ test "mbti 解析当前核心 int/result 接口与 builtin 方法形状" {
     }
   }
   assert_true(!result_type_leaked)
+}
+
+///|
+test "mbti 保留派生名、实现类型参数、方法与错误效应" {
+  let text =
+    "package \"moonbitlang/core/sample\"\n" +
+    "import {\n  \"moonbitlang/core/builtin\",\n  \"moonbitlang/core/debug\",\n}\n" +
+    "#derive(Eq, @debug.Debug)\n" +
+    "pub(all) struct Box[T](T)\n" +
+    "pub fn[T : Compare] Box::compare(Box[T], Box[T]) -> Int32\n" +
+    "pub impl[T : Compare] Compare for Box[T]\n" +
+    "pub trait Ordered : Eq {\n" +
+    "  fn less(Self, Self) -> Bool\n" +
+    "}\n" +
+    "pub fn fetch(x~ : Int32, y? : Bool) -> Int32 raise\n"
+  let (parsed, reports) = @mbti_parser.parse_string(text, name="sample.mbti")
+  assert_eq(reports.length(), 0)
+  let summary = try mbti_to_summary("moonbitlang/core/sample", parsed) catch {
+    _ => abort("接口摘要解析失败")
+  }
+  assert_eq(@iface.validate_interface_summary(summary).length(), 0)
+  assert_eq(summary.types[0].derives, ["Eq", "debug::Debug"])
+  let fetch = summary.functions[0]
+  assert_eq(fetch.param_labels, [Some("x"), Some("y")])
+  assert_eq(fetch.param_kinds, ["labelled", "default"])
+  assert_eq(fetch.error_effects.length(), 1)
+  match fetch.error_effects[0] {
+    @sem.Type::ErrorType => ()
+    _ => abort("默认 raise 应保留 ErrorType 错误效应")
+  }
+  let mut found_impl_type_params = false
+  let mut found_method = false
+  let mut found_inherent_method = false
+  for implementation in summary.impls {
+    if implementation.type_params == ["T"] {
+      found_impl_type_params = true
+    }
+    if implementation.trait_name == Some("Compare") &&
+      implementation.type_params == ["T"] {
+      assert_eq(
+        implementation.trait_package, Some("moonbitlang/core/builtin"),
+      )
+    }
+    for method in implementation.methods {
+      if method.name == "compare" {
+        found_method = true
+        assert_eq(method.param_kinds, ["positional", "positional"])
+      }
+      if method.name == "compare" && implementation.trait_name is None {
+        found_inherent_method = true
+      }
+    }
+  }
+  assert_true(found_impl_type_params)
+  assert_true(found_method)
+  assert_true(found_inherent_method)
+  let trait_summary = summary.traits[0]
+  assert_eq(trait_summary.name, "Ordered")
+  assert_eq(trait_summary.methods.length(), 1)
+  assert_eq(trait_summary.methods[0].param_kinds, ["positional", "positional"])
+  assert_true(trait_summary.signature.contains("Eq"))
+}
+
+///|
+test "mbti 解析 raise 中的本包不透明错误类型" {
+  let text =
+    "package \"moonbitlang/core/sample\"\n" +
+    "import {\n  \"moonbitlang/core/builtin\",\n}\n" +
+    "pub fn parse(StringView) -> Int32 raise ParserError\n" +
+    "type ParserError\n" +
+    "pub fn ParserError::to_string(Self) -> String\n"
+  let (parsed, reports) = @mbti_parser.parse_string(text, name="sample.mbti")
+  assert_eq(reports.length(), 0)
+  let summary = try mbti_to_summary("moonbitlang/core/sample", parsed) catch {
+    _ => abort("接口摘要解析失败")
+  }
+  assert_eq(@iface.validate_interface_summary(summary).length(), 0)
+  let parse_fn = summary.functions[0]
+  assert_eq(parse_fn.error_effects.length(), 1)
+  match parse_fn.error_effects[0] {
+    @sem.Type::NamedError(id) => assert_eq(id.name, "ParserError")
+    _ => abort("raise 的本包错误类型应解析为 NamedError")
+  }
+  assert_eq(summary.error_types.length(), 1)
+  assert_eq(summary.error_types[0].name, "ParserError")
+}
+
+///|
+test "mbti 类型再导出登记为类型别名并保留内建容器形状" {
+  let text =
+    "package \"moonbitlang/core/sample\"\n" +
+    "import {\n  \"moonbitlang/core/builtin\",\n}\n" +
+    "pub fn make() -> ArrayView[Int32]\n" +
+    "pub using @builtin {type ArrayView as View}\n"
+  let (parsed, reports) = @mbti_parser.parse_string(text, name="sample.mbti")
+  assert_eq(reports.length(), 0)
+  let summary = try mbti_to_summary("moonbitlang/core/sample", parsed) catch {
+    _ => abort("接口摘要解析失败")
+  }
+  assert_eq(@iface.validate_interface_summary(summary).length(), 0)
+  let mut found_alias = false
+  for ty in summary.types {
+    if ty.name == "View" {
+      found_alias = true
+      assert_eq(ty.kind, "类型别名")
+      match ty.alias_target {
+        Some(@sem.Type::ArrayView(_)) => ()
+        _ => abort("View 应指向内建数组视图类型")
+      }
+    }
+  }
+  assert_true(found_alias)
 }

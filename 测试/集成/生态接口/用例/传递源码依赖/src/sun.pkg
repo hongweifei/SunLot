@@ -1,0 +1,5 @@
+[包]
+类型 = "可执行"
+
+[导入]
+"moonbitlang/itest/mid" = "mid"

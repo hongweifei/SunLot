@@ -8,14 +8,28 @@ import {
 }
 
 // Values
-pub fn ecosystem_source_package(String, String?) -> Result[EcosystemSourcePackage, Array[@公共.Diagnostic]]
+pub fn ecosystem_package_info(@工程.PackageRoots, String) -> Result[EcosystemPackageInfo, Array[@公共.Diagnostic]]
 
-pub fn load_ecosystem_binding(String, String?) -> Result[@接口摘要.LoadedModuleBinding, Array[@公共.Diagnostic]]
+pub fn ecosystem_source_package(@工程.PackageRoots, String) -> Result[EcosystemSourcePackage, Array[@公共.Diagnostic]]
+
+pub fn load_ecosystem_binding(@工程.PackageRoots, String) -> Result[@接口摘要.LoadedModuleBinding, Array[@公共.Diagnostic]]
 
 // Errors
 type MbtiFailure
 
 // Types and methods
+pub(all) struct EcosystemPackageInfo {
+  import_path : String
+  directory : String
+  interface_file : String?
+  files : Array[String]
+  dependencies : Array[String]
+  imports : Array[@工程.SunPkgImport]
+  binding : @接口摘要.LoadedModuleBinding?
+}
+pub fn EcosystemPackageInfo::has_interface(Self) -> Bool
+pub fn EcosystemPackageInfo::has_source(Self) -> Bool
+
 pub(all) struct EcosystemSourcePackage {
   import_path : String
   directory : String

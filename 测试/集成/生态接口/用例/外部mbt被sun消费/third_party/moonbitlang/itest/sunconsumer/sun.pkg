@@ -1,0 +1,5 @@
+[包]
+类型 = "库"
+
+[导入]
+"moonbitlang/itest/mtool" = "tool"

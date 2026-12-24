@@ -1,0 +1,17 @@
+package "moonbitlang/itest/b"
+
+import {
+  "moonbitlang/itest/a",
+}
+
+// Values
+pub fn fb() -> Int32
+pub let marker : Int32
+
+// Errors
+
+// Types and methods
+
+// Type aliases
+
+// Traits

@@ -85,6 +85,8 @@ struct MbtiCtx {
   opaque_traits : Array[@sem.InterfaceTraitSummary]
   opaque_trait_ids : Map[String, @sem.NamedTypeId]
   skip_types : Map[String, Bool]
+  // 本包被错误效应引用过的类型名：这些类型在摘要中必须按错误类型公开。
+  local_error_names : Map[String, Bool]
   local_arity : Map[String, Int]
   mut opaque_count : Int
 }
@@ -106,6 +108,7 @@ fn new_mbti_ctx(
     opaque_traits: [],
     opaque_trait_ids: Map([]),
     skip_types: Map([]),
+    local_error_names: Map([]),
     local_arity: Map([]),
     opaque_count: 0,
   }
@@ -437,6 +440,9 @@ fn MbtiCtx::as_error_type(
   match ty {
     @sem.Type::Enum(id) => {
       mark(id)
+      if id.pkg == self.package_path {
+        self.local_error_names[id.name] = true
+      }
       @sem.Type::NamedError(id)
     }
     @sem.Type::EnumInst(id, args) => {
@@ -598,13 +604,12 @@ fn MbtiCtx::resolve_params(
           Some(found) => found
           None => raise MbtiFailure("接口摘要参数缺少类型标注：" + binder.name)
         }
-        (Some(binder.name), "optional", ty)
+        // `.mbti` 不保存默认表达式；`?` 可能是可选参数或带默认值的标签参数。
+        // 这里只记录“需要默认值才能省略”的显式元数据，不伪造 Option 或默认值。
+        (Some(binder.name), "default", ty)
       }
     }
-    let mut resolved = self.resolve_type(ty, generics, self_type)
-    if kind == "optional" {
-      resolved = @sem.Type::Option(resolved)
-    }
+    let resolved = self.resolve_type(ty, generics, self_type)
     types.push(resolved)
     labels.push(label)
     kinds.push(kind)
@@ -969,7 +974,27 @@ fn mbti_to_summary(
         let generics = mbti_generic_set(type_params)
         let derives : Array[String] = []
         for directive in ty.derives.to_array() {
-          derives.push(mbti_long_ident_text(directive.name))
+          let derive_name = mbti_long_ident_qualified_text(directive.name)
+          let mut existing = false
+          for item in derives {
+            if item == derive_name {
+              existing = true
+            }
+          }
+          if !existing {
+            derives.push(derive_name)
+          }
+        }
+        for derive_name in mbti_derive_attributes(ty.attrs) {
+          let mut existing = false
+          for item in derives {
+            if item == derive_name {
+              existing = true
+            }
+          }
+          if !existing {
+            derives.push(derive_name)
+          }
         }
         let mut kind = "不透明类型"
         let field_summaries : Array[@sem.InterfaceFieldSummary] = []
@@ -1057,9 +1082,21 @@ fn mbti_to_summary(
           signature: kind + " " + ty.name.name + mbti_params_text(type_params) +
             " " + body,
         }
-        types.push(summary)
-        if kind == "错误类型" {
-          error_types.push(summary)
+        let effective_kind = if ctx.local_error_names.get(ty.name.name) is Some(_) &&
+          kind == "不透明类型" {
+          "不透明错误类型"
+        } else {
+          kind
+        }
+        let effective : @sem.InterfaceTypeSummary = {
+          ..summary,
+          kind: effective_kind,
+          signature: effective_kind + " " + ty.name.name +
+            mbti_params_text(type_params) + " " + body,
+        }
+        types.push(effective)
+        if effective_kind == "错误类型" || effective_kind == "不透明错误类型" {
+          error_types.push(effective)
         }
       }
       @mbti_ast.Sig::Alias(@mbti_ast.AliasSig::TypeAlias(
@@ -1085,9 +1122,85 @@ fn mbti_to_summary(
           signature: "类型别名 " + name.name + " = " + @sem.type_text(target),
         })
       }
-      @mbti_ast.Sig::Alias(@mbti_ast.AliasSig::Using(..)) => ()
-      @mbti_ast.Sig::Alias(@mbti_ast.AliasSig::FuncAlias(..)) => ()
+      @mbti_ast.Sig::Alias(@mbti_ast.AliasSig::Using(
+        pkg~, target~, name~, kind~, ..
+      )) => {
+        // 类型再导出：以本包名公开目标类型别名，保留目标类型身份。
+        // builtin 目标（如 ArrayView）按语言内建泛型解析，其余目标保持原包引用。
+        if kind is @mbti_syntax.UsingKind::Type {
+          let local_name = match name {
+            Some(found) => found.name
+            None => target.name
+          }
+          let mut already_declared = false
+          for existing in types {
+            if existing.name == local_name {
+              already_declared = true
+            }
+          }
+          if ctx.skip_types.get(local_name) is None && !already_declared {
+            let full_pkg = ctx.import_path(pkg.name)
+            let params : Array[String] = []
+            let mut alias_target : @sem.Type? = None
+            if full_pkg == "moonbitlang/core/builtin" {
+              match @sem.resolve_builtin_generic(target.name) {
+                Some(kind) => {
+                  let arity = @sem.builtin_generic_arity(kind)
+                  for i in 0..<arity {
+                    params.push("P" + i.to_string())
+                  }
+                  let args : Array[@sem.Type] = []
+                  for param in params {
+                    args.push(@sem.Type::GenericParam(param))
+                  }
+                  alias_target = Some(
+                    @sem.make_builtin_generic_type(kind, args),
+                  )
+                }
+                None => ()
+              }
+              match @sem.resolve_builtin_scalar_type(target.name) {
+                Some(scalar) => if alias_target is None {
+                  alias_target = Some(scalar)
+                }
+                None => ()
+              }
+            }
+            if alias_target is None {
+              alias_target = Some(@sem.Type::Enum(@sem.NamedTypeId::{
+                pkg: full_pkg,
+                name: target.name,
+                display_name: target.name,
+              }))
+            }
+            match alias_target {
+              Some(target_ty) => {
+                ctx.aliases[local_name] = target_ty
+                types.push({
+                  name: local_name,
+                  symbol_name: local_name,
+                  kind: "类型别名",
+                  type_params: params,
+                  derives: [],
+                  visibility: @sem.Visibility::Public,
+                  fields: [],
+                  variants: [],
+                  base_type: None,
+                  alias_target: Some(target_ty),
+                  signature: "类型别名 " + local_name + " = " +
+                    @sem.type_text(target_ty),
+                })
+              }
+              None => ()
+            }
+          }
+        }
+      }
       @mbti_ast.Sig::Trait(tr) => {
+        let super_traits : Array[String] = []
+        for parent in tr.super_traits.to_array() {
+          super_traits.push(mbti_long_ident_qualified_text(parent.name))
+        }
         let methods : Array[@sem.InterfaceMethodSummary] = []
         for method in tr.methods.to_array() {
           let type_params = mbti_constraint_param_names(method.type_params)
@@ -1107,7 +1220,12 @@ fn mbti_to_summary(
           type_params: [],
           methods,
           visibility: mbti_visibility(tr.vis),
-          signature: "特质 " + tr.name.name,
+          signature: "特质 " + tr.name.name +
+            (if super_traits.length() > 0 {
+              " : " + join_mbti(super_traits, " + ")
+            } else {
+              ""
+            }),
         })
       }
       @mbti_ast.Sig::Impl(implementation) => {
@@ -1140,7 +1258,8 @@ fn mbti_to_summary(
           trait_arguments: [],
           for_type,
           methods: [],
-          signature: "实现 " + trait_name + " for " + @sem.type_text(for_type),
+          signature: "实现 " + trait_name + mbti_params_text(type_params) +
+            " for " + @sem.type_text(for_type),
         })
       }
       @mbti_ast.Sig::Const(item) => {
@@ -1167,6 +1286,7 @@ fn mbti_to_summary(
           signature: "值 " + item.name.name + ": " + @sem.type_text(ty),
         })
       }
+      @mbti_ast.Sig::Alias(@mbti_ast.AliasSig::FuncAlias(..)) => ()
     }
   }
   // 方法按接收者类型合并为固有实现。
@@ -1252,6 +1372,61 @@ fn mbti_long_ident_text(name : @mbti_syntax.LongIdent) -> String {
   match name {
     @mbti_syntax.LongIdent::Ident(name~) => name
     @mbti_syntax.LongIdent::Dot(pkg~, id~) => pkg + "." + id
+  }
+}
+
+///|
+/// 从属性表达式提取派生名，保留包别名限定。
+fn mbti_attribute_derive_name(expr : @mb_attribute.Expr) -> String? {
+  match expr {
+    @mb_attribute.Expr::Ident(id) => match id.qual {
+      Some(prefix) => Some(prefix + "::" + id.name)
+      None => Some(id.name)
+    }
+    @mb_attribute.Expr::Apply(id, _) => match id.qual {
+      Some(prefix) => Some(prefix + "::" + id.name)
+      None => Some(id.name)
+    }
+    _ => None
+  }
+}
+
+///|
+/// 从 `#derive(...)` 属性中提取派生名列表。
+fn mbti_derive_attributes(
+  attrs : @list.List[@mb_attribute.Attribute],
+) -> Array[String] {
+  let result : Array[String] = []
+  for attr in attrs.to_array() {
+    match attr.parsed {
+      Some(@mb_attribute.Expr::Apply(id, props)) =>
+        if id.qual is None && id.name == "derive" {
+          for prop in props.to_array() {
+            match prop {
+              @mb_attribute.Prop::Expr(expr) => match mbti_attribute_derive_name(expr) {
+                Some(name) => result.push(name)
+                None => ()
+              }
+              @mb_attribute.Prop::Labeled(_, expr) =>
+                match mbti_attribute_derive_name(expr) {
+                  Some(name) => result.push(name)
+                  None => ()
+                }
+            }
+          }
+        }
+      _ => ()
+    }
+  }
+  result
+}
+
+///|
+/// 取限定名称的规范文本，与源码语法树的派生名保持一致。
+fn mbti_long_ident_qualified_text(name : @mbti_syntax.LongIdent) -> String {
+  match name {
+    @mbti_syntax.LongIdent::Ident(name~) => name
+    @mbti_syntax.LongIdent::Dot(pkg~, id~) => pkg + "::" + id
   }
 }
 

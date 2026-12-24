@@ -28,7 +28,12 @@ fn LowerCtx::imported_type_candidate(
       }
       None => None
     }
-    None => if self.type_context_package.length() > 0 {
+    None => if self.struct_ids.get(name) is Some(_) ||
+      self.enum_ids.get(name) is Some(_) ||
+      self.error_ids.get(name) is Some(_) ||
+      self.aliases.get(name) is Some(_) {
+      None
+    } else if self.type_context_package.length() > 0 {
       let candidate = self.type_context_package + "::" + name
       if self.imported_types.get(candidate) is Some(_) {
         Some(candidate)
@@ -133,7 +138,11 @@ fn LowerCtx::resolve_type(self : LowerCtx, te : @sem.TypeExpr) -> Ty {
       if name == "字节视图" || name == "BytesView" {
         return @ir.TBytesView
       }
-      if name == "表视图" || name == "只读表视图" || name == "ArrayView" {
+      if name == "128 位向量" || name == "向量" || name == "V128" {
+        return @ir.TVector(@ir.V128Bits)
+      }
+      if name == "表视图" || name == "只读表视图" || name == "ArrayView" ||
+        name == "ReadOnlyArray" {
         let elem = if args.length() > 0 { self.resolve_type(args[0]) } else { @ir.TRawPtr }
         return @ir.TArrayView(elem, @ir.ViewReadOnly)
       }
@@ -188,6 +197,12 @@ fn LowerCtx::resolve_type(self : LowerCtx, te : @sem.TypeExpr) -> Ty {
         return @ir.TRawPtr
       }
       if args.length() == 0 {
+        if name == "Repr" {
+          return @ir.TEnum(self.ensure_repr_layout())
+        }
+        if name == "Debug" {
+          return @ir.TRawPtr
+        }
         if name == "StringBuilder" {
           return @ir.TStruct(self.ensure_string_builder_layout())
         }
@@ -317,6 +332,10 @@ fn LowerCtx::resolve_type(self : LowerCtx, te : @sem.TypeExpr) -> Ty {
       if name == "Hasher" {
         return @ir.TStruct(self.ensure_hasher_layout())
       }
+      // 前导调试类型：Repr 由 core/debug 提供，未显式导入时按预设布局解析。
+      if name == "Repr" {
+        return @ir.TEnum(self.ensure_repr_layout())
+      }
       if self.trait_names.get(name) is Some(_) {
         return @ir.TRawPtr
       }
@@ -330,7 +349,7 @@ fn LowerCtx::resolve_type(self : LowerCtx, te : @sem.TypeExpr) -> Ty {
       }
       @ir.TTuple(tys)
     }
-    @sem.TypeKind::Function(params, ret) => {
+    @sem.TypeKind::Function(params, ret, effect) => {
       let ps : Array[Ty] = []
       for p in params {
         ps.push(self.resolve_type(p))
@@ -339,7 +358,8 @@ fn LowerCtx::resolve_type(self : LowerCtx, te : @sem.TypeExpr) -> Ty {
         Some(t) => self.resolve_type(t)
         None => @ir.TUnit
       }
-      @ir.TFunc(ps, r, [])
+      let errors = self.effect_spec_error_ids(effect, te.meta).1
+      @ir.TFunc(ps, r, errors)
     }
     @sem.TypeKind::Array(elem) => @ir.TArray(self.resolve_type(elem))
     @sem.TypeKind::FixedArray(elem) => @ir.TFixedArray(self.resolve_type(elem), 0)

@@ -159,6 +159,18 @@ fn LowerCtx::collection_len_i64(
         @ir.TFixedArray(_, _) => b.emit(instr_fixed_array_len(len, coll))
         @ir.TText => b.emit(instr_text_len(len, coll))
         @ir.TBytes => b.emit(instr_bytes_len(len, coll))
+        @ir.TStringView => {
+          let l = self.runtime_call(b, "运行库_文本视图长度", [coll], ty_i32(), meta)
+          b.emit(instr_convert(@ir.IntCast, len, l))
+        }
+        @ir.TBytesView => {
+          let l = self.runtime_call(b, "运行库_字节视图长度", [coll], ty_i32(), meta)
+          b.emit(instr_convert(@ir.IntCast, len, l))
+        }
+        @ir.TArrayView(_, _) => {
+          let l = self.runtime_call(b, "运行库_数组视图长度", [coll], ty_i32(), meta)
+          b.emit(instr_convert(@ir.IntCast, len, l))
+        }
         _ => b.emit(instr_const_int(len, 0L))
       }
       lower_coerce(self, b, len, ty_i32(), ty_i64(), meta)
@@ -198,6 +210,26 @@ fn LowerCtx::collection_item_at(
       b.emit(instr_bytes_byte_at(code, coll, idx32))
       lower_coerce(self, b, code, ty_i32(), elem_ty, meta)
     }
+    @ir.TStringView => {
+      let idx32 = lower_coerce(self, b, index_i64, ty_i64(), ty_i32(), meta)
+      let raw = self.runtime_call(
+        b, "运行库_文本视图取码元", [coll, idx32], ty_i32(), meta,
+      )
+      lower_coerce(self, b, raw, ty_i32(), elem_ty, meta)
+    }
+    @ir.TBytesView => {
+      let idx32 = lower_coerce(self, b, index_i64, ty_i64(), ty_i32(), meta)
+      let raw = self.runtime_call(
+        b, "运行库_字节视图取字节", [coll, idx32], ty_i32(), meta,
+      )
+      lower_coerce(self, b, raw, ty_i32(), elem_ty, meta)
+    }
+    @ir.TArrayView(_, _) => {
+      let raw = self.runtime_call(
+        b, "运行库_数组视图取", [coll, index_i64], ty_i64(), meta,
+      )
+      self.ty_from_i64_bits(b, raw, elem_ty, meta)
+    }
     _ => lower_default_value(self, b, elem_ty, meta)
   }
 }
@@ -212,9 +244,12 @@ fn LowerCtx::lower_list_comprehension(
 ) -> (@ir.ValueId, Ty) {
   let (src, src_ty) = self.lower_expr(b, env, comp.source, None)
   let (elem_ty, bind_key_value) = match src_ty {
-    @ir.TArray(elem) | @ir.TFixedArray(elem, _) => (elem, false)
+    @ir.TArray(elem) | @ir.TFixedArray(elem, _) |
+    @ir.TArrayView(elem, _) => (elem, false)
     @ir.TText => (@ir.TChar, false)
     @ir.TBytes => (@ir.TInt(@ir.I8, @ir.Unsigned), false)
+    @ir.TStringView => (@ir.TInt(@ir.I16, @ir.Unsigned), false)
+    @ir.TBytesView => (@ir.TInt(@ir.I8, @ir.Unsigned), false)
     @ir.TMap(key, value) => {
       if comp.patterns.length() == 2 {
         (key, true)

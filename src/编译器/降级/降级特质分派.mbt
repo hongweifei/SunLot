@@ -52,14 +52,29 @@ fn lower_impl_key_candidates(ty : Ty) -> Array[String] {
     @ir.TText => {
       keys.push("String")
       keys.push("文本")
+    }
+    @ir.TStringView => {
       keys.push("StringView")
       keys.push("文本视图")
     }
     @ir.TBytes => {
       keys.push("Bytes")
       keys.push("字节串")
+    }
+    @ir.TBytesView => {
       keys.push("BytesView")
       keys.push("字节视图")
+    }
+    @ir.TArrayView(_, _) => {
+      keys.push("ArrayView")
+      keys.push("MutArrayView")
+      keys.push("ReadOnlyArray")
+    }
+    @ir.TOption(_) => {
+      keys.push("Option")
+    }
+    @ir.TVector(_) => {
+      keys.push("V128")
     }
     @ir.TBool => {
       keys.push("Bool")
@@ -174,6 +189,18 @@ fn LowerCtx::lower_trait_dispatch_core(
   match receiver_ty {
     @ir.TArray(elem) => generic_attempts.push(("Array", [elem]))
     @ir.TFixedArray(elem, _) => generic_attempts.push(("FixedArray", [elem]))
+    @ir.TArrayView(elem, mutability) => {
+      if mutability is @ir.ViewMutable {
+        generic_attempts.push(("MutArrayView", [elem]))
+        generic_attempts.push(("ArrayView", [elem]))
+      } else {
+        generic_attempts.push(("ArrayView", [elem]))
+        generic_attempts.push(("ReadOnlyArray", [elem]))
+      }
+    }
+    @ir.TOption(elem) => generic_attempts.push(("Option", [elem]))
+    @ir.TStringView => generic_attempts.push(("StringView", []))
+    @ir.TBytesView => generic_attempts.push(("BytesView", []))
     @ir.TMap(key, value) => generic_attempts.push(("Map", [key, value]))
     @ir.TErrorResult(ok, _) => {
       generic_attempts.push(("Option", [ok]))

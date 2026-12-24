@@ -1,6 +1,130 @@
 ///|
 /// 降级语义类型映射：布局缓存与语义类型到中间表示类型的转换。
 
+///|
+/// 获取未定错误类型布局，用于未声明具体错误类型的错误效应。
+fn LowerCtx::ensure_untyped_error_layout(self : LowerCtx) -> @ir.TypeId {
+  if self.untyped_error_layout.is_valid() {
+    return self.untyped_error_layout
+  }
+  let mut next_id = 0
+  for desc in self.module.types {
+    if desc.id.to_int() >= next_id {
+      next_id = desc.id.to_int() + 1
+    }
+  }
+  let id = @ir.TypeId::from_int(next_id)
+  let desc = error_type_desc(
+    self.module.layout, id, "__未定错误", [], "",
+  )
+  ignore(self.module.add_type(desc))
+  self.untyped_error_layout = id
+  id
+}
+
+///|
+/// 将语义错误类型转换为错误布局编号。
+fn LowerCtx::semantic_error_type_id(
+  self : LowerCtx,
+  ty : @sem.Type,
+) -> @ir.TypeId {
+  match ty {
+    @sem.Type::NamedError(id) => match self.imported_base_for_semantic(id) {
+      Some(base) => self.ensure_imported_layout(base, [])
+      None => self.semantic_named_id(id)
+    }
+    @sem.Type::NamedErrorInst(id, args) => {
+      let ir_args : Array[Ty] = []
+      for arg in args {
+        ir_args.push(self.semantic_ty_to_ir(arg))
+      }
+      match self.imported_base_for_semantic(id) {
+        Some(base) => self.ensure_imported_layout(base, ir_args)
+        None => self.semantic_named_id(id)
+      }
+    }
+    @sem.Type::ErrorType => self.ensure_untyped_error_layout()
+    @sem.Type::GenericParam(_) => self.ensure_untyped_error_layout()
+    _ => self.ensure_untyped_error_layout()
+  }
+}
+
+///|
+/// 将语义错误类型集合转换为去重后的错误布局编号集合。
+fn LowerCtx::semantic_error_type_ids(
+  self : LowerCtx,
+  errors : Array[@sem.Type],
+) -> Array[@ir.TypeId] {
+  let ids : Array[@ir.TypeId] = []
+  for error_ty in errors {
+    match error_ty {
+      @sem.Type::ErrorType | @sem.Type::GenericParam(_) => continue
+      _ => ()
+    }
+    let id = self.semantic_error_type_id(error_ty)
+    let mut exists = false
+    for existing in ids {
+      if existing == id {
+        exists = true
+      }
+    }
+    if !exists {
+      ids.push(id)
+    }
+  }
+  ids
+}
+
+///|
+/// 将类型表达式错误效果转换为错误布局编号集合。
+fn LowerCtx::effect_spec_error_ids(
+  self : LowerCtx,
+  effect : @sem.EffectSpec?,
+  meta : @sem.NodeMeta,
+) -> (Bool, Array[@ir.TypeId]) {
+  match effect {
+    None | Some(@sem.EffectSpec::NoRaise) => (false, [])
+    Some(@sem.EffectSpec::RaiseAny) | Some(@sem.EffectSpec::RaisePolymorphic) =>
+      (true, [])
+    Some(@sem.EffectSpec::RaiseTypes(types)) => {
+      let ids : Array[@ir.TypeId] = []
+      for te in types {
+        let id = match self.resolve_type(te) {
+          @ir.TError(Some(found)) => found
+          @ir.TError(None) => @ir.TypeId::from_int(-1)
+          _ => {
+            self.report(te.meta, "错误效应类型必须为错误类型。")
+            self.ensure_untyped_error_layout()
+          }
+        }
+        if id.is_valid() {
+          let mut exists = false
+          for existing in ids {
+            if existing == id {
+              exists = true
+            }
+          }
+          if !exists {
+            ids.push(id)
+          }
+        }
+      }
+      let _ = meta
+      (true, ids)
+    }
+  }
+}
+
+///|
+/// 按错误布局编号给出承载错误值的类型；未定错误保持无类型标识。
+fn LowerCtx::error_value_ty_for_id(self : LowerCtx, id : @ir.TypeId) -> Ty {
+  if id == self.untyped_error_layout {
+    @ir.TError(None)
+  } else {
+    @ir.TError(Some(id))
+  }
+}
+
 fn LowerCtx::ensure_hasher_layout(self : LowerCtx) -> @ir.TypeId {
   if self.hasher_layout.is_valid() {
     return self.hasher_layout
@@ -90,10 +214,7 @@ fn LowerCtx::semantic_ty_to_ir(self : LowerCtx, ty : @sem.Type) -> Ty {
     @sem.Type::Address => @ir.TRawPtr
     @sem.Type::ErrorType => @ir.TError(None)
     @sem.Type::NamedError(id) => {
-      match self.imported_base_for_semantic(id) {
-        Some(base) => @ir.TError(Some(self.ensure_imported_layout(base, [])))
-        None => @ir.TError(Some(self.semantic_named_id(id)))
-      }
+      @ir.TError(Some(self.semantic_error_type_id(ty)))
     }
     @sem.Type::NamedErrorInst(id, args) => {
       match self.imported_base_for_semantic(id) {
@@ -104,7 +225,18 @@ fn LowerCtx::semantic_ty_to_ir(self : LowerCtx, ty : @sem.Type) -> Ty {
           }
           @ir.TError(Some(self.ensure_imported_layout(base, ir_args)))
         }
-        None => @ir.TError(Some(self.semantic_named_id(id)))
+        None => {
+          let base = self.local_specialized_base(id)
+          let ir_args : Array[Ty] = []
+          for arg in args {
+            ir_args.push(self.semantic_ty_to_ir(arg))
+          }
+          if base.length() > 0 && self.type_args_concrete(ir_args) {
+            @ir.TError(Some(self.specialize_enum_type(base, ir_args)))
+          } else {
+            @ir.TError(Some(self.semantic_error_type_id(ty)))
+          }
+        }
       }
     }
     @sem.Type::Ref(inner) => @ir.TRefCell(self.semantic_ty_to_ir(inner))
@@ -134,15 +266,7 @@ fn LowerCtx::semantic_ty_to_ir(self : LowerCtx, ty : @sem.Type) -> Ty {
       for p in func_ty.params {
         ps.push(self.semantic_ty_to_ir(p))
       }
-      let errs : Array[@ir.TypeId] = []
-      for e in func_ty.errors {
-        match e {
-          @sem.Type::NamedError(id) | @sem.Type::NamedErrorInst(id, _) =>
-            errs.push(self.semantic_named_id(id))
-          @sem.Type::ErrorType => errs.push(@ir.TypeId::from_int(0))
-          _ => ()
-        }
-      }
+      let errs = self.semantic_error_type_ids(func_ty.errors)
       @ir.TFunc(ps, self.semantic_ty_to_ir(func_ty.ret), errs)
     }
     @sem.Type::Struct(id) => {
@@ -176,7 +300,10 @@ fn LowerCtx::semantic_ty_to_ir(self : LowerCtx, ty : @sem.Type) -> Ty {
             @ir.TStruct(self.semantic_named_id(id))
           }
         } else {
-          @ir.TStruct(self.semantic_named_id(id))
+          match self.imported_base_for_semantic(id) {
+            Some(base) => self.imported_layout_ty(base, [])
+            None => @ir.TStruct(self.semantic_named_id(id))
+          }
         }
       }
     }
@@ -243,11 +370,18 @@ fn LowerCtx::semantic_ty_to_ir(self : LowerCtx, ty : @sem.Type) -> Ty {
             @ir.TEnum(self.semantic_named_id(id))
           }
         } else {
-          @ir.TEnum(self.semantic_named_id(id))
+          match self.imported_base_for_semantic(id) {
+            Some(base) => self.imported_layout_ty(base, [])
+            None => @ir.TEnum(self.semantic_named_id(id))
+          }
         }
       }
     }
     @sem.Type::Refined(_, base) => self.semantic_ty_to_ir(base)
+    @sem.Type::GenericParam(name) => match self.specialization_types.get(name) {
+      Some(ty) => ty
+      None => @ir.TRawPtr
+    }
     _ => @ir.TRawPtr
   }
 }

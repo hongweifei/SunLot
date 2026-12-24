@@ -28,6 +28,30 @@ fn LowerCtx::collect_types(self : LowerCtx, items : Array[@sem.TopItem]) -> Unit
       _ => ()
     }
   }
+  // 先为本地命名类型预留布局编号，确保字段解析期间生成的导入或特化布局排在本地类型之后。
+  for item in items {
+    match item.kind {
+      @sem.TopItemKind::Struct(decl) => match self.struct_ids.get(decl.name) {
+        Some(id) => ignore(self.module.add_type(struct_type_desc(
+          self.module.layout, id, decl.name, [], "",
+        )))
+        None => ()
+      }
+      @sem.TopItemKind::Enum(decl) => match self.enum_ids.get(decl.name) {
+        Some(id) => ignore(self.module.add_type(enum_type_desc(
+          self.module.layout, id, decl.name, [], "",
+        )))
+        None => ()
+      }
+      @sem.TopItemKind::ErrorType(decl) => match self.error_ids.get(decl.name) {
+        Some(id) => ignore(self.module.add_type(error_type_desc(
+          self.module.layout, id, decl.name, [], "",
+        )))
+        None => ()
+      }
+      _ => ()
+    }
+  }
   // 第二遍：建立类型描述与字段/构造子表。
   for item in items {
     match item.kind {
@@ -52,9 +76,12 @@ fn LowerCtx::collect_types(self : LowerCtx, items : Array[@sem.TopItem]) -> Unit
         }
         self.struct_fields[decl.name] = field_names
         self.struct_field_types[decl.name] = field_tys
-        ignore(self.module.add_type(struct_type_desc(
-          self.module.layout, id, decl.name, desc_fields, "",
-        )))
+        self.module.replace_type(
+          id,
+          struct_type_desc(
+            self.module.layout, id, decl.name, desc_fields, "",
+          ),
+        )
       }
       @sem.TopItemKind::Enum(decl) => {
         self.enum_decls[decl.name] = decl
@@ -89,6 +116,9 @@ fn LowerCtx::collect_types(self : LowerCtx, items : Array[@sem.TopItem]) -> Unit
           }
           case_descs.push({ name: variant.name, tag: i, payload: payload_types })
           self.enum_payload_types[variant.name] = payload_types
+          self.specialized_enum_payload_types[decl.name + "::" + variant.name] =
+            payload_types
+          self.variant_fields_by_type[decl.name + "::" + variant.name] = field_names
           variant_names.push(variant.name)
           variant_tags.push(i)
           self.ctor_owner[variant.name] = id
@@ -99,11 +129,15 @@ fn LowerCtx::collect_types(self : LowerCtx, items : Array[@sem.TopItem]) -> Unit
           self.enum_variant_fields[variant.name] = field_names
         }
         self.enum_variants[decl.name] = variant_names
-        ignore(self.module.add_type(enum_type_desc(
-          self.module.layout, id, decl.name, case_descs, "",
-        )))
+        self.module.replace_type(
+          id,
+          enum_type_desc(
+            self.module.layout, id, decl.name, case_descs, "",
+          ),
+        )
       }
       @sem.TopItemKind::ErrorType(decl) => {
+        self.enum_decls[decl.name] = decl
         self.generic_params = Map([])
         for param in decl.type_params {
           self.generic_params[param.name] = true
@@ -138,6 +172,9 @@ fn LowerCtx::collect_types(self : LowerCtx, items : Array[@sem.TopItem]) -> Unit
             payload: payload_types.copy(),
           })
           self.enum_payload_types[variant.name] = payload_types
+          self.specialized_enum_payload_types[decl.name + "::" + variant.name] =
+            payload_types
+          self.variant_fields_by_type[decl.name + "::" + variant.name] = field_names
           variant_names.push(variant.name)
           self.ctor_owner[variant.name] = id
           self.ctor_tag[variant.name] = i
@@ -147,9 +184,12 @@ fn LowerCtx::collect_types(self : LowerCtx, items : Array[@sem.TopItem]) -> Unit
           self.enum_variant_fields[variant.name] = field_names
         }
         self.enum_variants[decl.name] = variant_names
-        ignore(self.module.add_type(error_type_desc(
-          self.module.layout, id, decl.name, case_descs, "",
-        )))
+        self.module.replace_type(
+          id,
+          error_type_desc(
+            self.module.layout, id, decl.name, case_descs, "",
+          ),
+        )
       }
       _ => ()
     }
@@ -269,6 +309,7 @@ fn LowerCtx::specialize_enum_type(
   for i in 0..<decl.variants.length() {
     let variant = decl.variants[i]
     let payload_types : Array[Ty] = []
+    let field_names : Array[String] = []
     match variant.payload {
       @sem.EnumPayload::Unit => ()
       @sem.EnumPayload::Tuple(types) => for item in types {
@@ -276,21 +317,32 @@ fn LowerCtx::specialize_enum_type(
       }
       @sem.EnumPayload::Record(fields) => for field in fields {
         payload_types.push(self.resolve_type(field.type_expr))
+        field_names.push(field.name)
       }
     }
     variant_names.push(variant.name)
     self.specialized_enum_payload_types[spec_name + "::" + variant.name] = payload_types
+    self.variant_fields_by_type[spec_name + "::" + variant.name] = field_names
     case_descs.push({ name: variant.name, tag: i, payload: payload_types })
   }
   self.specialization_types = saved
   self.enum_ids[spec_name] = id
+  if decl.is_error {
+    self.error_ids[spec_name] = id
+  }
   self.enum_variants[spec_name] = variant_names
   self.specialized_enums[key] = id
   self.specialized_type_base[id] = base
   self.specialized_type_args[id] = args
-  ignore(self.module.add_type(enum_type_desc(
-    self.module.layout, id, spec_name, case_descs, "",
-  )))
+  if decl.is_error {
+    ignore(self.module.add_type(error_type_desc(
+      self.module.layout, id, spec_name, case_descs, "",
+    )))
+  } else {
+    ignore(self.module.add_type(enum_type_desc(
+      self.module.layout, id, spec_name, case_descs, "",
+    )))
+  }
   id
 }
 
@@ -429,6 +481,7 @@ fn LowerCtx::ensure_imported_layout(
       for i in 0..<decl.variants.length() {
         let variant = decl.variants[i]
         let payload_types : Array[Ty] = []
+        let field_names : Array[String] = []
         match variant.payload {
           @sem.EnumPayload::Unit => ()
           @sem.EnumPayload::Tuple(types) => for item in types {
@@ -436,10 +489,19 @@ fn LowerCtx::ensure_imported_layout(
           }
           @sem.EnumPayload::Record(fields) => for field in fields {
             payload_types.push(self.resolve_type(field.type_expr))
+            field_names.push(field.name)
           }
         }
         variant_names.push(variant.name)
         self.specialized_enum_payload_types[spec_name + "::" + variant.name] = payload_types
+        self.variant_fields_by_type[spec_name + "::" + variant.name] = field_names
+        self.enum_payload_types[variant.name] = payload_types
+        self.ctor_owner[variant.name] = id
+        self.ctor_tag[variant.name] = i
+        self.ctor_fields[variant.name] = field_names
+        self.enum_variant_owner[variant.name] = id
+        self.enum_variant_tags[variant.name] = i
+        self.enum_variant_fields[variant.name] = field_names
         case_descs.push({ name: variant.name, tag: i, payload: payload_types })
       }
       self.specialization_types = saved_spec
@@ -493,6 +555,7 @@ fn LowerCtx::ensure_imported_layout(
       for i in 0..<decl.variants.length() {
         let variant = decl.variants[i]
         let payload_types : Array[Ty] = []
+        let field_names : Array[String] = []
         match variant.payload {
           @sem.EnumPayload::Unit => ()
           @sem.EnumPayload::Tuple(types) => for item in types {
@@ -500,6 +563,7 @@ fn LowerCtx::ensure_imported_layout(
           }
           @sem.EnumPayload::Record(fields) => for field in fields {
             payload_types.push(self.resolve_type(field.type_expr))
+            field_names.push(field.name)
           }
         }
         error_case_descs.push({
@@ -510,13 +574,14 @@ fn LowerCtx::ensure_imported_layout(
         variant_names.push(variant.name)
         self.specialized_enum_payload_types[spec_name + "::" + variant.name] =
           payload_types
+        self.variant_fields_by_type[spec_name + "::" + variant.name] = field_names
         self.enum_payload_types[variant.name] = payload_types
         self.ctor_owner[variant.name] = id
         self.ctor_tag[variant.name] = i
-        self.ctor_fields[variant.name] = []
+        self.ctor_fields[variant.name] = field_names
         self.enum_variant_owner[variant.name] = id
         self.enum_variant_tags[variant.name] = i
-        self.enum_variant_fields[variant.name] = []
+        self.enum_variant_fields[variant.name] = field_names
       }
       self.specialization_types = saved_spec
       self.type_context_package = saved_pkg
@@ -581,12 +646,45 @@ fn LowerCtx::imported_base_for_semantic(
   }
 }
 
+fn LowerCtx::layout_type_name(self : LowerCtx, id : @ir.TypeId) -> String {
+  match self.module.find_type(id) {
+    Some(desc) => desc.name
+    None => ""
+  }
+}
+
+fn LowerCtx::variant_names_for(self : LowerCtx, id : @ir.TypeId) -> Array[String] {
+  let name = self.layout_type_name(id)
+  match self.enum_variants.get(name) {
+    Some(found) => found
+    None => match self.enum_variants.get(self.enum_name_of(id)) {
+      Some(found) => found
+      None => []
+    }
+  }
+}
+
+fn LowerCtx::variant_fields_for(
+  self : LowerCtx,
+  id : @ir.TypeId,
+  variant : String,
+) -> Array[String] {
+  let name = self.layout_type_name(id)
+  match self.variant_fields_by_type.get(name + "::" + variant) {
+    Some(found) => found
+    None => match self.ctor_fields.get(variant) {
+      Some(found) => found
+      None => []
+    }
+  }
+}
+
 fn LowerCtx::enum_payload_types_for(
   self : LowerCtx,
   id : @ir.TypeId,
   variant : String,
 ) -> Array[Ty] {
-  let name = self.enum_name_of(id)
+  let name = self.layout_type_name(id)
   match self.specialized_enum_payload_types.get(name + "::" + variant) {
     Some(types) => types
     None => match self.enum_payload_types.get(variant) {
@@ -651,7 +749,7 @@ fn lower_subst_self_type(
       { ..te, kind: @sem.TypeKind::Result(recurse(ok), recurse(err)) }
     @sem.TypeKind::Ref(elem) =>
       { ..te, kind: @sem.TypeKind::Ref(recurse(elem)) }
-    @sem.TypeKind::Function(params, ret) => {
+    @sem.TypeKind::Function(params, ret, effect) => {
       let mapped : Array[@sem.TypeExpr] = []
       for param in params {
         mapped.push(recurse(param))
@@ -660,7 +758,7 @@ fn lower_subst_self_type(
         Some(found) => Some(recurse(found))
         None => None
       }
-      { ..te, kind: @sem.TypeKind::Function(mapped, mapped_ret) }
+      { ..te, kind: @sem.TypeKind::Function(mapped, mapped_ret, effect) }
     }
     _ => te
   }
@@ -698,7 +796,7 @@ fn lower_impl_type_key(type_expr : @sem.TypeExpr) -> String {
     @sem.TypeKind::Option(_) => "Option"
     @sem.TypeKind::Result(_, _) => "Result"
     @sem.TypeKind::Tuple(_) => "Tuple"
-    @sem.TypeKind::Function(_, _) => "Function"
+    @sem.TypeKind::Function(_, _, _) => "Function"
     @sem.TypeKind::SelfType => "Self"
     _ => "Any"
   }

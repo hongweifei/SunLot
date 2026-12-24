@@ -91,6 +91,11 @@ fn LowerCtx::lower_imported_struct_call(
   (r, rty)
 }
 
+fn variant_matches_member(variant_name : String, member : String) -> Bool {
+  variant_name == member ||
+  @sem.map_constructor_name(variant_name) == member
+}
+
 fn LowerCtx::find_imported_enum_variant(
   self : LowerCtx,
   package_path : String,
@@ -102,9 +107,9 @@ fn LowerCtx::find_imported_enum_variant(
     }
     match self.imported_types.get(key) {
       Some(item) => match item.kind {
-        @sem.TopItemKind::Enum(decl) => {
+        @sem.TopItemKind::Enum(decl) | @sem.TopItemKind::ErrorType(decl) => {
           for i in 0..<decl.variants.length() {
-            if decl.variants[i].name == variant_name {
+            if variant_matches_member(decl.variants[i].name, variant_name) {
               return Some((key, decl, i))
             }
           }
@@ -118,49 +123,126 @@ fn LowerCtx::find_imported_enum_variant(
 }
 
 ///|
-/// 构造导入枚举构造子实例。
-fn LowerCtx::lower_imported_enum_ctor_call(
+/// 按字段名与位置将构造子实参排列到载荷顺序。
+fn LowerCtx::ordered_constructor_args(
+  self : LowerCtx,
+  args : Array[@sem.Expr],
+  labels : Array[String?],
+  fields : Array[String],
+  count : Int,
+  meta : @sem.NodeMeta,
+) -> Array[@sem.Expr?] {
+  let ordered : Array[@sem.Expr?] = []
+  let used : Array[Bool] = []
+  for _ in 0..<count {
+    ordered.push(None)
+    used.push(false)
+  }
+  for i in 0..<args.length() {
+    let label : String? = if i < labels.length() { labels[i] } else { None }
+    let mut target = -1
+    match label {
+      Some(name) => for k in 0..<fields.length() {
+        if fields[k] == name {
+          target = k
+        }
+      }
+      None => for k in 0..<count {
+        if target < 0 && !used[k] {
+          target = k
+        }
+      }
+    }
+    if target < 0 || target >= count || used[target] {
+      let arg_meta = if i < args.length() { args[i].meta } else { meta }
+      let label_text = match label {
+        Some(name) => "标签“" + name + "”"
+        None => "位置实参"
+      }
+      self.report(arg_meta, "构造子" + label_text + "无法对应到载荷字段。")
+    } else {
+      used[target] = true
+      ordered[target] = Some(args[i])
+    }
+  }
+  for j in 0..<count {
+    if ordered[j] is None {
+      self.report(meta, "构造子缺少第 " + (j + 1).to_string() + " 个载荷实参。")
+    }
+  }
+  ordered
+}
+
+///|
+/// 构造导入枚举或错误类型的变体值。
+fn LowerCtx::lower_imported_variant_construct(
   self : LowerCtx,
   b : FuncBuilder,
   env : Array[LowerVar],
   base : String,
   decl : @sem.EnumDecl,
   variant_index : Int,
-  call : @sem.CallExpr,
+  args : Array[@sem.Expr],
+  labels : Array[String?],
   meta : @sem.NodeMeta,
   expected : Ty?,
 ) -> (@ir.ValueId, Ty) {
-  let args = self.semantic_enum_args_at(meta)
-  if args.length() == 0 && decl.type_params.length() > 0 {
+  let type_args = self.semantic_enum_args_at(meta)
+  if type_args.length() == 0 && decl.type_params.length() > 0 {
     self.report(
       meta,
-      "无法确定导入泛型枚举“" + base + "”的具体类型实参。",
+      "无法确定导入泛型" + (if decl.is_error { "错误类型" } else { "枚举" }) +
+      "“" + base + "”的具体类型实参。",
     )
     let ty = match expected { Some(t) => t; None => @ir.TRawPtr }
     return (lower_default_value(self, b, ty, meta), ty)
   }
-  let layout_id = self.ensure_imported_layout(base, args)
-  let spec_name = self.canonical_spec_name(base, args)
+  let layout_id = self.ensure_imported_layout(base, type_args)
   let variant = decl.variants[variant_index]
-  let payload_types = match self.specialized_enum_payload_types.get(
-    spec_name + "::" + variant.name,
-  ) {
-    Some(found) => found
-    None => []
-  }
-  if call.args.length() != payload_types.length() {
-    self.report(
-      meta,
-      "导入枚举构造子“" + variant.name + "”需要 " +
-      payload_types.length().to_string() + " 个载荷实参，实际为 " +
-      call.args.length().to_string() + " 个。",
-    )
-  }
+  let payload_types = self.enum_payload_types_for(layout_id, variant.name)
+  let fields = self.variant_fields_for(layout_id, variant.name)
+  let ordered = self.ordered_constructor_args(
+    args, labels, fields, payload_types.length(), meta,
+  )
   let vals : Array[@ir.ValueId] = []
-  for i in 0..<call.args.length() {
-    let pty = if i < payload_types.length() { payload_types[i] } else { @ir.TRawPtr }
-    let (v, vt) = self.lower_expr(b, env, call.args[i], Some(pty))
-    vals.push(lower_coerce(self, b, v, vt, pty, meta))
+  for j in 0..<payload_types.length() {
+    let pty = payload_types[j]
+    let value = match ordered[j] {
+      Some(arg_expr) => {
+        let (v, vt) = self.lower_expr(b, env, arg_expr, Some(pty))
+        lower_coerce(self, b, v, vt, pty, meta)
+      }
+      None => lower_default_value(self, b, pty, meta)
+    }
+    vals.push(value)
+  }
+  if decl.is_error {
+    let payload = if vals.length() == 0 {
+      self.int_const(b, ty_i64(), 0L)
+    } else if vals.length() == 1 {
+      let value_ty = b.value_ty(vals[0])
+      if ty_equal(value_ty, @ir.TUnit) {
+        self.int_const(b, ty_i64(), 0L)
+      } else {
+        vals[0]
+      }
+    } else {
+      let tuple_ty = @ir.TTuple(payload_types)
+      let tuple_val = b.new_value(tuple_ty)
+      b.emit(instr_tuple_new(tuple_val, vals))
+      tuple_val
+    }
+    let message = b.new_value(@ir.TText)
+    let msg_index = self.module.add_constant(@ir.CText(variant.name))
+    b.emit(instr_const_text(message, msg_index))
+    let code = self.error_variant_code(layout_id, variant_index)
+    let rty = match self.checked_type_of(meta) {
+      Some(@ir.TError(Some(id))) if id == layout_id => @ir.TError(Some(id))
+      _ => @ir.TError(Some(layout_id))
+    }
+    let r = b.new_value(rty)
+    b.emit(instr_error_new(r, code, message, payload))
+    return (r, rty)
   }
   let rty = @ir.TEnum(layout_id)
   let r = b.new_value(rty)

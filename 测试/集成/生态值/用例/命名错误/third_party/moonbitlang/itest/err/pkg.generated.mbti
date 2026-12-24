@@ -1,0 +1,21 @@
+package "moonbitlang/itest/err"
+
+// Values
+pub fn checked(Int32) -> Int32 raise Err
+pub fn make_rec(Int32, Int32) -> Err
+
+// Errors
+pub(all) suberror Err {
+  Bad(Int32)
+  Pair(Int32, Int32)
+  Rec(x~ : Int32, y~ : Int32)
+  Nested((Int32, Int32))
+  Mixed(Int32, tag~ : String)
+  Empty
+}
+
+// Types and methods
+
+// Type aliases
+
+// Traits

@@ -1,6 +1,6 @@
 // SunLot 生态接口 · 职责：生态包目录解析、接口绑定装载与源码包发现。
 
-using @proj { type SunPkgImport, strip_manifest_comments, split_top_level, parse_import_item }
+using @proj { type SunPkgImport }
 
 ///|
 /// 列出目录内的 `.suni` 与 `pkg.generated.mbti` 文件。
@@ -24,141 +24,88 @@ fn directory_interface_candidates(directory : String) -> (Array[String], Array[S
 }
 
 ///|
-/// 在工程根、本地依赖目录与标准库目录中解析生态包目录。
-fn resolve_ecosystem_directory(
+/// 由显式根表解析生态包目录；根表由工程加载构造，避免每个导入重复扫描。
+fn resolve_ecosystem_directory_in(
+  roots : @proj.PackageRoots,
   import_path : String,
-  project_root : String?,
 ) -> String? {
-  let segments = @pub.text_split_char(import_path, '/')
-  if segments.length() == 0 {
-    return None
-  }
-  let candidates : Array[String] = []
-  if segments.length() >= 2 {
-    let module_dir = segments[0] + "/" + segments[1]
-    let mut package_rel = ""
-    for index in 2..<segments.length() {
-      if package_rel.length() > 0 {
-        package_rel = package_rel + "/"
-      }
-      package_rel = package_rel + segments[index]
-    }
-    match project_root {
-      Some(root) => {
-        let base = @pub.path_join(@pub.path_join(root, "third_party"), module_dir)
-        if package_rel.length() > 0 {
-          candidates.push(@pub.path_join(base, package_rel))
-        } else {
-          candidates.push(base)
-        }
-      }
-      None => ()
-    }
-  }
-  if @pub.text_starts_with(import_path, "moonbitlang/core/") {
-    let chars = import_path.to_array()
-    let rel = String::from_array(chars[17:chars.length()])
-    match @env.get_env_var("MOON_HOME") {
-      Some(moon_home) =>
-        candidates.push(@pub.path_join(@pub.path_join(moon_home, "lib/core"), rel))
-      None => ()
-    }
-    let base_dirs : Array[String] = []
-    match @env.current_dir() {
-      Some(cwd) => base_dirs.push(@pub.normalize_slashes(cwd))
-      None => ()
-    }
-    let args = @env.args()
-    if args.length() > 0 {
-      let exe_dir = @pub.path_parent(@pub.normalize_slashes(args[0]))
-      if exe_dir.length() > 0 {
-        base_dirs.push(exe_dir)
-      }
-    }
-    for base in base_dirs {
-      candidates.push(@pub.path_join(base, ".tmp/moon/lib/core/" + rel))
-      let mut ancestor = base
-      let mut steps = 0
-      while ancestor.length() > 0 && steps < 10 {
-        steps = steps + 1
-        candidates.push(@pub.path_join(ancestor, ".tmp/moon/lib/core/" + rel))
-        let parent = @pub.path_parent(@pub.normalize_slashes(ancestor))
-        if parent.length() == 0 || parent == ancestor {
-          break
-        }
-        ancestor = parent
-      }
-    }
-  }
-  if segments.length() == 2 {
-    match project_root {
-      Some(root) => {
-        candidates.push(@pub.path_join(@pub.path_join(root, "third_party"), import_path))
-      }
-      None => ()
-    }
-  }
-  for candidate in candidates {
-    if @fs.path_exists(candidate) {
-      let is_dir = try @fs.is_dir(candidate) catch { _ => false }
-      if is_dir {
-        return Some(candidate)
-      }
-    }
-  }
-  None
+  roots.package_directory(import_path)
 }
 
-
 ///|
-/// 按导入包路径加载生态包接口摘要绑定。
-pub fn load_ecosystem_binding(
+/// 读取目录内接口摘要并装载绑定；没有接口文件时返回空结果。
+fn load_directory_binding(
   import_path : String,
-  project_root : String?,
-) -> Result[@iface.LoadedModuleBinding, Array[@pub.Diagnostic]] {
-  let directory = match resolve_ecosystem_directory(import_path, project_root) {
-    Some(value) => value
-    None =>
-      return Err([
-        @driver.config_error(
-          "无法解析包导入「" +
-          import_path +
-          "」：未在工程本地路径依赖或标准库目录中找到对应包目录。",
-        ),
-      ])
-  }
+  directory : String,
+) -> Result[(@iface.LoadedModuleBinding?, String?), Array[@pub.Diagnostic]] {
   let (suni_files, mbti_files) = directory_interface_candidates(directory)
   if suni_files.length() > 0 {
+    let path = suni_files[0]
     let text = match @driver.read_text_file(
-      suni_files[0],
+      path,
       @driver.SF_READ_INTERFACE,
       "生态包接口摘要",
     ) {
       Ok(value) => value
       Err(diag) => return Err([diag])
     }
-    return @iface.load_interface_summary_text(text)
+    let binding = match @iface.load_interface_summary_text(text) {
+      Ok(value) => value
+      Err(diagnostics) => return Err(diagnostics)
+    }
+    return Ok((Some(binding), Some(path)))
   }
   if mbti_files.length() > 0 {
+    let path = mbti_files[0]
     let text = match @driver.read_text_file(
-      mbti_files[0],
+      path,
       @driver.SF_READ_CONFIG,
       "生态包接口描述",
     ) {
       Ok(value) => value
       Err(diag) => return Err([diag])
     }
-    return load_mbti_interface(import_path, mbti_files[0], text)
+    let binding = match load_mbti_interface(import_path, path, text) {
+      Ok(value) => value
+      Err(diagnostics) => return Err(diagnostics)
+    }
+    return Ok((Some(binding), Some(path)))
   }
-  Err([
-    @driver.config_error(
-      "无法加载包导入「" +
-      import_path +
-      "」的接口摘要：目录「" +
-      directory +
-      "」不包含 .suni 或 pkg.generated.mbti。",
-    ),
-  ])
+  Ok((None, None))
+}
+
+///|
+/// 按导入包路径加载生态包接口摘要绑定。
+pub fn load_ecosystem_binding(
+  roots : @proj.PackageRoots,
+  import_path : String,
+) -> Result[@iface.LoadedModuleBinding, Array[@pub.Diagnostic]] {
+  let directory = match resolve_ecosystem_directory_in(roots, import_path) {
+    Some(value) => value
+    None =>
+      return Err([@driver.config_error(roots.describe_unresolved(import_path))])
+  }
+  let (binding, interface_file) = match load_directory_binding(
+    import_path,
+    directory,
+  ) {
+    Ok(value) => value
+    Err(diagnostics) => return Err(diagnostics)
+  }
+  let _ = interface_file
+  match binding {
+    Some(found) => Ok(found)
+    None =>
+      Err([
+        @driver.config_error(
+          "无法加载包导入「" +
+          import_path +
+          "」的接口摘要：目录「" +
+          directory +
+          "」不包含 .suni 或 pkg.generated.mbti。",
+        ),
+      ])
+  }
 }
 
 ///|
@@ -172,7 +119,36 @@ pub(all) struct EcosystemSourcePackage {
 }
 
 ///|
-/// 列出目录内可直接编译的 MoonBit 源文件，排除测试、白盒测试与基准文件。
+/// 生态包发现结果：目录、接口绑定、源文件与依赖关系。
+pub(all) struct EcosystemPackageInfo {
+  import_path : String
+  directory : String
+  interface_file : String?
+  files : Array[String]
+  dependencies : Array[String]
+  imports : Array[SunPkgImport]
+  binding : @iface.LoadedModuleBinding?
+}
+
+///|
+/// 是否包含可编译源码。
+pub fn EcosystemPackageInfo::has_source(self : EcosystemPackageInfo) -> Bool {
+  self.files.length() > 0
+}
+
+///|
+/// 是否包含接口摘要。
+pub fn EcosystemPackageInfo::has_interface(
+  self : EcosystemPackageInfo,
+) -> Bool {
+  match self.interface_file {
+    Some(_) => true
+    None => false
+  }
+}
+
+///|
+/// 列出目录内可直接编译的 MoonBit（`.mbt`/`.moon`）与 SunLot 源文件，排除测试、白盒测试与基准文件。
 fn ecosystem_source_files(directory : String) -> Array[String] {
   let files : Array[String] = []
   let entries : Array[String] = try {
@@ -182,12 +158,22 @@ fn ecosystem_source_files(directory : String) -> Array[String] {
   }
   entries.mut_view().stable_sort_by(@pub.lexical_compare_text)
   for name in entries {
-    if !@pub.text_ends_with(name, ".mbt") {
+    let is_mbt = @pub.text_ends_with(name, ".mbt")
+    let is_moon = @pub.text_ends_with(name, ".moon")
+    let is_sun = @pub.text_ends_with(name, ".sun")
+    if !is_mbt && !is_moon && !is_sun {
       continue
     }
     if @pub.text_ends_with(name, "_test.mbt") ||
       @pub.text_ends_with(name, "_wbtest.mbt") ||
-      @pub.text_ends_with(name, "_bench.mbt") {
+      @pub.text_ends_with(name, "_bench.mbt") ||
+      @pub.text_ends_with(name, "_test.moon") ||
+      @pub.text_ends_with(name, "_wbtest.moon") ||
+      @pub.text_ends_with(name, "_bench.moon") ||
+      @pub.text_ends_with(name, "_test.sun") ||
+      @pub.text_ends_with(name, "_wtest.sun") ||
+      @pub.text_ends_with(name, "_wbtest.sun") ||
+      @pub.text_ends_with(name, "_bench.sun") {
       continue
     }
     let full = @pub.path_join(directory, name)
@@ -200,239 +186,158 @@ fn ecosystem_source_files(directory : String) -> Array[String] {
 }
 
 ///|
-/// 解析生态包目录与源码清单；依赖取接口摘要声明的导入包并补入 builtin。
-fn moonbit_target_file_excluded(pkg_text : String, file_name : String) -> Bool {
-  let mut in_targets = false
-  for line in @pub.text_split_char(pkg_text, '\n') {
-    let trimmed = line.trim().to_string()
-    if trimmed.contains("targets:") {
-      in_targets = true
+/// 去重并按字典序稳定排列依赖路径。
+fn sorted_dependency_paths(paths : Array[String]) -> Array[String] {
+  let sorted = paths.copy()
+  sorted.mut_view().stable_sort_by(@pub.lexical_compare_text)
+  let result : Array[String] = []
+  for path in sorted {
+    if path.length() == 0 {
       continue
     }
-    if !in_targets {
-      continue
-    }
-    if trimmed.starts_with("}") {
-      in_targets = false
-      continue
-    }
-    let quote_positions : Array[Int] = []
-    let chars = trimmed.to_array()
-    for i in 0..<chars.length() {
-      if chars[i] == '"' {
-        quote_positions.push(i)
+    let mut duplicate = false
+    for existing in result {
+      if existing == path {
+        duplicate = true
       }
     }
-    if quote_positions.length() >= 2 {
-      let start = quote_positions[0] + 1
-      let end = quote_positions[1]
-      if start <= end && end <= chars.length() {
-        let candidate = String::from_array(chars[start:end])
-        if candidate == file_name {
-          let mut bracket_start = -1
-          let mut bracket_end = -1
-          for i in 0..<chars.length() {
-            if chars[i] == '[' && bracket_start < 0 {
-              bracket_start = i
-            }
-            if chars[i] == ']' {
-              bracket_end = i
-            }
-          }
-          let tokens : Array[String] = []
-          if bracket_start >= 0 && bracket_end > bracket_start {
-            let inner_chars = chars[(bracket_start + 1):bracket_end]
-            let mut token_chars : Array[Char] = []
-            let mut inside = false
-            for ch in inner_chars {
-              if ch == '"' {
-                if inside {
-                  tokens.push(String::from_array(token_chars))
-                  token_chars = []
-                }
-                inside = !inside
-              } else if inside {
-                token_chars.push(ch)
-              }
-            }
-          }
-          if tokens.length() > 0 {
-            if tokens[0] == "not" {
-              let mut has_native = false
-              for token in tokens {
-                if token == "native" {
-                  has_native = true
-                }
-              }
-              return has_native
-            }
-            let mut has_native_or_any = false
-            for token in tokens {
-              if token == "native" || token == "any" {
-                has_native_or_any = true
-              }
-            }
-            return !has_native_or_any
-          }
-        }
-      }
+    if !duplicate {
+      result.push(path)
     }
   }
-  false
+  result
 }
 
-pub fn ecosystem_source_package(
+///|
+/// 发现生态包的目录、接口绑定、源文件与传递依赖信息。
+pub fn ecosystem_package_info(
+  roots : @proj.PackageRoots,
   import_path : String,
-  project_root : String?,
-) -> Result[EcosystemSourcePackage, Array[@pub.Diagnostic]] {
-  let directory = match resolve_ecosystem_directory(import_path, project_root) {
+) -> Result[EcosystemPackageInfo, Array[@pub.Diagnostic]] {
+  let directory = match resolve_ecosystem_directory_in(roots, import_path) {
     Some(value) => value
     None =>
-      return Err([
-        @driver.config_error(
-          "无法解析包导入「" + import_path + "」的源码目录。",
-        ),
-      ])
+      return Err([@driver.config_error(roots.describe_unresolved(import_path))])
   }
-  let pkg_path = @pub.path_join(directory, "moon.pkg")
-  let mut pkg_text : String? = None
-  if @fs.path_exists(pkg_path) {
-    match @driver.read_text_file(pkg_path, @driver.SF_READ_CONFIG, "包清单") {
-      Ok(text) => pkg_text = Some(text)
-      Err(_) => ()
+  let (binding, interface_file) = match load_directory_binding(
+    import_path,
+    directory,
+  ) {
+    Ok(value) => value
+    Err(diagnostics) => return Err(diagnostics)
+  }
+  let moon_pkg_path = @pub.path_join(directory, "moon.pkg")
+  let sun_pkg_path = @pub.path_join(directory, "sun.pkg")
+  let mut moon_pkg_text : String? = None
+  let mut sun_pkg_text : String? = None
+  if @fs.path_exists(moon_pkg_path) {
+    match @driver.read_text_file(
+      moon_pkg_path, @driver.SF_READ_CONFIG, "包清单",
+    ) {
+      Ok(text) => moon_pkg_text = Some(text)
+      Err(diag) => return Err([diag])
     }
+  }
+  if @fs.path_exists(sun_pkg_path) {
+    match @driver.read_text_file(
+      sun_pkg_path, @driver.SF_READ_CONFIG, "包清单",
+    ) {
+      Ok(text) => sun_pkg_text = Some(text)
+      Err(diag) => return Err([diag])
+    }
+  }
+  let pkg_text : String? = match moon_pkg_text {
+    Some(text) => Some(text)
+    None => sun_pkg_text
   }
   let all_files = ecosystem_source_files(directory)
   let files : Array[String] = []
   for file in all_files {
     let base = @pub.path_last_segment(@pub.normalize_slashes(file))
     let excluded = match pkg_text {
-      Some(text) => moonbit_target_file_excluded(text, base)
+      Some(text) => @proj.moon_pkg_target_file_excluded(text, base)
       None => false
     }
     if !excluded {
       files.push(file)
     }
   }
-  if files.length() == 0 {
+  if files.length() == 0 && binding is None {
     return Err([
       @driver.config_error(
-        "生态包「" + import_path + "」在目录「" + directory + "」中没有可编译的 MoonBit 源文件。",
+        "生态包「" + import_path + "」在目录「" + directory +
+        "」中既没有接口摘要，也没有可编译的 MoonBit 源文件。",
       ),
     ])
   }
-  let dependencies : Array[String] = []
-  let mut has_builtin = false
-  let add_dependency = fn(dependency : String) -> Unit {
-    let mut seen = false
-    for existing in dependencies {
-      if existing == dependency {
-        seen = true
+  let manifest_imports : Array[SunPkgImport] = match moon_pkg_text {
+    Some(text) =>
+      match @proj.parse_moon_pkg_text(text) {
+        Ok(data) => data.imports
+        Err(message) =>
+          return Err([
+            @driver.manifest_diagnostic(
+              moon_pkg_path, 1, 1, @driver.SJ_MANIFEST_SYNTAX,
+              "无法解析生态包清单：" + message,
+            ),
+          ])
       }
-    }
-    if !seen {
-      dependencies.push(dependency)
-    }
-    if dependency == "moonbitlang/core/builtin" {
-      has_builtin = true
+    None => match sun_pkg_text {
+      Some(_) => {
+        let manifest = match @proj.load_package_manifest(sun_pkg_path) {
+          Ok(value) => value
+          Err(diag) => return Err([diag])
+        }
+        let result : Array[SunPkgImport] = []
+        for import_item in manifest.imports {
+          result.push({
+            path: import_item.path,
+            package_alias: import_item.alias,
+            members: [],
+            line: import_item.line,
+          })
+        }
+        result
+      }
+      None => []
     }
   }
-  match load_ecosystem_binding(import_path, project_root) {
-    Ok(binding) => {
-      for dependency in binding.interface_summary.dependencies {
-        add_dependency(dependency)
-      }
-    }
-    Err(_) => ()
-  }
-  let mut imports : Array[SunPkgImport] = []
-  match pkg_text {
-    Some(text) => {
-      let cleaned = strip_manifest_comments(text)
-      let mut collecting = false
-      let mut block_parts : Array[String] = []
-      let parsed_imports : Array[SunPkgImport] = []
-      for line in @pub.text_split_char(cleaned, '\n') {
-        let trimmed = line.trim().to_string()
-        if !collecting && (trimmed == "import {" || trimmed == "import{") {
-          collecting = true
-          block_parts = []
-          continue
-        }
-        if collecting {
-          let chars = trimmed.to_array()
-          let mut close_index = -1
-          for i in 0..<chars.length() {
-            if chars[i] == '}' && close_index < 0 {
-              close_index = i
-            }
-          }
-          let content : String = if close_index >= 0 {
-            String::from_array(chars[0:close_index])
-          } else {
-            trimmed
-          }
-          if content.trim().length() > 0 {
-            block_parts.push(content)
-          }
-          if close_index >= 0 {
-            let trailer = String::from_array(chars[close_index + 1:chars.length()])
-            let is_test = trailer.contains("\"test\"") ||
-              trailer.contains("\"wbtest\"")
-            if !is_test {
-              let mut block_text = ""
-              for part in block_parts {
-                if block_text.length() > 0 {
-                  block_text = block_text + "\n"
-                }
-                block_text = block_text + part
-              }
-              for item_text in split_top_level(block_text, ',') {
-                let item_trimmed = item_text.trim().to_owned()
-                if item_trimmed.length() == 0 {
-                  continue
-                }
-                match parse_import_item(item_trimmed, 1) {
-                  Ok(item) => parsed_imports.push(item)
-                  Err(_) => ()
-                }
-              }
-            }
-            collecting = false
-          }
-        }
-      }
-      if parsed_imports.length() > 0 {
-        dependencies.clear()
-        has_builtin = false
-        imports = parsed_imports
-        for item in imports {
-          add_dependency(item.path)
-        }
+  let dependency_paths : Array[String] = []
+  match binding {
+    Some(found) => {
+      for dependency in found.interface_summary.dependencies {
+        dependency_paths.push(dependency)
       }
     }
     None => ()
   }
-  if !has_builtin {
-    add_dependency("moonbitlang/core/builtin")
-    if imports.length() > 0 {
-      let mut has_import = false
-      for item in imports {
-        if item.path == "moonbitlang/core/builtin" {
-          has_import = true
-        }
-      }
-      if !has_import {
-        imports.push({
-          path: "moonbitlang/core/builtin",
-          package_alias: "builtin",
-          members: [],
-          line: 1,
-        })
+  for item in manifest_imports {
+    dependency_paths.push(item.path)
+  }
+  if import_path != "moonbitlang/core/builtin" {
+    dependency_paths.push("moonbitlang/core/builtin")
+  }
+  let dependencies = sorted_dependency_paths(dependency_paths)
+  let imports : Array[SunPkgImport] = []
+  if manifest_imports.length() > 0 {
+    for item in manifest_imports {
+      imports.push(item)
+    }
+    let mut has_builtin_import = false
+    for item in imports {
+      if item.path == "moonbitlang/core/builtin" {
+        has_builtin_import = true
       }
     }
-  }
-  if imports.length() == 0 {
+    if !has_builtin_import {
+      imports.push({
+        path: "moonbitlang/core/builtin",
+        package_alias: "builtin",
+        members: [],
+        line: 1,
+      })
+    }
+  } else {
     for dependency in dependencies {
       imports.push({
         path: dependency,
@@ -442,5 +347,45 @@ pub fn ecosystem_source_package(
       })
     }
   }
-  Ok({ import_path, directory, files, dependencies, imports })
+  Ok({
+    import_path,
+    directory,
+    interface_file,
+    files,
+    dependencies,
+    imports,
+    binding,
+  })
+}
+
+///|
+/// 解析生态包源码目录清单；仅含接口摘要的包返回缺少源码的明确诊断。
+pub fn ecosystem_source_package(
+  roots : @proj.PackageRoots,
+  import_path : String,
+) -> Result[EcosystemSourcePackage, Array[@pub.Diagnostic]] {
+  let info = match ecosystem_package_info(roots, import_path) {
+    Ok(value) => value
+    Err(diagnostics) => return Err(diagnostics)
+  }
+  if info.files.length() == 0 {
+    let detail = if info.has_interface() {
+      "仅有接口摘要，缺少可编译的 MoonBit 源文件。"
+    } else {
+      "没有可编译的 MoonBit 源文件。"
+    }
+    return Err([
+      @driver.config_error(
+        "生态包「" + import_path + "」在目录「" + info.directory + "」中" +
+        detail,
+      ),
+    ])
+  }
+  Ok({
+    import_path: info.import_path,
+    directory: info.directory,
+    files: info.files,
+    dependencies: info.dependencies,
+    imports: info.imports,
+  })
 }

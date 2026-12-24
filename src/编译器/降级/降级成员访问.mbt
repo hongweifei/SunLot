@@ -19,8 +19,20 @@ fn LowerCtx::linked_method_call(
           let type_name = base_type_name(base)
           let key = base_package_of(base) + "::#impl:" + type_name + "::" +
             method_name
-          match self.linked_signatures.get(key) {
-            Some(decl) => {
+          let mut found_key : String? = if self.linked_signatures.get(key) is Some(_) {
+            Some(key)
+          } else {
+            None
+          }
+          if found_key is None {
+            let plain = base_package_of(base) + "::" + type_name + "::" + method_name
+            if self.linked_signatures.get(plain) is Some(_) {
+              found_key = Some(plain)
+            }
+          }
+          match found_key.map(k => self.linked_signatures.get(k)) {
+            Some(Some(decl)) => {
+              let use_key = found_key.unwrap()
               let temp_name = self.fresh("方法接收者")
               let temp_slot = b.add_slot(temp_name, rv_ty, true, false)
               b.emit(instr_slot_write(temp_slot, receiver))
@@ -51,11 +63,11 @@ fn LowerCtx::linked_method_call(
                 mutable: true,
               })
               let result = self.lower_linked_call(
-                b, temp_env, key, decl, synthetic_call, meta,
+                b, temp_env, use_key, decl, synthetic_call, meta,
               )
               return Some(result)
             }
-            None => return None
+            _ => return None
           }
         }
         None => return None
@@ -315,6 +327,7 @@ fn LowerCtx::lower_member(
   env : Array[LowerVar],
   member : @sem.MemberExpr,
   meta : @sem.NodeMeta,
+  expected : Ty?,
 ) -> (@ir.ValueId, Ty) {
   match member.object.kind {
     @sem.ExprKind::PackageRef(alias) => {
@@ -339,12 +352,28 @@ fn LowerCtx::lower_member(
                   return (lower_default_value(self, b, @ir.TRawPtr, meta), @ir.TRawPtr)
                 }
               }
-              let args = self.semantic_enum_args_at(meta)
-              let layout_id = self.ensure_imported_layout(base, args)
-              let rty = @ir.TEnum(layout_id)
-              let r = b.new_value(rty)
-              b.emit(instr_enum_new(r, layout_id, variant_index, []))
+              let (r, rty) = self.lower_imported_variant_construct(
+                b, env, base, decl, variant_index, [], [], meta, None,
+              )
               return (r, rty)
+            }
+            None => ()
+          }
+          let func_ty : Ty? = match expected {
+            Some(@ir.TFunc(_, _, _) as found) => Some(found)
+            _ => match self.checked_type_of(meta) {
+              Some(@ir.TFunc(_, _, _) as found) => Some(found)
+              _ => None
+            }
+          }
+          match func_ty {
+            Some(found_ty) => match self.resolve_package_function_value_target(
+              alias, member.member_name, found_ty, meta,
+            ) {
+              Some(found_target) => return self.lower_function_value_target(
+                b, found_target, found_ty, meta,
+              )
+              None => ()
             }
             None => ()
           }
@@ -360,6 +389,19 @@ fn LowerCtx::lower_member(
         Some(owner) => match self.ctor_owner.get(member.member_name) {
           Some(ctor_owner) => if ctor_owner == owner {
             let tag = self.enum_case_tag(member.member_name)
+            if self.is_error_owner(owner) {
+              let message = b.new_value(@ir.TText)
+              let msg_index = self.module.add_constant(
+                @ir.CText(member.member_name),
+              )
+              b.emit(instr_const_text(message, msg_index))
+              let payload = self.int_const(b, ty_i64(), 0L)
+              let code = self.error_variant_code(owner, tag)
+              let rty = @ir.TError(Some(owner))
+              let r = b.new_value(rty)
+              b.emit(instr_error_new(r, code, message, payload))
+              return (r, rty)
+            }
             let rty = @ir.TEnum(owner)
             let r = b.new_value(rty)
             b.emit(instr_enum_new(r, owner, tag, []))
@@ -368,6 +410,34 @@ fn LowerCtx::lower_member(
           None => ()
         }
         None => ()
+      }
+    _ => ()
+  }
+  match member.object.kind {
+    @sem.ExprKind::Var(qualifier) =>
+      if find_lower_var(env, qualifier) is None &&
+        self.package_aliases.get(qualifier) is Some(_) &&
+        self.struct_ids.get(qualifier) is None &&
+        self.enum_ids.get(qualifier) is None &&
+        self.aliases.get(qualifier) is None {
+        let func_ty : Ty? = match expected {
+          Some(@ir.TFunc(_, _, _) as found) => Some(found)
+          _ => match self.checked_type_of(meta) {
+            Some(@ir.TFunc(_, _, _) as found) => Some(found)
+            _ => None
+          }
+        }
+        match func_ty {
+          Some(found_ty) => match self.resolve_package_function_value_target(
+            qualifier, member.member_name, found_ty, meta,
+          ) {
+            Some(found_target) => return self.lower_function_value_target(
+              b, found_target, found_ty, meta,
+            )
+            None => ()
+          }
+          None => ()
+        }
       }
     _ => ()
   }
@@ -506,6 +576,37 @@ fn LowerCtx::lower_member(
         b.emit(instr_error_type_id(idv, obj))
         let text = self.runtime_call(b, "运行库_长整数转文本", [idv], @ir.TText, meta)
         return (text, @ir.TText)
+      }
+      match obj_ty {
+        @ir.TError(Some(owner)) => {
+          let variants = self.variant_names_for(owner)
+          for variant_name in variants {
+            let field_names = self.variant_fields_for(owner, variant_name)
+            let mut field_index = -1
+            for i in 0..<field_names.length() {
+              if field_names[i] == name {
+                field_index = i
+              }
+            }
+            if field_index >= 0 {
+              let payload_types = self.enum_payload_types_for(owner, variant_name)
+              if field_index < payload_types.length() {
+                let field_ty = payload_types[field_index]
+                let r = b.new_value(field_ty)
+                if payload_types.length() == 1 {
+                  b.emit(instr_error_payload(r, obj))
+                } else {
+                  let tuple_ty = @ir.TTuple(payload_types)
+                  let tuple_val = b.new_value(tuple_ty)
+                  b.emit(instr_error_payload(tuple_val, obj))
+                  b.emit(instr_tuple_get(r, tuple_val, field_index))
+                }
+                return (r, field_ty)
+              }
+            }
+          }
+        }
+        _ => ()
       }
       self.report(meta, "错误值没有字段“" + name + "”。")
       let result_ty = match self.checked_type_of(meta) { Some(t) => t; None => @ir.TRawPtr }

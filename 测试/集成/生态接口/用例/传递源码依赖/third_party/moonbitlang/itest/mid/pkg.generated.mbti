@@ -1,0 +1,17 @@
+package "moonbitlang/itest/mid"
+
+import {
+  "moonbitlang/itest/base",
+  "moonbitlang/itest/quiet",
+}
+
+// Values
+pub fn get() -> Int32
+
+// Errors
+
+// Types and methods
+
+// Type aliases
+
+// Traits

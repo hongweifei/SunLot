@@ -52,17 +52,35 @@ pub fn cleanup_entry_stacks(func : Function) -> Array[Array[Int]] {
           _ => ()
         }
       }
+      // 分支错误的错误边在后端执行全部活跃清理后进入错误目标，
+      // 因此错误目标继承空清理栈，正常边继承当前栈。
       let instrs2 = func.blocks[b].instrs
       if instrs2.length() > 0 {
-        for target in instrs2[instrs2.length() - 1].successors() {
+        let last = instrs2[instrs2.length() - 1]
+        let err_block = match last.kind {
+          BranchError(err_block~, ..) => Some(err_block.to_int())
+          _ => None
+        }
+        for target in last.successors() {
           let tb = target.to_int()
           if tb >= 0 && tb < n {
             if !ready[tb] {
               ready[tb] = true
-              stacks[tb] = stack.copy()
+              stacks[tb] = if err_block is Some(block) && block == tb {
+                []
+              } else {
+                stack.copy()
+              }
               changed = true
-            } else if stacks[tb] != stack {
-              abort("清理区分析：合并点清理栈不一致。")
+            } else {
+              let expected = if err_block is Some(block) && block == tb {
+                []
+              } else {
+                stack
+              }
+              if stacks[tb] != expected {
+                abort("清理区分析：合并点清理栈不一致。")
+              }
             }
           }
         }

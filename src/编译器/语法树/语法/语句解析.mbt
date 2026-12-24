@@ -376,7 +376,8 @@ fn Parser::parse_raise_stmt(self : Parser) -> @ast.Stmt raise @pub.CompileError 
   if self.scanner.at_char('“') || self.scanner.at_char('‘') {
     let first = self.parse_string_expression()
     let args : Array[@ast.Expr] = [first]
-    if self.scanner.consume_char_if('、') {
+    // 通用报错最多接受两个文本实参：代码与说明；第三实参交给语义层实参个数诊断。
+    while self.scanner.consume_char_if('、') {
       args.push(self.parse_string_expression())
     }
     let meta = self.meta_from(start)

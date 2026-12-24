@@ -24,8 +24,9 @@ fn LowerCtx::lower_parse_failure(
   meta : @sem.NodeMeta,
 ) -> @ir.ValueId {
   let zero = self.int_const(b, ty_i64(), 0L)
+  let empty_code = self.text_constant(b, "")
   let raw = self.runtime_call(
-    b, "运行库_构造错误", [zero, message, zero], @ir.TRawPtr, meta,
+    b, "运行库_构造错误", [zero, empty_code, message, zero], @ir.TRawPtr, meta,
   )
   let err = lower_coerce(self, b, raw, @ir.TRawPtr, @ir.TError(None), meta)
   let ok = lower_default_value(self, b, ret_ty, meta)

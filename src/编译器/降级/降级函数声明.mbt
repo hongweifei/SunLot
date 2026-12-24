@@ -123,7 +123,7 @@ fn LowerCtx::lower_function_decl(
 fn LowerCtx::infer_top_value_type(self : LowerCtx, expr : @sem.Expr) -> Ty {
   match self.infer_expr_type([], expr) {
     Some(t) => t
-    None => @ir.TRawPtr
+    None => @ir.TAny
   }
 }
 

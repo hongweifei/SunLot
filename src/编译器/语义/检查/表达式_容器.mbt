@@ -177,6 +177,14 @@ fn Checker::check_array_literal(
     }
   }
   let mut effects : Array[ErrorEffect] = []
+  if expected_elem is None && !array_lit.is_fixed &&
+    meta.lang == @ast.SourceLang::SunLot {
+    for element in array_lit.elements {
+      let info = self.check_expr(element, Some(Type::Any))
+      effects = merge_effects(effects, info.effects)
+    }
+    return { ty: Type::Array(Type::Any), effects: effects }
+  }
   let elem_ty = match expected_elem {
     Some(expected_type) => {
       for element in array_lit.elements {

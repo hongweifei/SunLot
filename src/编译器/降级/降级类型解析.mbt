@@ -187,7 +187,7 @@ fn LowerCtx::resolve_type(self : LowerCtx, te : @sem.TypeExpr) -> Ty {
         return @ir.TRefCell(inner)
       }
       if name == "任意" || name == "Any" {
-        return @ir.TRawPtr
+        return @ir.TAny
       }
       match self.specialization_types.get(name) {
         Some(ty) => return ty
@@ -246,24 +246,24 @@ fn LowerCtx::resolve_type(self : LowerCtx, te : @sem.TypeExpr) -> Ty {
       }
       match @sem.resolve_builtin_generic(name) {
         Some(@sem.BuiltinGeneric::ArrayKind) => {
-          let elem = if args.length() > 0 { self.resolve_type(args[0]) } else { @ir.TRawPtr }
+          let elem = if args.length() > 0 { self.resolve_type(args[0]) } else { @ir.TAny }
           return @ir.TArray(elem)
         }
         Some(@sem.BuiltinGeneric::FixedArrayKind) => {
-          let elem = if args.length() > 0 { self.resolve_type(args[0]) } else { @ir.TRawPtr }
+          let elem = if args.length() > 0 { self.resolve_type(args[0]) } else { @ir.TAny }
           return @ir.TFixedArray(elem, 0)
         }
         Some(@sem.BuiltinGeneric::ArrayViewKind) => {
-          let elem = if args.length() > 0 { self.resolve_type(args[0]) } else { @ir.TRawPtr }
+          let elem = if args.length() > 0 { self.resolve_type(args[0]) } else { @ir.TAny }
           return @ir.TArrayView(elem, @ir.ViewReadOnly)
         }
         Some(@sem.BuiltinGeneric::ArrayViewMutKind) => {
-          let elem = if args.length() > 0 { self.resolve_type(args[0]) } else { @ir.TRawPtr }
+          let elem = if args.length() > 0 { self.resolve_type(args[0]) } else { @ir.TAny }
           return @ir.TArrayView(elem, @ir.ViewMutable)
         }
         Some(@sem.BuiltinGeneric::MapKind) => {
-          let key = if args.length() > 0 { self.resolve_type(args[0]) } else { @ir.TRawPtr }
-          let value = if args.length() > 1 { self.resolve_type(args[1]) } else { @ir.TRawPtr }
+          let key = if args.length() > 0 { self.resolve_type(args[0]) } else { @ir.TAny }
+          let value = if args.length() > 1 { self.resolve_type(args[1]) } else { @ir.TAny }
           return @ir.TMap(key, value)
         }
         Some(@sem.BuiltinGeneric::OptionKind) => {

@@ -377,6 +377,9 @@ fn lower_semantic_output(
   ctx.populate_checked_types(semantic_output)
   let entry_stmts = ctx.collect_globals_and_entry(items)
   let normal_funcs = ctx.collect_functions(items)
+  for (decl, sig) in ctx.collect_refined_types(items) {
+    ctx.lower_refined_function(decl, sig)
+  }
   for decl in normal_funcs {
     match ctx.find_sig(decl.name) {
       Some(sig) => ctx.lower_function_impl(decl, sig)

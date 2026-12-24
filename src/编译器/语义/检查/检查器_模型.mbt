@@ -66,9 +66,8 @@ struct CheckedImplInfo {
 ///|
 /// 顶层名称与固定名称检查信息。
 struct GlobalInfo {
-  mut ty : Type
+  ty : Type
   mutable : Bool
-  inferred_table : Bool
 }
 
 ///|

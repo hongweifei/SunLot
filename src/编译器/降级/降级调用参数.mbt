@@ -149,7 +149,15 @@ fn LowerCtx::lower_call_sig_arguments(
         }
         _ => {
           let (v, vt) = self.lower_expr(b, env, args[actual], Some(param_ty))
-          values.push(lower_coerce(self, b, v, vt, param_ty, meta))
+          let coerced = lower_coerce(self, b, v, vt, param_ty, meta)
+          match self.checked_semantic_types.get(
+            checked_meta_key(args[actual].meta),
+          ) {
+            Some(sem_ty) =>
+              self.validate_refined_argument(b, coerced, param_ty, sem_ty, meta)
+            None => ()
+          }
+          values.push(coerced)
           tys.push(param_ty)
         }
       }

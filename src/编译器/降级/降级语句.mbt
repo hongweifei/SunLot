@@ -206,7 +206,7 @@ fn LowerCtx::lower_stmts_inner(
               Some(t) => t
               None => ty_i32()
             }
-            None => @ir.TRawPtr
+            None => @ir.TAny
           }
         }
         let (raw_value, raw_vty) = match decl.value {
@@ -235,6 +235,15 @@ fn LowerCtx::lower_stmts_inner(
             _ => Some(pat)
           }
           None => None
+        }
+        match decl.value {
+          Some(value_expr) => match self.checked_semantic_types.get(
+            checked_meta_key(value_expr.meta),
+          ) {
+            Some(sem_ty) => self.validate_refined_value(b, coerced, ty, sem_ty, meta)
+            None => ()
+          }
+          None => ()
         }
         match destructure {
           Some(pat) => {
@@ -284,7 +293,14 @@ fn LowerCtx::lower_stmts_inner(
           @ir.TArray(elem) => {
             let (value, value_ty) = self.lower_expr(b, env, app.value, Some(elem))
             let v = lower_coerce(self, b, value, value_ty, elem, meta)
-            let word = self.value_to_word(b, v, elem, meta)
+            let word = if ty_equal(elem, @ir.TAny) {
+              let raw = self.any_raw(b, v)
+              let as_int = b.new_value(ty_i64())
+              b.emit(instr_convert(@ir.PtrToInt, as_int, raw))
+              as_int
+            } else {
+              self.value_to_word(b, v, elem, meta)
+            }
             let _ = self.runtime_call(b, "运行库_数组压入", [target, word], @ir.TRawPtr, meta)
           }
           @ir.TText => {
@@ -361,7 +377,9 @@ fn LowerCtx::lower_stmts_inner(
                 dummy
               } else {
                 let (v, vt) = self.lower_expr(b, env, expr, Some(self.current_ret))
-                lower_coerce(self, b, v, vt, self.current_ret, meta)
+                let coerced = lower_coerce(self, b, v, vt, self.current_ret, meta)
+                self.validate_refined_return(b, coerced, self.current_ret, expr, meta)
+                coerced
               }
             None =>
               if ty_equal(self.current_ret, @ir.TUnit) {
@@ -387,6 +405,7 @@ fn LowerCtx::lower_stmts_inner(
               } else {
                 let (v, vt) = self.lower_expr(b, env, expr, Some(ret_ty))
                 let coerced = lower_coerce(self, b, v, vt, ret_ty, meta)
+                self.validate_refined_return(b, coerced, ret_ty, expr, meta)
                 b.emit(instr_return(coerced))
               }
             }

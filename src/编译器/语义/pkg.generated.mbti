@@ -90,8 +90,6 @@ pub fn make_builtin_generic_type(BuiltinGeneric, Array[Type]) -> Type
 
 pub fn make_enum_type(NamedTypeId, Array[Type]) -> Type
 
-pub fn make_inferred_table_symbol(String, String, String, SymbolKind, @语法树.Visibility, @语法树.NodeMeta, Type?) -> Symbol
-
 pub fn make_named_error_type(NamedTypeId, Array[Type]) -> Type
 
 pub fn make_struct_type(NamedTypeId, Array[Type]) -> Type
@@ -666,7 +664,6 @@ pub fn ScopeStack::lookup_with_scope_index(Self, String) -> (Symbol, Int32)?
 pub fn ScopeStack::new() -> Self
 pub fn ScopeStack::pop(Self) -> Unit
 pub fn ScopeStack::push(Self) -> Unit
-pub fn ScopeStack::widen_inferred_table(Self, String, Type) -> Bool
 
 pub(all) struct SemanticOutput {
   success : Bool
@@ -715,7 +712,6 @@ pub(all) struct Symbol {
   visibility : @语法树.Visibility
   meta : @语法树.NodeMeta
   mut ty : Type?
-  inferred_table : Bool
 }
 
 #derive(Eq, @debug.Debug)
@@ -993,6 +989,8 @@ pub using @语法树 {type Pattern}
 pub using @语法树 {type PatternKind}
 
 pub using @语法树 {type RangeKind}
+
+pub using @语法树 {type RefinedTypeDecl}
 
 pub using @语法树 {type RegexMatchExpr}
 

@@ -18,7 +18,6 @@ fn Checker::register_global_annotated(
       let info : GlobalInfo = {
         ty: ty,
         mutable: decl.is_mut,
-        inferred_table: false,
       }
       self.globals[full_key(pkg, mapped)] = info
       self.table.set_symbol_type(pkg, mapped, ty)
@@ -63,7 +62,6 @@ fn Checker::register_const_annotated(
   let info : GlobalInfo = {
     ty: ty,
     mutable: false,
-    inferred_table: false,
   }
   self.globals[full_key(pkg, mapped)] = info
   self.table.set_symbol_type(pkg, mapped, ty)
@@ -120,7 +118,6 @@ fn Checker::check_global_var_decl(
             let info : GlobalInfo = {
               ty: inferred,
               mutable: decl.is_mut,
-              inferred_table: inferred is Array(_),
             }
             self.globals[full_key(pkg, mapped)] = info
             self.table.set_symbol_type(pkg, mapped, inferred)

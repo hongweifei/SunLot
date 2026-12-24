@@ -52,6 +52,7 @@ pub using @ast {
   type PatternKind,
   type RangeKind,
   type RegexMatchExpr,
+  type RefinedTypeDecl,
   type SliceExpr,
   type SourceLang,
   type Stmt,

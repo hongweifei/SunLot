@@ -81,6 +81,9 @@ fn new_lower_ctx(
     exit_code_limit: 255,
     runtime_names: Map([]),
     arch: "x86_64",
+    refined_runtime: Map([]),
+    refined_inner: Map([]),
+    refined_mode: Map([]),
   }
 }
 

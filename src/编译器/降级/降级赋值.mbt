@@ -44,6 +44,13 @@ fn LowerCtx::lower_assign(
             None => self.lower_expr(b, env, assign.value, Some(info.ty))
           }
           let coerced = lower_coerce(self, b, value, vty, info.ty, meta)
+          if binop is None {
+            match self.checked_semantic_types.get(checked_meta_key(assign.value.meta)) {
+              Some(sem_ty) =>
+                self.validate_refined_value(b, coerced, info.ty, sem_ty, meta)
+              None => ()
+            }
+          }
           self.write_lower_var(b, info, coerced, meta)
         }
         None => match self.globals.get(name) {
@@ -56,6 +63,13 @@ fn LowerCtx::lower_assign(
               None => self.lower_expr(b, env, assign.value, Some(gty))
             }
             let coerced = lower_coerce(self, b, value, vty, gty, meta)
+            if binop is None {
+              match self.checked_semantic_types.get(checked_meta_key(assign.value.meta)) {
+                Some(sem_ty) =>
+                  self.validate_refined_value(b, coerced, gty, sem_ty, meta)
+                None => ()
+              }
+            }
             let gi = self.module.find_global(name)
             b.emit(instr_set_global(gi, coerced))
           }

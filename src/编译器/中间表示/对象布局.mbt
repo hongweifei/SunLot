@@ -38,6 +38,7 @@ pub(all) enum ObjectKind {
   KRefCell
   KIterator
   KExternal
+  KDynamic
 }
 
 /// 返回对象种类的编码值（写入元信息字位 32 至 39）。
@@ -59,6 +60,7 @@ pub fn object_kind_code(kind : ObjectKind) -> UInt64 {
     KRefCell => 14UL
     KIterator => 15UL
     KExternal => 16UL
+    KDynamic => 17UL
   }
 }
 
@@ -81,6 +83,7 @@ pub fn object_kind_name(kind : ObjectKind) -> String {
     KRefCell => "引用单元或视图"
     KIterator => "迭代器"
     KExternal => "外部资源"
+    KDynamic => "动态值"
   }
 }
 

@@ -377,6 +377,7 @@ fn LowerCtx::semantic_ty_to_ir(self : LowerCtx, ty : @sem.Type) -> Ty {
         }
       }
     }
+    @sem.Type::Any => @ir.TAny
     @sem.Type::Refined(_, base) => self.semantic_ty_to_ir(base)
     @sem.Type::GenericParam(name) => match self.specialization_types.get(name) {
       Some(ty) => ty

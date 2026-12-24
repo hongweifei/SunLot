@@ -471,6 +471,7 @@ fn Checker::make_probe_checker(self : Checker) -> Checker {
     structs: self.structs,
     enums: self.enums,
     aliases: self.aliases,
+    alias_params: self.alias_params,
     traits: self.traits,
     impl_methods: self.impl_methods,
     checked_impls: self.checked_impls,

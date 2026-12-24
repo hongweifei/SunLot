@@ -838,6 +838,7 @@ pub(all) enum ObjectKind {
   KRefCell
   KIterator
   KExternal
+  KDynamic
 }
 
 pub(all) struct Param {
@@ -1000,6 +1001,7 @@ pub(all) enum Ty {
   TBytes
   TVector(VecShape)
   TRawPtr
+  TAny
   TRefCell(Ty)
   TArray(Ty)
   TFixedArray(Ty, Int32)

@@ -426,27 +426,15 @@ fn Checker::check_var_decl(
       self.define_pattern_bindings_shadow(bindings)
     }
     None => {
-      let symbol = if annotation is None && var_ty is Array(_) {
-        make_inferred_table_symbol(
-          self.current_pkg,
-          decl.name,
-          decl.name,
-          LocalVariable(decl.is_mut),
-          @ast.Visibility::Public,
-          decl.meta,
-          Some(var_ty),
-        )
-      } else {
-        make_symbol(
-          self.current_pkg,
-          decl.name,
-          decl.name,
-          LocalVariable(decl.is_mut),
-          @ast.Visibility::Public,
-          decl.meta,
-          Some(var_ty),
-        )
-      }
+      let symbol = make_symbol(
+        self.current_pkg,
+        decl.name,
+        decl.name,
+        LocalVariable(decl.is_mut),
+        @ast.Visibility::Public,
+        decl.meta,
+        Some(var_ty),
+      )
       let _ = self.scopes.define_shadow(symbol)
     }
   }
@@ -750,65 +738,6 @@ fn assign_op_to_binary(op : @ast.AssignOp) -> @ast.BinaryOp {
 }
 
 ///|
-/// 判断追加目标是否指向未标注类型的可放宽表变量。
-fn Checker::inferred_table_target(self : Checker, target : @ast.Expr) -> Bool {
-  match target.kind {
-    @ast.ExprKind::Var(name) => match self.scopes.lookup(name) {
-      Some(symbol) => symbol.inferred_table
-      None => {
-        let key = full_key(self.current_pkg, name)
-        let mapped_key = full_key(self.current_pkg, map_constant_name(name))
-        match self.globals.get(key) {
-          Some(info) => info.inferred_table
-          None => match self.globals.get(mapped_key) {
-            Some(info) => info.inferred_table
-            None => false
-          }
-        }
-      }
-    }
-    _ => false
-  }
-}
-
-///|
-/// 把未标注表变量放宽为动态表。
-fn Checker::widen_inferred_table_target(
-  self : Checker,
-  target : @ast.Expr,
-) -> Unit {
-  match target.kind {
-    @ast.ExprKind::Var(name) => {
-      let widened : Type = Array(Type::Any)
-      if self.scopes.widen_inferred_table(name, widened) {
-        return
-      }
-      let key = full_key(self.current_pkg, name)
-      match self.globals.get(key) {
-        Some(info) => {
-          info.ty = widened
-          self.globals[key] = info
-          self.table.set_symbol_type(self.current_pkg, name, widened)
-          return
-        }
-        None => ()
-      }
-      let mapped = map_constant_name(name)
-      let mapped_key = full_key(self.current_pkg, mapped)
-      match self.globals.get(mapped_key) {
-        Some(info) => {
-          info.ty = widened
-          self.globals[mapped_key] = info
-          self.table.set_symbol_type(self.current_pkg, mapped, widened)
-        }
-        None => ()
-      }
-    }
-    _ => ()
-  }
-}
-
-///|
 /// 检查末尾追加语句：向表追加元素或向可变文本名称追加文本。
 fn Checker::check_append_stmt(
   self : Checker,
@@ -818,25 +747,12 @@ fn Checker::check_append_stmt(
   let target_ty = self.subst.apply(target_info.ty)
   match target_ty {
     Array(elem) => {
-      let resolved_elem = self.subst.apply(elem)
-      if self.inferred_table_target(append.target) {
-        let value_info = self.check_expr(append.value, None)
-        let value_ty = self.subst.apply(value_info.ty)
-        if !type_assignable(value_ty, resolved_elem) {
-          self.widen_inferred_table_target(append.target)
-        }
-        {
-          ty: Unit,
-          effects: merge_effects(target_info.effects, value_info.effects),
-        }
-      } else {
-        let value_info = self.check_expr(
-          append.value, Some(resolved_elem),
-        )
-        {
-          ty: Unit,
-          effects: merge_effects(target_info.effects, value_info.effects),
-        }
+      let value_info = self.check_expr(
+        append.value, Some(self.subst.apply(elem)),
+      )
+      {
+        ty: Unit,
+        effects: merge_effects(target_info.effects, value_info.effects),
       }
     }
     Type::Any => {

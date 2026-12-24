@@ -515,7 +515,6 @@ fn Checker::dispatch_symbol_call(
             visibility: ctor.visibility,
             meta: ctor.meta,
             ty: None,
-            inferred_table: false,
           }
           return self.dispatch_symbol_call(
             ctor_symbol, args, labels, meta,

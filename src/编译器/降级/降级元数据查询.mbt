@@ -142,7 +142,7 @@ fn LowerCtx::resolve_decl_type(self : LowerCtx, decl : @sem.FunctionDecl) -> (Ty
       Some(te) => self.resolve_type(te)
       None => match semantic {
         Some(sig) if i < sig.params.length() => self.semantic_ty_to_ir(sig.params[i])
-        _ => @ir.TRawPtr
+        _ => @ir.TAny
       }
     }
     params.push(ty)

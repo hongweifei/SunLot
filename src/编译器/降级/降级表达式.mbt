@@ -1584,6 +1584,16 @@ fn LowerCtx::lower_expr(
     }
     @sem.ExprKind::IsExpr(is_expr) => {
       let (v, ty) = self.lower_expr(b, env, is_expr.expr, None)
+      match is_expr.pattern.kind {
+        @sem.PatternKind::Var(type_name) =>
+          if self.refined_runtime.get(type_name) is Some(_) {
+            match self.lower_refined_test(b, v, ty, type_name, meta) {
+              Some(cond) => return (cond, @ir.TBool)
+              None => ()
+            }
+          }
+        _ => ()
+      }
       let (cond, binds) = self.lower_pattern_test(
         b, v, ty, is_expr.pattern, meta,
       )

@@ -386,11 +386,11 @@ fn Checker::resolve_type_expr(
               fresh.push(self.fresh_var())
             }
             match kind {
-              ArrayKind => Array(fresh[0])
+              ArrayKind => Array(Type::Any)
+              MapKind => Map(Type::Any, Type::Any)
               FixedArrayKind => FixedArray(fresh[0])
               ArrayViewKind => ArrayView(fresh[0])
               ArrayViewMutKind => ArrayViewMut(fresh[0])
-              MapKind => Map(fresh[0], fresh[1])
               OptionKind => Option(fresh[0])
               ResultKind => Result(fresh[0], fresh[1])
               RefKind => Ref(fresh[0])

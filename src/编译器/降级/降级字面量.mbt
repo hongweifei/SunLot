@@ -36,6 +36,19 @@ fn LowerCtx::lower_array_literal(
       None => ()
     }
   }
+  if ty_equal(elem_ty, @ir.TAny) {
+    let len = self.int_const(b, ty_i64(), arr.elements.length().to_int64())
+    let rty = @ir.TArray(@ir.TAny)
+    let result = b.new_value(rty)
+    b.emit(instr_array_new(result, len))
+    for i in 0..<arr.elements.length() {
+      let (v, vt) = self.lower_expr(b, env, arr.elements[i], None)
+      let boxed = self.box_any(b, v, vt, meta)
+      let idx = self.int_const(b, ty_i64(), i.to_int64())
+      b.emit(instr_array_set(result, idx, boxed))
+    }
+    return (result, rty)
+  }
   let expected_fixed = if arr.elements.length() == 0 {
     match expected {
       Some(@ir.TFixedArray(_, _)) => true

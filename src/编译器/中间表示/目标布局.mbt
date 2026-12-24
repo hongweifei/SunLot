@@ -245,10 +245,11 @@ pub fn TargetLayout::ty_size(self : TargetLayout, ty : Ty) -> Int {
     TChar => 4
     TVector(_) => self.vector_bytes()
     TRawPtr => self.pointer_bytes
+    TAny => self.pointer_bytes
     TText | TBytes | TRefCell(_) | TArray(_) | TFixedArray(_, _)
     | TTable(_, _) | TMap(_, _) | TTuple(_) | TStruct(_) | TEnum(_)
     | TError(_) | TFunc(_, _, _) | TErrorResult(_, _) | TOption(_)
-    | TArrayView(_, _) | TStringView | TBytesView => self.pointer_bytes
+    | TArrayView(_, _) | TStringView | TBytesView | TAny => self.pointer_bytes
   }
 }
 
@@ -262,10 +263,11 @@ pub fn TargetLayout::ty_align(self : TargetLayout, ty : Ty) -> Int {
     TChar => 4
     TVector(_) => self.vector_align()
     TRawPtr => self.pointer_align
+    TAny => self.pointer_align
     TText | TBytes | TRefCell(_) | TArray(_) | TFixedArray(_, _)
     | TTable(_, _) | TMap(_, _) | TTuple(_) | TStruct(_) | TEnum(_)
     | TError(_) | TFunc(_, _, _) | TErrorResult(_, _) | TOption(_)
-    | TArrayView(_, _) | TStringView | TBytesView => self.pointer_align
+    | TArrayView(_, _) | TStringView | TBytesView | TAny => self.pointer_align
   }
 }
 

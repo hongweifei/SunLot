@@ -33,6 +33,15 @@ fn LowerCtx::lower_binary(
       _ => ()
     }
   }
+  let left_inferred = self.infer_expr_type(env, bin.left)
+  let right_inferred = self.infer_expr_type(env, bin.right)
+  let any_operand = match (left_inferred, right_inferred) {
+    (Some(@ir.TAny), _) | (_, Some(@ir.TAny)) => true
+    _ => false
+  }
+  if any_operand {
+    return self.lower_any_binary(b, env, bin, expected, meta)
+  }
   if bin.op == @sem.BinaryOp::And || bin.op == @sem.BinaryOp::Or {
     let (l, lt) = self.lower_expr(b, env, bin.left, Some(@ir.TBool))
     let (r, rt) = self.lower_expr(b, env, bin.right, Some(@ir.TBool))
@@ -521,6 +530,9 @@ fn LowerCtx::lower_unary(
   expected : Ty?,
 ) -> (@ir.ValueId, Ty) {
   let (v, ty) = self.lower_expr(b, env, un.operand, expected)
+  if ty_equal(ty, @ir.TAny) {
+    return self.lower_any_unary(b, env, un, expected, meta)
+  }
   match un.op {
     @sem.UnaryOp::Pos => (v, ty)
     @sem.UnaryOp::Not => {

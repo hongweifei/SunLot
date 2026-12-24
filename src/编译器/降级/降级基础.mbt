@@ -228,6 +228,9 @@ struct LowerCtx {
   runtime_names : Map[String, Bool]
   /// 目标架构名（x86_64 / aarch64），供目标能力相关的内建降级检查使用。
   mut arch : String
+  refined_runtime : Map[String, String]
+  refined_inner : Map[String, String]
+  refined_mode : Map[String, Bool]
 }
 
 fn refine_decl_type(declared : Ty, actual : Ty) -> Ty {

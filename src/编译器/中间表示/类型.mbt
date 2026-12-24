@@ -87,6 +87,7 @@ pub(all) enum Ty {
   TBytes
   TVector(VecShape)
   TRawPtr
+  TAny
   TRefCell(Ty)
   TArray(Ty)
   TFixedArray(Ty, Int)
@@ -155,7 +156,7 @@ pub fn float_width_bits(w : FloatWidth) -> Int {
 /// 受管理对象由引用计数维护生存期，槽位需要根标志并在安全点进入根映射。
 pub fn is_managed(ty : Ty) -> Bool {
   match ty {
-    TText | TBytes | TArray(_) | TFixedArray(_, _) | TTable(_, _)
+    TAny | TText | TBytes | TArray(_) | TFixedArray(_, _) | TTable(_, _)
     | TMap(_, _) | TTuple(_) | TStruct(_) | TEnum(_) | TError(_)
     | TFunc(_, _, _) | TErrorResult(_, _) | TOption(_) | TRefCell(_)
     | TArrayView(_, _) | TStringView | TBytesView => true
@@ -206,7 +207,7 @@ pub fn is_scalar(ty : Ty) -> Bool {
 /// 判断类型是否为聚合类型。
 pub fn is_aggregate(ty : Ty) -> Bool {
   match ty {
-    TVector(_) | TTuple(_) | TStruct(_) | TEnum(_) | TArray(_)
+    TAny | TVector(_) | TTuple(_) | TStruct(_) | TEnum(_) | TArray(_)
     | TFixedArray(_, _) | TTable(_, _) | TMap(_, _) | TError(_)
     | TFunc(_, _, _) | TErrorResult(_, _) | TOption(_) | TRefCell(_)
     | TArrayView(_, _) | TStringView | TBytesView => true
@@ -235,6 +236,7 @@ pub fn ty_name(ty : Ty) -> String {
     TVector(V128Bits) => "128位向量"
     TVector(shape) => "向量[" + vec_shape_name(shape) + "]"
     TRawPtr => "原始指针"
+    TAny => "任意"
     TRefCell(inner) => "引用单元[" + ty_name(inner) + "]"
     TArray(elem) => "数组[" + ty_name(elem) + "]"
     TFixedArray(elem, len) => "定长数组[" + ty_name(elem) + "," + len.to_string() + "]"
@@ -271,7 +273,7 @@ pub fn ty_equal(a : Ty, b : Ty) -> Bool {
   match (a, b) {
     (TUnit, TUnit) | (TBool, TBool) | (TChar, TChar) | (TText, TText)
     | (TBytes, TBytes) | (TStringView, TStringView)
-    | (TBytesView, TBytesView) | (TRawPtr, TRawPtr) => true
+    | (TBytesView, TBytesView) | (TRawPtr, TRawPtr) | (TAny, TAny) => true
     (TInt(w1, s1), TInt(w2, s2)) => w1 == w2 && s1 == s2
     (TFloat(w1), TFloat(w2)) => w1 == w2
     (TVector(x), TVector(y)) => x == y

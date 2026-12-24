@@ -41,7 +41,7 @@ fn lower_test_runtime_decl(name : String, params : Array[(String, String)], ret 
       is_async: false,
       effect: None,
       extern_platform: None,
-      extern_symbols: [],
+      extern_name: None,
       meta,
     }), meta }
 }

@@ -111,6 +111,33 @@ pub(all) enum BuiltinFunction {
   MemWrite16
   MemRead8
   MemWrite8
+  MemReadByte
+  MemWriteByte
+  MemReadHalf
+  MemWriteHalf
+  MemReadWord
+  MemWriteWord
+  MemReadLong
+  MemWriteLong
+  MemReadNumber
+  MemWriteNumber
+  PortReadByte
+  PortWriteByte
+  PortReadWord
+  PortWriteWord
+  MemBarrier
+  TextAddress
+  RawAllocate
+  RawResize
+  RawFree
+  RawOffset
+  RawLength
+  RawAddress
+  RawReadByte
+  RawWriteByte
+  RawCopy
+  RawFill
+  RawExternal
   AddressToInt64
   Int64ToAddress
   TextToInt64

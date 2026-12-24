@@ -301,7 +301,11 @@ fn Checker::register_function_signature(
       None => Unit
     }
   }
-  if decl.kind == @ast.FunctionKind::Extern {
+  let extern_abi = match decl.extern_name {
+    Some(name) => !name.symbol.has_prefix("%")
+    None => false
+  }
+  if decl.kind == @ast.FunctionKind::Extern && extern_abi {
     // 外部函数按本机 ABI 传递与返回标量；裸指针、文本、容器等非标量类型
     // 必须在调用边界显式转换，因此声明阶段直接拒绝。
     for i in 0..<param_types.length() {

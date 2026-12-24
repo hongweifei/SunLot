@@ -105,6 +105,38 @@ pub(all) enum BuiltinFunction {
   MemWrite16
   MemRead8
   MemWrite8
+  /// 语言层原始内存读写：显式宽度与符号性，地址为裸地址。
+  MemReadByte
+  MemWriteByte
+  MemReadHalf
+  MemWriteHalf
+  MemReadWord
+  MemWriteWord
+  MemReadLong
+  MemWriteLong
+  MemReadNumber
+  MemWriteNumber
+  /// 端口 I/O：仅 x86_64 目标具备硬件能力。
+  PortReadByte
+  PortWriteByte
+  PortReadWord
+  PortWriteWord
+  /// 编译器内存屏障。
+  MemBarrier
+  /// 文本数据起始地址。
+  TextAddress
+  /// 原始内存分配与裸指针视图。
+  RawAllocate
+  RawResize
+  RawFree
+  RawOffset
+  RawLength
+  RawAddress
+  RawReadByte
+  RawWriteByte
+  RawCopy
+  RawFill
+  RawExternal
   AddressToInt64
   Int64ToAddress
   TextToInt64

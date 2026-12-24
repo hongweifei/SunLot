@@ -414,6 +414,12 @@ pub fn instr_root_pop(value : ValueId) -> Instr {
 pub fn instr_mem_barrier() -> Instr {
   instr_of(InstrKind::MemBarrier)
 }
+pub fn instr_port_read(result : ValueId, port : ValueId, width : MemWidth) -> Instr {
+  instr_of(InstrKind::PortRead(result~, port~, width~))
+}
+pub fn instr_port_write(port : ValueId, value : ValueId, width : MemWidth) -> Instr {
+  instr_of(InstrKind::PortWrite(port~, value~, width~))
+}
 pub fn instr_cleanup_push(action : CleanupId) -> Instr {
   instr_of(InstrKind::CleanupPush(action~))
 }

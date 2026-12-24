@@ -49,12 +49,15 @@ pub fn Assembler::emit_u32(Self, Int32) -> Unit
 pub fn Assembler::emit_u64(Self, UInt64) -> Unit
 pub fn Assembler::idiv_reg(Self, Reg) -> Unit
 pub fn Assembler::imul_reg_reg(Self, Reg, Reg) -> Unit
+pub fn Assembler::in_al_dx(Self) -> Unit
+pub fn Assembler::in_eax_dx(Self) -> Unit
 pub fn Assembler::jcc_rel32_placeholder(Self, Cond) -> Int32
 pub fn Assembler::jmp_reg(Self, Reg) -> Unit
 pub fn Assembler::jmp_rel32_placeholder(Self) -> Int32
 pub fn Assembler::lea_reg_rbp(Self, Reg, Int32) -> Unit
 pub fn Assembler::load_mem(Self, Reg, Reg, Int32, @中间表示.MemWidth, Bool) -> Unit
 pub fn Assembler::load_text_code_unit(Self) -> Unit
+pub fn Assembler::mfence(Self) -> Unit
 pub fn Assembler::mov_eax_imm32(Self, Int32) -> Unit
 pub fn Assembler::mov_edi_eax(Self) -> Unit
 pub fn Assembler::mov_mem_rbp_reg(Self, Int32, Reg) -> Unit
@@ -78,6 +81,8 @@ pub fn Assembler::neg_reg(Self, Reg) -> Unit
 pub fn Assembler::nop(Self) -> Unit
 pub fn Assembler::not_reg(Self, Reg) -> Unit
 pub fn Assembler::or_reg_reg(Self, Reg, Reg) -> Unit
+pub fn Assembler::out_dx_al(Self) -> Unit
+pub fn Assembler::out_dx_eax(Self) -> Unit
 pub fn Assembler::pop_reg(Self, Reg) -> Unit
 pub fn Assembler::pos(Self) -> Int32
 pub fn Assembler::push_reg(Self, Reg) -> Unit

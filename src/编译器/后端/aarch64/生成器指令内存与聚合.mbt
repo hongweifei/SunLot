@@ -27,6 +27,14 @@ fn emit_instruction_memory(
       asm.add_reg(9, 9, 10)
       store_value(asm, value_offsets, result, 9)
     }
+    @ir.PortRead(..) | @ir.PortWrite(..) =>
+      // AArch64 没有端口 I/O 指令；降级阶段已按目标架构拒绝端口内建调用，
+      // 此处中止代表内部契约被绕过。
+      abort("AArch64 后端：目标架构没有端口 I/O 指令。")
+    @ir.MemBarrier => {
+      // dmb ish：共享域内完整读写屏障（0xD5033BBF）。
+      asm.emit_u32(0xD5033BBFU)
+    }
     @ir.MemLoad(result~, addr~, width~, signed~) => {
       load_value(asm, value_offsets, addr, 9)
       asm.load_mem(9, 9, width, signed)

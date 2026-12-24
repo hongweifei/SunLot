@@ -211,6 +211,8 @@ using @ir {
   instr_root_push,
   instr_root_pop,
   instr_mem_barrier,
+  instr_port_read,
+  instr_port_write,
   instr_cleanup_push,
   instr_cleanup_pop,
   instr_cleanup_exit_to,

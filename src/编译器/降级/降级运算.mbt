@@ -253,6 +253,24 @@ fn LowerCtx::lower_binary(
       b.emit(instr_int_cmp(lower_pred_of(bin.op), out, li, ri))
       return (out, @ir.TBool)
     }
+    if ty_equal(operand_ty, @ir.TRawView) {
+      // 裸指针相等按描述符、偏移与长度比较，而不是视图对象地址。
+      match bin.op {
+        @sem.BinaryOp::Eq | @sem.BinaryOp::Ne => {
+          let eq = self.runtime_call(b, "运行库_指针相等", [lv, rv], @ir.TBool, meta)
+          if bin.op == @sem.BinaryOp::Ne {
+            let inv = b.new_value(@ir.TBool)
+            b.emit(instr_bool_not(inv, eq))
+            return (inv, @ir.TBool)
+          }
+          return (eq, @ir.TBool)
+        }
+        _ => {
+          self.report(meta, "裸指针仅支持等于与不等于比较。")
+          return (self.bool_const(b, false), @ir.TBool)
+        }
+      }
+    }
     match operand_ty {
       @ir.TFloat(@ir.F32) => {
         let lwide = b.new_value(ty_f64())

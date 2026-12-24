@@ -144,7 +144,7 @@ fn emit_instruction_control(
       asm.str_u64(9, 16)
     }
     @ir.Safepoint(..) | @ir.RootPush(..) | @ir.RootPop(..)
-    | @ir.MemBarrier | @ir.CleanupPush(..) => ()
+    | @ir.CleanupPush(..) => ()
     @ir.CleanupPop => {
       if cleanup_stack.length() == 0 {
         abort("AArch64 后端：清理弹出时清理栈为空。")

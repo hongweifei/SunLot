@@ -154,6 +154,30 @@ fn lower_coerce(
         value
       }
     }
+    (@ir.TRawView, @ir.TRawPtr) => {
+      let v = b.new_value(@ir.TRawPtr)
+      b.emit(instr_convert(@ir.RefToPtr, v, value))
+      v
+    }
+    (@ir.TRawPtr, @ir.TRawView) => {
+      let v = b.new_value(@ir.TRawView)
+      b.emit(instr_convert(@ir.PtrToRef, v, value))
+      v
+    }
+    (@ir.TRawView, @ir.TInt(_, _)) => {
+      let p = b.new_value(@ir.TRawPtr)
+      b.emit(instr_convert(@ir.RefToPtr, p, value))
+      let v = b.new_value(to_ty)
+      b.emit(instr_convert(@ir.PtrToInt, v, p))
+      v
+    }
+    (@ir.TInt(_, _), @ir.TRawView) => {
+      let p = b.new_value(@ir.TRawPtr)
+      b.emit(instr_convert(@ir.IntToPtr, p, value))
+      let v = b.new_value(@ir.TRawView)
+      b.emit(instr_convert(@ir.PtrToRef, v, p))
+      v
+    }
     (@ir.TRawPtr, _) => {
       if is_managed(to_ty) {
         let v = b.new_value(to_ty)

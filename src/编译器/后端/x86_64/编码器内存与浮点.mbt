@@ -247,3 +247,26 @@ pub fn Assembler::cvtsd2ss(self : Assembler, dst : Int, src : Int) -> Unit {
 pub fn Assembler::cvtss2sd(self : Assembler, dst : Int, src : Int) -> Unit {
   self.sse_bin(0xF3, 0x5A, dst, src)
 }
+
+/// 端口读：in al, dx（8 位）；in eax, dx（32 位）。
+pub fn Assembler::in_al_dx(self : Assembler) -> Unit {
+  self.emit_bytes([0xEC])
+}
+
+pub fn Assembler::in_eax_dx(self : Assembler) -> Unit {
+  self.emit_bytes([0xED])
+}
+
+/// 端口写：out dx, al（8 位）；out dx, eax（32 位）。
+pub fn Assembler::out_dx_al(self : Assembler) -> Unit {
+  self.emit_bytes([0xEE])
+}
+
+pub fn Assembler::out_dx_eax(self : Assembler) -> Unit {
+  self.emit_bytes([0xEF])
+}
+
+/// 完整内存屏障：mfence（0F AE F0）。
+pub fn Assembler::mfence(self : Assembler) -> Unit {
+  self.emit_bytes([0x0F, 0xAE, 0xF0])
+}

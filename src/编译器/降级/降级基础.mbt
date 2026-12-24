@@ -226,6 +226,8 @@ struct LowerCtx {
   mut instrument_frames : Bool
   mut exit_code_limit : Int
   runtime_names : Map[String, Bool]
+  /// 目标架构名（x86_64 / aarch64），供目标能力相关的内建降级检查使用。
+  mut arch : String
 }
 
 fn refine_decl_type(declared : Ty, actual : Ty) -> Ty {
@@ -440,4 +442,57 @@ fn LowerCtx::runtime_call(
   let result = if ty_equal(ret_ty, @ir.TUnit) { @ir.ValueId::from_int(-1) } else { b.new_value(ret_ty) }
   b.emit(instr_call(sig.index, values, result))
   result
+}
+
+///|
+/// 调用运行库可失败函数：参数按签名强制转换，返回结果保存为错误结果类型。
+/// 调用方负责放置在尝试执行主体内并展开错误通道。
+fn LowerCtx::runtime_call_fallible(
+  self : LowerCtx,
+  b : FuncBuilder,
+  name : String,
+  args : Array[@ir.ValueId],
+  ret_ty : Ty,
+  meta : @sem.NodeMeta,
+) -> (@ir.ValueId, Ty) {
+  let sig = match self.find_sig(name) {
+    Some(s) => s
+    None => {
+      self.report(meta, "缺少运行库函数“" + name + "”。")
+      return (lower_default_value(self, b, ret_ty, meta), ret_ty)
+    }
+  }
+  let values : Array[@ir.ValueId] = []
+  for i in 0..<args.length() {
+    if i < sig.params.length() {
+      values.push(lower_coerce(self, b, args[i], b.value_ty(args[i]), sig.params[i], meta))
+    } else {
+      values.push(args[i])
+    }
+  }
+  let result_ty = @ir.TErrorResult(sig.ret, sig.errors)
+  let result = b.new_value(result_ty)
+  b.emit(instr_call_fallible(sig.index, values, result))
+  (result, result_ty)
+}
+
+///|
+/// 在尝试执行主体内立即展开可失败调用；无捕获上下文时保持错误结果。
+fn LowerCtx::unwrap_fallible(
+  self : LowerCtx,
+  b : FuncBuilder,
+  value : @ir.ValueId,
+  result_ty : Ty,
+  meta : @sem.NodeMeta,
+) -> (@ir.ValueId, Ty) {
+  match result_ty {
+    @ir.TErrorResult(ok_ty, _) =>
+      if self.error_captures.length() > 0 {
+        let ok_val = self.implicit_unwrap_error(b, value, ok_ty, meta)
+        (ok_val, ok_ty)
+      } else {
+        (value, result_ty)
+      }
+    _ => (value, result_ty)
+  }
 }

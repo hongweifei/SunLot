@@ -118,8 +118,7 @@ fn emit_instruction_control_b(
       load_value(asm, value_offsets, value)
       asm.store_mem(RDX, 0, RAX, @ir.W64)
     }
-    @ir.Safepoint(..) | @ir.RootPush(..) | @ir.RootPop(..)
-    | @ir.MemBarrier => ()
+    @ir.Safepoint(..) | @ir.RootPush(..) | @ir.RootPop(..) => ()
     @ir.AddrOf(result~, slot~) => {
       asm.lea_reg_rbp(RAX, slot_offsets[slot.to_int()])
       store_value(asm, value_offsets, result, RAX)

@@ -218,6 +218,10 @@ pub fn instr_of(InstrKind) -> Instr
 
 pub fn instr_platform_prim(ValueId, PlatformPrimitive, FunctionId, Array[ValueId]) -> Instr
 
+pub fn instr_port_read(ValueId, ValueId, MemWidth) -> Instr
+
+pub fn instr_port_write(ValueId, ValueId, MemWidth) -> Instr
+
 pub fn instr_ptr_offset(ValueId, ValueId, ValueId) -> Instr
 
 pub fn instr_raise(ValueId) -> Instr
@@ -996,6 +1000,7 @@ pub(all) enum Ty {
   TBytes
   TVector(VecShape)
   TRawPtr
+  TRawView
   TRefCell(Ty)
   TArray(Ty)
   TFixedArray(Ty, Int32)

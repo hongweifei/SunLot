@@ -335,6 +335,7 @@ fn lower_semantic_output(
     None => ()
   }
   let ctx = new_lower_ctx(module, package_node.meta.file, package_aliases, package_member_aliases)
+  ctx.arch = target_params.arch
   ctx.current_package_path = current_package
   ctx.assertions_enabled = options.assertions_enabled
   ctx.instrument_frames = options.instrument_frames

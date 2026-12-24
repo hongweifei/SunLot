@@ -87,6 +87,8 @@ pub(all) enum Ty {
   TBytes
   TVector(VecShape)
   TRawPtr
+  /// 裸指针视图：受管理的分配视图（描述符、偏移与可访问长度）。
+  TRawView
   TRefCell(Ty)
   TArray(Ty)
   TFixedArray(Ty, Int)
@@ -158,7 +160,7 @@ pub fn is_managed(ty : Ty) -> Bool {
     TText | TBytes | TArray(_) | TFixedArray(_, _) | TTable(_, _)
     | TMap(_, _) | TTuple(_) | TStruct(_) | TEnum(_) | TError(_)
     | TFunc(_, _, _) | TErrorResult(_, _) | TOption(_) | TRefCell(_)
-    | TArrayView(_, _) | TStringView | TBytesView => true
+    | TArrayView(_, _) | TStringView | TBytesView | TRawView => true
     _ => false
   }
 }
@@ -235,6 +237,7 @@ pub fn ty_name(ty : Ty) -> String {
     TVector(V128Bits) => "128位向量"
     TVector(shape) => "向量[" + vec_shape_name(shape) + "]"
     TRawPtr => "原始指针"
+    TRawView => "裸指针"
     TRefCell(inner) => "引用单元[" + ty_name(inner) + "]"
     TArray(elem) => "数组[" + ty_name(elem) + "]"
     TFixedArray(elem, len) => "定长数组[" + ty_name(elem) + "," + len.to_string() + "]"
@@ -271,7 +274,7 @@ pub fn ty_equal(a : Ty, b : Ty) -> Bool {
   match (a, b) {
     (TUnit, TUnit) | (TBool, TBool) | (TChar, TChar) | (TText, TText)
     | (TBytes, TBytes) | (TStringView, TStringView)
-    | (TBytesView, TBytesView) | (TRawPtr, TRawPtr) => true
+    | (TBytesView, TBytesView) | (TRawPtr, TRawPtr) | (TRawView, TRawView) => true
     (TInt(w1, s1), TInt(w2, s2)) => w1 == w2 && s1 == s2
     (TFloat(w1), TFloat(w2)) => w1 == w2
     (TVector(x), TVector(y)) => x == y

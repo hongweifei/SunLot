@@ -29,6 +29,30 @@ fn emit_instruction_calls(
       asm.add_reg_reg(RCX, RAX)
       store_value(asm, value_offsets, result, RCX)
     }
+    @ir.PortRead(result~, port~, width~) => {
+      // 端口号置于 rdx：in al/eax, dx；读取后按结果类型规范化。
+      load_value(asm, value_offsets, port)
+      asm.mov_reg_reg(RDX, RAX)
+      match width {
+        @ir.W8 => asm.in_al_dx()
+        _ => asm.in_eax_dx()
+      }
+      canonicalize_ty(asm, func.value_ty_at(result))
+      store_value(asm, value_offsets, result, RAX)
+    }
+    @ir.PortWrite(port~, value~, width~) => {
+      load_value(asm, value_offsets, port)
+      asm.mov_reg_reg(RDX, RAX)
+      load_value(asm, value_offsets, value)
+      match width {
+        @ir.W8 => asm.out_dx_al()
+        _ => asm.out_dx_eax()
+      }
+    }
+    @ir.MemBarrier => {
+      // mfence 提供完整内存序；不依赖锁指令的隐式语义。
+      asm.mfence()
+    }
     @ir.MemLoad(result~, addr~, width~, signed~) => {
       load_value(asm, value_offsets, addr)
       asm.load_mem(RAX, RAX, 0, width, signed)

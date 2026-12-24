@@ -131,7 +131,8 @@ fn local_effect_summary(func : Function) -> FunctionEffectSummary {
         MemStore(..) | MemCopy(..) | MemZero(..) | SetGlobal(..)
         | StructSet(..) | ArraySet(..) | FixedArraySet(..)
         | EnumPayloadSet(..) | MapSet(..) | RefCellSet(..)
-        | RefReplace(..) | RefInc(..) | RefDec(..) | MemBarrier => {
+        | RefReplace(..) | RefInc(..) | RefDec(..) | MemBarrier
+        | PortRead(..) | PortWrite(..) => {
           reads_memory = true
           writes_memory = true
         }

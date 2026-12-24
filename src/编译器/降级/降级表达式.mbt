@@ -617,16 +617,22 @@ fn LowerCtx::lower_builtin(
       (r, @ir.TInt(@ir.I8, @ir.Unsigned))
     }
     "写内存字节" => {
-      b.emit(instr_mem_store(args[0], args[1], @ir.W8))
+      let value = lower_coerce(
+        self, b, args[1], b.value_ty(args[1]), @ir.TInt(@ir.I8, @ir.Unsigned), meta,
+      )
+      b.emit(instr_mem_store(args[0], value, @ir.W8))
       (-1, @ir.TUnit)
     }
     "读内存半字" => {
-      let r = b.new_value(port_ty)
+      let r = b.new_value(@ir.TInt(@ir.I16, @ir.Unsigned))
       b.emit(instr_mem_load(r, args[0], @ir.W16, false))
-      (r, port_ty)
+      (r, @ir.TInt(@ir.I16, @ir.Unsigned))
     }
     "写内存半字" => {
-      b.emit(instr_mem_store(args[0], args[1], @ir.W16))
+      let value = lower_coerce(
+        self, b, args[1], b.value_ty(args[1]), @ir.TInt(@ir.I16, @ir.Unsigned), meta,
+      )
+      b.emit(instr_mem_store(args[0], value, @ir.W16))
       (-1, @ir.TUnit)
     }
     "读内存双字" => {
@@ -635,7 +641,8 @@ fn LowerCtx::lower_builtin(
       (r, i32)
     }
     "写内存双字" => {
-      b.emit(instr_mem_store(args[0], args[1], @ir.W32))
+      let value = lower_coerce(self, b, args[1], b.value_ty(args[1]), i32, meta)
+      b.emit(instr_mem_store(args[0], value, @ir.W32))
       (-1, @ir.TUnit)
     }
     "读内存长字" => {
@@ -644,7 +651,8 @@ fn LowerCtx::lower_builtin(
       (r, i64)
     }
     "写内存长字" => {
-      b.emit(instr_mem_store(args[0], args[1], @ir.W64))
+      let value = lower_coerce(self, b, args[1], b.value_ty(args[1]), i64, meta)
+      b.emit(instr_mem_store(args[0], value, @ir.W64))
       (-1, @ir.TUnit)
     }
     "读内存数值" => {
@@ -655,14 +663,15 @@ fn LowerCtx::lower_builtin(
       (r, ty_f64())
     }
     "写内存数值" => {
+      let value = lower_coerce(self, b, args[1], b.value_ty(args[1]), ty_f64(), meta)
       let bits = b.new_value(i64)
-      b.emit(instr_convert(@ir.Bitcast, bits, args[0]))
+      b.emit(instr_convert(@ir.Bitcast, bits, value))
       b.emit(instr_mem_store(args[0], bits, @ir.W64))
       (-1, @ir.TUnit)
     }
     "读端口字节" | "写端口字节" | "读端口双字" | "写端口双字" => {
-      // 端口 I/O 只有 x86 架构具备硬件能力；其它目标在编译期直接报错，
-      // 不生成会在运行期触发的特权指令。
+      // 端口 I/O 只有 x86 架构具备硬件能力；其它目标在编译期直接报诊断，
+      // 不发射会在运行期触发的特权指令。
       if self.arch != "x86_64" {
         self.report(meta, "端口访问只支持 x86 架构，当前目标架构为“" + self.arch + "”。")
         let fallback_ty = if name == "读端口字节" {
@@ -674,8 +683,7 @@ fn LowerCtx::lower_builtin(
         }
         return (lower_default_value(self, b, fallback_ty, meta), fallback_ty)
       }
-      // 端口号统一按十六位无符号整数传给端口指令，调用边界允许整数字面量。
-      let port = args[0]
+      let port = lower_coerce(self, b, args[0], b.value_ty(args[0]), port_ty, meta)
       if name == "读端口字节" {
         let r = b.new_value(@ir.TInt(@ir.I8, @ir.Unsigned))
         b.emit(instr_port_read(r, port, @ir.W8))
@@ -687,7 +695,7 @@ fn LowerCtx::lower_builtin(
       } else {
         let width = if name == "写端口字节" { @ir.W8 } else { @ir.W32 }
         let value_ty = if name == "写端口字节" { @ir.TInt(@ir.I8, @ir.Unsigned) } else { i32 }
-        let value = args[1]
+        let value = lower_coerce(self, b, args[1], b.value_ty(args[1]), value_ty, meta)
         b.emit(instr_port_write(port, value, width))
         (-1, @ir.TUnit)
       }

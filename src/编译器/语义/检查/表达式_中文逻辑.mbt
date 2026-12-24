@@ -216,3 +216,146 @@ fn Checker::check_sun_internal_call(
     )
   }
 }
+
+///|
+/// 检查中文容器内置调用：长度接受文本、表、映射与任意，返回整数；
+/// 项按下标取表元素，取映射按键取映射值，映射含键按键判断存在。
+fn Checker::check_sun_container_builtin(
+  self : Checker,
+  name : String,
+  call : @ast.CallExpr,
+) -> ExprInfo raise SemanticError {
+  match name {
+    "长度" => {
+      if call.args.length() != 1 {
+        raise SemanticError(
+          meta_diagnostic(
+            call.meta, SE_ARGUMENT_COUNT,
+            "「长度」需要且仅需要一个实参",
+          ),
+        )
+      }
+      let info = self.check_expr(call.args[0], None)
+      let ty = self.subst.apply(info.ty)
+      match ty {
+        Text | StringView | Bytes | BytesView | Array(_) | FixedArray(_) |
+        ArrayView(_) | ArrayViewMut(_) | Map(_, _) | Any => ()
+        TypeVar(_) => ()
+        _ => raise SemanticError(
+          meta_diagnostic(
+            call.args[0].meta, SE_TYPE_MISMATCH,
+            "「长度」实参必须为文本、表或映射，实际为“" + type_text(ty) + "”",
+          ),
+        )
+      }
+      { ty: signed_int(Bits32), effects: info.effects }
+    }
+    "项" => {
+      if call.args.length() != 2 {
+        raise SemanticError(
+          meta_diagnostic(
+            call.meta, SE_ARGUMENT_COUNT,
+            "「项」需要一个表实参与一个序号实参",
+          ),
+        )
+      }
+      let table_info = self.check_expr(call.args[0], None)
+      let table_ty = self.subst.apply(table_info.ty)
+      let elem_ty = match table_ty {
+        Array(elem) | FixedArray(elem) | ArrayView(elem) | ArrayViewMut(elem) =>
+          self.subst.apply(elem)
+        Any => Any
+        _ => raise SemanticError(
+          meta_diagnostic(
+            call.args[0].meta, SE_TYPE_MISMATCH,
+            "「项」首实参必须为表，实际为“" + type_text(table_ty) + "”",
+          ),
+        )
+      }
+      let index_info = self.check_expr(call.args[1], Some(signed_int(Bits32)))
+      {
+        ty: elem_ty,
+        effects: merge_effects(table_info.effects, index_info.effects),
+      }
+    }
+    "取映射" => {
+      if call.args.length() != 2 {
+        raise SemanticError(
+          meta_diagnostic(
+            call.meta, SE_ARGUMENT_COUNT,
+            "「取映射」需要一个映射实参与一个键实参",
+          ),
+        )
+      }
+      let map_info = self.check_expr(call.args[0], None)
+      let map_ty = self.subst.apply(map_info.ty)
+      let (key_ty, value_ty) = match map_ty {
+        Map(key, value) => {
+          let k = self.subst.apply(key)
+          let v = self.subst.apply(value)
+          if type_equal(k, Type::Any) || type_equal(v, Type::Any) {
+            raise SemanticError(
+              meta_diagnostic(
+                call.args[0].meta, SE_TYPE_MISMATCH,
+                "「取映射」需要已标注键值类型的映射；未标注映射按字身份比较键，不能按键取值",
+              ),
+            )
+          }
+          (k, v)
+        }
+        Any => raise SemanticError(
+          meta_diagnostic(
+            call.args[0].meta, SE_TYPE_MISMATCH,
+            "「取映射」需要已标注键值类型的映射；任意值缺少映射类型信息",
+          ),
+        )
+        _ => raise SemanticError(
+          meta_diagnostic(
+            call.args[0].meta, SE_TYPE_MISMATCH,
+            "「取映射」首实参必须为映射，实际为“" + type_text(map_ty) + "”",
+          ),
+        )
+      }
+      let key_info = self.check_expr(call.args[1], Some(key_ty))
+      {
+        ty: value_ty,
+        effects: merge_effects(map_info.effects, key_info.effects),
+      }
+    }
+    "映射含键" => {
+      if call.args.length() != 2 {
+        raise SemanticError(
+          meta_diagnostic(
+            call.meta, SE_ARGUMENT_COUNT,
+            "「映射含键」需要一个映射实参与一个键实参",
+          ),
+        )
+      }
+      let map_info = self.check_expr(call.args[0], None)
+      let map_ty = self.subst.apply(map_info.ty)
+      let key_ty = match map_ty {
+        Map(key, _) => self.subst.apply(key)
+        Any => raise SemanticError(
+          meta_diagnostic(
+            call.args[0].meta, SE_TYPE_MISMATCH,
+            "「映射含键」需要已标注键值类型的映射；任意值缺少映射类型信息",
+          ),
+        )
+        _ => raise SemanticError(
+          meta_diagnostic(
+            call.args[0].meta, SE_TYPE_MISMATCH,
+            "「映射含键」首实参必须为映射，实际为“" + type_text(map_ty) + "”",
+          ),
+        )
+      }
+      let key_info = self.check_expr(call.args[1], Some(key_ty))
+      {
+        ty: Bool,
+        effects: merge_effects(map_info.effects, key_info.effects),
+      }
+    }
+    _ => raise SemanticError(
+      meta_diagnostic(call.meta, SE_UNSUPPORTED, "未知中文容器内置“" + name + "”"),
+    )
+  }
+}

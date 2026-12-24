@@ -50,6 +50,16 @@ fn LowerCtx::lower_call(
     _ => ()
   }
   match call.callee.kind {
+    @sem.ExprKind::Var(callee_name) => if @sem.sun_container_builtin(
+      callee_name,
+    ) {
+      return self.lower_sun_container_builtin(
+        b, env, callee_name, call, meta,
+      )
+    }
+    _ => ()
+  }
+  match call.callee.kind {
     @sem.ExprKind::Var(callee_name) => {
       match find_lower_var(env, callee_name) {
         Some((_, item)) => match item.ty {
@@ -524,6 +534,12 @@ fn LowerCtx::lower_call(
     Some(rv) => {
       if name == "length" || name == "长度" {
         let rv_ty = b.value_ty(rv)
+        if ty_equal(rv_ty, @ir.TAny) {
+          let result = self.runtime_call(
+            b, "运行库_动态长度", [self.any_raw(b, rv)], ty_i32(), meta,
+          )
+          return (result, ty_i32())
+        }
         let result = match rv_ty {
           @ir.TText => self.runtime_call(b, "运行库_文本长度", [rv], ty_i32(), meta)
           @ir.TBytes => self.runtime_call(b, "运行库_字节串长度", [rv], ty_i32(), meta)

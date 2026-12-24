@@ -491,6 +491,12 @@ fn LowerCtx::lower_member(
         b.emit(instr_map_len(r, obj))
         return (r, ty_i32())
       }
+      @ir.TAny => {
+        let r = self.runtime_call(
+          b, "运行库_动态长度", [self.any_raw(b, obj)], ty_i32(), meta,
+        )
+        return (r, ty_i32())
+      }
       _ => ()
     }
   }
@@ -568,6 +574,11 @@ fn LowerCtx::lower_member(
       self.report(meta, "枚举“" + self.enum_name_of(id) + "”没有字段“" + name + "”。")
       let result_ty = match self.checked_type_of(meta) { Some(t) => t; None => @ir.TRawPtr }
       (lower_default_value(self, b, result_ty, meta), result_ty)
+    }
+    @ir.TAny => {
+      // 任意值经字段访问时按运行时类型分派：具名记录按已知布局读取字段，
+      // 枚举按枚举名、枚举序与载荷字段读取；不匹配时报告 R1001。
+      return self.lower_any_member(b, obj, name, meta)
     }
     @ir.TError(_) => {
       if name == "说明" || name == "message" {
@@ -757,6 +768,19 @@ fn LowerCtx::lower_index(
       let r = b.new_value(field_ty)
       b.emit(instr_tuple_get(r, obj, field_index))
       (r, field_ty)
+    }
+    @ir.TAny => {
+      let index = lower_coerce(self, b, idx, idx_ty, ty_i32(), meta)
+      let raw = self.runtime_call(
+        b,
+        "运行库_动态元素读取",
+        [self.any_raw(b, obj), index],
+        @ir.TRawPtr,
+        meta,
+      )
+      let result = b.new_value(@ir.TAny)
+      b.emit(instr_convert(@ir.PtrToRef, result, raw))
+      (result, @ir.TAny)
     }
     @ir.TMap(key_ty, value_ty) => {
       let k = lower_coerce(self, b, idx, idx_ty, key_ty, meta)

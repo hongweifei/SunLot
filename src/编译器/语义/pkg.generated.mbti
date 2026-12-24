@@ -142,6 +142,8 @@ pub fn split_text(String, String) -> Array[String]
 
 pub fn starts_with_ascii_upper(String) -> Bool
 
+pub fn sun_container_builtin(String) -> Bool
+
 pub fn sun_internal_call(String) -> Bool
 
 pub fn test_declaration_input(String, @语法树.Block, @语法树.NodeMeta) -> TestDeclarationInput

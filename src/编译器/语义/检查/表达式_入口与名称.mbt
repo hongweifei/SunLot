@@ -363,8 +363,13 @@ fn Checker::enforce_expected(
 ///|
 /// 去除细化类型外壳以执行基础类型运算或字段访问。
 fn Checker::strip_refined(self : Checker, ty : Type) -> Type {
-  match self.subst.apply(ty) {
-    Refined(_, base) => self.subst.apply(base)
-    other => other
+  // 细化链逐层剥离，运算与内建按最内层基类型检查。
+  let mut current = self.subst.apply(ty)
+  while true {
+    match current {
+      Refined(_, base) => current = self.subst.apply(base)
+      _ => break
+    }
   }
+  current
 }

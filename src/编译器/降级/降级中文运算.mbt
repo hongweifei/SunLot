@@ -124,6 +124,184 @@ fn LowerCtx::lower_sun_internal_call(
 }
 
 ///|
+/// 中文容器内置降级：长度、项、取映射与映射含键。
+fn LowerCtx::lower_sun_container_builtin(
+  self : LowerCtx,
+  b : FuncBuilder,
+  env : Array[LowerVar],
+  name : String,
+  call : @sem.CallExpr,
+  meta : @sem.NodeMeta,
+) -> (@ir.ValueId, Ty) {
+  match name {
+    "长度" => self.lower_sun_length(b, env, call, meta)
+    "项" => self.lower_sun_item_get(b, env, call, meta)
+    "取映射" => self.lower_sun_map_get(b, env, call, meta)
+    "映射含键" => self.lower_sun_map_contains(b, env, call, meta)
+    _ => {
+      self.report(meta, "中文容器内置“" + name + "”尚未接入降级。")
+      (lower_default_value(self, b, @ir.TAny, meta), @ir.TAny)
+    }
+  }
+}
+
+///|
+/// 长度：文本按字符数、表按下标数、映射按键值对数；任意值按运行时种类分派。
+fn LowerCtx::lower_sun_length(
+  self : LowerCtx,
+  b : FuncBuilder,
+  env : Array[LowerVar],
+  call : @sem.CallExpr,
+  meta : @sem.NodeMeta,
+) -> (@ir.ValueId, Ty) {
+  if call.args.length() != 1 {
+    self.report(meta, "「长度」需要且仅需要一个实参。")
+    return (self.int_const(b, ty_i32(), 0L), ty_i32())
+  }
+  let (value, value_ty) = self.lower_expr(b, env, call.args[0], None)
+  let result = match value_ty {
+    @ir.TText => self.runtime_call(b, "运行库_文本长度", [value], ty_i32(), meta)
+    @ir.TStringView =>
+      self.runtime_call(b, "运行库_文本视图长度", [value], ty_i32(), meta)
+    @ir.TBytes => self.runtime_call(b, "运行库_字节串长度", [value], ty_i32(), meta)
+    @ir.TBytesView =>
+      self.runtime_call(b, "运行库_字节视图长度", [value], ty_i32(), meta)
+    @ir.TArray(_) => self.runtime_call(b, "运行库_数组长度", [value], ty_i32(), meta)
+    @ir.TFixedArray(_, _) =>
+      self.runtime_call(b, "运行库_定长数组长度", [value], ty_i32(), meta)
+    @ir.TArrayView(_, _) =>
+      self.runtime_call(b, "运行库_数组视图长度", [value], ty_i32(), meta)
+    @ir.TMap(_, _) =>
+      self.runtime_call(b, "运行库_映射长度", [value], ty_i32(), meta)
+    @ir.TAny =>
+      self.runtime_call(b, "运行库_动态长度", [self.any_raw(b, value)], ty_i32(), meta)
+    _ => {
+      self.report(meta, "类型“" + ty_name(value_ty) + "”没有长度。")
+      self.int_const(b, ty_i32(), 0L)
+    }
+  }
+  (result, ty_i32())
+}
+
+///|
+/// 项：序号从一算起，按元素类型返回；任意值按运行时种类分派。
+fn LowerCtx::lower_sun_item_get(
+  self : LowerCtx,
+  b : FuncBuilder,
+  env : Array[LowerVar],
+  call : @sem.CallExpr,
+  meta : @sem.NodeMeta,
+) -> (@ir.ValueId, Ty) {
+  if call.args.length() != 2 {
+    self.report(meta, "「项」需要一个表实参与一个序号实参。")
+    return (lower_default_value(self, b, @ir.TAny, meta), @ir.TAny)
+  }
+  let (table, table_ty) = self.lower_expr(b, env, call.args[0], None)
+  let (index, index_ty) = self.lower_expr(b, env, call.args[1], Some(ty_i32()))
+  let index = lower_coerce(self, b, index, index_ty, ty_i32(), meta)
+  let one = self.int_const(b, ty_i32(), 1L)
+  let zero_based = b.new_value(ty_i32())
+  b.emit(instr_int_bin(@ir.IntSub, zero_based, index, one))
+  let elem_ty = match table_ty {
+    @ir.TArray(elem) => elem
+    @ir.TFixedArray(elem, _) => elem
+    @ir.TAny => @ir.TAny
+    _ => {
+      self.report(meta, "「项」首实参必须为表。")
+      @ir.TAny
+    }
+  }
+  if ty_equal(table_ty, @ir.TAny) {
+    let raw = self.runtime_call(
+      b, "运行库_动态元素读取", [
+        self.any_raw(b, table), zero_based,
+      ], @ir.TRawPtr, meta,
+    )
+    let result = b.new_value(@ir.TAny)
+    b.emit(instr_convert(@ir.PtrToRef, result, raw))
+    return (result, @ir.TAny)
+  }
+  let i64_index = lower_coerce(self, b, zero_based, ty_i32(), ty_i64(), meta)
+  let result = b.new_value(elem_ty)
+  b.emit(instr_array_get(result, table, i64_index))
+  (result, elem_ty)
+}
+
+///|
+/// 取映射：按键取映射值，键类型不匹配时运行库报告。
+fn LowerCtx::lower_sun_map_get(
+  self : LowerCtx,
+  b : FuncBuilder,
+  env : Array[LowerVar],
+  call : @sem.CallExpr,
+  meta : @sem.NodeMeta,
+) -> (@ir.ValueId, Ty) {
+  if call.args.length() != 2 {
+    self.report(meta, "「取映射」需要一个映射实参与一个键实参。")
+    return (lower_default_value(self, b, @ir.TAny, meta), @ir.TAny)
+  }
+  let (map, map_ty) = self.lower_expr(b, env, call.args[0], None)
+  let (key_ty, value_ty) = match map_ty {
+    @ir.TMap(k, v) => (k, v)
+    _ => (@ir.TAny, @ir.TAny)
+  }
+  if ty_equal(key_ty, @ir.TAny) || ty_equal(value_ty, @ir.TAny) {
+    // 未标注键值类型的映射按运行时取值：键按实际类型装箱后取原始字，
+    // 返回值按动态载荷拆箱，与雅言「未标注部分保留动态语义」一致。
+    let (key, key_actual) = self.lower_expr(b, env, call.args[1], None)
+    let key_word = if ty_equal(key_ty, @ir.TAny) {
+      self.any_raw(b, self.box_any(b, key, key_actual, meta))
+    } else {
+      self.value_to_word(b, key, key_actual, meta)
+    }
+    let word = self.runtime_call(
+      b, "运行库_映射取", [map, key_word], ty_i64(), meta,
+    )
+    let raw = b.new_value(@ir.TRawPtr)
+    b.emit(instr_convert(@ir.IntToPtr, raw, word))
+    let any_value = b.new_value(@ir.TAny)
+    b.emit(instr_convert(@ir.PtrToRef, any_value, raw))
+    return (any_value, @ir.TAny)
+  }
+  let (key, key_actual) = self.lower_expr(b, env, call.args[1], Some(key_ty))
+  let key = lower_coerce(self, b, key, key_actual, key_ty, meta)
+  let result = b.new_value(value_ty)
+  b.emit(instr_map_get(result, map, key))
+  (result, value_ty)
+}
+
+///|
+/// 映射含键：按键判断映射是否含该键。
+fn LowerCtx::lower_sun_map_contains(
+  self : LowerCtx,
+  b : FuncBuilder,
+  env : Array[LowerVar],
+  call : @sem.CallExpr,
+  meta : @sem.NodeMeta,
+) -> (@ir.ValueId, Ty) {
+  if call.args.length() != 2 {
+    self.report(meta, "「映射含键」需要一个映射实参与一个键实参。")
+    return (self.bool_const(b, false), @ir.TBool)
+  }
+  let (map, map_ty) = self.lower_expr(b, env, call.args[0], None)
+  let key_ty = match map_ty {
+    @ir.TMap(k, _) => k
+    _ => @ir.TAny
+  }
+  let (key, key_actual) = self.lower_expr(b, env, call.args[1], Some(key_ty))
+  let key = lower_coerce(self, b, key, key_actual, key_ty, meta)
+  let key_word = if ty_equal(key_ty, @ir.TAny) {
+    self.any_raw(b, self.box_any(b, key, key_actual, meta))
+  } else {
+    self.value_to_word(b, key, key_ty, meta)
+  }
+  let result = self.runtime_call(
+    b, "运行库_映射含键", [map, key_word], @ir.TBool, meta,
+  )
+  (result, @ir.TBool)
+}
+
+///|
 /// 中文加号文本拼接：一侧为文本时另一侧转换为文本后连接。
 fn LowerCtx::lower_sun_text_concat(
   self : LowerCtx,
@@ -271,8 +449,41 @@ fn LowerCtx::lower_cn_type_test(
       None => ()
     }
   }
+  // 主语静态类型为任意时按运行时类型键比较，与雅言「只有静态类型为任意时
+  // 才在运行时比较类型键」一致。
+  if ty_equal(subject_ty, @ir.TAny) {
+    return (self.lower_any_type_test(b, subject, type_name, meta), @ir.TBool)
+  }
   let folded = self.fold_sun_type_test(subject_ty, type_name, meta)
   (self.bool_const(b, folded), @ir.TBool)
+}
+
+///|
+/// 任意值的类型判断：具名类型按运行时类型标识比较，内建类型按种类标签比较。
+fn LowerCtx::lower_any_type_test(
+  self : LowerCtx,
+  b : FuncBuilder,
+  value : @ir.ValueId,
+  type_name : String,
+  meta : @sem.NodeMeta,
+) -> @ir.ValueId {
+  let raw = self.any_raw(b, value)
+  let target = self.resolve_type({
+    kind: @sem.TypeKind::Named(type_name, None, []),
+    meta,
+  })
+  match target {
+    @ir.TStruct(_) | @ir.TEnum(_) | @ir.TError(Some(_)) => {
+      let expected = self.int_const(b, ty_i64(), any_type_id_word(target))
+      self.runtime_call(
+        b, "运行库_动态判定类型", [raw, expected], @ir.TBool, meta,
+      )
+    }
+    _ => {
+      let tag = self.int_const(b, ty_i32(), any_tag_of_ty(target).to_int64())
+      self.runtime_call(b, "运行库_动态判定标签", [raw, tag], @ir.TBool, meta)
+    }
+  }
 }
 
 ///|

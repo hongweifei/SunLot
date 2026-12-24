@@ -40,6 +40,19 @@ fn LowerCtx::lower_three_way(
 }
 
 ///|
+/// 把布尔值转换为 0 或 1 的长整数字，用于任意值载荷与原始字。
+fn LowerCtx::lower_bool_int64(
+  self : LowerCtx,
+  b : FuncBuilder,
+  value : @ir.ValueId,
+) -> @ir.ValueId {
+  let small = self.lower_bool_int(b, value)
+  let wide = b.new_value(ty_i64())
+  b.emit(instr_convert(@ir.IntZext, wide, small))
+  wide
+}
+
+///|
 /// 把布尔值转换为 0 或 1。
 fn LowerCtx::lower_bool_int(
   self : LowerCtx,

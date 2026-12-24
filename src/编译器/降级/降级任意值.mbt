@@ -317,6 +317,151 @@ fn LowerCtx::sequence_to_text(
 }
 
 ///|
+/// 任意值的成员访问：按运行时类型标识取得具名记录或枚举布局，再读取字段。
+/// 记录字段按声明顺序布局，枚举字段按案例载荷下标读取。
+fn LowerCtx::lower_any_member(
+  self : LowerCtx,
+  b : FuncBuilder,
+  value : @ir.ValueId,
+  name : String,
+  meta : @sem.NodeMeta,
+) -> (@ir.ValueId, Ty) {
+  let raw = self.any_raw(b, value)
+  let tag = self.runtime_call(b, "运行库_动态标签", [raw], ty_i32(), meta)
+  let type_id = self.runtime_call(
+    b, "运行库_动态类型标识", [raw], ty_i64(), meta,
+  )
+  let payload = self.runtime_call(b, "运行库_动态载荷", [raw], ty_i64(), meta)
+  let result_ty = match self.checked_type_of(meta) {
+    Some(found) => found
+    None => @ir.TAny
+  }
+  let result_slot = b.add_slot(self.fresh("动态字段"), result_ty, true, false)
+  let merge = b.add_block(b.fresh_label("动态字段合"))
+  let fail_block = b.add_block(b.fresh_label("动态字段失败"))
+  let struct_tag = self.int_const(b, ty_i32(), 9L)
+  let enum_tag = self.int_const(b, ty_i32(), 10L)
+  let enum_block = b.add_block(b.fresh_label("动态枚举字段"))
+  let struct_ok = b.new_value(@ir.TBool)
+  b.emit(instr_int_cmp(@ir.PEqual, struct_ok, tag, struct_tag))
+  let struct_block = b.add_block(b.fresh_label("动态记录字段"))
+  b.emit(instr_cond_jump(struct_ok, struct_block, [], enum_block, []))
+  b.set_block(struct_block)
+  for struct_name in self.struct_ids.keys() {
+    let id = match self.struct_ids.get(struct_name) {
+      Some(found) => found
+      None => continue
+    }
+    let expected = self.int_const(b, ty_i64(), id.to_int().to_int64())
+    let hit = b.new_value(@ir.TBool)
+    b.emit(instr_int_cmp(@ir.PEqual, hit, type_id, expected))
+    let arm = b.add_block(b.fresh_label("动态记录分支"))
+    let next = b.add_block(b.fresh_label("动态记录下"))
+    b.emit(instr_cond_jump(hit, arm, [], next, []))
+    b.set_block(arm)
+    let field_index = self.field_index(struct_name, name)
+    if field_index >= 0 {
+      let field_ty = match self.struct_field_types.get(struct_name) {
+        Some(tys) =>
+          if field_index < tys.length() {
+            tys[field_index]
+          } else {
+            @ir.TRawPtr
+          }
+        None => @ir.TRawPtr
+      }
+      let obj = self.any_from_payload(b, payload, @ir.TStruct(id))
+      let read = b.new_value(field_ty)
+      b.emit(instr_struct_get(read, obj, field_index))
+      let any_value = self.box_any(b, read, field_ty, meta)
+      b.emit(instr_slot_write(result_slot, any_value))
+      b.emit(instr_jump(merge, []))
+    } else {
+      self.report(meta, "任意值中的记录没有字段“" + name + "”。")
+      b.emit(instr_jump(fail_block, []))
+    }
+    b.set_block(next)
+  }
+  b.emit(instr_jump(fail_block, []))
+  b.set_block(enum_block)
+  let enum_ok = b.new_value(@ir.TBool)
+  b.emit(instr_int_cmp(@ir.PEqual, enum_ok, tag, enum_tag))
+  let enum_arm = b.add_block(b.fresh_label("动态枚举取值"))
+  b.emit(instr_cond_jump(enum_ok, enum_arm, [], fail_block, []))
+  b.set_block(enum_arm)
+  for enum_name in self.enum_ids.keys() {
+    let id = match self.enum_ids.get(enum_name) {
+      Some(found) => found
+      None => continue
+    }
+    let expected = self.int_const(b, ty_i64(), id.to_int().to_int64())
+    let hit = b.new_value(@ir.TBool)
+    b.emit(instr_int_cmp(@ir.PEqual, hit, type_id, expected))
+    let arm = b.add_block(b.fresh_label("动态枚举分支"))
+    let next = b.add_block(b.fresh_label("动态枚举下"))
+    b.emit(instr_cond_jump(hit, arm, [], next, []))
+    b.set_block(arm)
+    if name == "枚举名" {
+      let (text, text_ty) = self.lower_enum_name(b, id, self.any_from_payload(
+        b, payload, @ir.TEnum(id),
+      ), meta)
+      b.emit(instr_slot_write(result_slot, self.box_any(b, text, text_ty, meta)))
+      b.emit(instr_jump(merge, []))
+    } else if name == "枚举序" {
+      let obj = self.any_from_payload(b, payload, @ir.TEnum(id))
+      let order = b.new_value(ty_i32())
+      b.emit(instr_enum_tag(order, obj))
+      b.emit(instr_slot_write(
+        result_slot, self.box_any(b, order, ty_i32(), meta),
+      ))
+      b.emit(instr_jump(merge, []))
+    } else {
+      let (field_index, field_ty) = self.enum_payload_field(id, name)
+      if field_index >= 0 {
+        let obj = self.any_from_payload(b, payload, @ir.TEnum(id))
+        let read = b.new_value(field_ty)
+        b.emit(instr_enum_payload(read, obj, field_index))
+        let any_value = self.box_any(b, read, field_ty, meta)
+        b.emit(instr_slot_write(result_slot, any_value))
+        b.emit(instr_jump(merge, []))
+      } else {
+        self.report(meta, "任意值中的枚举没有字段“" + name + "”。")
+        b.emit(instr_jump(fail_block, []))
+      }
+    }
+    b.set_block(next)
+  }
+  b.emit(instr_jump(fail_block, []))
+  b.set_block(fail_block)
+  let action = self.module.add_constant(@ir.CText("成员访问“" + name + "”"))
+  let action_text = b.new_value(@ir.TText)
+  b.emit(instr_const_text(action_text, action))
+  let _ = self.runtime_call(
+    b, "运行库_动态失败", [action_text, tag], @ir.TUnit, meta,
+  )
+  b.emit(instr_unreachable())
+  b.set_block(merge)
+  let result = b.new_value(result_ty)
+  b.emit(instr_slot_read(result, result_slot))
+  (result, result_ty)
+}
+
+///|
+/// 由任意值载荷取回具名记录或枚举对象引用。
+fn LowerCtx::any_from_payload(
+  self : LowerCtx,
+  b : FuncBuilder,
+  payload : @ir.ValueId,
+  ty : Ty,
+) -> @ir.ValueId {
+  let raw = b.new_value(@ir.TRawPtr)
+  b.emit(instr_convert(@ir.IntToPtr, raw, payload))
+  let out = b.new_value(ty)
+  b.emit(instr_convert(@ir.PtrToRef, out, raw))
+  out
+}
+
+///|
 /// 以条件变量把槽位写入两个候选之一。
 fn chosen_block_slot_write(
   ctx : LowerCtx,

@@ -7,6 +7,15 @@ struct PendingReturn {
   decl : @ast.FunctionDecl
 }
 
+///|
+/// 判断函数键是否仍处于未完成推断状态：状态表保留已收敛条目，值才表示状态。
+fn Checker::function_is_unresolved(self : Checker, key : String) -> Bool {
+  match self.inference_unresolved.get(key) {
+    Some(flag) => flag
+    None => false
+  }
+}
+
 /// 判断表达式是否引用了尚未完成返回类型推断的函数。
 fn Checker::expr_references_unresolved(
   self : Checker,
@@ -19,14 +28,14 @@ fn Checker::expr_references_unresolved(
         @ast.ExprKind::Var(name) => {
           let segments = split_text(name, "::")
           let raw = segments[segments.length() - 1]
-          if self.inference_unresolved.get(full_key(self.current_pkg, raw)) is Some(_) ||
-            self.inference_unresolved.get(full_key(self.current_pkg, name)) is Some(_) ||
-            self.inference_unresolved.get(name) is Some(_) {
+          if self.function_is_unresolved(full_key(self.current_pkg, raw)) ||
+            self.function_is_unresolved(full_key(self.current_pkg, name)) ||
+            self.function_is_unresolved(name) {
             found = true
           }
         }
         @ast.ExprKind::Member(member) => {
-          if self.inference_unresolved.get(member.member_name) is Some(_) {
+          if self.function_is_unresolved(member.member_name) {
             found = true
           }
         }

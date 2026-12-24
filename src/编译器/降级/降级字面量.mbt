@@ -93,12 +93,24 @@ fn LowerCtx::lower_map_literal(
 ) -> (@ir.ValueId, Ty) {
   let mut key_ty = @ir.TRawPtr
   let mut value_ty = @ir.TRawPtr
+  let mut annotated = false
   match expected {
     Some(@ir.TMap(k, v)) => {
       key_ty = k
       value_ty = v
+      annotated = true
     }
     _ => ()
+  }
+  if !annotated {
+    // 目标类型未知时以语义检查记录的映射类型为准，保留未标注键值类型的动态语义。
+    match self.checked_type_of(meta) {
+      Some(@ir.TMap(k, v)) => {
+        key_ty = k
+        value_ty = v
+      }
+      _ => ()
+    }
   }
   if map.entries.length() > 0 && ty_equal(key_ty, @ir.TRawPtr) {
     match self.infer_expr_type(env, map.entries[0].key) {

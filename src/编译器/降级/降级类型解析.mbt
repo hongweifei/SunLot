@@ -155,7 +155,7 @@ fn LowerCtx::resolve_type(self : LowerCtx, te : @sem.TypeExpr) -> Ty {
         return @ir.TRawPtr
       }
       if name == "表" || name == "Array" {
-        let elem = if args.length() > 0 { self.resolve_type(args[0]) } else { @ir.TRawPtr }
+        let elem = if args.length() > 0 { self.resolve_type(args[0]) } else { @ir.TAny }
         return @ir.TArray(elem)
       }
       if name == "定长表" || name == "FixedArray" {
@@ -163,8 +163,8 @@ fn LowerCtx::resolve_type(self : LowerCtx, te : @sem.TypeExpr) -> Ty {
         return @ir.TFixedArray(elem, 0)
       }
       if name == "映射" || name == "Map" {
-        let key = if args.length() > 0 { self.resolve_type(args[0]) } else { @ir.TRawPtr }
-        let value = if args.length() > 1 { self.resolve_type(args[1]) } else { @ir.TRawPtr }
+        let key = if args.length() > 0 { self.resolve_type(args[0]) } else { @ir.TAny }
+        let value = if args.length() > 1 { self.resolve_type(args[1]) } else { @ir.TAny }
         return @ir.TMap(key, value)
       }
       if name == "Iter" || name == "Iterator" {
@@ -172,7 +172,7 @@ fn LowerCtx::resolve_type(self : LowerCtx, te : @sem.TypeExpr) -> Ty {
         return @ir.TFunc([], @ir.TOption(elem), [])
       }
       if name == "选项" || name == "Option" {
-        let elem = if args.length() > 0 { self.resolve_type(args[0]) } else { @ir.TRawPtr }
+        let elem = if args.length() > 0 { self.resolve_type(args[0]) } else { @ir.TAny }
         return @ir.TOption(elem)
       }
       if name == "结果" || name == "Result" {

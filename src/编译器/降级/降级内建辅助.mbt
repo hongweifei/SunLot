@@ -20,28 +20,17 @@ fn LowerCtx::value_to_word(
       ))
       wide
     }
-    @ir.TChar | @ir.TBool => {
-      let small = if value_ty is @ir.TChar {
-        value
-      } else {
-        let out = b.new_value(ty_i32())
-        b.emit(instr_convert(@ir.IntCast, out, value))
-        out
-      }
+    @ir.TChar => {
       let wide = b.new_value(ty_i64())
-      b.emit(instr_convert(@ir.IntExtend, wide, small))
+      b.emit(instr_convert(@ir.IntZext, wide, value))
       wide
     }
-    @ir.TFloat(@ir.F64) => {
+    @ir.TBool => self.lower_bool_int64(b, value)
+    @ir.TFloat(_) => {
+      // 任意值载荷按运行库约定保存数值的整数形态：装箱时转换为长整数，
+      // 拆箱时再转换回双精度，与动态运算的数值分派保持一致。
       let bits = b.new_value(ty_i64())
-      b.emit(instr_convert(@ir.Bitcast, bits, value))
-      bits
-    }
-    @ir.TFloat(@ir.F32) => {
-      let bits32 = b.new_value(ty_i32())
-      b.emit(instr_convert(@ir.Bitcast, bits32, value))
-      let bits = b.new_value(ty_i64())
-      b.emit(instr_convert(@ir.IntZext, bits, bits32))
+      b.emit(instr_convert(@ir.FloatToInt, bits, value))
       bits
     }
     @ir.TUnit => self.int_const(b, ty_i64(), 0L)
@@ -88,7 +77,7 @@ fn LowerCtx::word_to_value(
     }
     @ir.TFloat(@ir.F64) => {
       let out = b.new_value(@ir.TFloat(@ir.F64))
-      b.emit(instr_convert(@ir.Bitcast, out, word))
+      b.emit(instr_convert(@ir.IntToFloat, out, word))
       out
     }
     @ir.TFloat(@ir.F32) => {

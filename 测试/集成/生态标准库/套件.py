@@ -25,12 +25,12 @@ REPO_ROOT = HERE.parents[2]
 FIXTURES = HERE / "用例"
 
 CASES = [
-    ("标准数组", "标准数组", "3\n5\n7\n9\n4\n5\n", True),
+    ("标准数组", "标准数组", "3\n5\n7\n9\n4\n5\n1\n4\n4\n1\n3\n6\n", True),
     ("标准内建", "标准内建", "真\n-1\n", False),
     (
         "标准文本",
         "标准文本",
-        "a,b,c\n3\na\nc\nxy\nbody\nbody\nnone\nheLlo\nheLLo\nbcd\n1\n2\n-1\n42\n255\n1000\n-7\n-8\n1\n0\n3\n100\n-1\n9223372036854775807\n4294967295\n99\n",
+        "a,b,c\n3\na\nc\nxy\nbody\nbody\nnone\nheLlo\nheLLo\nbcd\n1\n2\n-1\n42\n255\n1000\n-7\n-8\n1\n0\n3\n100\n-1\n9223372036854775807\n4294967295\n99\n1\n1\n",
         True,
     ),
 ]

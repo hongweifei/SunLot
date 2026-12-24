@@ -42,4 +42,6 @@ fn main {
   println(i64)
   println(u32)
   if u64 > 0UL { println(99) } else { println(0) }
+  if "Hello".starts_with("He") { println(1) } else { println(0) }
+  if "Hello".ends_with("lo") { println(1) } else { println(0) }
 }

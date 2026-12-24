@@ -10,4 +10,13 @@ fn main {
   let lens = @array.zip_with(words, [3, 4], (w, n) => w.length() + n)
   println(lens[0])
   println(lens[1])
+  let uneven = @array.zip_with([1, 2, 3], [9], (a, b) => a * b)
+  println(uneven.length())
+  let texts = @array.zip_with(["ab", "cd"], ["ef", "gh"], (a, b) => a + b)
+  println(texts[0].length())
+  println(texts[1].length())
+  println(texts[1].compare("cdef"))
+  let flags = [1, 2, 3].map(n => n * 2)
+  println(flags.length())
+  println(flags[2])
 }

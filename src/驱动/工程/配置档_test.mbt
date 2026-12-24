@@ -26,6 +26,8 @@ test "配置档目标拒绝未支持的 wasm32" {
     dependencies: [],
     profiles: [profile],
     main_package: "甲工程",
+    moon_dependencies: [],
+    moon_manifest: None,
   }
   let project : SunProject = {
     root: ".",
@@ -41,6 +43,9 @@ test "配置档目标拒绝未支持的 wasm32" {
     workspace: None,
     profiles: [],
     lock_path: "",
+    package_roots: empty_project_roots("."),
+    moon_modules: [],
+    moon_workspace: None,
   }
   let options = match @driver.parse_command_line(["build", "--profile", "wasm"]).options {
     Some(value) => value

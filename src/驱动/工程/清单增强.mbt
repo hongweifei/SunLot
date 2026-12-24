@@ -501,10 +501,36 @@ pub fn load_workspace_manifest(
 pub fn load_package_manifest(
   path : String,
 ) -> Result[PackageManifest, @pub.Diagnostic] {
-  let document = match read_manifest_document(path, "包清单") {
+  let text = match @driver.read_text_file(path, @driver.SF_READ_CONFIG, "包清单") {
     Ok(value) => value
     Err(diag) => return Err(diag)
   }
+  let document = match parse_manifest_text(path, text) {
+    Ok(value) => value
+    Err(error) => return Err(manifest_diagnostic_of(path, error))
+  }
+  finish_package_manifest(path, document)
+}
+
+///|
+/// 解析包清单文本，供单元测试与内存校验使用。
+pub fn parse_package_manifest_text(
+  path : String,
+  text : String,
+) -> Result[PackageManifest, @pub.Diagnostic] {
+  let document = match parse_manifest_text(path, text) {
+    Ok(value) => value
+    Err(error) => return Err(manifest_diagnostic_of(path, error))
+  }
+  finish_package_manifest(path, document)
+}
+
+///|
+/// 由已解析的文档构造包清单模型，校验区块、字段与导入名唯一性。
+fn finish_package_manifest(
+  path : String,
+  document : ManifestDocument,
+) -> Result[PackageManifest, @pub.Diagnostic] {
   for section in document.sections {
     if section.name != "包" && section.name != "导入" {
       return Err(

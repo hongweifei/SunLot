@@ -10,6 +10,8 @@ import {
 // Values
 pub fn absolute_path(String) -> String
 
+pub fn archive_mismatch_diagnostic(String, String, String, String) -> @公共.Diagnostic
+
 pub fn backend_target_supported(@公共.Target) -> Bool
 
 pub fn build_lock_text(SunProject) -> Result[String, @公共.Diagnostic]
@@ -18,23 +20,35 @@ pub fn build_metadata_json(SunProject, ModuleProject, @驱动.Options, ResolvedP
 
 pub fn build_tree_json(SunProject) -> String
 
+pub fn check_registry_archive(String, String) -> Result[ArchiveCheck, @公共.Diagnostic]
+
 pub fn choose_main_package(Array[PackageSpec], String) -> String
+
+pub fn compare_semver(String, String) -> Int32
 
 pub fn discover_module_packages(String, String, String, String, Bool, PackageType) -> Result[Array[PackageSpec], @公共.Diagnostic]
 
-pub fn empty_project_config() -> ProjectConfig
+pub fn empty_package_roots(String) -> PackageRoots
+
+pub fn empty_project_roots(String) -> PackageRoots
 
 pub fn expand_local_dependency_packages(Array[PackageSpec], Array[LocalDependency], String) -> Result[Unit, @公共.Diagnostic]
 
 pub fn find_entry(ManifestSection, String) -> ManifestEntry?
 
+pub fn find_registry_release(Array[RegistryRelease], String) -> RegistryRelease?
+
 pub fn find_section(ManifestDocument, String, String?) -> ManifestSection?
 
 pub fn find_sections_named(ManifestDocument, String) -> Array[ManifestSection]
 
+pub fn insert_moon_import(String, String, String) -> Result[String, String]
+
 pub fn is_absolute_path(String) -> Bool
 
 pub fn is_alias_char(Char) -> Bool
+
+pub fn is_core_package_path(String) -> Bool
 
 pub fn load_current_project() -> Result[SunProject, @公共.Diagnostic]
 
@@ -42,9 +56,15 @@ pub fn load_module_manifest(String) -> Result[ModuleManifest, @公共.Diagnostic
 
 pub fn load_module_project(String, Array[LocalDependency]) -> Result[ModuleProject, @公共.Diagnostic]
 
-pub fn load_package_manifest(String) -> Result[PackageManifest, @公共.Diagnostic]
+pub fn load_moon_module_manifest(String) -> Result[MoonModuleManifest, @公共.Diagnostic]
 
-pub fn load_sun_pkg_file(String) -> Result[SunPkgData, @公共.Diagnostic]
+pub fn load_moon_module_project(String, String, MoonModuleManifest) -> Result[ModuleProject, @公共.Diagnostic]
+
+pub fn load_moon_project(String, String) -> Result[SunProject, @公共.Diagnostic]
+
+pub fn load_moon_workspace_manifest(String) -> Result[MoonWorkspaceManifest, @公共.Diagnostic]
+
+pub fn load_package_manifest(String) -> Result[PackageManifest, @公共.Diagnostic]
 
 pub fn load_sun_project(String) -> Result[SunProject, @公共.Diagnostic]
 
@@ -58,21 +78,63 @@ pub fn manifest_diagnostic_of(String, ManifestError) -> @公共.Diagnostic
 
 pub fn manifest_field_value(String, String) -> String?
 
+pub fn missing_dependency_diagnostic(String, Array[String]) -> @公共.Diagnostic
+
+pub fn missing_installed_modules(MoonModuleManifest, PackageRoots) -> Array[String]
+
+pub fn moon_dependency_diagnostic(String, MoonDependency, String) -> @公共.Diagnostic
+
+pub fn moon_home_root() -> String?
+
+pub fn moon_manifest_has_dependency(String, String) -> Bool
+
+pub fn moon_module_source_root(String, MoonModuleManifest) -> String
+
+pub fn moon_pkg_target_file_excluded(String, String) -> Bool
+
 pub fn order_packages_by_dependencies(Array[PackageSpec]) -> Result[Array[PackageSpec], @公共.Diagnostic]
+
+pub fn package_directory_of(EcosystemModuleRoot, String) -> String
+
+pub fn package_relative_path(String, String) -> String
+
+pub fn package_roots_for_root(String) -> Result[PackageRoots, @公共.Diagnostic]
 
 pub fn package_type_text(PackageType) -> String
 
-pub fn parse_import_item(String, Int32) -> Result[SunPkgImport, String]
+pub fn parse_add_module_argument(String) -> Result[(String, String?), String]
 
 pub fn parse_manifest_text(String, String) -> Result[ManifestDocument, ManifestError]
 
-pub fn parse_package_type(String) -> PackageType?
+pub fn parse_moon_mod_text(String, String) -> Result[MoonModuleManifest, @公共.Diagnostic]
 
-pub fn parse_sun_pkg_text(String) -> Result[SunPkgData, String]
+pub fn parse_moon_pkg_text(String) -> Result[MoonPkgData, String]
+
+pub fn parse_moon_work_text(String, String) -> Result[MoonWorkspaceManifest, @公共.Diagnostic]
+
+pub fn parse_package_manifest_text(String, String) -> Result[PackageManifest, @公共.Diagnostic]
+
+pub fn parse_package_type(String) -> PackageType?
 
 pub fn read_manifest_field(String, String) -> String?
 
+pub fn read_registry_releases(String) -> Result[Array[RegistryRelease], @公共.Diagnostic]
+
+pub fn registry_archive_path(String, String) -> String?
+
+pub fn registry_cache_root() -> String?
+
+pub fn registry_index_file(String) -> String?
+
+pub fn registry_index_user_root() -> String?
+
 pub fn remove_dependency_block(String, String) -> String
+
+pub fn remove_moon_import(String, String) -> Result[String, String]
+
+pub fn resolve_moon_core_root() -> String?
+
+pub fn resolve_moon_executable() -> String?
 
 pub fn resolve_project_location(String) -> Result[ProjectLocation, @公共.Diagnostic]
 
@@ -80,11 +142,17 @@ pub fn resolve_project_profile(SunProject, ModuleProject, @驱动.Options) -> Re
 
 pub fn resolve_runtime_root() -> Result[String, @公共.Diagnostic]
 
+pub fn roots_directory_exists(String) -> Bool
+
 pub fn runtime_source_lists(String, @公共.Target) -> Result[(Array[String], Array[String]), @公共.Diagnostic]
+
+pub fn scan_mooncakes_directory(PackageRoots, String, String, Int32) -> Result[Unit, @公共.Diagnostic]
 
 pub fn select_modules(SunProject, @驱动.Options) -> Result[Array[ModuleProject], @公共.Diagnostic]
 
 pub fn skip_spaces(Array[Char], Int32) -> Int32
+
+pub fn split_moon_dependency_text(String, String, Int32, Int32) -> Result[(String, String), @公共.Diagnostic]
 
 pub fn split_top_level(String, Char) -> Array[String]
 
@@ -92,19 +160,43 @@ pub fn strip_manifest_comments(String) -> String
 
 pub fn upsert_dependency_block(String, String, String) -> String
 
+pub fn validate_moon_module_declaration(String) -> String?
+
+pub fn validate_moon_module_name(String) -> String?
+
+pub fn validate_moon_version(String) -> String?
+
 pub fn verify_lock_file(SunProject) -> Result[Unit, @公共.Diagnostic]
+
+pub fn verify_manifest_archives(MoonModuleManifest) -> Result[Unit, Array[@公共.Diagnostic]]
 
 pub fn write_lock_file(SunProject) -> Result[String, @公共.Diagnostic]
 
 // Errors
 
 // Types and methods
+#derive(Eq, @debug.Debug)
+pub(all) enum ArchiveCheck {
+  Missing
+  Verified(String)
+  Mismatch(String, String)
+  Unverifiable
+}
+
 pub(all) struct DependencyManifest {
   name : String
   path : String
   features : Array[String]
   line : Int32
   column : Int32
+}
+
+pub(all) struct EcosystemModuleRoot {
+  module_name : String
+  directory : String
+  source_root : String
+  version : String
+  origin : String
 }
 
 pub(all) struct LocalDependency {
@@ -121,6 +213,12 @@ pub(all) struct LocalDependency {
 pub(all) struct ManifestDocument {
   file : String
   sections : Array[ManifestSection]
+}
+
+pub(all) struct ManifestEdit {
+  file : String
+  text : String
+  dependency : String
 }
 
 pub(all) struct ManifestEntry {
@@ -170,6 +268,41 @@ pub(all) struct ModuleProject {
   dependencies : Array[LocalDependency]
   profiles : Array[ProfileDefinition]
   main_package : String
+  moon_dependencies : Array[MoonDependency]
+  moon_manifest : String?
+}
+
+pub(all) struct MoonDependency {
+  module_name : String
+  version : String
+  line : Int32
+  column : Int32
+}
+
+type MoonManifestCursor
+
+pub(all) struct MoonModuleManifest {
+  file : String
+  name : String
+  version : String
+  source_dir : String
+  license : String
+  description : String
+  preferred_target : String?
+  supported_targets : Array[String]
+  dependencies : Array[MoonDependency]
+}
+
+pub(all) struct MoonPkgData {
+  imports : Array[SunPkgImport]
+  test_imports : Array[SunPkgImport]
+  package_type : PackageType?
+  backend : String?
+}
+
+pub(all) struct MoonWorkspaceManifest {
+  file : String
+  members : Array[String]
 }
 
 pub(all) struct PackageImport {
@@ -183,6 +316,18 @@ pub(all) struct PackageManifest {
   package_type : PackageType
   imports : Array[PackageImport]
 }
+
+pub(all) struct PackageRoots {
+  project_root : String
+  module_roots : Array[EcosystemModuleRoot]
+  mut core_root : String?
+  scanned_caches : Array[String]
+}
+pub fn PackageRoots::describe_unresolved(Self, String) -> String
+pub fn PackageRoots::package_directory(Self, String) -> String?
+pub fn PackageRoots::register(Self, String, String, String, String, String) -> Unit
+pub fn PackageRoots::resolve_package_path(Self, String) -> EcosystemModuleRoot?
+pub fn PackageRoots::set_core_root(Self, String?) -> Unit
 
 pub(all) struct PackageSpec {
   package_name : String
@@ -211,11 +356,8 @@ pub(all) struct ProfileDefinition {
 }
 
 pub(all) struct ProjectConfig {
-  project_root : String?
   package_file : String?
-  package_name : String?
   package_type : PackageType?
-  backend : String?
   imports : Array[SunPkgImport]
 }
 
@@ -224,6 +366,16 @@ pub(all) struct ProjectLocation {
   module_manifest : String?
   workspace_manifest : String?
   explicit_file : String?
+  moon_module_manifest : String?
+  moon_workspace_manifest : String?
+}
+
+pub(all) struct RegistryRelease {
+  module_name : String
+  version : String
+  checksum : String
+  dependencies : Array[(String, String)]
+  yanked : Bool
 }
 
 pub(all) struct ResolvedProfile {
@@ -233,12 +385,6 @@ pub(all) struct ResolvedProfile {
   backend : String
   target : @公共.Target
   definitions : Array[ProfileDefinition]
-}
-
-pub(all) struct SunPkgData {
-  imports : Array[SunPkgImport]
-  package_type : PackageType?
-  backend : String?
 }
 
 pub(all) struct SunPkgImport {
@@ -262,7 +408,18 @@ pub(all) struct SunProject {
   workspace : WorkspaceManifest?
   profiles : Array[ProfileDefinition]
   lock_path : String
+  package_roots : PackageRoots
+  moon_modules : Array[MoonModuleManifest]
+  moon_workspace : MoonWorkspaceManifest?
 }
+
+#derive(Eq, @debug.Debug)
+pub(all) enum SyncMode {
+  Online
+  Offline
+  Frozen
+}
+pub fn SyncMode::moon_arguments(Self) -> Array[String]
 
 pub(all) struct WorkspaceManifest {
   file : String

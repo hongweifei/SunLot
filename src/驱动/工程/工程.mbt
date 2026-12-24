@@ -21,6 +21,10 @@ pub(all) struct ModuleProject {
   dependencies : Array[LocalDependency]
   profiles : Array[ProfileDefinition]
   main_package : String
+  /// 该模块声明的 MoonBit 注册表依赖（来自同目录 moon.mod 的 import 区块）。
+  moon_dependencies : Array[MoonDependency]
+  /// 该模块 moon.mod 的清单路径；SunLot 模块为 None。
+  moon_manifest : String?
 }
 
 ///|
@@ -39,6 +43,12 @@ pub(all) struct SunProject {
   workspace : WorkspaceManifest?
   profiles : Array[ProfileDefinition]
   lock_path : String
+  /// 生态包根表：工作区成员、本地依赖与 `.mooncakes` 中已安装模块的显式根。
+  package_roots : PackageRoots
+  /// 由 `moon.mod` 描述的 MoonBit 模块根（SunLot 工程这些路径为空）。
+  moon_modules : Array[MoonModuleManifest]
+  /// 由 `moon.work` 描述的工作区成员路径。
+  moon_workspace : MoonWorkspaceManifest?
 }
 
 ///|
@@ -106,23 +116,18 @@ fn config_from_package_manifest(
       line: item.line,
     })
   }
-  {
-    project_root: Some(root),
-    package_file,
-    package_name: Some(package_name),
-    package_type: Some(manifest.package_type),
-    backend: None,
-    imports,
-  }
+  { package_file, package_type: Some(manifest.package_type), imports }
 }
 
 ///|
-/// 读取包目录配置：SunLot 包使用新区块 DSL，生态包使用只读 MoonBit 清单。
+/// 读取包目录配置：SunLot 包使用区块 DSL 的 `sun.pkg`，MoonBit 包使用 `moon.pkg`；
+/// 两者都不存在时使用默认包类型与空导入。
 fn package_config_for_directory(
   directory : String,
   package_name : String,
   project_root : String,
   default_type : PackageType,
+  include_test_imports : Bool,
 ) -> Result[ProjectConfig, @pub.Diagnostic] {
   let sun_pkg = @pub.path_join(directory, "sun.pkg")
   let moon_pkg = @pub.path_join(directory, "moon.pkg")
@@ -138,18 +143,8 @@ fn package_config_for_directory(
       Ok(value) => value
       Err(diag) => return Err(diag)
     }
-    match parse_sun_pkg_text(text) {
-      Ok(data) => {
-        let imports = data.imports
-        return Ok({
-          project_root: Some(project_root),
-          package_file: Some(moon_pkg),
-          package_name: Some(package_name),
-          package_type: Some(default_type),
-          backend: None,
-          imports,
-        })
-      }
+    let data = match parse_moon_pkg_text(text) {
+      Ok(value) => value
       Err(message) =>
         return Err(
           @driver.manifest_diagnostic(
@@ -158,15 +153,34 @@ fn package_config_for_directory(
           ),
         )
     }
+    let imports : Array[SunPkgImport] = []
+    for item in data.imports {
+      imports.push(item)
+    }
+    if include_test_imports {
+      for item in data.test_imports {
+        let mut exists = false
+        for existing in imports {
+          if existing.path == item.path {
+            exists = true
+          }
+        }
+        if !exists {
+          imports.push(item)
+        }
+      }
+    }
+    let package_type = match data.package_type {
+      Some(kind) => kind
+      None => default_type
+    }
+    return Ok({
+      package_file: Some(moon_pkg),
+      package_type: Some(package_type),
+      imports,
+    })
   }
-  Ok({
-    project_root: Some(project_root),
-    package_file: None,
-    package_name: Some(package_name),
-    package_type: Some(default_type),
-    backend: None,
-    imports: [],
-  })
+  Ok({ package_file: None, package_type: Some(default_type), imports: [] })
 }
 
 ///|
@@ -204,7 +218,7 @@ pub fn discover_module_packages(
       @pub.normalize_slashes(module_root) == @pub.normalize_slashes(project_root)
     let default_type = if is_root { root_type } else { PackageType::Library }
     let config = match package_config_for_directory(
-      directory, package_name, project_root, default_type,
+      directory, package_name, project_root, default_type, !external,
     ) {
       Ok(value) => value
       Err(diag) => return Err(diag)
@@ -261,7 +275,7 @@ fn resolve_external_package(
         continue
       }
       let config = match package_config_for_directory(
-        directory, import_path, project_root, PackageType::Library,
+        directory, import_path, project_root, PackageType::Library, false,
       ) {
         Ok(value) => value
         Err(diag) => return Err(diag)

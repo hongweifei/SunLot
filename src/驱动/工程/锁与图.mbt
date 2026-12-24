@@ -194,6 +194,19 @@ fn module_json(
     }
     dep_builder.write_string(item)
   }
+  // SunLot 本地依赖之后追加 moon.mod 声明的注册表依赖，名称与版本来自清单。
+  for index, dep in module.moon_dependencies {
+    if dependencies.length() > 0 || index > 0 {
+      dep_builder.write_string(",")
+    }
+    dep_builder.write_string(
+      "{\"name\":" + json_string(dep.module_name) +
+      ",\"kind\":" + json_string("注册表依赖") +
+      ",\"path\":\"\"" +
+      ",\"moduleVersion\":" + json_string(dep.version) +
+      ",\"features\":[],\"requiredPackages\":[],\"sources\":{}}",
+    )
+  }
   dep_builder.write_string("]")
   let required = module_required_packages(module)
   let required_builder = StringBuilder()
@@ -334,6 +347,9 @@ pub fn build_tree_json(project : SunProject) -> String {
     for dep in module.dependencies {
       dep_names.push(dep.declared_name)
     }
+    for dep in module.moon_dependencies {
+      dep_names.push(dep.module_name)
+    }
     let sorted_deps = sorted_unique(dep_names)
     builder.write_string("{\"name\":" + json_string(module.manifest.name))
     builder.write_string(",\"version\":" + json_string(module.manifest.version))
@@ -373,6 +389,9 @@ pub fn build_tree_json(project : SunProject) -> String {
   for module in modules {
     for dep in module.dependencies {
       edges.push((module.manifest.name, dep.declared_name, "模块依赖"))
+    }
+    for dep in module.moon_dependencies {
+      edges.push((module.manifest.name, dep.module_name, "注册表依赖"))
     }
     for pkg in module.packages {
       if pkg.external { continue }

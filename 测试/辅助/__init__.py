@@ -26,6 +26,7 @@ from .进程 import (
 from .工程 import (
     WorkDir,
     build_project,
+    install_vendored_packages,
     expected_artifact_path,
     make_project,
     module_manifest,
@@ -46,6 +47,7 @@ __all__ = [
     "diagnostic_codes",
     "emit_result",
     "expected_artifact_path",
+    "install_vendored_packages",
     "fail_and_exit",
     "has_error_diagnostic",
     "make_project",

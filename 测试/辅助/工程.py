@@ -39,6 +39,18 @@ def write_file(path: Path, text: str) -> None:
     path.write_text(text, encoding="utf-8")
 
 
+def install_vendored_packages(project: Path, vendored: Path) -> None:
+    """把夹具的 vendored 依赖安装到工程的 `.mooncakes/`。
+
+    夹具沿用 MoonBit 官方布局：`<所有者>/<模块>` 下带 `moon.mod`。SunLot 与
+    MoonBit 生态只识别 `.mooncakes` 一种依赖目录，不再提供第二套本地包格式。
+    """
+    if not vendored.is_dir():
+        return
+    target = project / ".mooncakes"
+    shutil.copytree(vendored, target, dirs_exist_ok=True)
+
+
 def module_manifest(
     name: str,
     *,

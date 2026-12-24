@@ -8,6 +8,9 @@ pub(all) struct ProjectLocation {
   module_manifest : String?
   workspace_manifest : String?
   explicit_file : String?
+  /// 同目录或上溯找到的 MoonBit 清单：`moon.mod` 与 `moon.work`。
+  moon_module_manifest : String?
+  moon_workspace_manifest : String?
 }
 
 ///|
@@ -59,6 +62,42 @@ fn find_upward(start_directory : String, file_name : String) -> String? {
 }
 
 ///|
+/// 判断目录是否直接声明了任一工程清单或包清单。
+fn declares_project_or_package_manifest(directory : String) -> Bool {
+  @fs.path_exists(@pub.path_join(directory, "sun.mod")) ||
+  @fs.path_exists(@pub.path_join(directory, "sun.work")) ||
+  @fs.path_exists(@pub.path_join(directory, "moon.mod")) ||
+  @fs.path_exists(@pub.path_join(directory, "moon.work")) ||
+  @fs.path_exists(@pub.path_join(directory, "sun.pkg")) ||
+  @fs.path_exists(@pub.path_join(directory, "moon.pkg"))
+}
+
+///|
+/// 判断目录是否直接包含源文件。
+fn contains_direct_sources(directory : String) -> Bool {
+  for name in direct_source_files(directory) {
+    let _ = name
+    return true
+  }
+  false
+}
+
+///|
+/// 判定起始目录应按独立源文件工程处理：既无工程或包清单，又直接含源文件。
+fn is_standalone_source_directory(
+  start : String,
+  explicit_file : String?,
+) -> Bool {
+  if declares_project_or_package_manifest(start) {
+    return false
+  }
+  match explicit_file {
+    Some(_) => true
+    None => contains_direct_sources(start)
+  }
+}
+
+///|
 /// 定位工程或工作区根目录。
 pub fn resolve_project_location(path : String) -> Result[ProjectLocation, @pub.Diagnostic] {
   let target = absolute_path(path)
@@ -77,18 +116,60 @@ pub fn resolve_project_location(path : String) -> Result[ProjectLocation, @pub.D
   }
   let workspace = find_upward(start, "sun.work")
   let module_manifest = find_upward(start, "sun.mod")
-  let root = match (workspace, module_manifest) {
-    (Some(ws), _) => {
+  let moon_workspace = find_upward(start, "moon.work")
+  let moon_module = find_upward(start, "moon.mod")
+  // 启动目录只有旧版 JSON 清单而没有 moon.mod：就地快速失败，不再上溯到
+  // 父目录的无关模块，否则错误会指向用户没在编辑的工程。
+  if !@fs.path_exists(@pub.path_join(start, "moon.mod")) &&
+    @fs.path_exists(@pub.path_join(start, "moon.mod.json")) {
+    let legacy = @pub.path_join(start, "moon.mod.json")
+    return Err(
+      @driver.manifest_diagnostic(
+        legacy, 1, 1, @driver.SJ_MANIFEST_SYNTAX,
+        "检测到旧版 JSON 模块清单「" + legacy +
+        "」；MoonBit 生态已迁移到 moon.mod，请运行 moon fmt 迁移后重试。",
+      ),
+    )
+  }
+  // 起始目录自身没有清单、但直接提供源文件：按独立源文件工程处理，不上溯，
+  // 以免把临时目录或样本目录误判为上层模块的包。
+  if is_standalone_source_directory(start, explicit_file) {
+    return Ok({
+      root: start,
+      module_manifest: None,
+      workspace_manifest: None,
+      explicit_file,
+      moon_module_manifest: None,
+      moon_workspace_manifest: None,
+    })
+  }
+  let root = match (workspace, module_manifest, moon_workspace, moon_module) {
+    (Some(ws), _, _, _) => {
       let parent = @pub.path_parent(ws)
       if parent.length() > 0 { parent } else { start }
     }
-    (None, Some(manifest)) => {
+    (None, Some(manifest), _, _) => {
       let parent = @pub.path_parent(manifest)
       if parent.length() > 0 { parent } else { start }
     }
-    (None, None) => start
+    (None, None, Some(ws), _) => {
+      let parent = @pub.path_parent(ws)
+      if parent.length() > 0 { parent } else { start }
+    }
+    (None, None, None, Some(manifest)) => {
+      let parent = @pub.path_parent(manifest)
+      if parent.length() > 0 { parent } else { start }
+    }
+    (None, None, None, None) => start
   }
-  Ok({ root, module_manifest, workspace_manifest: workspace, explicit_file })
+  Ok({
+    root,
+    module_manifest,
+    workspace_manifest: workspace,
+    explicit_file,
+    moon_module_manifest: moon_module,
+    moon_workspace_manifest: moon_workspace,
+  })
 }
 
 ///|
@@ -133,27 +214,21 @@ fn load_dependency(
     })
   }
   let moon_mod = @pub.path_join(path, "moon.mod")
-  let moon_pkg = @pub.path_join(path, "moon.pkg")
-  if @fs.path_exists(moon_mod) && @fs.path_exists(moon_pkg) {
-    let name = match read_manifest_field(moon_mod, "name") {
-      Some(value) => value
-      None => dependency.name
+  if @fs.path_exists(moon_mod) {
+    let manifest = match load_moon_module_manifest(moon_mod) {
+      Ok(value) => value
+      Err(diag) => return Err(diag)
     }
-    let version = match read_manifest_field(moon_mod, "version") {
-      Some(value) => value
-      None => "0.0.0"
-    }
-    let source_dir = match read_manifest_field(moon_mod, "source") {
-      Some(value) => value
-      None => if @fs.path_exists(@pub.path_join(path, "src")) { "src" } else { "." }
-    }
-    let source_root = @pub.normalize_slashes(@pub.path_join(path, source_dir))
     return Ok({
       declared_name: dependency.name,
-      module_name: name,
+      module_name: manifest.name,
       directory: path,
-      source_root,
-      module_version: version,
+      source_root: moon_module_source_root(path, manifest),
+      module_version: if manifest.version.length() > 0 {
+        manifest.version
+      } else {
+        "0.0.0"
+      },
       kind: "生态包",
       features: dependency.features,
       manifest_path: moon_mod,
@@ -265,6 +340,16 @@ pub fn load_module_project(
     Err(diag) => return Err(diag)
   }
   let main_package = choose_main_package(ordered, manifest.name)
+  let moon_manifest_path = @pub.path_join(root, "moon.mod")
+  let (moon_dependencies, moon_manifest) = if @fs.path_exists(moon_manifest_path) {
+    let moon = match load_moon_module_manifest(moon_manifest_path) {
+      Ok(value) => value
+      Err(diag) => return Err(diag)
+    }
+    (moon.dependencies, Some(moon_manifest_path))
+  } else {
+    ([], None)
+  }
   Ok({
     root,
     manifest,
@@ -272,6 +357,8 @@ pub fn load_module_project(
     dependencies,
     profiles: manifest.profiles,
     main_package,
+    moon_dependencies,
+    moon_manifest,
   })
 }
 
@@ -340,6 +427,7 @@ pub fn load_workspace_project(
   }
   let modules : Array[ModuleProject] = []
   let packages : Array[PackageSpec] = []
+  let roots = empty_project_roots(root)
   for member in workspace.members {
     let member_root = @pub.normalize_slashes(@pub.path_join(root, member))
     if !@fs.path_exists(@pub.path_join(member_root, "sun.mod")) {
@@ -354,6 +442,18 @@ pub fn load_workspace_project(
       Ok(value) => value
       Err(diag) => return Err(diag)
     }
+    let member_source = if is_absolute_path(module.manifest.source_dir) {
+      @pub.normalize_slashes(module.manifest.source_dir)
+    } else {
+      @pub.normalize_slashes(@pub.path_join(member_root, module.manifest.source_dir))
+    }
+    roots.register(
+      module.manifest.name,
+      member_root,
+      member_source,
+      module.manifest.version,
+      "sun.work 成员",
+    )
     for existing in modules {
       if existing.manifest.name == module.manifest.name {
         return Err(
@@ -370,6 +470,19 @@ pub fn load_workspace_project(
     })
     for pkg in module.packages {
       packages.push(pkg)
+    }
+  }
+  match scan_mooncakes_directory(
+    roots, @pub.path_join(root, ".mooncakes"), "项目 .mooncakes", 0,
+  ) {
+    Err(diag) => return Err(diag)
+    Ok(_) => ()
+  }
+  for module in modules {
+    let member_cakes = @pub.path_join(module.root, ".mooncakes")
+    match scan_mooncakes_directory(roots, member_cakes, "模块 .mooncakes", 0) {
+      Err(diag) => return Err(diag)
+      Ok(_) => ()
     }
   }
   let first = modules[0]
@@ -392,6 +505,9 @@ pub fn load_workspace_project(
     workspace: Some(workspace),
     profiles: workspace.profiles,
     lock_path: @pub.path_join(root, "sun.lock"),
+    package_roots: roots,
+    moon_modules: [],
+    moon_workspace: None,
   })
 }
 
@@ -408,6 +524,34 @@ fn load_single_module_project(
   for pkg in module.packages {
     packages.push(pkg)
   }
+  let roots = empty_project_roots(root)
+  let module_source = if is_absolute_path(module.manifest.source_dir) {
+    @pub.normalize_slashes(module.manifest.source_dir)
+  } else {
+    @pub.normalize_slashes(@pub.path_join(root, module.manifest.source_dir))
+  }
+  roots.register(
+    module.manifest.name,
+    root,
+    module_source,
+    module.manifest.version,
+    "sun.mod 模块",
+  )
+  for dependency in module.dependencies {
+    roots.register(
+      dependency.module_name,
+      dependency.directory,
+      dependency.source_root,
+      dependency.module_version,
+      dependency.kind,
+    )
+  }
+  match scan_mooncakes_directory(
+    roots, @pub.path_join(root, ".mooncakes"), "项目 .mooncakes", 0,
+  ) {
+    Err(diag) => return Err(diag)
+    Ok(_) => ()
+  }
   Ok({
     root,
     module_name: module.manifest.name,
@@ -422,6 +566,9 @@ fn load_single_module_project(
     workspace: None,
     profiles: module.profiles,
     lock_path: @pub.path_join(root, "sun.lock"),
+    package_roots: roots,
+    moon_modules: [],
+    moon_workspace: None,
   })
 }
 
@@ -471,11 +618,8 @@ fn load_standalone_project(location : ProjectLocation) -> Result[SunProject, @pu
   }
   let module_name = if name.length() > 0 { name } else { "主包" }
   let config : ProjectConfig = {
-    project_root: Some(root),
     package_file: None,
-    package_name: Some(module_name),
     package_type: Some(PackageType::Executable),
-    backend: None,
     imports: [],
   }
   let pkg : PackageSpec = {
@@ -503,6 +647,12 @@ fn load_standalone_project(location : ProjectLocation) -> Result[SunProject, @pu
     dependencies: [],
     profiles: manifest.profiles,
     main_package: if pkg.config.package_type == Some(PackageType::Executable) { module_name } else { "" },
+    moon_dependencies: [],
+    moon_manifest: None,
+  }
+  let roots = match package_roots_for_root(root) {
+    Err(diag) => return Err(diag)
+    Ok(value) => value
   }
   Ok({
     root,
@@ -518,6 +668,9 @@ fn load_standalone_project(location : ProjectLocation) -> Result[SunProject, @pu
     workspace: None,
     profiles: [],
     lock_path: @pub.path_join(root, "sun.lock"),
+    package_roots: roots,
+    moon_modules: [],
+    moon_workspace: None,
   })
 }
 
@@ -534,7 +687,11 @@ pub fn load_sun_project(path : String) -> Result[SunProject, @pub.Diagnostic] {
       match location.module_manifest {
         Some(manifest) =>
           load_single_module_project(location.root, manifest)
-        None => load_standalone_project(location)
+        None =>
+          match location.moon_module_manifest {
+            Some(manifest) => load_moon_project(location.root, manifest)
+            None => load_standalone_project(location)
+          }
       }
   }
 }

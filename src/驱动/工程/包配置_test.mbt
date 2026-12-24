@@ -1,75 +1,79 @@
 ///|
-test "解析 sun.pkg 包导入、别名、成员别名与包类型" {
-  let text = "// 包清单\nimport {\n" +
-    "  \"moonbit-community/starter/rabbit\" @兔子,\n" +
-    "  \"moonbitlang/core/env\" @env { \"exit\" @退出 },\n" +
-    "}\n" +
-    "pkgtype(kind: \"executable\")\n"
-  let data = match parse_sun_pkg_text(text) {
-    Ok(value) => value
-    Err(message) => abort("预期解析成功，实际错误：" + message)
+test "sun.pkg 区块 DSL 解析包类型与导入名" {
+  let root = @pub.path_join(
+    @pub.path_join(
+      match @env.current_dir() {
+        Some(value) => value
+        None => "."
+      },
+      "_build",
+    ),
+    "_包配置测试_" + @random.uint64().to_string(),
+  )
+  let _ = @driver.remove_directory_tree(root)
+  let path = @pub.path_join(root, "sun.pkg")
+  let text = "# 包清单\n[包]\n类型 = \"可执行\"\n\n[导入]\n" +
+    "\"moonbit-community/starter/rabbit\" = \"兔子\"\n" +
+    "\"moonbitlang/core/env\" = \"env\"\n"
+  match @driver.write_text_file(path, text) {
+    Err(diag) => abort("写入包清单失败：" + @pub.diagnostic_json(diag))
+    Ok(_) => ()
   }
-  assert_eq(data.imports.length(), 2)
-  assert_eq(data.imports[0].path, "moonbit-community/starter/rabbit")
-  assert_eq(data.imports[0].package_alias, "兔子")
-  assert_eq(data.imports[0].members.length(), 0)
-  assert_eq(data.imports[1].path, "moonbitlang/core/env")
-  assert_eq(data.imports[1].package_alias, "env")
-  assert_eq(data.imports[1].members.length(), 1)
-  assert_eq(data.imports[1].members[0], ("退出", "exit"))
-  assert_eq(data.package_type, Some(PackageType::Executable))
+  let manifest = match load_package_manifest(path) {
+    Ok(value) => value
+    Err(diag) => abort("预期解析成功，实际诊断：" + @pub.diagnostic_json(diag))
+  }
+  assert_eq(manifest.package_type, PackageType::Executable)
+  assert_eq(manifest.imports.length(), 2)
+  assert_eq(manifest.imports[0].path, "moonbit-community/starter/rabbit")
+  assert_eq(manifest.imports[0].alias, "兔子")
+  assert_eq(manifest.imports[1].path, "moonbitlang/core/env")
+  assert_eq(manifest.imports[1].alias, "env")
+  let _ = @driver.remove_directory_tree(root)
 }
 
 ///|
-test "sun.pkg 缺省别名与语法错误诊断" {
-  let data = match parse_sun_pkg_text(
-    "import { \"moonbitlang/core/env\", }\npkgtype(kind: \"library\")",
+test "sun.pkg 缺省导入名取包路径末段并拒绝重复别名" {
+  let manifest = match parse_package_manifest_text(
+    "包清单",
+    "[包]\n类型 = \"库\"\n\n[导入]\n\"moonbitlang/core/env\" = \"\"\n",
   ) {
     Ok(value) => value
-    Err(message) => abort("预期解析成功，实际错误：" + message)
+    Err(diag) => abort("预期解析成功，实际诊断：" + @pub.diagnostic_json(diag))
   }
-  assert_eq(data.imports[0].package_alias, "env")
-  assert_eq(data.package_type, Some(PackageType::Library))
-  let missing_path = match parse_sun_pkg_text("import { @env }") {
-    Ok(_) => ""
-    Err(message) => message
-  }
-  assert_eq(missing_path.contains("带双引号"), true)
-  let bad_kind = match parse_sun_pkg_text(
-    "import { \"甲/乙\" @乙 }\npkgtype(kind: \"unknown\")",
+  assert_eq(manifest.package_type, PackageType::Library)
+  assert_eq(manifest.imports[0].alias, "env")
+  let duplicate = match parse_package_manifest_text(
+    "包清单",
+    "[包]\n类型 = \"库\"\n\n[导入]\n\"甲/乙\" = \"同名\"\n\"丙/丁\" = \"同名\"\n",
   ) {
     Ok(_) => ""
-    Err(message) => message
+    Err(diag) => diag.message
   }
-  assert_eq(bad_kind.contains("无法识别的包类型"), true)
+  assert_true(duplicate.contains("重复"))
 }
 
 ///|
-test "解析 sun.pkg 后端配置并拒绝非法后端" {
-  let data = match parse_sun_pkg_text(
-    "pkgtype(kind: \"executable\")\nbackend = \"原生\"\n",
-  ) {
-    Ok(value) => value
-    Err(message) => abort("预期解析成功，实际错误：" + message)
-  }
-  assert_eq(data.backend, Some("原生"))
-  let missing = match parse_sun_pkg_text("pkgtype(kind: \"executable\")\n") {
-    Ok(value) => value
-    Err(message) => abort("预期解析成功，实际错误：" + message)
-  }
-  assert_eq(missing.backend, None)
-  let invalid = match parse_sun_pkg_text(
-    "backend = \"LLVM\"\n",
+test "sun.pkg 拒绝未知区块、缺失包类型与非法类型" {
+  let unknown_section = match parse_package_manifest_text(
+    "包清单",
+    "[包]\n类型 = \"可执行\"\n\n[依赖]\n\"甲\" = \"乙\"\n",
   ) {
     Ok(_) => ""
-    Err(message) => message
+    Err(diag) => diag.message
   }
-  assert_eq(invalid.contains("可用后端为「原生」"), true)
-  let malformed = match parse_sun_pkg_text(
-    "backend(\"原生\")\n",
+  assert_true(unknown_section.contains("不允许区块"))
+  let missing_type = match parse_package_manifest_text("包清单", "[包]\n") {
+    Ok(_) => ""
+    Err(diag) => diag.message
+  }
+  assert_true(missing_type.contains("缺少必填字段"))
+  let bad_type = match parse_package_manifest_text(
+    "包清单",
+    "[包]\n类型 = \"未知\"\n",
   ) {
     Ok(_) => ""
-    Err(message) => message
+    Err(diag) => diag.message
   }
-  assert_eq(malformed.contains("backend = \"原生\""), true)
+  assert_true(bad_type.contains("包类型应为"))
 }

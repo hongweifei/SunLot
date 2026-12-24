@@ -4,6 +4,7 @@ import {
   "moonbitlang/core/debug" @debug,
   "moonbitlang/core/env" @env,
   "moonbitlang/x/fs" @fs,
+  "moonbitlang/core/json" @json,
 }
 
 import {

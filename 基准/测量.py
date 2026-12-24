@@ -20,7 +20,7 @@ BENCH_ROOT = Path(__file__).resolve().parent
 REPO_ROOT = BENCH_ROOT.parent
 sys.path.insert(0, str(REPO_ROOT / "测试"))
 
-from 辅助 import moon_executable, resolve_sun, wsl_available, wsl_path  # noqa: E402
+from 辅助 import moon_executable, moon_home, resolve_sun, wsl_available, wsl_path  # noqa: E402
 
 RSS_LINE = re.compile(r"__RSS_KB__=(\d+)")
 CPU_LINE = re.compile(r"__CPU__=([0-9.]+)\s+([0-9.]+)")
@@ -150,12 +150,15 @@ class _PeakMemorySampler(threading.Thread):
         return self.peak
 
 
-def run_measured(args, *, cwd: Path | None = None, timeout: int = 300) -> dict:
+def run_measured(
+    args, *, cwd: Path | None = None, timeout: int = 300, env: dict[str, str] | None = None
+) -> dict:
     """启动子进程，测量墙钟时间、峰值工作集与进程 CPU 时间。"""
     started = time.perf_counter()
     process = subprocess.Popen(
         [str(item) for item in args],
         cwd=str(cwd) if cwd is not None else None,
+        env=env,
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
     )
@@ -178,6 +181,72 @@ def run_measured(args, *, cwd: Path | None = None, timeout: int = 300) -> dict:
         "标准错误": stderr,
         "退出码": process.returncode,
     }
+
+
+
+def run_wsl_command(
+    script: str,
+    *,
+    work: Path,
+    timeout: int = 300,
+) -> dict:
+    """在 WSL 中执行脚本，用 GNU time 记录墙钟、CPU 与峰值常驻内存。"""
+    wsl = shutil.which("wsl.exe") or shutil.which("wsl")
+    if not wsl:
+        raise RuntimeError("环境缺少 wsl.exe，无法执行 Linux 命令。")
+    work.mkdir(parents=True, exist_ok=True)
+    stdout_path = work / "命令输出.txt"
+    stderr_path = work / "命令错误.txt"
+    stdout_path.unlink(missing_ok=True)
+    stderr_path.unlink(missing_ok=True)
+    stdout_wsl = wsl_path(stdout_path)
+    stderr_wsl = wsl_path(stderr_path)
+    command = (
+        "/usr/bin/time -f '__RSS_KB__=%M __CPU__=%U %S' "
+        "bash -lc "
+        + _quote(script)
+        + " > "
+        + _quote(stdout_wsl)
+        + " 2> "
+        + _quote(stderr_wsl)
+    )
+    started = time.perf_counter()
+    completed = subprocess.run(
+        [wsl, "-e", "bash", "-lc", command],
+        capture_output=True,
+        timeout=timeout,
+    )
+    elapsed = (time.perf_counter() - started) * 1000.0
+    stderr_text = decode(stderr_path.read_bytes()) if stderr_path.is_file() else ""
+    peak = None
+    cpu_ms = 0.0
+    kept_lines = []
+    for line in stderr_text.splitlines():
+        match = RSS_LINE.search(line)
+        if match:
+            peak = int(match.group(1)) * 1024
+            cpu_parts = CPU_LINE.search(line)
+            if cpu_parts:
+                cpu_ms = (
+                    float(cpu_parts.group(1)) + float(cpu_parts.group(2))
+                ) * 1000.0
+        else:
+            kept_lines.append(line)
+    return {
+        "毫秒": elapsed,
+        "CPU毫秒": cpu_ms,
+        "峰值内存字节": peak,
+        "标准输出": stdout_path.read_bytes() if stdout_path.is_file() else b"",
+        "标准错误": ("\n".join(kept_lines) + ("\n" if kept_lines else "")).encode("utf-8"),
+        "退出码": completed.returncode,
+    }
+
+
+def moon_env() -> dict[str, str]:
+    env = dict(os.environ)
+    env["MOON_HOME"] = str(moon_home())
+    return env
+
 
 
 def run_native(program: Path, timeout: int = 300) -> dict:
@@ -245,11 +314,51 @@ def tool_version(text: str) -> str:
     return lines[0] if lines else ""
 
 
+
+def _wsl_environment() -> dict:
+    if not wsl_available():
+        return {}
+    wsl = shutil.which("wsl.exe") or shutil.which("wsl")
+    script = (
+        "source /etc/os-release 2>/dev/null; echo OS=$PRETTY_NAME; "
+        "echo KERNEL=$(uname -r); echo ARCH=$(uname -m); "
+        "echo GCC=$(gcc --version 2>/dev/null | head -1); "
+        "echo MOON=$($HOME/.moon/bin/moon --version 2>/dev/null | head -1); "
+        "echo MOONC=$($HOME/.moon/bin/moonc -v 2>/dev/null | head -1)"
+    )
+    try:
+        completed = subprocess.run(
+            [wsl, "-e", "bash", "-lc", script],
+            capture_output=True,
+            timeout=60,
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        return {}
+    text = decode(completed.stdout + completed.stderr)
+    result = {}
+    for line in text.splitlines():
+        if "=" not in line:
+            continue
+        key, value = line.split("=", 1)
+        if key in ("OS", "KERNEL", "ARCH", "GCC", "MOON", "MOONC"):
+            result[key] = value.strip()
+    return result
+
+
+
 def environment(sun: Path | None = None) -> dict:
     """记录复现基准所需的环境信息。"""
     sun = sun or resolve_sun()
     sun_version = run_cmd([sun, "version"], timeout=60)
-    moon_version = run_cmd([moon_executable(), "version", "--all"], timeout=60)
+    moon_path = ""
+    moon_text = ""
+    try:
+        moon_exe = moon_executable()
+        moon_path = str(moon_exe)
+        moon_version = run_cmd([moon_exe, "version", "--all"], timeout=60)
+        moon_text = decode(moon_version.stdout + moon_version.stderr)
+    except (RuntimeError, OSError) as exc:
+        moon_text = "工具链不可用：" + str(exc)
     git_head = run_cmd(["git", "rev-parse", "HEAD"], cwd=REPO_ROOT, timeout=60)
     git_status = run_cmd(["git", "status", "--porcelain"], cwd=REPO_ROOT, timeout=60)
     sun_bytes = sun.stat().st_size if sun.is_file() else 0
@@ -257,7 +366,6 @@ def environment(sun: Path | None = None) -> dict:
     if sun.is_file():
         sun_digest = hashlib.sha256(sun.read_bytes()).hexdigest()
     version_text = decode(sun_version.stdout + sun_version.stderr)
-    moon_text = decode(moon_version.stdout + moon_version.stderr)
     moonc = ""
     for line in moon_text.splitlines():
         if line.startswith("moonc "):
@@ -277,6 +385,7 @@ def environment(sun: Path | None = None) -> dict:
         "Python": platform.python_version(),
         "MoonBit": tool_version(moon_text),
         "moonc": moonc,
+        "moon路径": moon_path,
         "sun路径": str(sun),
         "sun字节": sun_bytes,
         "sun摘要": sun_digest,
@@ -286,6 +395,7 @@ def environment(sun: Path | None = None) -> dict:
         "提交": decode(git_head.stdout).strip(),
         "工作区": "干净" if not decode(git_status.stdout).strip() else "有改动",
         "WSL": wsl_available(),
+        "WSL环境": _wsl_environment(),
     }
 
 
@@ -299,6 +409,6 @@ def load_json(path: Path) -> dict:
 
 def write_json(path: Path, data: dict) -> None:
     path.write_text(
-        json.dumps(data, ensure_ascii=False, indent=2, sort_keys=True) + "\n",
+        json.dumps(data, ensure_ascii=False, indent=2) + "\n",
         encoding="utf-8",
     )

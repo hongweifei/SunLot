@@ -20,7 +20,6 @@ INTEGRATION_ROOT = TEST_ROOT / "集成"
 UNIT_ROOT = TEST_ROOT / "单元"
 ROOT_SUITES = ("根检查", "根测试")
 BENCH_SUITE = "基准"
-BENCH_REPEATS = 3
 
 
 @dataclass(frozen=True)
@@ -138,12 +137,14 @@ def _run_bench() -> tuple[bool, int, int, str]:
         [
             sys.executable,
             str(REPO_ROOT / "基准" / "run.py"),
+            "--模式",
+            "验证",
+            "--并发",
+            "auto",
             "--重复",
-            str(BENCH_REPEATS),
-            "--预热",
             "1",
-            "--基线",
-            str(REPO_ROOT / "基准" / "基线.json"),
+            "--预热",
+            "0",
         ],
         cwd=str(REPO_ROOT),
         env=_env(),

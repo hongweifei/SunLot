@@ -303,9 +303,31 @@ fn Checker::check_prelude_constructor_call(
       { ty: result_ty, effects: [] }
     }
     FailureCtor => {
-      self.require_builtin_args(args, 1, "报错", meta)
-      let info = self.check_expr(args[0], Some(Text))
-      { ty: ErrorType, effects: info.effects }
+      if args.length() < 1 || args.length() > 2 {
+        raise SemanticError(
+          meta_diagnostic(
+            meta, SE_ARGUMENT_COUNT,
+            "报错需要 1 个或 2 个文本参数（说明；代码、说明），实际为 " +
+            args.length().to_string() + " 个",
+          ),
+        )
+      }
+      let mut effects : Array[ErrorEffect] = []
+      for index, arg in args {
+        let info = self.check_expr(arg, Some(Text))
+        let actual = self.subst.apply(info.ty)
+        if !type_equal(actual, Text) {
+          raise SemanticError(
+            meta_diagnostic(
+              arg.meta, SE_TYPE_MISMATCH,
+              "报错的第 " + (index + 1).to_string() +
+              " 个参数应为文本，实际为“" + type_text(actual) + "”",
+            ),
+          )
+        }
+        effects = merge_effects(effects, info.effects)
+      }
+      { ty: ErrorType, effects: effects }
     }
     ResultOk | ResultErr => {
       self.require_builtin_args(args, 1, if ctor == ResultOk { "成功" } else { "失败" }, meta)

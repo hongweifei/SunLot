@@ -125,7 +125,7 @@ fn local_effect_summary(func : Function) -> FunctionEffectSummary {
         | TextLen(..) | TextCodeUnitAt(..) | BytesLen(..) | BytesByteAt(..)
         | TableGet(..) | TableContains(..) | MapGet(..) | MapLen(..)
         | MapIter(..) | ObjectTypeId(..) | ErrorTypeId(..)
-        | ErrorMessage(..) | ErrorPayload(..) | ClosureEntry(..)
+        | ErrorCode(..) | ErrorMessage(..) | ErrorPayload(..) | ClosureEntry(..)
         | ClosureEnv(..) | RefCellGet(..) | ArrayLen(..)
         | FixedArrayLen(..) | TupleLen(..) => reads_memory = true
         MemStore(..) | MemCopy(..) | MemZero(..) | SetGlobal(..)
@@ -249,8 +249,8 @@ fn safe_receiver_use(instr : Instr, value : ValueId) -> Bool {
     TableGet(table~, ..) | TableContains(table~, ..) => table == value
     MapGet(map~, ..) | MapLen(map~, ..) | MapIter(map~, ..) => map == value
     ObjectTypeId(object~, ..) => object == value
-    ErrorTypeId(error~, ..) | ErrorMessage(error~, ..)
-    | ErrorPayload(error~, ..) => error == value
+    ErrorTypeId(error~, ..) | ErrorCode(error~, ..)
+    | ErrorMessage(error~, ..) | ErrorPayload(error~, ..) => error == value
     ClosureEntry(closure~, ..) | ClosureEnv(closure~, ..) => closure == value
     RefCellGet(cell~, ..) | RefCellSet(cell~, ..) => cell == value
     RefIsNull(value=target, ..) | RefNonNull(value=target, ..) => target == value

@@ -55,12 +55,7 @@ fn Checker::register_const_annotated(
     Some(type_expr) => self.resolve_type_expr(type_expr, false)
     None => match infer_const_literal_type(decl) {
       Some(inferred) => inferred
-      None => raise SemanticError(
-        meta_diagnostic(
-          decl.meta, SE_SIGNATURE_ANNOTATION,
-          "固定名称声明必须显式标注类型：固定名称“" + decl.name + "”缺少类型标注",
-        ),
-      )
+      None => self.fresh_var()
     }
   }
   let mapped = map_constant_name(decl.name)
@@ -145,7 +140,16 @@ fn Checker::check_global_const_decl(
     Some(found) => found
     None => abort("内部错误：固定名称信息缺失")
   }
-  let _ = self.check_expr(decl.value, Some(info.ty))
+  let value_info = self.check_expr(decl.value, Some(info.ty))
+  let resolved = self.subst.apply(info.ty)
+  let final_ty = match resolved {
+    TypeVar(_) => self.subst.apply(value_info.ty)
+    GenericParam(_) => self.subst.apply(value_info.ty)
+    _ => resolved
+  }
+  let updated : GlobalInfo = { ty: final_ty, mutable: false }
+  self.globals[full_key(pkg, mapped)] = updated
+  self.table.set_symbol_type(pkg, mapped, final_ty)
 }
 
 ///|
@@ -160,6 +164,18 @@ fn Checker::check_globals(
   self.loop_depth = 0
   self.current_return_allowed = []
   self.current_function_name = ""
+  let declarations : Map[String, @ast.ConstDecl] = Map([])
+  for item in package_node.items {
+    match item.kind {
+      @ast.TopItemKind::ConstDecl(decl) => declarations[decl.name] = decl
+      @ast.TopItemKind::Statement(stmt) =>
+        match stmt.kind {
+          @ast.StmtKind::ConstDecl(decl) => declarations[decl.name] = decl
+          _ => ()
+        }
+      _ => ()
+    }
+  }
   for item in package_node.items {
     match item.kind {
       @ast.TopItemKind::VarDecl(decl) => {
@@ -170,6 +186,7 @@ fn Checker::check_globals(
       }
       @ast.TopItemKind::ConstDecl(decl) => {
         self.current_parent = None
+        self.validate_global_const(decl, declarations)
         let start = self.typed_nodes.length()
         self.check_global_const_decl(pkg, decl)
         self.finish_root_result(pkg, "固定名称", decl.name, start, decl.meta)
@@ -183,6 +200,7 @@ fn Checker::check_globals(
         }
         @ast.StmtKind::ConstDecl(decl) => {
           self.current_parent = None
+          self.validate_global_const(decl, declarations)
           let start = self.typed_nodes.length()
           self.check_global_const_decl(pkg, decl)
           self.finish_root_result(pkg, "固定名称", decl.name, start, decl.meta)
@@ -211,8 +229,21 @@ fn Checker::check_module_inits(
     match item.kind {
       @ast.TopItemKind::ModuleInit(block) => {
         self.current_parent = None
+        match module_init_block_forbidden(block) {
+          Some((message, meta)) =>
+            raise SemanticError(meta_diagnostic(meta, SE_MODULE_ERROR, message))
+          None => ()
+        }
         let start = self.typed_nodes.length()
         let info = self.check_block(block, Some(Unit))
+        if info.effects.length() > 0 {
+          raise SemanticError(
+            meta_diagnostic(
+              block.meta, SE_MODULE_ERROR,
+              "模块初始化不得传播未处理的错误，必须使用「尝试执行」处理。",
+            ),
+          )
+        }
         self.ensure_unit_result(info, block.meta, "模块初始化")
         let node_ids : Array[Int] = []
         let mut root_id : Int? = None

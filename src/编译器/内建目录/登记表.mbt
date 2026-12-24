@@ -108,6 +108,7 @@ pub fn builtin_function_entries() -> Array[BuiltinEntry] {
     make_entry("%ignore", "ignore()", intrinsic, "求值并丢弃结果，返回空值", ""),
     make_entry("%println", "println()", intrinsic, "输出文本并换行", "输出"),
     make_entry("%eprintln", "eprintln()", intrinsic, "向标准错误输出文本并换行", "错误输出"),
+    make_entry("写出错误", "eprintln()", intrinsic, "立即向标准错误输出文本并换行", "错误输出"),
     make_entry("%exit", "exit()", intrinsic, "设置进程退出码并终止程序", "退出"),
     make_entry("设置退出码", "exit()", intrinsic, "设置进程退出码并终止程序", "退出"),
     make_entry("assert_true", "assert_true", core_import, "断言条件为真，失败时触发运行期错误", "条件跳转"),

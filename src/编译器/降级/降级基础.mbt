@@ -12,18 +12,35 @@ pub(all) struct TargetParams {
   pointer_width : Int
   stack_align : Int
   debug_info : Bool
+  /// 当前平台可表达的正常退出码上限：宿主平台 255，裸机 127。
+  exit_code_limit : Int
 }
 
 pub fn default_target_params() -> TargetParams {
-  { arch: "x86_64", pointer_width: 64, stack_align: 16, debug_info: false }
+  {
+    arch: "x86_64",
+    pointer_width: 64,
+    stack_align: 16,
+    debug_info: false,
+    exit_code_limit: 255,
+  }
 }
 
 pub(all) struct LowerOptions {
   collect_all_diagnostics : Bool
+  /// 调试与默认配置保留断言求值；发布配置不生成断言求值代码。
+  assertions_enabled : Bool
+  /// 是否为用户函数插入调用栈进入/离开探针；运行库自身编译时关闭，避免诊断函数递归。
+  instrument_frames : Bool
 }
 
 pub fn default_lower_options() -> LowerOptions {
-  { collect_all_diagnostics: true }
+  { collect_all_diagnostics: true, assertions_enabled: true, instrument_frames: true }
+}
+
+/// 按构建配置构造降级选项：发布配置不生成断言求值代码。
+pub fn lower_options_for_profile(release : Bool) -> LowerOptions {
+  { collect_all_diagnostics: true, assertions_enabled: !release, instrument_frames: true }
 }
 
 pub(all) struct TestSourcePosition {
@@ -178,6 +195,7 @@ struct LowerCtx {
   mut current_package_path : String
   mut generic_params : Map[String, Bool]
   globals : Map[String, Ty]
+  const_exprs : Map[String, @sem.Expr]
   diagnostics : Array[@pub.Diagnostic]
   source_file : String
   package_aliases : Map[String, String]
@@ -205,6 +223,10 @@ struct LowerCtx {
   mut active_loops : Array[LowerLoop]
   mut active_cleanup_depth : Int
   mut temp_id : Int
+  mut assertions_enabled : Bool
+  mut instrument_frames : Bool
+  mut exit_code_limit : Int
+  runtime_names : Map[String, Bool]
 }
 
 fn refine_decl_type(declared : Ty, actual : Ty) -> Ty {
@@ -246,6 +268,17 @@ fn LowerCtx::report(self : LowerCtx, meta : @sem.NodeMeta, message : String) -> 
 fn LowerCtx::fresh(self : LowerCtx, prefix : String) -> String {
   self.temp_id = self.temp_id + 1
   prefix + self.temp_id.to_string()
+}
+
+fn LowerCtx::text_constant(
+  self : LowerCtx,
+  b : FuncBuilder,
+  text : String,
+) -> @ir.ValueId {
+  let index = self.module.add_constant(@ir.CText(text))
+  let value = b.new_value(@ir.TText)
+  b.emit(instr_const_text(value, index))
+  value
 }
 
 fn lower_ty_equal(a : Ty, b : Ty) -> Bool {

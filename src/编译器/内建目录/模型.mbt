@@ -96,6 +96,7 @@ pub(all) enum BuiltinFunction {
   AssertEq
   Println
   Eprintln
+  WriteError
   Ignore
   Exit
   MemRead64

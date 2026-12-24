@@ -22,7 +22,7 @@ pub fn has_side_effect(instr : Instr) -> Bool {
     | ArrayLen(..) | FixedArrayLen(..) | TextLen(..)
     | TextCodeUnitAt(..) | BytesLen(..) | BytesByteAt(..)
     | TupleLen(..) | EnumTag(..) | EnumPayload(..) | ErrorTypeId(..)
-    | ErrorMessage(..) | ErrorPayload(..) | ClosureEntry(..)
+    | ErrorCode(..) | ErrorMessage(..) | ErrorPayload(..) | ClosureEntry(..)
     | ClosureEnv(..) | ObjectTypeId(..) => false
     IntBin(op~, ..) => match op {
       IntDiv | IntRem => true
@@ -44,8 +44,8 @@ pub fn is_pure_deletable(instr : Instr) -> Bool {
     | RefNonNull(..) | PtrOffset(..) | StructGet(..) | ArrayLen(..)
     | FixedArrayLen(..) | TextLen(..) | TextCodeUnitAt(..)
     | BytesLen(..) | BytesByteAt(..) | TupleLen(..) | EnumTag(..)
-    | EnumPayload(..) | ErrorTypeId(..) | ErrorMessage(..)
-    | ErrorPayload(..) | ClosureEntry(..) | ClosureEnv(..)
+    | EnumPayload(..) | ErrorTypeId(..) | ErrorCode(..)
+    | ErrorMessage(..) | ErrorPayload(..) | ClosureEntry(..) | ClosureEnv(..)
     | ObjectTypeId(..) => true
     IntBin(op~, ..) => match op {
       IntDiv | IntRem => false
@@ -241,6 +241,7 @@ pub fn kind_name(kind : InstrKind) -> String {
     EnumPayloadSet(..) => "枚举置载荷"
     ErrorNew(..) => "新建错误"
     ErrorTypeId(..) => "错误类型标识"
+    ErrorCode(..) => "错误代码"
     ErrorMessage(..) => "错误消息"
     ErrorPayload(..) => "错误载荷"
     RefCellNew(..) => "新建引用单元"

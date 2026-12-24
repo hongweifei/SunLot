@@ -95,7 +95,9 @@ fn compile_single_test(
   let lowered = match @lower.降级测试(
     lowering_input,
     target_params,
-    @lower.default_lower_options(),
+    @lower.lower_options_for_profile(
+      build_profile_name(options) == "release",
+    ),
     [],
   ) {
     Ok(value) => value

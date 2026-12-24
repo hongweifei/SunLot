@@ -100,7 +100,7 @@ pub fn TargetLayout::array_elem_type_offset(self : TargetLayout) -> Int {
   self.payload_offset() + self.pointer_bytes * 2
 }
 
-/// 错误代码字段偏移。
+/// 错误类型标识字段偏移；类型标识与文本错误代码彼此独立。
 pub fn TargetLayout::error_type_offset(self : TargetLayout) -> Int {
   self.payload_offset()
 }
@@ -110,14 +110,19 @@ pub fn TargetLayout::result_value_offset(self : TargetLayout) -> Int {
   self.payload_offset() + self.pointer_bytes
 }
 
+/// 错误文本代码字段偏移。
+pub fn TargetLayout::error_code_offset(self : TargetLayout) -> Int {
+  self.payload_offset() + self.pointer_bytes
+}
+
 /// 错误消息字段偏移。
 pub fn TargetLayout::error_message_offset(self : TargetLayout) -> Int {
-  self.payload_offset() + self.pointer_bytes
+  self.payload_offset() + self.pointer_bytes * 2
 }
 
 /// 错误载荷字段偏移。
 pub fn TargetLayout::error_payload_offset(self : TargetLayout) -> Int {
-  self.payload_offset() + self.pointer_bytes * 2
+  self.payload_offset() + self.pointer_bytes * 3
 }
 
 /// 闭包入口字段偏移。
@@ -335,7 +340,8 @@ pub fn enum_layout_info(
   }
 }
 
-/// 错误对象布局：代码、消息与载荷各占一个机器字；载荷按是否可能携带受管理值标记。
+/// 错误对象布局：类型标识、文本代码、消息与载荷各占一个机器字；
+/// 文本代码与消息始终为受管理引用，载荷按是否可能携带受管理值标记。
 pub fn error_layout_info(
   layout : TargetLayout,
   cases : Array[EnumCaseDesc],
@@ -355,7 +361,7 @@ pub fn error_layout_info(
       layout.pointer_align,
     ),
     align: layout.pointer_align,
-    ref_bitmap: [false, true, payload_managed],
+    ref_bitmap: [false, true, true, payload_managed],
   }
 }
 

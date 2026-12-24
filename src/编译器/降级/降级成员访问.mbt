@@ -396,10 +396,14 @@ fn LowerCtx::lower_member(
               )
               b.emit(instr_const_text(message, msg_index))
               let payload = self.int_const(b, ty_i64(), 0L)
-              let code = self.error_variant_code(owner, tag)
+              let type_id = @ir.TypeId::from_int(
+                self.error_variant_code(owner, tag),
+              )
+              let code_text = b.new_value(@ir.TText)
+              b.emit(instr_const_text(code_text, msg_index))
               let rty = @ir.TError(Some(owner))
               let r = b.new_value(rty)
-              b.emit(instr_error_new(r, code, message, payload))
+              b.emit(instr_error_new(r, type_id, code_text, message, payload))
               return (r, rty)
             }
             let rty = @ir.TEnum(owner)
@@ -572,9 +576,8 @@ fn LowerCtx::lower_member(
         return (r, @ir.TText)
       }
       if name == "代码" || name == "code" {
-        let idv = b.new_value(ty_i64())
-        b.emit(instr_error_type_id(idv, obj))
-        let text = self.runtime_call(b, "运行库_长整数转文本", [idv], @ir.TText, meta)
+        let text = b.new_value(@ir.TText)
+        b.emit(instr_error_code(text, obj))
         return (text, @ir.TText)
       }
       match obj_ty {
@@ -649,19 +652,30 @@ fn LowerCtx::lower_index(
   let (idx, idx_ty) = self.lower_expr(b, env, index.index, None)
   match obj_ty {
     @ir.TArray(elem) => {
-      let i = lower_coerce(self, b, idx, idx_ty, ty_i64(), meta)
+      let len = b.new_value(ty_i32())
+      b.emit(instr_array_len(len, obj))
+      let i = self.checked_index(
+        b, meta, idx, idx_ty, len, ty_i32(), "表序号超出范围。",
+      )
       let r = b.new_value(elem)
       b.emit(instr_array_get(r, obj, i))
       (r, elem)
     }
     @ir.TArrayView(elem, _) => {
-      let i = lower_coerce(self, b, idx, idx_ty, ty_i64(), meta)
+      let len = self.runtime_call(b, "运行库_数组视图长度", [obj], ty_i32(), meta)
+      let i = self.checked_index(
+        b, meta, idx, idx_ty, len, ty_i32(), "表视图序号超出范围。",
+      )
       let raw = self.runtime_call(b, "运行库_数组视图取", [obj, i], ty_i64(), meta)
       let r = self.ty_from_i64_bits(b, raw, elem, meta)
       (r, elem)
     }
     @ir.TFixedArray(elem, _) => {
-      let i = lower_coerce(self, b, idx, idx_ty, ty_i64(), meta)
+      let len = b.new_value(ty_i32())
+      b.emit(instr_fixed_array_len(len, obj))
+      let i = self.checked_index(
+        b, meta, idx, idx_ty, len, ty_i32(), "定长表序号超出范围。",
+      )
       let r = b.new_value(elem)
       b.emit(instr_fixed_array_get(r, obj, i))
       (r, elem)

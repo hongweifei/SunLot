@@ -146,7 +146,11 @@ fn LowerCtx::lower_builtin_receiver_method(
       }
       if (name == "unsafe_get" || name == "get") && call.args.length() >= 1 {
         let (index, index_ty) = self.lower_expr(b, env, call.args[0], Some(ty_i32()))
-        let index64 = lower_coerce(self, b, index, index_ty, ty_i64(), meta)
+        let len = b.new_value(ty_i32())
+        b.emit(instr_array_len(len, receiver))
+        let index64 = self.checked_index(
+          b, meta, index, index_ty, len, ty_i32(), "表序号超出范围。",
+        )
         let raw = self.runtime_call(
           b, "运行库_数组取", [receiver, index64], ty_i64(), meta,
         )
@@ -155,7 +159,11 @@ fn LowerCtx::lower_builtin_receiver_method(
       }
       if (name == "unsafe_set" || name == "set") && call.args.length() >= 2 {
         let (index, index_ty) = self.lower_expr(b, env, call.args[0], Some(ty_i32()))
-        let index64 = lower_coerce(self, b, index, index_ty, ty_i64(), meta)
+        let len = b.new_value(ty_i32())
+        b.emit(instr_array_len(len, receiver))
+        let index64 = self.checked_index(
+          b, meta, index, index_ty, len, ty_i32(), "表序号超出范围。",
+        )
         let (value, value_ty) = self.lower_expr(b, env, call.args[1], Some(elem_ty))
         let word = self.value_to_word(b, value, value_ty, meta)
         let _ = self.runtime_call(

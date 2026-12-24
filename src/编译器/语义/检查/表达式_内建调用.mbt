@@ -656,6 +656,11 @@ fn Checker::check_builtin_call(
       self.require_showable_type(info.ty, args[0].meta)
       { ty: Unit, effects: info.effects }
     }
+    WriteError => {
+      self.require_builtin_args(args, 1, "写出错误", meta)
+      let info = self.check_expr(args[0], Some(Text))
+      { ty: Unit, effects: info.effects }
+    }
     Ignore => {
       self.require_builtin_args(args, 1, "忽略", meta)
       let info = self.check_expr(args[0], None)

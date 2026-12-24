@@ -425,6 +425,13 @@ fn LowerCtx::lower_binary(
           @ir.IntAdd
         }
       }
+      match op {
+        @ir.IntDiv | @ir.IntRem =>
+          self.guard_int_division(b, meta, lv, rv, operand_ty)
+        @ir.IntShl | @ir.IntShr =>
+          self.guard_shift_amount(b, meta, rv, operand_ty)
+        _ => ()
+      }
       let out = b.new_value(operand_ty)
       b.emit(instr_int_bin(op, out, lv, rv))
       (out, operand_ty)

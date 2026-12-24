@@ -21,11 +21,15 @@ fn LowerCtx::lower_option_none(
   let ok_ty = lower_option_inner_ty(ty)
   let ok = lower_default_value(self, b, ok_ty, meta)
   let empty_index = self.module.add_constant(@ir.CText(""))
+  let code = b.new_value(@ir.TText)
+  b.emit(instr_const_text(code, empty_index))
   let message = b.new_value(@ir.TText)
   b.emit(instr_const_text(message, empty_index))
   let payload = self.int_const(b, ty_i64(), 0L)
   let err = b.new_value(@ir.TError(None))
-  b.emit(instr_error_new(err, 0, message, payload))
+  b.emit(instr_error_new(
+    err, @ir.TypeId::from_int(0), code, message, payload,
+  ))
   let result = b.new_value(ty)
   b.emit(instr_new_error_result(result, ok, err))
   result

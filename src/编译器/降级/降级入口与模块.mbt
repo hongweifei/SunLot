@@ -336,6 +336,15 @@ fn lower_semantic_output(
   }
   let ctx = new_lower_ctx(module, package_node.meta.file, package_aliases, package_member_aliases)
   ctx.current_package_path = current_package
+  ctx.assertions_enabled = options.assertions_enabled
+  ctx.instrument_frames = options.instrument_frames
+  ctx.exit_code_limit = target_params.exit_code_limit
+  for item in input.runtime_declarations {
+    match item.kind {
+      @sem.TopItemKind::Function(decl) => ctx.runtime_names[decl.name] = true
+      _ => ()
+    }
+  }
   for key in input.linked_signatures.keys() {
     if input.linked_signatures.get(key) is Some(value) {
       ctx.linked_signatures[key] = value

@@ -27,8 +27,9 @@ pub fn Instr::result_id(self : Instr) -> ValueId {
     | MapLen(result~, ..) | MapIter(result~, ..) | TupleNew(result~, ..)
     | TupleGet(result~, ..) | TupleLen(result~, ..) | EnumNew(result~, ..)
     | EnumTag(result~, ..) | EnumPayload(result~, ..) | ErrorNew(result~, ..)
-    | ErrorTypeId(result~, ..) | ErrorMessage(result~, ..)
-    | ErrorPayload(result~, ..) | ClosureNew(result~, ..)
+    | ErrorTypeId(result~, ..) | ErrorCode(result~, ..)
+    | ErrorMessage(result~, ..) | ErrorPayload(result~, ..)
+    | ClosureNew(result~, ..)
     | ClosureEntry(result~, ..) | ClosureEnv(result~, ..)
     | CallFallible(result~, ..) | NewErrorResult(result~, ..)
     | UnwrapNormal(result~, ..) | GetError(result~, ..) => result
@@ -159,12 +160,13 @@ pub fn Instr::uses(self : Instr) -> Array[ValueId] {
     EnumNew(payload~, ..) => for value in payload {
       push(value)
     }
-    ErrorNew(message~, payload~, ..) => {
+    ErrorNew(code~, message~, payload~, ..) => {
+      push(code)
       push(message)
       push(payload)
     }
-    ErrorTypeId(error~, ..) | ErrorMessage(error~, ..)
-    | ErrorPayload(error~, ..) => push(error)
+    ErrorTypeId(error~, ..) | ErrorCode(error~, ..)
+    | ErrorMessage(error~, ..) | ErrorPayload(error~, ..) => push(error)
     ClosureNew(env~, ..) => push(env)
     ClosureEntry(closure~, ..) | ClosureEnv(closure~, ..) => push(closure)
     Call(args~, ..) | TailCall(args~, ..) | CallExternal(args~, ..)

@@ -180,12 +180,15 @@ fn check_instr(
       check_enum_payload(module, func, result.to_int(), value.to_int(), index, msg)
     EnumPayloadSet(object~, index~, value~) =>
       check_enum_payload_set(module, func, object.to_int(), index, value.to_int(), msg)
-    ErrorNew(result~, code~, message~, payload~) =>
+    ErrorNew(result~, type_id~, code~, message~, payload~) =>
       check_error_new(
-        module, func, result.to_int(), code, message.to_int(), payload.to_int(), msg,
+        module, func, result.to_int(), type_id.to_int(), code.to_int(),
+        message.to_int(), payload.to_int(), msg,
       )
     ErrorTypeId(result~, error~) =>
       check_error_type_id(func, result.to_int(), error.to_int(), msg)
+    ErrorCode(result~, error~) =>
+      check_error_code(func, result.to_int(), error.to_int(), msg)
     ErrorMessage(result~, error~) =>
       check_error_message(func, result.to_int(), error.to_int(), msg)
     ErrorPayload(result~, error~) =>

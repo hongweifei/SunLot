@@ -378,19 +378,30 @@ fn LowerCtx::lower_call(
     }
   }
   if name == "报错" || name == "Failure" {
-    if call.args.length() < 1 {
-      self.report(meta, "报错构造需要说明文本。")
+    if call.args.length() < 1 || call.args.length() > 2 {
+      self.report(meta, "报错需要 1 个或 2 个文本实参。")
       let ty = @ir.TError(None)
       return (lower_default_value(self, b, ty, meta), ty)
     }
-    let (arg, arg_ty) = self.lower_expr(b, env, call.args[0], Some(@ir.TText))
-    if is_managed(arg_ty) && !ty_equal(arg_ty, @ir.TText) {
-      return (arg, arg_ty)
+    let mut code_text = self.text_constant(b, "失败")
+    let message_expr = if call.args.length() == 2 {
+      let (code_value, code_ty) =
+        self.lower_expr(b, env, call.args[0], Some(@ir.TText))
+      code_text = lower_coerce(self, b, code_value, code_ty, @ir.TText, meta)
+      call.args[1]
+    } else {
+      call.args[0]
     }
-    let msg = lower_coerce(self, b, arg, arg_ty, @ir.TText, meta)
+    let (message_value, message_ty) =
+      self.lower_expr(b, env, message_expr, Some(@ir.TText))
+    let message = lower_coerce(
+      self, b, message_value, message_ty, @ir.TText, meta,
+    )
     let payload = self.int_const(b, ty_i64(), 0L)
     let result = b.new_value(@ir.TError(None))
-    b.emit(instr_error_new(result, 0, msg, payload))
+    b.emit(instr_error_new(
+      result, @ir.TypeId::from_int(0), code_text, message, payload,
+    ))
     return (result, @ir.TError(None))
   }
   if name == "Err" {
@@ -479,10 +490,33 @@ fn LowerCtx::lower_call(
   }
   if name == "设置退出码" {
     if call.args.length() == 1 {
-      let (value, _) = self.lower_expr(b, env, call.args[0], Some(ty_i32()))
-      let _ = self.runtime_call(b, "退出", [value], @ir.TUnit, meta)
+      let (value, value_ty) = self.lower_expr(b, env, call.args[0], Some(ty_i32()))
+      let code = self.guard_exit_code(b, meta, value, value_ty)
+      let _ = self.runtime_call(b, "运行库_设置退出码", [code], @ir.TUnit, meta)
     } else {
       self.report(meta, "设置退出码需要且仅需要一个整数实参。")
+    }
+    return (-1, @ir.TUnit)
+  }
+  if name == "断言" || name == "assert_true" {
+    if call.args.length() == 1 && self.assertions_enabled {
+      let (value, value_ty) = self.lower_expr(b, env, call.args[0], Some(@ir.TBool))
+      let cond = lower_coerce(self, b, value, value_ty, @ir.TBool, meta)
+      let negated = b.new_value(@ir.TBool)
+      b.emit(instr_bool_not(negated, cond))
+      ignore(self.guard_runtime_error(
+        b, meta, negated, 2, "R4001", "断言失败。",
+      ))
+    }
+    return (-1, @ir.TUnit)
+  }
+  if name == "写出错误" {
+    if call.args.length() == 1 {
+      let (value, value_ty) = self.lower_expr(b, env, call.args[0], Some(@ir.TText))
+      let text = lower_coerce(self, b, value, value_ty, @ir.TText, meta)
+      let _ = self.runtime_call(b, "写出错误", [text], @ir.TUnit, meta)
+    } else {
+      self.report(meta, "写出错误需要且仅需要一个文本实参。")
     }
     return (-1, @ir.TUnit)
   }
@@ -926,13 +960,16 @@ fn LowerCtx::lower_call(
         b.emit(instr_tuple_new(tuple_val, vals))
         tuple_val
       }
-      let code = self.error_variant_code(owner, tag)
+      let type_id = @ir.TypeId::from_int(self.error_variant_code(owner, tag))
+      let code_index = self.module.add_constant(@ir.CText(name))
+      let code_text = b.new_value(@ir.TText)
+      b.emit(instr_const_text(code_text, code_index))
       let rty = match self.checked_type_of(meta) {
         Some(@ir.TError(_) as found) => found
         _ => @ir.TError(Some(owner))
       }
       let r = b.new_value(rty)
-      b.emit(instr_error_new(r, code, message, payload))
+      b.emit(instr_error_new(r, type_id, code_text, message, payload))
       return (r, rty)
     }
     let rty = @ir.TEnum(owner)

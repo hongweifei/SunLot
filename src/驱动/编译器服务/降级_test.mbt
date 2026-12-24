@@ -8,6 +8,66 @@ fn lower_test_type(name : String) -> @ast.TypeExpr {
   { kind: @ast.TypeKind::Named(name, None, []), meta: lower_test_meta() }
 }
 
+///|
+/// 测试用最小运行库声明：调用栈插桩与诊断钩子。
+fn lower_test_runtime_decl(name : String, params : Array[(String, String)], ret : String?) -> @ast.TopItem {
+  let meta = lower_test_meta()
+  let ast_params : Array[@ast.Param] = []
+  for entry in params {
+    let (param_name, ty_name) = entry
+    ast_params.push({
+      name: param_name,
+      pattern: None,
+      type_expr: Some(lower_test_type(ty_name)),
+      is_mut: false,
+      kind: @ast.ParamKind::Positional,
+      label: None,
+      default_value: None,
+      meta,
+    })
+  }
+  let return_type = match ret {
+    Some(ty) => Some(lower_test_type(ty))
+    None => None
+  }
+  { kind: @ast.TopItemKind::Function({
+      name,
+      kind: @ast.FunctionKind::Normal,
+      type_params: [],
+      params: ast_params,
+      return_type,
+      body: None,
+      visibility: @ast.Visibility::Public,
+      is_async: false,
+      effect: None,
+      extern_platform: None,
+      extern_symbols: [],
+      meta,
+    }), meta }
+}
+
+fn lower_test_runtime() -> Array[@ast.TopItem] {
+  [
+    lower_test_runtime_decl("运行库_设置位置", [
+      ("文件", "文本"), ("行", "整数"), ("列", "整数"),
+    ], Some("空")),
+    lower_test_runtime_decl("运行库_调用栈进入", [("名称", "文本")], Some("空")),
+    lower_test_runtime_decl("运行库_调用栈离开", [], Some("空")),
+    lower_test_runtime_decl("运行库_运行错误于", [
+      ("退出码", "整数"), ("代码", "文本"), ("文本", "文本"),
+    ], Some("空")),
+    lower_test_runtime_decl("运行库_资源不足", [("说明", "文本")], Some("空")),
+    lower_test_runtime_decl("运行库_错误转文本", [("错误值", "地址")], Some("文本")),
+    lower_test_runtime_decl("运行库_中止", [("消息", "文本")], Some("空")),
+    lower_test_runtime_decl("运行库_未捕获错误", [("错误值", "地址")], Some("空")),
+    lower_test_runtime_decl("写出错误", [("源文本", "文本")], Some("空")),
+    lower_test_runtime_decl("写出错误文本", [("源文本", "文本")], Some("空")),
+    lower_test_runtime_decl("写出换行到句柄", [("句柄", "整数")], Some("空")),
+    lower_test_runtime_decl("运行库_设置退出码", [("状态", "整数")], Some("空")),
+    lower_test_runtime_decl("运行库_正常结束", [], Some("空")),
+  ]
+}
+
 test "降级：函数、参数与算术表达式生成合法 IR 模块" {
   let meta = lower_test_meta()
   let ty = lower_test_type("整数")
@@ -60,7 +120,7 @@ test "降级：函数、参数与算术表达式生成合法 IR 模块" {
       return
     }
   }
-  match @lower.降级(@sem.lowering_input(output), @lower.default_target_params(), @lower.default_lower_options()) {
+  match @lower.降级(@sem.lowering_input(output).with_runtime_declarations(lower_test_runtime()), @lower.default_target_params(), @lower.default_lower_options()) {
     Ok(module) => {
       assert_true(module.functions.length() >= 2)
       assert_true(module.entry_func >= 0)
@@ -115,7 +175,7 @@ test "降级：记录与枚举声明建立类型描述" {
       return
     }
   }
-  match @lower.降级(@sem.lowering_input(output), @lower.default_target_params(), @lower.default_lower_options()) {
+  match @lower.降级(@sem.lowering_input(output).with_runtime_declarations(lower_test_runtime()), @lower.default_target_params(), @lower.default_lower_options()) {
     Ok(module) => {
       assert_true(module.types.length() == 2)
       assert_true(module.types[0].name == "记录")
@@ -276,18 +336,22 @@ test "降级：包限定 @env.exit 映射到运行库退出" {
       return
     }
   }
-  match @lower.降级(@sem.lowering_input(output), @lower.default_target_params(), @lower.default_lower_options()) {
+  match @lower.降级(@sem.lowering_input(output).with_runtime_declarations(lower_test_runtime()), @lower.default_target_params(), @lower.default_lower_options()) {
     Ok(module) => {
       assert_true(@verify.校验(module).通过)
       let entry = module.find_function("程序入口")
       let exit_idx = module.find_function("退出")
       assert_true(entry >= 0)
       assert_true(exit_idx >= 0)
+      // 设置退出码只登记正常关闭码，不再直接调用进程退出。
+      let set_exit_idx = module.find_function("运行库_设置退出码")
+      assert_true(set_exit_idx >= 0)
       let mut found = false
       for block in module.functions[entry.to_int()].blocks {
         for instr in block.instrs {
           match instr.kind {
-            @ir.Call(func=idx, ..) => if idx == exit_idx { found = true }
+            @ir.Call(func=idx, ..) => if idx == set_exit_idx { found = true }
+            @ir.TailCall(func=idx, ..) => if idx == set_exit_idx { found = true }
             _ => ()
           }
         }
@@ -370,7 +434,7 @@ test "降级：未知包限定调用返回 SI 诊断" {
       return
     }
   }
-  match @lower.降级(@sem.lowering_input(output), @lower.default_target_params(), @lower.default_lower_options()) {
+  match @lower.降级(@sem.lowering_input(output).with_runtime_declarations(lower_test_runtime()), @lower.default_target_params(), @lower.default_lower_options()) {
     Ok(_) => assert_true(false)
     Err(diags) => {
       assert_true(diags.length() > 0)
@@ -449,7 +513,7 @@ test "降级：输出语句拼接值后只写出一次换行" {
       return
     }
   }
-  match @lower.降级(@sem.lowering_input(output), @lower.default_target_params(), @lower.default_lower_options()) {
+  match @lower.降级(@sem.lowering_input(output).with_runtime_declarations(lower_test_runtime()), @lower.default_target_params(), @lower.default_lower_options()) {
     Ok(module) => {
       assert_true(@verify.校验(module).通过)
       let entry = module.find_function("程序入口")
@@ -510,7 +574,7 @@ test "降级：MoonBit 主函数接入程序入口" {
       return
     }
   }
-  match @lower.降级(@sem.lowering_input(output), @lower.default_target_params(), @lower.default_lower_options()) {
+  match @lower.降级(@sem.lowering_input(output).with_runtime_declarations(lower_test_runtime()), @lower.default_target_params(), @lower.default_lower_options()) {
     Ok(module) => {
       assert_true(@verify.校验(module).通过)
       let entry = module.find_function("程序入口")
@@ -619,7 +683,7 @@ test "降级：状态循环尾表达式的跳出语句保留循环上下文" {
       return
     }
   }
-  match @lower.降级(@sem.lowering_input(output), @lower.default_target_params(), @lower.default_lower_options()) {
+  match @lower.降级(@sem.lowering_input(output).with_runtime_declarations(lower_test_runtime()), @lower.default_target_params(), @lower.default_lower_options()) {
     Ok(module) => {
       assert_true(module.find_function("状态循环测试") >= 0)
       assert_true(@verify.校验(module).通过)

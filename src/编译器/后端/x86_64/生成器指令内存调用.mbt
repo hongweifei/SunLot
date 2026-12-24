@@ -103,6 +103,11 @@ fn emit_instruction_calls(
       canonicalize_ty(asm, func.value_ty_at(result))
       store_value(asm, value_offsets, result, RAX)
     }
+    @ir.ErrorCode(result~, error~) => {
+      load_value(asm, value_offsets, error)
+      asm.load_mem(RAX, RAX, module.layout.error_code_offset(), @ir.W64, true)
+      store_value(asm, value_offsets, result, RAX)
+    }
     @ir.ErrorMessage(result~, error~) => {
       load_value(asm, value_offsets, error)
       asm.load_mem(RAX, RAX, module.layout.error_message_offset(), @ir.W64, true)

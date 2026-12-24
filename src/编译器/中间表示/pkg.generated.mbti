@@ -148,9 +148,11 @@ pub fn instr_enum_payload_set(ValueId, Int32, ValueId) -> Instr
 
 pub fn instr_enum_tag(ValueId, ValueId) -> Instr
 
+pub fn instr_error_code(ValueId, ValueId) -> Instr
+
 pub fn instr_error_message(ValueId, ValueId) -> Instr
 
-pub fn instr_error_new(ValueId, Int32, ValueId, ValueId) -> Instr
+pub fn instr_error_new(ValueId, TypeId, ValueId, ValueId, ValueId) -> Instr
 
 pub fn instr_error_payload(ValueId, ValueId) -> Instr
 
@@ -680,8 +682,9 @@ pub(all) enum InstrKind {
   EnumTag(result~ : ValueId, value~ : ValueId)
   EnumPayload(result~ : ValueId, value~ : ValueId, index~ : Int32)
   EnumPayloadSet(object~ : ValueId, index~ : Int32, value~ : ValueId)
-  ErrorNew(result~ : ValueId, code~ : Int32, message~ : ValueId, payload~ : ValueId)
+  ErrorNew(result~ : ValueId, type_id~ : TypeId, code~ : ValueId, message~ : ValueId, payload~ : ValueId)
   ErrorTypeId(result~ : ValueId, error~ : ValueId)
+  ErrorCode(result~ : ValueId, error~ : ValueId)
   ErrorMessage(result~ : ValueId, error~ : ValueId)
   ErrorPayload(result~ : ValueId, error~ : ValueId)
   RefCellNew(result~ : ValueId, value~ : ValueId)
@@ -945,6 +948,7 @@ pub fn TargetLayout::closure_entry_offset(Self) -> Int32
 pub fn TargetLayout::closure_env_offset(Self) -> Int32
 pub fn TargetLayout::enum_payload_offset(Self) -> Int32
 pub fn TargetLayout::enum_tag_offset(Self) -> Int32
+pub fn TargetLayout::error_code_offset(Self) -> Int32
 pub fn TargetLayout::error_message_offset(Self) -> Int32
 pub fn TargetLayout::error_payload_offset(Self) -> Int32
 pub fn TargetLayout::error_type_offset(Self) -> Int32

@@ -79,7 +79,7 @@ fn lower_runtime_package(
   @lower.降级(
     @sem.lowering_input(semantic_output),
     target_params,
-    @lower.default_lower_options(),
+    { ..@lower.default_lower_options(), instrument_frames: false },
   )
 }
 

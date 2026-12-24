@@ -352,7 +352,7 @@ test "校验：聚合类型载荷、映射值类型与闭包入口签名被拒�
   let payload = eb.new_value(ty_i32())
   eb.emit(instr_const_int(payload, 1L))
   let err = eb.new_value(TError(Some(0)))
-  eb.emit(instr_error_new(err, 0, msg, payload))
+  eb.emit(instr_error_new(err, @ir.TypeId::from_int(0), msg, msg, payload))
   let z = eb.new_value(ty_i32())
   eb.emit(instr_const_int(z, 0L))
   eb.emit(instr_return(z))

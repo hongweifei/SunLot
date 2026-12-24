@@ -55,7 +55,7 @@ fn make_cleanup_module() -> (@ir.Module, @ir.FunctionId) {
   let ci = b4.new_value(@ir.ty_i32())
   b4.emit(@ir.instr_const_int(ci, 0L))
   let err = b4.new_value(@ir.TError(None))
-  b4.emit(@ir.instr_error_new(err, 0, et, ci))
+  b4.emit(@ir.instr_error_new(err, @ir.TypeId::from_int(0), et, et, ci))
   b4.emit(@ir.instr_raise(err))
   ignore(m.add_function(b4.finish()))
   // 返回错误路径。
@@ -72,7 +72,7 @@ fn make_cleanup_module() -> (@ir.Module, @ir.FunctionId) {
   let ci5 = b5.new_value(@ir.ty_i32())
   b5.emit(@ir.instr_const_int(ci5, 0L))
   let err5 = b5.new_value(@ir.TError(None))
-  b5.emit(@ir.instr_error_new(err5, 0, et5, ci5))
+  b5.emit(@ir.instr_error_new(err5, @ir.TypeId::from_int(0), et5, et5, ci5))
   let res5 = b5.new_value(ret_err_ty)
   b5.emit(@ir.instr_new_error_result(res5, ci5, err5))
   b5.emit(@ir.instr_return_error(res5))

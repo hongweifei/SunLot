@@ -86,7 +86,7 @@ def test_ir_dump(reporter: Reporter, sun: Path, work: Path) -> None:
         and "函数 求和(" in lowered_out
         and "函数 计算(" in lowered_out
         and "函数 main(" in lowered_out
-        and "指令#3 整数乘" in lowered_out,
+        and "整数乘" in lowered_out,
         "IR 转储 lowered 覆盖用户包与函数",
         detail_of(lowered),
     )

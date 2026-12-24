@@ -273,12 +273,15 @@ pub fn map_instr(
       InstrKind::EnumPayloadSet(
         object=vm(object), index~, value=vm(value),
       )
-    ErrorNew(result~, code~, message~, payload~) =>
+    ErrorNew(result~, type_id~, code~, message~, payload~) =>
       InstrKind::ErrorNew(
-        result=rm(result), code~, message=vm(message), payload=vm(payload),
+        result=rm(result), type_id~, code=vm(code), message=vm(message),
+        payload=vm(payload),
       )
     ErrorTypeId(result~, error~) =>
       InstrKind::ErrorTypeId(result=rm(result), error=vm(error))
+    ErrorCode(result~, error~) =>
+      InstrKind::ErrorCode(result=rm(result), error=vm(error))
     ErrorMessage(result~, error~) =>
       InstrKind::ErrorMessage(result=rm(result), error=vm(error))
     ErrorPayload(result~, error~) =>

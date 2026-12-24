@@ -9,6 +9,7 @@ fn LowerCtx::lower_function_impl(
   let b = new_func_builder(decl.name, "sunlot_" + decl.name, @ir.CInternal)
   let saved_name = self.current_function_name
   self.current_function_name = decl.name
+  self.emit_frame_enter(b, decl.meta)
   let ir_ret = if sig.fallible { @ir.TErrorResult(sig.ret, sig.errors) } else { sig.ret }
   b.set_return_type(ir_ret)
   let saved_fallible = self.current_fallible
@@ -30,6 +31,7 @@ fn LowerCtx::lower_function_impl(
     Some(block) => {
       let (body_val, body_ty) = self.lower_block_value(b, env, block, Some(sig.ret), [], 0)
       if !b.current_terminated() {
+        self.emit_frame_leave(b, decl.meta)
         if sig.fallible {
           let ok_val = if ty_equal(sig.ret, @ir.TUnit) {
             let dummy = b.new_value(ty_i32())
@@ -185,22 +187,7 @@ fn LowerCtx::collect_globals_and_entry(
         }
       }
       @sem.TopItemKind::ConstDecl(decl) => {
-        let ty = match decl.type_expr {
-          Some(te) => self.resolve_type(te)
-          None => self.infer_top_value_type(decl.value)
-        }
-        ignore(self.module.add_global({
-          name: decl.name,
-          ty,
-          mutable: true,
-          root: is_managed(ty),
-          has_init: false,
-          init_int: 0L,
-          line: decl.meta.span.start.line,
-          col: decl.meta.span.start.column,
-        }))
-        self.globals[decl.name] = ty
-        entry.push(lower_global_init_stmt(decl.name, decl.value, decl.meta))
+        self.const_exprs[decl.name] = decl.value
       }
       @sem.TopItemKind::Statement(stmt) => entry.push(stmt)
       @sem.TopItemKind::ModuleInit(block) => {

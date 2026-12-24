@@ -673,12 +673,13 @@ fn check_error_new(
   module : Module,
   func : Function,
   result : Int,
+  type_id : Int,
   code : Int,
   message : Int,
   payload : Int,
   msg : String,
 ) -> Unit raise ValidationError {
-  check(code >= 0, msg + "：错误代码不得为负。")
+  check(type_id >= 0, msg + "：错误类型标识不得为负。")
   let result_ty = value_type(func, result, msg)
   let desc = match result_ty {
     TError(Some(id)) => Some(require_type_kind(module, id, KError, msg))
@@ -688,7 +689,8 @@ fn check_error_new(
         msg + "：新建错误结果必须为错误类型，实际为 " + ty_name(result_ty) + "。",
       )
   }
-  check_operand_type(func, message, TText, msg)
+  check_operand_type(func, code, TText, msg + "：错误文本代码")
+  check_operand_type(func, message, TText, msg + "：错误消息")
   let payload_ty = value_type(func, payload, msg)
   check(!ty_equal(payload_ty, TUnit), msg + "：错误载荷不得为单元类型。")
   match desc {
@@ -720,6 +722,23 @@ fn check_error_type_id(
     msg + "：错误类型标识操作数必须为错误类型。",
   )
   require_integer_result(func, result, msg)
+}
+
+fn check_error_code(
+  func : Function,
+  result : Int,
+  error : Int,
+  msg : String,
+) -> Unit raise ValidationError {
+  let err_ty = value_type(func, error, msg)
+  check(
+    match err_ty {
+      TError(_) => true
+      _ => false
+    },
+    msg + "：错误代码操作数必须为错误类型。",
+  )
+  require_result(func, result, TText, msg)
 }
 
 fn check_error_message(

@@ -12,6 +12,8 @@ pub fn default_lower_options() -> LowerOptions
 
 pub fn default_target_params() -> TargetParams
 
+pub fn lower_options_for_profile(Bool) -> LowerOptions
+
 pub fn test_manifest_to_json(TestManifest) -> String
 
 pub fn 生态包使用编译器内建(String) -> Bool
@@ -51,6 +53,8 @@ type LowerLoop
 
 pub(all) struct LowerOptions {
   collect_all_diagnostics : Bool
+  assertions_enabled : Bool
+  instrument_frames : Bool
 }
 
 type LowerParamSpec
@@ -66,6 +70,7 @@ pub(all) struct TargetParams {
   pointer_width : Int32
   stack_align : Int32
   debug_info : Bool
+  exit_code_limit : Int32
 }
 
 pub(all) struct TestManifest {

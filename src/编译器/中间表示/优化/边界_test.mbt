@@ -205,7 +205,7 @@ test "小函数内联：可错调用跳过而体内可错调用保留" {
   let payload = target_b.new_value(@ir.ty_i64())
   target_b.emit(@ir.instr_const_int(payload, 0L))
   let error = target_b.new_value(@ir.TError(None))
-  target_b.emit(@ir.instr_error_new(error, 1, msg, payload))
+  target_b.emit(@ir.instr_error_new(error, @ir.TypeId::from_int(1), msg, msg, payload))
   let ok = target_b.new_value(@ir.ty_i32())
   target_b.emit(@ir.instr_const_int(ok, 0L))
   let er = target_b.new_value(@ir.TErrorResult(@ir.ty_i32(), []))

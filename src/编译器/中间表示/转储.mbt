@@ -347,10 +347,11 @@ pub fn dump_instr(instr : Instr) -> String {
       out = out + dump_def(result, [value]) + " 字段" + index.to_string()
     EnumPayloadSet(object~, index~, value~) =>
       out = out + dump_uses([object, value]) + " 字段" + index.to_string()
-    ErrorNew(result~, code~, message~, payload~) =>
-      out = out + dump_def(result, [message, payload]) + " 代码" +
-        code.to_string()
+    ErrorNew(result~, type_id~, code~, message~, payload~) =>
+      out = out + dump_def(result, [code, message, payload]) + " 类型标识" +
+        type_id.text()
     ErrorTypeId(result~, error~) => out = out + dump_def(result, [error])
+    ErrorCode(result~, error~) => out = out + dump_def(result, [error])
     ErrorMessage(result~, error~) => out = out + dump_def(result, [error])
     ErrorPayload(result~, error~) =>
       out = out + dump_def(result, [error])

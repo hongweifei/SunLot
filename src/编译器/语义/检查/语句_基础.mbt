@@ -456,19 +456,19 @@ fn Checker::check_const_decl(
     )
     None => ()
   }
-  let ann_ty = match decl.type_expr {
-    Some(type_expr) => self.resolve_type_expr(type_expr, false)
-    None => match infer_const_literal_type(decl) {
-      Some(inferred) => inferred
-      None => raise SemanticError(
-        meta_diagnostic(
-          decl.meta, SE_SIGNATURE_ANNOTATION,
-          "固定名称声明必须显式标注类型：固定名称“" + decl.name + "”缺少类型标注",
-        ),
-      )
-    }
+  self.validate_local_const(decl)
+  let annotated = match decl.type_expr {
+    Some(type_expr) => Some(self.resolve_type_expr(type_expr, false))
+    None => infer_const_literal_type(decl)
   }
-  let value_info = self.check_expr(decl.value, Some(ann_ty))
+  let value_info = match annotated {
+    Some(ann_ty) => self.check_expr(decl.value, Some(ann_ty))
+    None => self.check_expr(decl.value, None)
+  }
+  let ann_ty = match annotated {
+    Some(ty) => ty
+    None => value_info.ty
+  }
   let symbol = make_symbol(
     self.current_pkg,
     decl.name,

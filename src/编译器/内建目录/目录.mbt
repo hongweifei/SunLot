@@ -45,6 +45,7 @@ pub fn builtin_specs() -> Array[BuiltinSpec] {
     mk_spec("%abort", Some(FGlobal), true, Some(Panic), "运行库_中止", "运行库_中止", External, "编译器内建原语", "文本", "底部类型", "立即终止程序", true, false),
     mk_spec("%println", Some(FGlobal), true, Some(Println), "写出文本", "写出文本", External, "编译器内建原语", "文本", "空", "输出文本并换行", false, false),
     mk_spec("%eprintln", Some(FGlobal), true, Some(Eprintln), "写出错误文本", "写出错误文本", External, "编译器内建原语", "文本", "空", "向标准错误输出文本并换行", false, false),
+    mk_spec("写出错误", None, false, Some(WriteError), "写出错误", "写出错误", External, "编译器内建原语", "文本", "空", "立即向标准错误写出文本与换行并刷新", false, false),
     mk_spec("%exit", None, false, Some(Exit), "运行库_退出", "退出", External, "编译器内建原语", "整数", "空", "设置进程退出码并终止程序", false, false),
     mk_spec("%error.to_string", Some(FGlobal), true, None, "运行库_错误消息", "运行库_错误消息", External, "编译器内建原语", "错误", "文本", "取得错误文本表示", false, false),
     mk_spec("%bool_not", Some(FBoolCharNarrow), true, None, "编译器直接降级为标量转换、比较或逻辑指令", "", Compiler, "编译器内建原语", "真伪", "真伪", "逻辑非", false, true),

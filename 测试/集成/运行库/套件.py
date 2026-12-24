@@ -36,9 +36,15 @@ CASES = [
         0,
         False,
     ),
-    ("错误处理", repo_root() / "运行库" / "测试" / "错误处理_test.sun", "除数为零\n", 0, False),
+    (
+        "错误处理",
+        repo_root() / "运行库" / "测试" / "错误处理_test.sun",
+        "E-DIV\n除数不能为零\n",
+        0,
+        False,
+    ),
     ("退出码", repo_root() / "运行库" / "测试" / "退出码_test.sun", "退出测试\n", 7, False),
-    ("断言失败", repo_root() / "运行库" / "测试" / "断言失败_test.sun", "断言前\n", 0, True),
+    ("断言失败", repo_root() / "运行库" / "测试" / "断言失败_test.sun", "断言前\n", 2, True),
     (
         "映射与复制",
         repo_root() / "运行库" / "测试" / "映射与复制_test.mbt",

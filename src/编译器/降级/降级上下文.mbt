@@ -49,6 +49,7 @@ fn new_lower_ctx(
     current_package_path: "",
     generic_params: Map([]),
     globals: Map([]),
+    const_exprs: Map([]),
     diagnostics: [],
     source_file,
     package_aliases,
@@ -76,6 +77,10 @@ fn new_lower_ctx(
     active_loops: [],
     active_cleanup_depth: 0,
     temp_id: 0,
+    assertions_enabled: true,
+    instrument_frames: true,
+    exit_code_limit: 255,
+    runtime_names: Map([]),
   }
 }
 

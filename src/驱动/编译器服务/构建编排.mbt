@@ -204,6 +204,7 @@ fn run_ir_pipeline(
     options.target,
     options.debug_info || build_profile_name(options) == "debug",
   )
+  let lower_options = user_lower_options(options)
   let (runtime_module, runtime_declarations) = match compile_runtime_for_target(
     options.target,
     target_params,
@@ -310,6 +311,7 @@ fn run_ir_pipeline(
       source_item,
       runtime_declarations,
       target_params,
+      lower_options,
       preserved_names,
       link_signatures,
       link_values,
@@ -391,6 +393,7 @@ fn run_ir_pipeline(
         source_item,
         runtime_declarations,
         target_params,
+        lower_options,
         preserved_names,
         link_signatures,
         link_values,
@@ -437,6 +440,7 @@ fn run_ir_pipeline(
       link_values,
       generic_sources,
       imported_types,
+      lower_options,
     ) {
       Ok(value) => value
       Err(diagnostics) => return Err(diagnostics)
@@ -483,6 +487,7 @@ fn run_ir_pipeline(
       link_values,
       generic_sources,
       imported_types,
+      lower_options,
     ) {
       Ok(value) => value
       Err(diagnostics) => return Err(diagnostics)

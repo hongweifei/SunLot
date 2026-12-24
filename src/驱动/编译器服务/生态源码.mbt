@@ -414,6 +414,7 @@ pub fn lower_ecosystem_source(
   item : AnalyzedPackage,
   runtime_declarations : Array[@ast.TopItem],
   target_params : @lower.TargetParams,
+  lower_options : @lower.LowerOptions,
   runtime_function_names : Array[String],
   linked_signatures : Map[String, @sem.LinkedFunctionSignature],
   linked_values : Map[String, @sem.LinkedValueSignature],
@@ -428,6 +429,7 @@ pub fn lower_ecosystem_source(
     linked_values,
     generic_sources,
     imported_types,
+    lower_options,
   ) {
     Ok(value) => value
     Err(diagnostics) => return Err(diagnostics)

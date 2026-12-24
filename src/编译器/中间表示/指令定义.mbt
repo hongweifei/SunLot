@@ -208,8 +208,15 @@ pub(all) enum InstrKind {
   EnumTag(result~ : ValueId, value~ : ValueId)
   EnumPayload(result~ : ValueId, value~ : ValueId, index~ : Int)
   EnumPayloadSet(object~ : ValueId, index~ : Int, value~ : ValueId)
-  ErrorNew(result~ : ValueId, code~ : Int, message~ : ValueId, payload~ : ValueId)
+  ErrorNew(
+    result~ : ValueId,
+    type_id~ : TypeId,
+    code~ : ValueId,
+    message~ : ValueId,
+    payload~ : ValueId,
+  )
   ErrorTypeId(result~ : ValueId, error~ : ValueId)
+  ErrorCode(result~ : ValueId, error~ : ValueId)
   ErrorMessage(result~ : ValueId, error~ : ValueId)
   ErrorPayload(result~ : ValueId, error~ : ValueId)
   RefCellNew(result~ : ValueId, value~ : ValueId)

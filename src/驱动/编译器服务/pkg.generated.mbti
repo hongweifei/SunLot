@@ -66,15 +66,15 @@ pub fn link_values_from_summary(@语义.InterfaceSummary) -> Map[String, @语义
 
 pub fn load_import_modules(@工程.PackageRoots, @工程.PackageSpec, Map[String, @接口摘要.LoadedModuleBinding]) -> Result[Array[@语法树.ModuleNode], Array[@公共.Diagnostic]]
 
-pub fn lower_ecosystem_source(AnalyzedPackage, Array[@语法树.TopItem], @降级.TargetParams, Array[String], Map[String, @语义.LinkedFunctionSignature], Map[String, @语义.LinkedValueSignature], Map[String, @语法树.TopItem], Map[String, @语法树.TopItem]) -> Result[@中间表示.Module, Array[@公共.Diagnostic]]
+pub fn lower_ecosystem_source(AnalyzedPackage, Array[@语法树.TopItem], @降级.TargetParams, @降级.LowerOptions, Array[String], Map[String, @语义.LinkedFunctionSignature], Map[String, @语义.LinkedValueSignature], Map[String, @语法树.TopItem], Map[String, @语法树.TopItem]) -> Result[@中间表示.Module, Array[@公共.Diagnostic]]
 
-pub fn lower_semantic_with_runtime(@语义.SemanticOutput, Array[@语法树.TopItem], @降级.TargetParams) -> Result[@中间表示.Module, Array[@公共.Diagnostic]]
+pub fn lower_semantic_with_runtime(@语义.SemanticOutput, Array[@语法树.TopItem], @降级.TargetParams, @降级.LowerOptions) -> Result[@中间表示.Module, Array[@公共.Diagnostic]]
 
-pub fn lower_semantic_with_runtime_links(@语义.SemanticOutput, Array[@语法树.TopItem], @降级.TargetParams, Map[String, @语义.LinkedFunctionSignature]) -> Result[@中间表示.Module, Array[@公共.Diagnostic]]
+pub fn lower_semantic_with_runtime_links(@语义.SemanticOutput, Array[@语法树.TopItem], @降级.TargetParams, Map[String, @语义.LinkedFunctionSignature], @降级.LowerOptions) -> Result[@中间表示.Module, Array[@公共.Diagnostic]]
 
-pub fn lower_semantic_with_runtime_links_values(@语义.SemanticOutput, Array[@语法树.TopItem], @降级.TargetParams, Map[String, @语义.LinkedFunctionSignature], Map[String, @语义.LinkedValueSignature]) -> Result[@中间表示.Module, Array[@公共.Diagnostic]]
+pub fn lower_semantic_with_runtime_links_values(@语义.SemanticOutput, Array[@语法树.TopItem], @降级.TargetParams, Map[String, @语义.LinkedFunctionSignature], Map[String, @语义.LinkedValueSignature], @降级.LowerOptions) -> Result[@中间表示.Module, Array[@公共.Diagnostic]]
 
-pub fn lower_semantic_with_runtime_links_values_generic(@语义.SemanticOutput, Array[@语法树.TopItem], @降级.TargetParams, Map[String, @语义.LinkedFunctionSignature], Map[String, @语义.LinkedValueSignature], Map[String, @语法树.TopItem], Map[String, @语法树.TopItem]) -> Result[@中间表示.Module, Array[@公共.Diagnostic]]
+pub fn lower_semantic_with_runtime_links_values_generic(@语义.SemanticOutput, Array[@语法树.TopItem], @降级.TargetParams, Map[String, @语义.LinkedFunctionSignature], Map[String, @语义.LinkedValueSignature], Map[String, @语法树.TopItem], Map[String, @语法树.TopItem], @降级.LowerOptions) -> Result[@中间表示.Module, Array[@公共.Diagnostic]]
 
 pub fn merge_runtime_with_user(@中间表示.Module, @中间表示.Module) -> Result[@中间表示.Module, String]
 
@@ -97,6 +97,8 @@ pub fn run_project(@驱动.Options, String, Array[String]) -> ServiceReport
 pub fn run_tests(@驱动.Options) -> ServiceReport
 
 pub fn target_params_for(@公共.Target, Bool) -> @降级.TargetParams
+
+pub fn user_lower_options(@驱动.Options) -> @降级.LowerOptions
 
 pub fn write_interface_summary(String, @语义.SemanticOutput) -> Result[Unit, @公共.Diagnostic]
 

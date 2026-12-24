@@ -263,14 +263,18 @@ pub fn instr_enum_payload_set(obj : ValueId, index : Int, value : ValueId) -> In
 }
 pub fn instr_error_new(
   result : ValueId,
-  code : Int,
+  type_id : TypeId,
+  code : ValueId,
   message : ValueId,
   payload : ValueId,
 ) -> Instr {
-  instr_of(InstrKind::ErrorNew(result~, code~, message~, payload~))
+  instr_of(InstrKind::ErrorNew(result~, type_id~, code~, message~, payload~))
 }
 pub fn instr_error_type_id(result : ValueId, err : ValueId) -> Instr {
   instr_of(InstrKind::ErrorTypeId(result~, error=err))
+}
+pub fn instr_error_code(result : ValueId, err : ValueId) -> Instr {
+  instr_of(InstrKind::ErrorCode(result~, error=err))
 }
 pub fn instr_error_message(result : ValueId, err : ValueId) -> Instr {
   instr_of(InstrKind::ErrorMessage(result~, error=err))

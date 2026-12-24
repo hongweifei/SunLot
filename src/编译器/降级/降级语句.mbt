@@ -7,6 +7,12 @@ fn LowerCtx::emit_error_escape(
   err_val : @ir.ValueId,
   meta : @sem.NodeMeta,
 ) -> Unit {
+  if self.error_captures.length() > 0 {
+    let capture = self.error_captures[self.error_captures.length() - 1]
+    b.emit(instr_slot_write(capture.error_slot, err_val))
+    b.emit(instr_jump(capture.error_block, []))
+    return
+  }
   if self.current_fallible {
     let dummy = self.int_const(b, ty_i32(), 0L)
     let res_ty = @ir.TErrorResult(self.current_ret, self.current_errors)
@@ -89,16 +95,34 @@ fn LowerCtx::lower_try_body(
       b.emit(instr_slot_write(error_slot, zero_error))
       let error_block = b.add_block(b.fresh_label("尝试错误"))
       let merge = b.add_block(b.fresh_label("尝试合"))
+      self.error_captures.push({ error_slot, error_block })
+      let (raw_body_val, raw_body_ty) =
+        self.lower_block_value(b, env, block, Some(ok_ty), loops, cleanup_depth)
+      // 语句位置的失败调用在此展开为正常值，错误进入本捕获槽。
+      let (body_val, body_ty) = match raw_body_ty {
+        @ir.TErrorResult(inner_ok, _) =>
+          if !b.current_terminated() {
+            (self.implicit_unwrap_error(b, raw_body_val, inner_ok, meta), inner_ok)
+          } else {
+            (raw_body_val, raw_body_ty)
+          }
+        _ => (raw_body_val, raw_body_ty)
+      }
+      ignore(self.error_captures.pop())
       let result_slot = b.add_slot(
         self.fresh("尝试结果"),
         @ir.TErrorResult(ok_ty, error_ids),
         true,
         false,
       )
-      self.error_captures.push({ error_slot, error_block })
-      let (body_val, body_ty) = self.lower_block_value(b, env, block, Some(ok_ty), loops, cleanup_depth)
       let mut ok_val_opt : @ir.ValueId? = None
-      if !b.current_terminated() {
+      if b.current_terminated() {
+        // 报错路径已跳到捕获块；补一个可合并的终止块，避免后续指令落入终止块。
+        let dead = b.add_block(b.fresh_label("尝试截断"))
+        b.set_block(dead)
+        b.emit(instr_jump(error_block, []))
+        b.set_block(merge)
+      } else {
         let ok_val = if body_val < 0 {
           let dummy = b.new_value(ty_i32())
           b.emit(instr_const_int(dummy, 0L))
@@ -108,7 +132,6 @@ fn LowerCtx::lower_try_body(
         }
         ok_val_opt = Some(ok_val)
       }
-      ignore(self.error_captures.pop())
       match ok_val_opt {
         Some(ok_val) => {
           let err_val = b.new_value(err_ty)
@@ -305,23 +328,29 @@ fn LowerCtx::lower_stmts_inner(
         let _ = self.runtime_call(b, "写出换行", [], @ir.TUnit, meta)
       }
       @sem.StmtKind::Evaluate(expr) | @sem.StmtKind::ExprStmt(expr) => {
-        let _ = self.lower_expr(b, env, expr, None)
+        let (value, value_ty) = self.lower_expr(b, env, expr, None)
+        match value_ty {
+          @ir.TErrorResult(ok_ty, _) =>
+            if self.error_captures.length() > 0 {
+              // 语句位置的失败调用同样进入最近的尝试执行捕获，不能静默丢弃错误。
+              let _ = self.implicit_unwrap_error(b, value, ok_ty, expr.meta)
+            }
+          _ => ()
+        }
       }
       @sem.StmtKind::Assert(expr) => {
-        let (v, vt) = self.lower_expr(b, env, expr, Some(@ir.TBool))
-        let cond = lower_coerce(self, b, v, vt, @ir.TBool, meta)
-        let ok = b.add_block(b.fresh_label("断言通过"))
-        let fail = b.add_block(b.fresh_label("断言失败"))
-        b.emit(instr_cond_jump(cond, ok, [], fail, []))
-        b.set_block(fail)
-        let idx = self.module.add_constant(@ir.CText("断言失败"))
-        let text = b.new_value(@ir.TText)
-        b.emit(instr_const_text(text, idx))
-        let _ = self.runtime_call(b, "运行库_中止", [text], @ir.TUnit, meta)
-        b.emit(instr_unreachable())
-        b.set_block(ok)
+        if self.assertions_enabled {
+          let (v, vt) = self.lower_expr(b, env, expr, Some(@ir.TBool))
+          let cond = lower_coerce(self, b, v, vt, @ir.TBool, meta)
+          let negated = b.new_value(@ir.TBool)
+          b.emit(instr_bool_not(negated, cond))
+          ignore(self.guard_runtime_error(
+            b, meta, negated, 2, "R4001", "断言失败。",
+          ))
+        }
       }
       @sem.StmtKind::Return(expr_opt) => {
+        self.emit_frame_leave(b, meta)
         if self.current_fallible {
           let ok_val = match expr_opt {
             Some(expr) =>

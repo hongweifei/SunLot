@@ -235,13 +235,17 @@ fn LowerCtx::lower_imported_variant_construct(
     let message = b.new_value(@ir.TText)
     let msg_index = self.module.add_constant(@ir.CText(variant.name))
     b.emit(instr_const_text(message, msg_index))
-    let code = self.error_variant_code(layout_id, variant_index)
+    let type_id = @ir.TypeId::from_int(
+      self.error_variant_code(layout_id, variant_index),
+    )
+    let code_text = b.new_value(@ir.TText)
+    b.emit(instr_const_text(code_text, msg_index))
     let rty = match self.checked_type_of(meta) {
       Some(@ir.TError(Some(id))) if id == layout_id => @ir.TError(Some(id))
       _ => @ir.TError(Some(layout_id))
     }
     let r = b.new_value(rty)
-    b.emit(instr_error_new(r, code, message, payload))
+    b.emit(instr_error_new(r, type_id, code_text, message, payload))
     return (r, rty)
   }
   let rty = @ir.TEnum(layout_id)

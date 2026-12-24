@@ -207,6 +207,12 @@ fn emit_instruction_memory(
       canonicalize(asm, func.value_ty_at(result), 9)
       store_value(asm, value_offsets, result, 9)
     }
+    @ir.ErrorCode(result~, error~) => {
+      load_value(asm, value_offsets, error, 9)
+      asm.add_imm(9, 9, module.layout.error_code_offset())
+      asm.ldr_u64(9, 9)
+      store_value(asm, value_offsets, result, 9)
+    }
     @ir.ErrorMessage(result~, error~) => {
       load_value(asm, value_offsets, error, 9)
       asm.add_imm(9, 9, module.layout.error_message_offset())
@@ -471,10 +477,11 @@ fn emit_instruction_memory(
       load_value(asm, value_offsets, value, 2)
       emit_call_runtime(asm, module, "运行库_映射置")
     }
-    @ir.ErrorNew(result~, code~, message~, payload~) => {
-      asm.mov_imm64(0, code.to_int64().reinterpret_as_uint64())
-      load_value(asm, value_offsets, message, 1)
-      load_value(asm, value_offsets, payload, 2)
+    @ir.ErrorNew(result~, type_id~, code~, message~, payload~) => {
+      asm.mov_imm64(0, type_id.to_int().to_int64().reinterpret_as_uint64())
+      load_value(asm, value_offsets, code, 1)
+      load_value(asm, value_offsets, message, 2)
+      load_value(asm, value_offsets, payload, 3)
       emit_call_runtime(asm, module, "运行库_错误新建")
       store_value(asm, value_offsets, result, 0)
     }

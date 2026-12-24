@@ -390,31 +390,37 @@ fn LowerCtx::lower_semantic_builtin(
       b.emit(instr_unreachable())
       (-1, @ir.TUnit)
     }
-    @builtin.BuiltinFunction::Eprintln => {
+    @builtin.BuiltinFunction::Println | @builtin.BuiltinFunction::Eprintln => {
+      let stderr = func == @builtin.BuiltinFunction::Eprintln
       for arg in args {
         let (value, value_ty) = self.lower_expr(b, env, arg, None)
         let text = self.to_text(b, value, value_ty, meta)
-        let _ = self.runtime_call(b, "写出错误文本", [text], @ir.TUnit, meta)
+        if stderr {
+          let _ = self.runtime_call(b, "写出错误", [text], @ir.TUnit, meta)
+        } else {
+          let _ = self.runtime_call(b, "写出文本", [text], @ir.TUnit, meta)
+          let _ = self.runtime_call(b, "写出换行", [], @ir.TUnit, meta)
+        }
       }
-      let _ = self.runtime_call(b, "写出错误换行", [], @ir.TUnit, meta)
       (-1, @ir.TUnit)
     }
-    @builtin.BuiltinFunction::Println => {
-      for arg in args {
-        let (value, value_ty) = self.lower_expr(b, env, arg, None)
-        let text = self.to_text(b, value, value_ty, meta)
-        let _ = self.runtime_call(b, "写出文本", [text], @ir.TUnit, meta)
+    @builtin.BuiltinFunction::WriteError => {
+      if args.length() == 1 {
+        let (value, value_ty) = self.lower_expr(b, env, args[0], Some(@ir.TText))
+        let text = lower_coerce(self, b, value, value_ty, @ir.TText, meta)
+        let _ = self.runtime_call(b, "写出错误", [text], @ir.TUnit, meta)
+      } else {
+        self.report(meta, "写出错误需要一个文本实参。")
       }
-      let _ = self.runtime_call(b, "写出换行", [], @ir.TUnit, meta)
       (-1, @ir.TUnit)
     }
     @builtin.BuiltinFunction::Exit => {
       if args.length() == 1 {
         let (value, value_ty) = self.lower_expr(b, env, args[0], Some(ty_i32()))
-        let value = lower_coerce(self, b, value, value_ty, ty_i32(), meta)
-        let _ = self.runtime_call(b, "退出", [value], @ir.TUnit, meta)
+        let code = self.guard_exit_code(b, meta, value, value_ty)
+        let _ = self.runtime_call(b, "运行库_设置退出码", [code], @ir.TUnit, meta)
       } else {
-        self.report(meta, "退出内建需要一个整数实参。")
+        self.report(meta, "设置退出码需要一个整数实参。")
       }
       (-1, @ir.TUnit)
     }
@@ -1129,6 +1135,9 @@ fn LowerCtx::lower_expr(
           None => ()
         }
         None => ()
+      }
+      if self.const_exprs.get(name) is Some(const_expr) {
+        return self.lower_expr(b, env, const_expr, expected)
       }
       match self.globals.get(name) {
         Some(ty) => {

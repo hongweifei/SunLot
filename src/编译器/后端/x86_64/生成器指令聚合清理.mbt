@@ -409,12 +409,14 @@ fn emit_instruction_control_b(
       }
       store_value(asm, value_offsets, result, RDX)
     }
-    @ir.ErrorNew(result~, code~, message~, payload~) => {
-      asm.mov_reg_imm64(RDI, code.to_int64().reinterpret_as_uint64())
-      load_value(asm, value_offsets, message)
+    @ir.ErrorNew(result~, type_id~, code~, message~, payload~) => {
+      asm.mov_reg_imm64(RDI, type_id.to_int().to_int64().reinterpret_as_uint64())
+      load_value(asm, value_offsets, code)
       asm.mov_reg_reg(RSI, RAX)
-      load_value(asm, value_offsets, payload)
+      load_value(asm, value_offsets, message)
       asm.mov_reg_reg(RDX, RAX)
+      load_value(asm, value_offsets, payload)
+      asm.mov_reg_reg(RCX, RAX)
       emit_call_runtime(asm, module, "运行库_错误新建")
       store_value(asm, value_offsets, result, RAX)
     }

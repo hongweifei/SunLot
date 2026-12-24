@@ -243,12 +243,22 @@ pub fn target_params_for(
   debug_info : Bool,
 ) -> @lower.TargetParams {
   let arch = @pub.target_architecture(target)
+  let exit_code_limit = match target {
+    @pub.Target::BareMetalX86_64 | @pub.Target::BareMetalAarch64 => 127
+    _ => 255
+  }
   {
     arch,
     pointer_width: @pub.target_pointer_bits(target),
     stack_align: 16,
     debug_info,
+    exit_code_limit,
   }
+}
+
+/// 由已解析配置构造用户代码降级选项：发布配置关闭断言求值并启用调用栈诊断。
+pub fn user_lower_options(options : @driver.Options) -> @lower.LowerOptions {
+  @lower.lower_options_for_profile(build_profile_name(options) == "release")
 }
 
 ///|
@@ -400,11 +410,12 @@ pub fn lower_semantic_with_runtime(
   semantic_output : @sem.SemanticOutput,
   runtime_declarations : Array[@ast.TopItem],
   target_params : @lower.TargetParams,
+  lower_options : @lower.LowerOptions,
 ) -> Result[@ir.Module, Array[@pub.Diagnostic]] {
   @lower.降级(
     lowering_input_with_runtime(semantic_output, runtime_declarations),
     target_params,
-    @lower.default_lower_options(),
+    lower_options,
   )
 }
 
@@ -415,12 +426,13 @@ pub fn lower_semantic_with_runtime_links(
   runtime_declarations : Array[@ast.TopItem],
   target_params : @lower.TargetParams,
   linked_signatures : Map[String, @sem.LinkedFunctionSignature],
+  lower_options : @lower.LowerOptions,
 ) -> Result[@ir.Module, Array[@pub.Diagnostic]] {
   @lower.降级(
     lowering_input_with_runtime(semantic_output, runtime_declarations)
     .with_linked_signatures(linked_signatures),
     target_params,
-    @lower.default_lower_options(),
+    lower_options,
   )
 }
 
@@ -432,6 +444,7 @@ pub fn lower_semantic_with_runtime_links_values(
   target_params : @lower.TargetParams,
   linked_signatures : Map[String, @sem.LinkedFunctionSignature],
   linked_values : Map[String, @sem.LinkedValueSignature],
+  lower_options : @lower.LowerOptions,
 ) -> Result[@ir.Module, Array[@pub.Diagnostic]] {
   lower_semantic_with_runtime_links_values_generic(
     semantic_output,
@@ -441,6 +454,7 @@ pub fn lower_semantic_with_runtime_links_values(
     linked_values,
     Map([]),
     Map([]),
+    lower_options,
   )
 }
 
@@ -454,6 +468,7 @@ pub fn lower_semantic_with_runtime_links_values_generic(
   linked_values : Map[String, @sem.LinkedValueSignature],
   generic_sources : Map[String, @ast.TopItem],
   imported_types : Map[String, @ast.TopItem],
+  lower_options : @lower.LowerOptions,
 ) -> Result[@ir.Module, Array[@pub.Diagnostic]] {
   @lower.降级(
     lowering_input_with_runtime(semantic_output, runtime_declarations)
@@ -462,6 +477,6 @@ pub fn lower_semantic_with_runtime_links_values_generic(
     .with_generic_sources(generic_sources)
     .with_imported_types(imported_types),
     target_params,
-    @lower.default_lower_options(),
+    lower_options,
   )
 }

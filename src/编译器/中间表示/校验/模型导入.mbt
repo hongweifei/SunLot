@@ -126,6 +126,7 @@ using @ir {
   instr_tuple_get,
   instr_tuple_len,
   instr_error_type_id,
+  instr_error_code,
   instr_error_message,
   instr_error_payload,
   instr_ref_cell_new,

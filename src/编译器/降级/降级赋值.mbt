@@ -68,7 +68,11 @@ fn LowerCtx::lower_assign(
       let (idx, idx_ty) = self.lower_expr(b, env, index.index, None)
       match obj_ty {
         @ir.TArray(elem) => {
-          let i = lower_coerce(self, b, idx, idx_ty, ty_i64(), meta)
+          let len = b.new_value(ty_i32())
+          b.emit(instr_array_len(len, obj))
+          let i = self.checked_index(
+            b, meta, idx, idx_ty, len, ty_i32(), "表序号超出范围。",
+          )
           let (v, vt) = self.lower_assign_value(
             b, env, assign, binop, elem, meta,
           )
@@ -76,7 +80,11 @@ fn LowerCtx::lower_assign(
           b.emit(instr_array_set(obj, i, val))
         }
         @ir.TFixedArray(elem, _) => {
-          let i = lower_coerce(self, b, idx, idx_ty, ty_i64(), meta)
+          let len = b.new_value(ty_i32())
+          b.emit(instr_fixed_array_len(len, obj))
+          let i = self.checked_index(
+            b, meta, idx, idx_ty, len, ty_i32(), "定长表序号超出范围。",
+          )
           let (v, vt) = self.lower_assign_value(
             b, env, assign, binop, elem, meta,
           )
@@ -84,7 +92,10 @@ fn LowerCtx::lower_assign(
           b.emit(instr_fixed_array_set(obj, i, val))
         }
         @ir.TArrayView(elem, @ir.ViewMutable) => {
-          let i = lower_coerce(self, b, idx, idx_ty, ty_i64(), meta)
+          let len = self.runtime_call(b, "运行库_数组视图长度", [obj], ty_i32(), meta)
+          let i = self.checked_index(
+            b, meta, idx, idx_ty, len, ty_i32(), "表视图序号超出范围。",
+          )
           let (v, vt) = self.lower_assign_value(
             b, env, assign, binop, elem, meta,
           )

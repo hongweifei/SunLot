@@ -202,5 +202,9 @@ pub fn sun_internal_call(name : String) -> Bool {
 /// 判断名称是否为中文表层的容器内置函数。这些内置按雅言规则接受文本、表、
 /// 映射与记录并返回动态值；降级与常量求值共用同一名称集合。
 pub fn sun_container_builtin(name : String) -> Bool {
-  name == "长度" || name == "项" || name == "取映射" || name == "映射含键"
+  name == "长度" ||
+  name == "项" ||
+  name == "取映射" ||
+  name == "映射含键" ||
+  name == "类型"
 }

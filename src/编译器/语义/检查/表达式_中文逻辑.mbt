@@ -236,7 +236,7 @@ fn Checker::check_sun_container_builtin(
         )
       }
       let info = self.check_expr(call.args[0], None)
-      let ty = self.subst.apply(info.ty)
+      let ty = self.strip_refined(info.ty)
       match ty {
         Text | StringView | Bytes | BytesView | Array(_) | FixedArray(_) |
         ArrayView(_) | ArrayViewMut(_) | Map(_, _) | Any => ()
@@ -260,7 +260,7 @@ fn Checker::check_sun_container_builtin(
         )
       }
       let table_info = self.check_expr(call.args[0], None)
-      let table_ty = self.subst.apply(table_info.ty)
+      let table_ty = self.strip_refined(table_info.ty)
       let elem_ty = match table_ty {
         Array(elem) | FixedArray(elem) | ArrayView(elem) | ArrayViewMut(elem) =>
           self.subst.apply(elem)
@@ -288,7 +288,7 @@ fn Checker::check_sun_container_builtin(
         )
       }
       let map_info = self.check_expr(call.args[0], None)
-      let map_ty = self.subst.apply(map_info.ty)
+      let map_ty = self.strip_refined(map_info.ty)
       let (key_ty, value_ty) = match map_ty {
         Map(key, value) => {
           let k = self.subst.apply(key)
@@ -332,7 +332,7 @@ fn Checker::check_sun_container_builtin(
         )
       }
       let map_info = self.check_expr(call.args[0], None)
-      let map_ty = self.subst.apply(map_info.ty)
+      let map_ty = self.strip_refined(map_info.ty)
       let key_ty = match map_ty {
         Map(key, _) => self.subst.apply(key)
         Any => raise SemanticError(
@@ -353,6 +353,18 @@ fn Checker::check_sun_container_builtin(
         ty: Bool,
         effects: merge_effects(map_info.effects, key_info.effects),
       }
+    }
+    "类型" => {
+      if call.args.length() != 1 {
+        raise SemanticError(
+          meta_diagnostic(
+            call.meta, SE_ARGUMENT_COUNT,
+            "「类型」需要且仅需要一个实参",
+          ),
+        )
+      }
+      let info = self.check_expr(call.args[0], None)
+      { ty: Text, effects: info.effects }
     }
     _ => raise SemanticError(
       meta_diagnostic(call.meta, SE_UNSUPPORTED, "未知中文容器内置“" + name + "”"),

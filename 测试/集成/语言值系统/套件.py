@@ -156,6 +156,32 @@ ANY_TYPE_KEY = """学生由姓名（文本）组成。
 ANY_LENGTH = """甲（任意）为表：一、二。
 输出甲的长度。
 """
+ANY_APPEND = """数列为表：一、二。
+数列追加“文”。
+甲（任意）为数列。
+甲追加真。
+输出甲。
+"""
+
+ANY_APPEND_INVALID = """甲（任意）为三。
+甲追加五。
+输出“不应到达”。
+"""
+
+ANY_ITEM_STORE = """甲（任意）为表：一、二。
+甲的第二项变为五。
+输出甲。
+"""
+
+ANY_ITEM_STORE_INVALID = """甲（任意）为“文”。
+甲的第一项变为五。
+输出“不应到达”。
+"""
+
+ANY_DYNAMIC_LENGTH_ERROR = """甲（任意）为三。
+输出甲的长度。
+"""
+
 REFINED_ASSIGN_RUNTIME = """正数基于整数，值在运行时校验：
     返回值大于零。
 甲（正数）为三。
@@ -300,6 +326,42 @@ RUNTIME_MAP_VIOLATION = """成绩将文本映射到整数。
 输出“通过”。
 """
 
+TEXT_REFINEMENT = """文章基于文本，正文在编译时校验：
+    返回正文的长度大于二十。
+甲（文章）为“雅言是一门用中文写程序的语言，讲究语序与标点。”。
+输出甲。
+"""
+
+TEXT_REFINEMENT_FAIL = """文章基于文本，正文在编译时校验：
+    返回正文的长度大于二十。
+甲（文章）为“短”。
+"""
+
+REFINED_TABLE_LENGTH = """非空表基于表，值在运行时校验：
+    返回值的长度大于零。
+数列（非空表）为表：一、二。
+输出数列的长度。
+"""
+
+REFINED_MAP_LOOKUP = """成绩将文本映射到数值。
+语文成绩基于成绩，值在运行时校验：
+    返回以值、“语文”求映射含键。
+甲（语文成绩）为成绩：［“语文”为九十］。
+输出以甲、“语文”求取映射。
+"""
+
+TYPE_BUILTIN = """甲（八位有符号整数）为三。
+乙（六十四位无符号整数）为四。
+丙（任意）为甲。
+输出甲的类型、“　”、乙的类型、“　”、丙的类型。
+"""
+
+ANY_RECORD_STORE = """位置由横（数值）、纵（数值）组成。
+甲（任意）为位置：横为三、纵为四。
+甲的横变为五。
+输出甲的横。
+"""
+
 ENUM_REFINEMENT = """形状分为圆形、矩形。
 圆值基于形状，值在运行时校验：
     返回值的枚举名等于“圆形”。
@@ -398,6 +460,7 @@ def main() -> int:
             ("省略参数动态成员", OMITTED_PARAMS_DYNAMIC, False),
             ("细化常量引用通过", REFINED_CONSTANT, False),
             ("细化常量引用拒绝", REFINED_CONSTANT_FAIL, True),
+            ("细化文本编译时拒绝", TEXT_REFINEMENT_FAIL, True),
             ("编译期语句组谓词", PURE_STATEMENT_GROUP, False),
             ("编译期副作用拒绝", SIDE_EFFECT_PREDICATE, True),
             ("任意值细化判断", ANY_REFINED_TEST, False),
@@ -419,6 +482,7 @@ def main() -> int:
             ("任意动态错误", ANY_ARITHMETIC, 1, None),
             ("未标注表运行", UNTYPED_TABLE, 0, "表：1、2、文\n"),
             ("前向链运行", FORWARD_CHAIN, 0, "6.000000\n"),
+            ("基准前向推断运行", FORWARD_SEEDED, 0, "5\n"),
             ("基准互递归运行", MUTUAL_RECURSION, 0, "真\n"),
             ("任意真伪运行", ANY_BOOLEAN, 0, "真\n真\n"),
             ("任意表取项运行", ANY_INDEX, 0, "7\n"),
@@ -433,6 +497,11 @@ def main() -> int:
             ("细化映射通过运行", RUNTIME_MAP_REFINEMENT, 0, "通过\n"),
             ("细化映射拒绝运行", RUNTIME_MAP_VIOLATION, 1, None),
             ("细化枚举运行", ENUM_REFINEMENT, 0, "圆形\n"),
+            ("细化文本运行", TEXT_REFINEMENT, 0, "雅言是一门用中文写程序的语言，讲究语序与标点。\n"),
+            ("细化表长度运行", REFINED_TABLE_LENGTH, 0, "2\n"),
+            ("细化映射取值运行", REFINED_MAP_LOOKUP, 0, "90.000000\n"),
+            ("类型名运行", TYPE_BUILTIN, 0, "八位有符号整数\u3000六十四位无符号整数\u3000八位有符号整数\n"),
+            ("任意记录置字段运行", ANY_RECORD_STORE, 0, "5.000000\n"),
             ("省略参数动态成员运行", OMITTED_PARAMS_DYNAMIC, 0, "4.000000\n2\n"),
             ("细化常量引用运行", REFINED_CONSTANT, 0, "4\n"),
             ("编译期语句组运行", PURE_STATEMENT_GROUP, 0, "17\n"),
@@ -441,6 +510,11 @@ def main() -> int:
             ("细化参数运行时拒绝", REFINED_PARAM_RUNTIME, 1, None),
             ("细化返回运行时拒绝", REFINED_RETURN_RUNTIME, 1, None),
             ("细化链内层名称", REFINED_CHAIN_INNER_NAME, 1, None),
+            ("任意追加运行", ANY_APPEND, 0, "表：1、2、文、真\n"),
+            ("任意追加错误", ANY_APPEND_INVALID, 1, None),
+            ("任意置项运行", ANY_ITEM_STORE, 0, "表：1、5\n"),
+            ("任意置项错误", ANY_ITEM_STORE_INVALID, 1, None),
+            ("任意长度错误", ANY_DYNAMIC_LENGTH_ERROR, 1, None),
         ):
             outcome, failure = build_and_run(sun, work, name, text)
             if outcome is None:

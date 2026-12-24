@@ -127,6 +127,16 @@ fn LowerCtx::lower_assign(
           let val = lower_coerce(self, b, v, vt, value_ty, meta)
           b.emit(instr_map_set(obj, k, val))
         }
+        @ir.TAny => {
+          // 任意表按运行时种类分派；下标已按中间表示零基约定归约。
+          let i = lower_coerce(self, b, idx, idx_ty, ty_i32(), meta)
+          let (v, vt) = self.lower_assign_value(b, env, assign, binop, @ir.TAny, meta)
+          let element = self.box_any(b, v, vt, meta)
+          let element_ptr = self.any_raw(b, element)
+          let _ = self.runtime_call(b, "运行库_动态元素保存", [
+            self.any_raw(b, obj), i, element_ptr,
+          ], @ir.TUnit, meta)
+        }
         _ => self.report(meta, "该下标赋值目标类型不受支持。")
       }
     }
@@ -199,6 +209,11 @@ fn LowerCtx::lower_assign(
             let val = lower_coerce(self, b, v, vt, fty, meta)
             b.emit(instr_struct_set(obj, idx, val))
           }
+        }
+        @ir.TAny => {
+          self.lower_any_member_store(
+            b, env, assign, binop, obj, member.member_name, meta,
+          )
         }
         @ir.TEnum(id) => {
           let (idx, fty) = self.enum_payload_field(id, member.member_name)

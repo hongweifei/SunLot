@@ -138,6 +138,7 @@ fn LowerCtx::lower_sun_container_builtin(
     "项" => self.lower_sun_item_get(b, env, call, meta)
     "取映射" => self.lower_sun_map_get(b, env, call, meta)
     "映射含键" => self.lower_sun_map_contains(b, env, call, meta)
+    "类型" => self.lower_sun_type_name(b, env, call, meta)
     _ => {
       self.report(meta, "中文容器内置“" + name + "”尚未接入降级。")
       (lower_default_value(self, b, @ir.TAny, meta), @ir.TAny)
@@ -519,4 +520,77 @@ fn LowerCtx::sun_named_identity(self : LowerCtx, ty : Ty) -> String? {
     @ir.TError(Some(id)) => Some("错误:" + self.error_owner_name(id))
     _ => None
   }
+}
+
+///|
+/// 类型名的规范全名：定宽整数使用完整规范名，其余类型使用中文显示名。
+fn canonical_type_name(ty : Ty) -> String {
+  match ty {
+    @ir.TUnit => "空"
+    @ir.TBool => "真伪"
+    @ir.TInt(width, signedness) =>
+      match (signedness, width) {
+        (@ir.Signed, @ir.I8) => "八位有符号整数"
+        (@ir.Signed, @ir.I16) => "十六位有符号整数"
+        (@ir.Signed, @ir.I32) => "三十二位有符号整数"
+        (@ir.Signed, @ir.I64) => "六十四位有符号整数"
+        (@ir.Unsigned, @ir.I8) => "八位无符号整数"
+        (@ir.Unsigned, @ir.I16) => "十六位无符号整数"
+        (@ir.Unsigned, @ir.I32) => "三十二位无符号整数"
+        (@ir.Unsigned, @ir.I64) => "六十四位无符号整数"
+      }
+    @ir.TFloat(@ir.F32) => "单精度数值"
+    @ir.TFloat(@ir.F64) => "数值"
+    @ir.TChar => "字符"
+    @ir.TText => "文本"
+    @ir.TStringView => "文本视图"
+    @ir.TBytes => "字节串"
+    @ir.TBytesView => "字节视图"
+    @ir.TRawPtr => "地址"
+    @ir.TAny => "任意"
+    @ir.TArray(_) => "表"
+    @ir.TFixedArray(_, _) => "定长表"
+    @ir.TArrayView(_, _) => "表视图"
+    @ir.TMap(_, _) => "映射"
+    @ir.TOption(_) => "可选"
+    @ir.TErrorResult(_, _) => "成败"
+    @ir.TTuple(_) => "元组"
+    @ir.TRefCell(_) => "引用"
+    @ir.TError(_) => "错误"
+    _ => "任意"
+  }
+}
+
+///|
+/// 类型内置：静态类型直接给出规范全名；任意值按运行时种类给出类型名。
+fn LowerCtx::lower_sun_type_name(
+  self : LowerCtx,
+  b : FuncBuilder,
+  env : Array[LowerVar],
+  call : @sem.CallExpr,
+  meta : @sem.NodeMeta,
+) -> (@ir.ValueId, Ty) {
+  if call.args.length() != 1 {
+    self.report(meta, "「类型」需要且仅需要一个实参。")
+    let empty = self.module.add_constant(@ir.CText(""))
+    let out = b.new_value(@ir.TText)
+    b.emit(instr_const_text(out, empty))
+    return (out, @ir.TText)
+  }
+  let (value, value_ty) = self.lower_expr(b, env, call.args[0], None)
+  if ty_equal(value_ty, @ir.TAny) {
+    let text = self.runtime_call(
+      b, "运行库_动态类型名称", [self.any_raw(b, value)], @ir.TText, meta,
+    )
+    return (text, @ir.TText)
+  }
+  let name = match value_ty {
+    @ir.TStruct(id) => self.struct_name_of(id)
+    @ir.TEnum(id) => self.enum_name_of(id)
+    _ => canonical_type_name(value_ty)
+  }
+  let index = self.module.add_constant(@ir.CText(name))
+  let out = b.new_value(@ir.TText)
+  b.emit(instr_const_text(out, index))
+  (out, @ir.TText)
 }

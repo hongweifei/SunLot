@@ -303,6 +303,15 @@ fn LowerCtx::lower_stmts_inner(
             }
             let _ = self.runtime_call(b, "运行库_数组压入", [target, word], @ir.TRawPtr, meta)
           }
+          @ir.TAny => {
+            // 任意值追加：运行时按种类分派到动态表，非表或非任意元素时报 R1001。
+            let (value, value_ty) = self.lower_expr(b, env, app.value, None)
+            let element = self.box_any(b, value, value_ty, meta)
+            let element_ptr = self.any_raw(b, element)
+            let _ = self.runtime_call(b, "运行库_动态元素添加", [
+              self.any_raw(b, target), element_ptr,
+            ], @ir.TUnit, meta)
+          }
           @ir.TText => {
             // 追加到文本名称：目标就地求值一次，值转为文本后用连接结果写回。
             match app.target.kind {

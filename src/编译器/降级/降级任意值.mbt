@@ -36,6 +36,20 @@ fn any_type_id_word(ty : Ty) -> Int64 {
   match ty {
     @ir.TStruct(id) => id.to_int().to_int64()
     @ir.TEnum(id) => id.to_int().to_int64()
+    @ir.TInt(width, signedness) =>
+      match (signedness, width) {
+        (@ir.Signed, @ir.I8) => 101L
+        (@ir.Signed, @ir.I16) => 102L
+        (@ir.Signed, @ir.I32) => 103L
+        (@ir.Signed, @ir.I64) => 104L
+        (@ir.Unsigned, @ir.I8) => 105L
+        (@ir.Unsigned, @ir.I16) => 106L
+        (@ir.Unsigned, @ir.I32) => 107L
+        (@ir.Unsigned, @ir.I64) => 108L
+      }
+    @ir.TChar => 109L
+    @ir.TFloat(@ir.F32) => 110L
+    @ir.TFloat(@ir.F64) => 111L
     _ => 0L
   }
 }
@@ -483,4 +497,97 @@ fn chosen_block_slot_write(
   b.emit(instr_slot_write(slot, right))
   b.emit(instr_jump(merge_block, []))
   b.set_block(merge_block)
+}
+
+///|
+/// 任意值字段写入：按运行时类型标识分派到具名记录字段；非记录或字段不存在
+/// 时报告 R1001。值的求值只执行一次，分派分支内按字段类型拆箱写回。
+fn LowerCtx::lower_any_member_store(
+  self : LowerCtx,
+  b : FuncBuilder,
+  env : Array[LowerVar],
+  assign : @sem.AssignStmt,
+  binop : @sem.BinaryOp?,
+  obj : @ir.ValueId,
+  name : String,
+  meta : @sem.NodeMeta,
+) -> Unit {
+  let raw = self.any_raw(b, obj)
+  let tag = self.runtime_call(b, "运行库_动态标签", [raw], ty_i32(), meta)
+  let type_id = self.runtime_call(b, "运行库_动态类型标识", [raw], ty_i64(), meta)
+  let payload = self.runtime_call(b, "运行库_动态载荷", [raw], ty_i64(), meta)
+  let merge = b.add_block(b.fresh_label("动态置字段合"))
+  let fail_block = b.add_block(b.fresh_label("动态置字段失败"))
+  let record_tag = self.int_const(b, ty_i32(), 9L)
+  let is_record = b.new_value(@ir.TBool)
+  b.emit(instr_int_cmp(@ir.PEqual, is_record, tag, record_tag))
+  let dispatch = b.add_block(b.fresh_label("动态置字段分派"))
+  b.emit(instr_cond_jump(is_record, dispatch, [], fail_block, []))
+  b.set_block(dispatch)
+  // 待写入值统一装箱一次，分支内按字段类型拆箱。
+  let stored = match binop {
+    Some(op) => {
+      let (current, current_ty) = self.lower_any_member(b, obj, name, meta)
+      let temp_name = self.fresh("置字段旧值")
+      let temp_slot = b.add_slot(temp_name, current_ty, true, false)
+      b.emit(instr_slot_write(temp_slot, current))
+      let temp_env = env.copy()
+      temp_env.push({ name: temp_name, slot: temp_slot, ty: current_ty, mutable: true })
+      let bin : @sem.BinaryExpr = {
+        op,
+        left: { kind: @sem.ExprKind::Var(temp_name), meta },
+        right: assign.value,
+        meta,
+      }
+      let (value, value_ty) = self.lower_binary(b, temp_env, bin, meta, Some(@ir.TAny))
+      self.box_any(b, value, value_ty, meta)
+    }
+    None => {
+      let (value, value_ty) = self.lower_expr(b, env, assign.value, None)
+      self.box_any(b, value, value_ty, meta)
+    }
+  }
+  for struct_name in self.struct_ids.keys() {
+    let id = match self.struct_ids.get(struct_name) {
+      Some(found) => found
+      None => continue
+    }
+    let expected = self.int_const(b, ty_i64(), id.to_int().to_int64())
+    let hit = b.new_value(@ir.TBool)
+    b.emit(instr_int_cmp(@ir.PEqual, hit, type_id, expected))
+    let arm = b.add_block(b.fresh_label("动态置字段分支"))
+    let next = b.add_block(b.fresh_label("动态置字段下"))
+    b.emit(instr_cond_jump(hit, arm, [], next, []))
+    b.set_block(arm)
+    let field_index = self.field_index(struct_name, name)
+    if field_index >= 0 {
+      let field_ty = self.struct_field_ty(id, field_index)
+      let target = self.any_from_payload(b, payload, @ir.TStruct(id))
+      let value = match field_ty {
+        @ir.TFloat(_) => {
+          // 动态记录写入数值字段时接受整数载荷并按双精度转换。
+          let raw = self.any_raw(b, stored)
+          let word = self.runtime_call(
+            b, "运行库_动态要求数值", [raw], ty_i64(), meta,
+          )
+          self.word_to_value(b, word, field_ty, meta)
+        }
+        _ => self.unbox_any(b, stored, field_ty, meta)
+      }
+      b.emit(instr_struct_set(target, field_index, value))
+      b.emit(instr_jump(merge, []))
+    } else {
+      self.report(meta, "任意值中的记录“" + struct_name + "”没有字段“" + name + "”。")
+      b.emit(instr_jump(fail_block, []))
+    }
+    b.set_block(next)
+  }
+  b.emit(instr_jump(fail_block, []))
+  b.set_block(fail_block)
+  let action = self.module.add_constant(@ir.CText("置字段“" + name + "”"))
+  let action_text = b.new_value(@ir.TText)
+  b.emit(instr_const_text(action_text, action))
+  let _ = self.runtime_call(b, "运行库_动态失败", [action_text, tag], @ir.TUnit, meta)
+  b.emit(instr_unreachable())
+  b.set_block(merge)
 }

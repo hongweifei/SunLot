@@ -159,7 +159,7 @@ fn Checker::check_array_literal(
 ) -> ExprInfo raise SemanticError {
   let expected_elem : Type? = match expected {
     None => None
-    Some(exp) => match self.subst.apply(exp) {
+    Some(exp) => match self.strip_refined(exp) {
       Array(elem) => Some(elem)
       FixedArray(elem) => Some(elem)
       Bytes => Some(Byte)
@@ -247,7 +247,7 @@ fn Checker::check_map_literal(
 ) -> ExprInfo raise SemanticError {
   let expected_kv : (Type, Type)? = match expected {
     None => None
-    Some(exp) => match self.subst.apply(exp) {
+    Some(exp) => match self.strip_refined(exp) {
       Map(key, value) => Some((key, value))
       TypeVar(_) => {
         let key = self.fresh_var()

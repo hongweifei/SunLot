@@ -98,6 +98,16 @@ fn LowerCtx::lower_text_strip(
 }
 
 ///|
+/// 把文本方法的旧版兼容名归一为规范名。
+fn normalize_text_method_name(name : String) -> String {
+  match name {
+    "starts_with" => "has_prefix"
+    "ends_with" => "has_suffix"
+    _ => name
+  }
+}
+
+///|
 /// 处理内建容器、文本与标量接收者方法。
 fn LowerCtx::lower_builtin_receiver_method(
   self : LowerCtx,
@@ -110,6 +120,25 @@ fn LowerCtx::lower_builtin_receiver_method(
   expected : Ty?,
 ) -> (@ir.ValueId, Ty)? {
   let rv_ty = b.value_ty(receiver)
+  // 文本旧版兼容名归一：`#alias` 声明在接口摘要中保留原名，
+  // 降级统一按规范方法处理，避免出现第二套实现。
+  let name = normalize_text_method_name(name)
+  match rv_ty {
+    @ir.TText | @ir.TStringView => match self.lower_text_extension_method(
+      b, env, receiver, rv_ty, name, call, meta, expected,
+    ) {
+      Some(found) => return Some(found)
+      None => ()
+    }
+    @ir.TFunc([], @ir.TOption(_), _) =>
+      if name == "to_array" || name == "collect" {
+        match self.lower_iter_to_array(b, receiver, rv_ty, meta) {
+          Some(found) => return Some(found)
+          None => ()
+        }
+      }
+    _ => ()
+  }
   match rv_ty {
     @ir.TText | @ir.TStringView => match self.lower_text_extension_method(
       b, env, receiver, rv_ty, name, call, meta, expected,

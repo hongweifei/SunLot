@@ -963,6 +963,17 @@ fn mbti_to_summary(
                 group_order.push(key)
               }
             }
+            // `#alias(...)` 声明的兼容名与规范名共享同一签名，按方法登记，
+            // 使依赖方用别名调用时绑定到规范实现。
+            for alias in mbti_alias_attributes(func.attrs) {
+              let alias_method = mbti_method_summary(
+                ctx, alias, method_extra_params, params, ret_ty, errors,
+              )
+              match method_groups.get(key) {
+                Some(group) => group.methods.push(alias_method)
+                None => ()
+              }
+            }
           }
         }
       }
@@ -1389,6 +1400,40 @@ fn mbti_attribute_derive_name(expr : @mb_attribute.Expr) -> String? {
     }
     _ => None
   }
+}
+
+///|
+/// 从 `#alias(...)` 属性中提取兼容名列表。
+///|
+/// 只接受标识符形式的别名；`#alias("_[_]")` 这类运算符别名不进入方法表。
+fn mbti_alias_attributes(
+  attrs : @list.List[@mb_attribute.Attribute],
+) -> Array[String] {
+  let result : Array[String] = []
+  for attr in attrs.to_array() {
+    match attr.parsed {
+      Some(@mb_attribute.Expr::Apply(id, props)) =>
+        if id.qual is None && id.name == "alias" {
+          let mut index = 0
+          for prop in props.to_array() {
+            index = index + 1
+            let expr = match prop {
+              @mb_attribute.Prop::Expr(expr) => expr
+              @mb_attribute.Prop::Labeled(_, expr) => expr
+            }
+            match expr {
+              @mb_attribute.Expr::Ident(alias) =>
+                if alias.qual is None && alias.name != "deprecated" {
+                  result.push(alias.name)
+                }
+              _ => ()
+            }
+          }
+        }
+      _ => ()
+    }
+  }
+  result
 }
 
 ///|

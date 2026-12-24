@@ -367,6 +367,23 @@ pub fn builtin_specs() -> Array[BuiltinSpec] {
     mk_spec("String::parse_double", None, false, Some(StringParseDouble), "运行库_文本转浮点状态", "运行库_文本转浮点状态", Builtin, "moonbitlang/core 导入", "文本视图", "数值", "解析双精度浮点文本", true, false),
     mk_spec("String::get_char", None, false, None, "编译器直接降级", "", Compiler, "编译器内建原语", "文本, 整数", "可选[字符]", "读取文本字符", false, false),
     mk_spec("Bytes::from_fixedarray", None, false, None, "运行库_字节串复制自数组", "运行库_字节串复制自数组", Builtin, "编译器内建原语", "定长表[字节]", "字节串", "由定长字节表创建字节串", false, false),
+    // 语言层原始内存、端口与设备原语:显式宽度、符号性与目标能力。
+    mk_spec("读内存字节", None, false, Some(MemReadByte), "按地址读取八位无符号值", "", Compiler, "编译器内建原语", "地址", "字节", "按地址读取八位无符号值，原生端序，不做边界检查", false, false),
+    mk_spec("写内存字节", None, false, Some(MemWriteByte), "按地址写入八位无符号值", "", Compiler, "编译器内建原语", "地址, 字节", "空", "按地址写入八位无符号值，原生端序，不做边界检查", false, false),
+    mk_spec("读内存半字", None, false, Some(MemReadHalf), "按地址读取十六位无符号值", "", Compiler, "编译器内建原语", "地址", "十六位无符号整数", "按地址读取十六位无符号值，原生端序", false, false),
+    mk_spec("写内存半字", None, false, Some(MemWriteHalf), "按地址写入十六位无符号值", "", Compiler, "编译器内建原语", "地址, 十六位无符号整数", "空", "按地址写入十六位无符号值，原生端序", false, false),
+    mk_spec("读内存双字", None, false, Some(MemReadWord), "按地址读取三十二位有符号值", "", Compiler, "编译器内建原语", "地址", "整数", "按地址读取三十二位有符号值，原生端序", false, false),
+    mk_spec("写内存双字", None, false, Some(MemWriteWord), "按地址写入三十二位有符号值", "", Compiler, "编译器内建原语", "地址, 整数", "空", "按地址写入三十二位有符号值，原生端序", false, false),
+    mk_spec("读内存长字", None, false, Some(MemReadLong), "按地址读取六十四位有符号值", "", Compiler, "编译器内建原语", "地址", "长整数", "按地址读取六十四位有符号值，原生端序", false, false),
+    mk_spec("写内存长字", None, false, Some(MemWriteLong), "按地址写入六十四位有符号值", "", Compiler, "编译器内建原语", "地址, 长整数", "空", "按地址写入六十四位有符号值，原生端序", false, false),
+    mk_spec("读内存数值", None, false, Some(MemReadNumber), "按地址读取双精度数值位模式", "", Compiler, "编译器内建原语", "地址", "数值", "按地址读取八字节双精度位模式", false, false),
+    mk_spec("写内存数值", None, false, Some(MemWriteNumber), "按地址写入双精度数值位模式", "", Compiler, "编译器内建原语", "地址, 数值", "空", "按地址写入八字节双精度位模式", false, false),
+    mk_spec("读端口字节", None, false, Some(PortReadByte), "x86 端口读八位", "", Compiler, "编译器内建原语", "十六位无符号整数", "字节", "从 I/O 端口读取八位值；仅 x86_64 目标", true, false),
+    mk_spec("写端口字节", None, false, Some(PortWriteByte), "x86 端口写八位", "", Compiler, "编译器内建原语", "十六位无符号整数, 字节", "空", "向 I/O 端口写入八位值；仅 x86_64 目标", true, false),
+    mk_spec("读端口双字", None, false, Some(PortReadWord), "x86 端口读三十二位", "", Compiler, "编译器内建原语", "十六位无符号整数", "整数", "从 I/O 端口读取三十二位值；仅 x86_64 目标", true, false),
+    mk_spec("写端口双字", None, false, Some(PortWriteWord), "x86 端口写三十二位", "", Compiler, "编译器内建原语", "十六位无符号整数, 整数", "空", "向 I/O 端口写入三十二位值；仅 x86_64 目标", true, false),
+    mk_spec("内存屏障", None, false, Some(MemBarrier), "发出完整内存屏障指令", "", Compiler, "编译器内建原语", "空", "空", "x86_64 发出 mfence，AArch64 发出 dmb ish", false, false),
+    mk_spec("文本地址", None, false, Some(TextAddress), "取文本数据起始地址", "", Compiler, "编译器内建原语", "文本", "地址", "返回文本 UTF-16 数据起始地址，不延长文本生命周期", false, false),
   ]
 }
 

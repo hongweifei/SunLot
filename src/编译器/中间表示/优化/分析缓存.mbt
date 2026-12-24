@@ -42,6 +42,8 @@ pub(all) struct FunctionCache {
   mut liveness : LivenessInfo?
   mut facts : FunctionFacts?
   mut depths : FlowDepthInfo?
+  mut loops : LoopInfo?
+  mut alias : AliasEscapeInfo?
 }
 
 fn empty_function_cache() -> FunctionCache {
@@ -52,6 +54,8 @@ fn empty_function_cache() -> FunctionCache {
     liveness: None,
     facts: None,
     depths: None,
+    loops: None,
+    alias: None,
   }
 }
 
@@ -59,6 +63,7 @@ fn empty_function_cache() -> FunctionCache {
 pub(all) struct AnalysisCache {
   mut functions : Array[FunctionCache]
   mut call_graph : CallGraph?
+  mut effects : ModuleEffects?
   mut hits : Int
   mut misses : Int
 }
@@ -69,7 +74,7 @@ pub fn new_analysis_cache(module : Module) -> AnalysisCache {
   for _ in 0..<module.functions.length() {
     entries.push(empty_function_cache())
   }
-  { functions: entries, call_graph: None, hits: 0, misses: 0 }
+  { functions: entries, call_graph: None, effects: None, hits: 0, misses: 0 }
 }
 
 /// 确保缓存条目数量覆盖当前函数表。
@@ -86,10 +91,18 @@ pub fn AnalysisCache::invalidate(self : AnalysisCache, effects : PassEffects) ->
       self.functions[i] = empty_function_cache()
     }
     self.call_graph = None
+    self.effects = None
     return
   }
   if effects.changes_calls {
     self.call_graph = None
+    self.effects = None
+  }
+  if effects.changes_instructions {
+    self.effects = None
+  }
+  if effects.changes_slots {
+    self.effects = None
   }
   for i in 0..<self.functions.length() {
     let entry = self.functions[i]
@@ -100,7 +113,16 @@ pub fn AnalysisCache::invalidate(self : AnalysisCache, effects : PassEffects) ->
       entry.liveness = None
       entry.facts = None
       entry.depths = None
-    } else if effects.changes_instructions {
+      entry.loops = None
+    }
+    if effects.changes_cfg || effects.changes_instructions ||
+      effects.changes_slots {
+      entry.alias = None
+    }
+    if effects.changes_instructions || effects.changes_calls {
+      entry.facts = None
+    }
+    if effects.changes_instructions {
       entry.def_use = None
       entry.liveness = None
       entry.facts = None
@@ -277,6 +299,72 @@ pub fn AnalysisCache::call_graph(
       self.misses = self.misses + 1
       let value = compute_call_graph(module)
       self.call_graph = Some(value)
+      value
+    }
+  }
+}
+
+
+/// 获取函数自然循环分析。
+pub fn AnalysisCache::loops(
+  self : AnalysisCache,
+  module : Module,
+  func_index : Int,
+) -> LoopInfo {
+  self.ensure_size(module)
+  let entry = self.functions[func_index]
+  match entry.loops {
+    Some(value) => {
+      self.hits = self.hits + 1
+      value
+    }
+    None => {
+      self.misses = self.misses + 1
+      let value = compute_loop_info(module.functions[func_index])
+      entry.loops = Some(value)
+      self.functions[func_index] = entry
+      value
+    }
+  }
+}
+
+/// 获取函数别名与逃逸分析。
+pub fn AnalysisCache::alias(
+  self : AnalysisCache,
+  module : Module,
+  func_index : Int,
+) -> AliasEscapeInfo {
+  self.ensure_size(module)
+  let entry = self.functions[func_index]
+  match entry.alias {
+    Some(value) => {
+      self.hits = self.hits + 1
+      value
+    }
+    None => {
+      self.misses = self.misses + 1
+      let value = compute_alias_escape(module.functions[func_index])
+      entry.alias = Some(value)
+      self.functions[func_index] = entry
+      value
+    }
+  }
+}
+
+/// 获取模块过程间效果摘要。
+pub fn AnalysisCache::effects(
+  self : AnalysisCache,
+  module : Module,
+) -> ModuleEffects {
+  match self.effects {
+    Some(value) => {
+      self.hits = self.hits + 1
+      value
+    }
+    None => {
+      self.misses = self.misses + 1
+      let value = compute_module_effects(module)
+      self.effects = Some(value)
       value
     }
   }

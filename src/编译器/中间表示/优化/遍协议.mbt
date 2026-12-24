@@ -1,14 +1,18 @@
 /// 优化遍协议：遍标识、效应声明、配置与运行报告。
 ///
-/// 遍顺序固定为常量折叠、值化简、可选局部公共子表达式、死代码删除、
-/// 控制流化简与可选内联；每遍完成后按效应声明失效分析缓存。
+/// 遍顺序固定为常量折叠、值化简、全局值编号、循环不变外提、槽位提升、
+/// 死存储消除、死代码删除、控制流化简、引用优化与可选内联；
+/// 每遍完成后按效应声明失效分析缓存。
 
 /// 优化遍标识。
 #derive(Eq)
 pub(all) enum PassKind {
   ConstantFolding
   ValueSimplification
-  LocalCse
+  GlobalValueNumbering
+  LoopInvariantCodeMotion
+  SlotPromotion
+  DeadStoreElimination
   DeadCodeElimination
   CfgSimplification
   ReferenceOptimization
@@ -20,7 +24,10 @@ pub fn pass_kind_name(kind : PassKind) -> String {
   match kind {
     ConstantFolding => "常量折叠与传播"
     ValueSimplification => "复制传播与值化简"
-    LocalCse => "局部公共子表达式"
+    GlobalValueNumbering => "全局公共子表达式"
+    LoopInvariantCodeMotion => "循环不变代码外提"
+    SlotPromotion => "槽位提升"
+    DeadStoreElimination => "死存储消除"
     DeadCodeElimination => "死代码删除"
     CfgSimplification => "控制流化简"
     ReferenceOptimization => "引用计数、根与槽位写入优化"
@@ -40,7 +47,10 @@ pub fn pass_effects_for(kind : PassKind) -> PassEffects {
   match kind {
     ConstantFolding => pass_effects(instructions=true)
     ValueSimplification => pass_effects(instructions=true)
-    LocalCse => pass_effects(instructions=true)
+    GlobalValueNumbering => pass_effects(instructions=true)
+    LoopInvariantCodeMotion => pass_effects(cfg=true, instructions=true)
+    SlotPromotion => pass_effects(cfg=true, instructions=true, slots=true)
+    DeadStoreElimination => pass_effects(instructions=true, slots=true)
     DeadCodeElimination => pass_effects(
       cfg=true, instructions=true, calls=true,
     )
@@ -85,8 +95,8 @@ pub fn default_optimization_config() -> OptimizationConfig {
   }
 }
 
-/// 按优化级别构造配置；级别零不运行任何遍，级别一运行基础标量与 CFG 遍，
-/// 级别二及以上额外启用局部公共子表达式与小函数内联。
+/// 按优化级别构造配置；级别零不运行任何遍，级别一运行基础标量、死存储与
+/// CFG 遍，级别二及以上额外启用全局值编号、循环外提、槽位提升与小函数内联。
 pub fn optimization_config_for_level(opt_level : Int) -> OptimizationConfig {
   {
     opt_level,
@@ -124,9 +134,14 @@ pub fn pipeline_descriptors(config : OptimizationConfig) -> Array[PassDescriptor
   }
   out.push(pass_descriptor(ConstantFolding))
   out.push(pass_descriptor(ValueSimplification))
-  if config.enable_cse {
-    out.push(pass_descriptor(LocalCse))
+  if config.opt_level >= 2 && config.enable_cse {
+    out.push(pass_descriptor(GlobalValueNumbering))
   }
+  if config.opt_level >= 2 {
+    out.push(pass_descriptor(LoopInvariantCodeMotion))
+    out.push(pass_descriptor(SlotPromotion))
+  }
+  out.push(pass_descriptor(DeadStoreElimination))
   out.push(pass_descriptor(DeadCodeElimination))
   out.push(pass_descriptor(CfgSimplification))
   out.push(pass_descriptor(ReferenceOptimization))

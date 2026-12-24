@@ -192,6 +192,8 @@ pub(all) struct DominatorInfo {
   immediate_dominator : Array[Int]
   /// 支配树子块列表。
   children : Array[Array[Int]]
+  /// 支配边界：`dominance_frontier[b]` 为块 b 的支配边界块，按块编号升序。
+  dominance_frontier : Array[Array[Int]]
 }
 
 /// 计算单个函数的支配关系与支配树。
@@ -266,11 +268,40 @@ pub fn compute_dominators(func : Function) -> DominatorInfo {
       children[idom[b]].push(b)
     }
   }
+  // 按经典迭代支配边界算法计算；不可达块不参与。
+  let frontier : Array[Array[Int]] = []
+  for _ in 0..<n {
+    frontier.push([])
+  }
+  for b in 0..<n {
+    if !reachable[b] || idom[b] < 0 {
+      continue
+    }
+    let preds = cfg.predecessors[b]
+    if preds.length() < 2 {
+      continue
+    }
+    for p in preds {
+      if !reachable[p] {
+        continue
+      }
+      let mut runner = p
+      while runner >= 0 && runner != idom[b] {
+        add_unique_int(frontier[runner], b)
+        let next = idom[runner]
+        if next == runner {
+          break
+        }
+        runner = next
+      }
+    }
+  }
   {
     reachable,
     dominators: dom,
     immediate_dominator: idom,
     children,
+    dominance_frontier: frontier,
   }
 }
 
@@ -913,8 +944,8 @@ pub fn is_dead_removable(instr : Instr) -> Bool {
     }
     Convert(op~, ..) => match op {
       IntTrunc | IntExtend | IntZext | IntCast | PtrToInt | IntToPtr
-      | RefToPtr | PtrToRef => true
-      FloatToInt | IntToFloat | FloatCast | Bitcast => false
+      | RefToPtr | PtrToRef | IntToFloat | FloatCast | Bitcast => true
+      FloatToInt => false
     }
     _ => false
   }

@@ -12,7 +12,10 @@ pub fn execute_optimization_pass(
   match kind {
     ConstantFolding => fold_module(module)
     ValueSimplification => simplify_values_module(module)
-    LocalCse => eliminate_cse_module(module)
+    GlobalValueNumbering => eliminate_gvn_module(module)
+    LoopInvariantCodeMotion => hoist_loop_invariants_module(module, cache)
+    SlotPromotion => promote_slots_module(module)
+    DeadStoreElimination => eliminate_dead_stores_module(module)
     DeadCodeElimination => eliminate_dead_module(module)
     CfgSimplification => simplify_cfg_module(module)
     ReferenceOptimization => eliminate_references_module(module)

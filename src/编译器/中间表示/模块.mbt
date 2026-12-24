@@ -691,3 +691,30 @@ pub fn Module::add_type(self : Module, desc : TypeDesc) -> TypeId {
   record_unique_type_name(self.symbols.type_by_name, desc.name, id)
   id
 }
+
+/// 原地替换已登记类型描述；类型编号必须与描述一致且已存在于类型表。
+/// 替换后重建类型名与类型编号索引，保证模块索引与表内容一致。
+pub fn Module::replace_type(
+  self : Module,
+  id : TypeId,
+  desc : TypeDesc,
+) -> Unit {
+  if desc.id != id {
+    abort(
+      "模块修改：替换类型描述编号 " + desc.id.text() +
+      " 与目标类型编号 " + id.text() + " 不一致。",
+    )
+  }
+  let mut found = -1
+  for i in 0..<self.types.length() {
+    if self.types[i].id == id {
+      found = i
+      break
+    }
+  }
+  if found < 0 {
+    abort("模块修改：类型编号 " + id.text() + " 未登记。")
+  }
+  self.types[found] = desc
+  self.rebuild_symbols()
+}

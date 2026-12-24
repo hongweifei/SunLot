@@ -316,3 +316,29 @@ test "模块索引：重命名与替换函数同步更新索引且可登记入�
   assert_eq(m.exports[0].func, f1)
   assert_eq(m.entry_func, f0)
 }
+
+
+test "模块索引：替换类型描述同步类型名与编号索引" {
+  let m = new_module("类型替换")
+  let id = m.add_type(struct_type_desc(
+    default_target_layout(), 7, "旧记录", [
+      { name: "旧字段", ty: ty_i32(), mutable: false },
+    ], "测试",
+  ))
+  let desc = struct_type_desc(
+    default_target_layout(), 7, "新记录", [
+      { name: "新字段", ty: ty_i64(), mutable: true },
+    ], "测试",
+  )
+  m.replace_type(id, desc)
+  assert_true(m.symbol_table_issues().length() == 0)
+  assert_eq(m.find_type_by_name("新记录"), id)
+  assert_true(!m.find_type_by_name("旧记录").is_valid())
+  match m.find_type(id) {
+    Some(found) => {
+      assert_eq(found.name, "新记录")
+      assert_eq(found.fields[0].name, "新字段")
+    }
+    None => fail("替换后的类型应可按编号找到。")
+  }
+}

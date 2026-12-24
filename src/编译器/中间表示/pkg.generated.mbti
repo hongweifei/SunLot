@@ -783,6 +783,7 @@ pub fn Module::global_at(Self, GlobalId) -> Global
 pub fn Module::rebuild_symbols(Self) -> Unit
 pub fn Module::rename_function(Self, FunctionId, String, String) -> Unit
 pub fn Module::replace_function(Self, FunctionId, Function) -> Unit
+pub fn Module::replace_type(Self, TypeId, TypeDesc) -> Unit
 pub fn Module::set_entry_function(Self, FunctionId) -> Unit
 pub fn Module::symbol_table_issues(Self) -> Array[String]
 pub fn Module::type_at(Self, TypeId) -> TypeDesc

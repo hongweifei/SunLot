@@ -1,4 +1,4 @@
-/// 常量折叠、复制传播、局部公共子表达式与死代码删除单元测试。
+/// 常量折叠、复制传播、全局值编号与死代码删除单元测试。
 
 fn assert_verified_module(m : @ir.Module) -> Unit raise {
   let result = @verify.校验(m)
@@ -392,7 +392,7 @@ test "复制传播、代数恒等式与槽位/块参数副本" {
   }
 }
 
-test "局部公共子表达式：同块复用首定义且保留副作用" {
+test "全局值编号：同块与支配块复用首定义且保留副作用" {
   let b = @ir.new_func_builder("公共式", "sunlot_公共式", @ir.CInternal)
   b.set_return_type(@ir.ty_i32())
   let p = b.add_param("甲", @ir.ty_i32())
@@ -419,7 +419,7 @@ test "局部公共子表达式：同块复用首定义且保留副作用" {
   let module = single_function_module(b.finish())
   assert_verified_module(module)
   let f = module.functions[0]
-  assert_true(eliminate_cse_module(module))
+  assert_true(eliminate_gvn_module(module))
   assert_verified_module(module)
   match find_instr(f, 0, 4).kind {
     @ir.IntBin(lhs~, rhs~, ..) => {

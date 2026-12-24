@@ -8,6 +8,8 @@ import {
 // Values
 pub fn collect_function_branches(@中间表示.Function) -> Array[CfgBranch]
 
+pub fn compute_alias_escape(@中间表示.Function) -> AliasEscapeInfo
+
 pub fn compute_call_graph(@中间表示.Module) -> CallGraph
 
 pub fn compute_cfg(@中间表示.Function) -> CfgInfo
@@ -22,21 +24,39 @@ pub fn compute_function_facts(@中间表示.Function) -> FunctionFacts
 
 pub fn compute_liveness(@中间表示.Function) -> LivenessInfo
 
+pub fn compute_loop_info(@中间表示.Function) -> LoopInfo
+
+pub fn compute_module_effects(@中间表示.Module) -> ModuleEffects
+
 pub fn default_optimization_config() -> OptimizationConfig
 
-pub fn eliminate_cse_module(@中间表示.Module) -> Bool
+pub fn direct_constant_tokens(@中间表示.Function) -> Array[String?]
 
 pub fn eliminate_dead_function(@中间表示.Function) -> Bool
 
 pub fn eliminate_dead_module(@中间表示.Module) -> Bool
 
+pub fn eliminate_dead_stores_function(@中间表示.Function) -> Bool
+
+pub fn eliminate_dead_stores_module(@中间表示.Module) -> Bool
+
+pub fn eliminate_gvn_function(@中间表示.Function) -> Bool
+
+pub fn eliminate_gvn_module(@中间表示.Module) -> Bool
+
 pub fn eliminate_references_module(@中间表示.Module) -> Bool
 
 pub fn execute_optimization_pass(@中间表示.Module, PassKind, AnalysisCache) -> Bool
 
+pub fn expression_key(@中间表示.Instr, @中间表示.Function, Array[String?], Array[Int32]) -> String?
+
 pub fn fold_function(@中间表示.Function) -> Bool
 
 pub fn fold_module(@中间表示.Module) -> Bool
+
+pub fn hoist_loop_invariants_function(@中间表示.Function) -> Bool
+
+pub fn hoist_loop_invariants_module(@中间表示.Module, AnalysisCache) -> Bool
 
 pub fn identity_map(Int32) -> Array[Int32]
 
@@ -66,6 +86,10 @@ pub fn pass_kind_name(PassKind) -> String
 
 pub fn pipeline_descriptors(OptimizationConfig) -> Array[PassDescriptor]
 
+pub fn promote_slots_function(@中间表示.Function) -> Bool
+
+pub fn promote_slots_module(@中间表示.Module) -> Bool
+
 pub fn remove_unreachable_blocks(@中间表示.Function) -> Bool
 
 pub fn resolve_value_map(Array[Int32]) -> Array[Int32]
@@ -87,20 +111,34 @@ pub fn terminator_edges(@中间表示.Instr) -> Array[@中间表示.BranchTarget
 // Errors
 
 // Types and methods
+pub(all) struct AliasEscapeInfo {
+  slot_address_taken : Array[Bool]
+  slot_value_escapes : Array[Bool]
+  allocation_value : Array[Bool]
+  allocation_escapes : Array[Bool]
+  has_unknown_memory_access : Bool
+  reads_memory : Bool
+  writes_memory : Bool
+}
+
 pub(all) struct AnalysisCache {
   mut functions : Array[FunctionCache]
   mut call_graph : CallGraph?
+  mut effects : ModuleEffects?
   mut hits : Int32
   mut misses : Int32
 }
+pub fn AnalysisCache::alias(Self, @中间表示.Module, Int32) -> AliasEscapeInfo
 pub fn AnalysisCache::call_graph(Self, @中间表示.Module) -> CallGraph
 pub fn AnalysisCache::cfg(Self, @中间表示.Module, Int32) -> CfgInfo
 pub fn AnalysisCache::def_use(Self, @中间表示.Module, Int32) -> DefUseInfo
 pub fn AnalysisCache::depths(Self, @中间表示.Module, Int32) -> FlowDepthInfo
 pub fn AnalysisCache::dominators(Self, @中间表示.Module, Int32) -> DominatorInfo
+pub fn AnalysisCache::effects(Self, @中间表示.Module) -> ModuleEffects
 pub fn AnalysisCache::facts(Self, @中间表示.Module, Int32) -> FunctionFacts
 pub fn AnalysisCache::invalidate(Self, PassEffects) -> Unit
 pub fn AnalysisCache::liveness(Self, @中间表示.Module, Int32) -> LivenessInfo
+pub fn AnalysisCache::loops(Self, @中间表示.Module, Int32) -> LoopInfo
 pub fn AnalysisCache::reset_stats(Self) -> Unit
 pub fn AnalysisCache::stats(Self) -> (Int32, Int32)
 
@@ -141,6 +179,7 @@ pub(all) struct DominatorInfo {
   dominators : Array[Array[Bool]]
   immediate_dominator : Array[Int32]
   children : Array[Array[Int32]]
+  dominance_frontier : Array[Array[Int32]]
 }
 pub fn DominatorInfo::dominates(Self, Int32, Int32) -> Bool
 
@@ -157,6 +196,20 @@ pub(all) struct FunctionCache {
   mut liveness : LivenessInfo?
   mut facts : FunctionFacts?
   mut depths : FlowDepthInfo?
+  mut loops : LoopInfo?
+  mut alias : AliasEscapeInfo?
+}
+
+pub(all) struct FunctionEffectSummary {
+  reads_memory : Bool
+  writes_memory : Bool
+  allocates : Bool
+  may_error : Bool
+  root_ops : Bool
+  cleanup_ops : Bool
+  calls_indirect : Bool
+  calls_external : Bool
+  pure : Bool
 }
 
 pub(all) struct FunctionFacts {
@@ -187,6 +240,34 @@ pub(all) struct LivenessInfo {
   live_after : Array[Array[Array[Bool]]]
   slot_live_in : Array[Array[Bool]]
   slot_live_out : Array[Array[Bool]]
+}
+
+pub(all) struct LoopBackEdge {
+  from : Int32
+  header : Int32
+}
+
+pub(all) struct LoopInfo {
+  loop_depth : Array[Int32]
+  loops : Array[NaturalLoop]
+  irreducible : Bool
+  back_edges : Array[LoopBackEdge]
+}
+
+pub(all) struct ModuleEffects {
+  summaries : Array[FunctionEffectSummary]
+  has_unknown_call_targets : Bool
+}
+
+pub(all) struct NaturalLoop {
+  header : Int32
+  blocks : Array[Int32]
+  back_edges : Array[LoopBackEdge]
+  exits : Array[Int32]
+  preheader : Int32
+  parent : Int32
+  depth : Int32
+  irreducible : Bool
 }
 
 pub(all) struct OptimizationConfig {
@@ -225,7 +306,10 @@ pub(all) struct PassEffects {
 pub(all) enum PassKind {
   ConstantFolding
   ValueSimplification
-  LocalCse
+  GlobalValueNumbering
+  LoopInvariantCodeMotion
+  SlotPromotion
+  DeadStoreElimination
   DeadCodeElimination
   CfgSimplification
   ReferenceOptimization

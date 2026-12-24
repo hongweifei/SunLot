@@ -101,7 +101,7 @@ test "引用优化：安全点或不同值之间的引用根操作保留" {
   assert_eq(count_ref_kind(m.functions[0], "RootPop"), 1)
 }
 
-test "引用优化：被覆盖的非根槽位写入被删除且安全点重编号" {
+test "引用优化：死存储消除删除被覆盖写入并重编号安全点" {
   let b = @ir.new_func_builder("覆盖槽位", "sunlot_覆盖槽位", @ir.CInternal)
   b.set_return_type(@ir.ty_i32())
   let slot = b.add_slot("局部", @ir.ty_i32(), true, false)
@@ -127,7 +127,7 @@ test "引用优化：被覆盖的非根槽位写入被删除且安全点重编�
   }
   let m = ref_module(func_with_sp)
   ref_assert_verified(m)
-  assert_true(optimize_references_function(m.functions[0]))
+  assert_true(eliminate_dead_stores_function(m.functions[0]))
   ref_assert_verified(m)
   assert_eq(count_slot_writes(m.functions[0]), 1)
   assert_eq(m.functions[0].safepoints.length(), 1)

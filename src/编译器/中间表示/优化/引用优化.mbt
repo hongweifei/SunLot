@@ -63,64 +63,6 @@ fn mark_reference_pairs(
   changed
 }
 
-fn mark_dead_slot_overwrites(
-  func : Function,
-  block : Block,
-  facts : FunctionFacts,
-  flags : Array[Bool],
-) -> Bool {
-  let instrs = block.instrs
-  let slot_count = func.slots.length()
-  let eligible : Array[Bool] = Array::make(slot_count, false)
-  for s in 0..<slot_count {
-    let slot = func.slots[s]
-    eligible[s] = !slot.root && !slot.is_param && !facts.slot_addressed[s] &&
-      !facts.slot_replaced[s]
-  }
-  let last_write : Array[Int] = Array::make(slot_count, -1)
-  let mut changed = false
-  for i in 0..<instrs.length() {
-    let instr = instrs[i]
-    match instr.kind {
-      SlotWrite(slot~, ..) => {
-        let raw_slot = slot.to_int()
-        if raw_slot >= 0 && raw_slot < slot_count && eligible[raw_slot] {
-          if last_write[raw_slot] >= 0 {
-            flags[last_write[raw_slot]] = true
-            changed = true
-          }
-          last_write[raw_slot] = i
-        }
-        continue
-      }
-      SlotRead(slot~, ..) | SlotAddr(slot~, ..) | AddrOf(slot~, ..)
-      | RefReplace(slot~, ..) => {
-        let raw_slot = slot.to_int()
-        if raw_slot >= 0 && raw_slot < slot_count {
-          last_write[raw_slot] = -1
-        }
-        continue
-      }
-      Safepoint(live_slots~, ..) => {
-        for slot in live_slots {
-          let raw_slot = slot.to_int()
-          if raw_slot >= 0 && raw_slot < slot_count {
-            last_write[raw_slot] = -1
-          }
-        }
-        continue
-      }
-      _ => ()
-    }
-    if @ir.is_terminator(instr) || @ir.has_side_effect(instr) {
-      for s in 0..<slot_count {
-        last_write[s] = -1
-      }
-    }
-  }
-  changed
-}
-
 fn compact_block_instrs(
   func : Function,
   remove_flags : Array[Array[Bool]],
@@ -164,15 +106,11 @@ fn compact_block_instrs(
 }
 
 fn optimize_references_once(func : Function) -> Bool {
-  let facts = compute_function_facts(func)
   let remove_flags : Array[Array[Bool]] = []
   let mut any = false
   for block in func.blocks {
     let flags = Array::make(block.instrs.length(), false)
     if mark_reference_pairs(block, flags) {
-      any = true
-    }
-    if mark_dead_slot_overwrites(func, block, facts, flags) {
       any = true
     }
     remove_flags.push(flags)

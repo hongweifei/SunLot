@@ -379,8 +379,11 @@ fn LowerCtx::ensure_imported_layout(
       self.type_context_package = saved_pkg
       self.struct_fields[spec_name] = field_names
       self.struct_field_types[spec_name] = field_tys
-      self.module.types[id.to_int()] = struct_type_desc(
-        self.module.layout, id, spec_name, desc_fields, canonical_package_of(base),
+      self.module.replace_type(
+        id,
+        struct_type_desc(
+          self.module.layout, id, spec_name, desc_fields, canonical_package_of(base),
+        ),
       )
       id
     }
@@ -442,8 +445,11 @@ fn LowerCtx::ensure_imported_layout(
       self.specialization_types = saved_spec
       self.type_context_package = saved_pkg
       self.enum_variants[spec_name] = variant_names
-      self.module.types[id.to_int()] = enum_type_desc(
-        self.module.layout, id, spec_name, case_descs, canonical_package_of(base),
+      self.module.replace_type(
+        id,
+        enum_type_desc(
+          self.module.layout, id, spec_name, case_descs, canonical_package_of(base),
+        ),
       )
       id
     }

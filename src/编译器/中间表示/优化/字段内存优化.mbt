@@ -7,13 +7,6 @@
 /// 调用、分配、安全点、引用计数、根/清理/错误、受管理字段写入、动态下标与
 /// 未知内存访问均作为屏障，保持 GC/引用计数可见性与外部副作用保守。
 
-fn fm_value_ok(ty : Ty) -> Bool {
-  match ty {
-    TUnit => false
-    _ => !@ir.is_managed(ty)
-  }
-}
-
 fn fm_eligible(alias : AliasEscapeInfo, raw : Int) -> Bool {
   raw >= 0 && raw < alias.allocation_value.length() &&
   alias.allocation_value[raw] && !alias.allocation_escapes[raw] &&
@@ -51,19 +44,299 @@ fn fm_key_fixed(array : Int, index : Int) -> String {
   "f:" + array.to_string() + ":" + index.to_string()
 }
 
-fn fm_const_index(const_ints : Array[Option[Int]], value : ValueId) -> Int? {
-  if !value.is_valid() || value.to_int() >= const_ints.length() {
-    return None
-  }
-  const_ints[value.to_int()]
-}
-
 fn fm_instr_barrier(instr : Instr) -> Bool {
   match instr.kind {
     Jump(..) | CondJump(..) | Switch(..) | BranchError(..) | Return(..)
     | Unreachable => false
     TailCall(..) | Raise(..) | ReturnError(..) => true
     _ => @ir.has_side_effect(instr)
+  }
+}
+
+
+priv enum FmKind {
+  FmNeutral
+  FmBarrier
+  FmAlloc
+  FmRead
+  FmWrite
+}
+
+priv struct FmAccess {
+  kind : FmKind
+  key : String
+  result : ValueId
+  value : ValueId
+  alloc_keys : Array[String]
+  alloc_values : Array[ValueId]
+}
+
+fn fm_access_simple(
+  kind : FmKind,
+  key : String,
+  result : ValueId,
+  value : ValueId,
+) -> FmAccess {
+  {
+    kind,
+    key,
+    result,
+    value,
+    alloc_keys: [],
+    alloc_values: [],
+  }
+}
+
+fn fm_classify(
+  instr : Instr,
+  func : Function,
+  const_ints : Array[Option[Int]],
+  alias : AliasEscapeInfo,
+) -> FmAccess {
+  match instr.kind {
+    StructNew(result~, fields~, ..) => {
+      let raw = result.to_int()
+      if fm_eligible(alias, raw) {
+        let keys : Array[String] = []
+        let values : Array[ValueId] = []
+        for i, field in fields {
+          if field.is_valid() && field.to_int() < func.values.length() &&
+            optimizer_field_scalar_ok(func.values[field.to_int()]) {
+            keys.push(fm_key_struct(raw, i))
+            values.push(field)
+          }
+        }
+        {
+          kind: FmAlloc,
+          key: "",
+          result,
+          value: ValueId::from_int(-1),
+          alloc_keys: keys,
+          alloc_values: values,
+        }
+      } else {
+        fm_access_simple(
+          FmBarrier, "", ValueId::from_int(-1), ValueId::from_int(-1),
+        )
+      }
+    }
+    TupleNew(result~, elems~) => {
+      let raw = result.to_int()
+      if fm_eligible(alias, raw) {
+        let keys : Array[String] = []
+        let values : Array[ValueId] = []
+        for i, elem in elems {
+          if elem.is_valid() && elem.to_int() < func.values.length() &&
+            optimizer_field_scalar_ok(func.values[elem.to_int()]) {
+            keys.push(fm_key_tuple(raw, i))
+            values.push(elem)
+          }
+        }
+        {
+          kind: FmAlloc,
+          key: "",
+          result,
+          value: ValueId::from_int(-1),
+          alloc_keys: keys,
+          alloc_values: values,
+        }
+      } else {
+        fm_access_simple(
+          FmBarrier, "", ValueId::from_int(-1), ValueId::from_int(-1),
+        )
+      }
+    }
+    EnumNew(result~, payload~, ..) => {
+      let raw = result.to_int()
+      if fm_eligible(alias, raw) {
+        let keys : Array[String] = []
+        let values : Array[ValueId] = []
+        for i, item in payload {
+          if item.is_valid() && item.to_int() < func.values.length() &&
+            optimizer_field_scalar_ok(func.values[item.to_int()]) {
+            keys.push(fm_key_enum(raw, i))
+            values.push(item)
+          }
+        }
+        {
+          kind: FmAlloc,
+          key: "",
+          result,
+          value: ValueId::from_int(-1),
+          alloc_keys: keys,
+          alloc_values: values,
+        }
+      } else {
+        fm_access_simple(
+          FmBarrier, "", ValueId::from_int(-1), ValueId::from_int(-1),
+        )
+      }
+    }
+    RefCellNew(result~, value~) => {
+      let raw = result.to_int()
+      if fm_eligible(alias, raw) && value.is_valid() &&
+        value.to_int() < func.values.length() &&
+        optimizer_field_scalar_ok(func.values[value.to_int()]) {
+        {
+          kind: FmAlloc,
+          key: "",
+          result,
+          value,
+          alloc_keys: [fm_key_refcell(raw)],
+          alloc_values: [value],
+        }
+      } else {
+        fm_access_simple(
+          FmBarrier, "", ValueId::from_int(-1), ValueId::from_int(-1),
+        )
+      }
+    }
+    StructSet(object~, field~, value~) => {
+      let raw = object.to_int()
+      if fm_eligible(alias, raw) && value.is_valid() &&
+        value.to_int() < func.values.length() &&
+        optimizer_field_scalar_ok(func.values[value.to_int()]) {
+        fm_access_simple(
+          FmWrite, fm_key_struct(raw, field), ValueId::from_int(-1), value,
+        )
+      } else {
+        fm_access_simple(
+          FmBarrier, "", ValueId::from_int(-1), ValueId::from_int(-1),
+        )
+      }
+    }
+    StructGet(result~, object~, field~) => {
+      let raw = object.to_int()
+      if fm_eligible(alias, raw) && result.is_valid() &&
+        result.to_int() < func.values.length() &&
+        optimizer_field_scalar_ok(func.values[result.to_int()]) {
+        fm_access_simple(
+          FmRead, fm_key_struct(raw, field), result, ValueId::from_int(-1),
+        )
+      } else {
+        fm_access_simple(
+          FmNeutral, "", ValueId::from_int(-1), ValueId::from_int(-1),
+        )
+      }
+    }
+    TupleGet(result~, tuple~, index~) => {
+      let raw = tuple.to_int()
+      if fm_eligible(alias, raw) && result.is_valid() &&
+        result.to_int() < func.values.length() &&
+        optimizer_field_scalar_ok(func.values[result.to_int()]) {
+        fm_access_simple(
+          FmRead, fm_key_tuple(raw, index), result, ValueId::from_int(-1),
+        )
+      } else {
+        fm_access_simple(
+          FmNeutral, "", ValueId::from_int(-1), ValueId::from_int(-1),
+        )
+      }
+    }
+    EnumPayload(result~, value=object, index~) => {
+      let raw = object.to_int()
+      if fm_eligible(alias, raw) && result.is_valid() &&
+        result.to_int() < func.values.length() &&
+        optimizer_field_scalar_ok(func.values[result.to_int()]) {
+        fm_access_simple(
+          FmRead, fm_key_enum(raw, index), result, ValueId::from_int(-1),
+        )
+      } else {
+        fm_access_simple(
+          FmNeutral, "", ValueId::from_int(-1), ValueId::from_int(-1),
+        )
+      }
+    }
+    EnumPayloadSet(object~, index~, value~) => {
+      let raw = object.to_int()
+      if fm_eligible(alias, raw) && value.is_valid() &&
+        value.to_int() < func.values.length() &&
+        optimizer_field_scalar_ok(func.values[value.to_int()]) {
+        fm_access_simple(
+          FmWrite, fm_key_enum(raw, index), ValueId::from_int(-1), value,
+        )
+      } else {
+        fm_access_simple(
+          FmBarrier, "", ValueId::from_int(-1), ValueId::from_int(-1),
+        )
+      }
+    }
+    RefCellGet(result~, cell~) => {
+      let raw = cell.to_int()
+      if fm_eligible(alias, raw) && result.is_valid() &&
+        result.to_int() < func.values.length() &&
+        optimizer_field_scalar_ok(func.values[result.to_int()]) {
+        fm_access_simple(
+          FmRead, fm_key_refcell(raw), result, ValueId::from_int(-1),
+        )
+      } else {
+        fm_access_simple(
+          FmNeutral, "", ValueId::from_int(-1), ValueId::from_int(-1),
+        )
+      }
+    }
+    RefCellSet(cell~, value~) => {
+      let raw = cell.to_int()
+      if fm_eligible(alias, raw) && value.is_valid() &&
+        value.to_int() < func.values.length() &&
+        optimizer_field_scalar_ok(func.values[value.to_int()]) {
+        fm_access_simple(
+          FmWrite, fm_key_refcell(raw), ValueId::from_int(-1), value,
+        )
+      } else {
+        fm_access_simple(
+          FmBarrier, "", ValueId::from_int(-1), ValueId::from_int(-1),
+        )
+      }
+    }
+    FixedArrayGet(result~, array~, index~) => {
+      let raw = array.to_int()
+      if fm_eligible(alias, raw) && result.is_valid() &&
+        result.to_int() < func.values.length() &&
+        optimizer_field_scalar_ok(func.values[result.to_int()]) {
+        match const_index_value(const_ints, index) {
+          Some(idx) => fm_access_simple(
+            FmRead, fm_key_fixed(raw, idx), result, ValueId::from_int(-1),
+          )
+          None => fm_access_simple(
+            FmNeutral, "", ValueId::from_int(-1), ValueId::from_int(-1),
+          )
+        }
+      } else {
+        fm_access_simple(
+          FmNeutral, "", ValueId::from_int(-1), ValueId::from_int(-1),
+        )
+      }
+    }
+    FixedArraySet(array~, index~, value~) => {
+      let raw = array.to_int()
+      if fm_eligible(alias, raw) && value.is_valid() &&
+        value.to_int() < func.values.length() &&
+        optimizer_field_scalar_ok(func.values[value.to_int()]) {
+        match const_index_value(const_ints, index) {
+          Some(idx) => fm_access_simple(
+            FmWrite, fm_key_fixed(raw, idx), ValueId::from_int(-1), value,
+          )
+          None => fm_access_simple(
+            FmBarrier, "", ValueId::from_int(-1), ValueId::from_int(-1),
+          )
+        }
+      } else {
+        fm_access_simple(
+          FmBarrier, "", ValueId::from_int(-1), ValueId::from_int(-1),
+        )
+      }
+    }
+    _ =>
+      if fm_instr_barrier(instr) {
+        fm_access_simple(
+          FmBarrier, "", ValueId::from_int(-1), ValueId::from_int(-1),
+        )
+      } else {
+        fm_access_simple(
+          FmNeutral, "", ValueId::from_int(-1), ValueId::from_int(-1),
+        )
+      }
   }
 }
 
@@ -159,217 +432,30 @@ fn fm_transfer_block(
 ) -> Map[String, ValueId] {
   let mut known = fm_copy_map(input)
   let instrs = func.blocks[block_index].instrs
-  let mut instr_index = 0
-  for instr in instrs {
-    let mut handled = false
-    match instr.kind {
-      StructNew(result~, fields~, ..) => {
+  for i in 0..<instrs.length() {
+    let access = fm_classify(instrs[i], func, const_ints, alias)
+    match access.kind {
+      FmAlloc => {
         known = Map([])
-        let raw = result.to_int()
-        if fm_eligible(alias, raw) {
-          for i, field in fields {
-            if field.is_valid() && field.to_int() < func.values.length() &&
-              fm_value_ok(func.values[field.to_int()]) {
-              known[fm_key_struct(raw, i)] = field
-            }
+        for j in 0..<access.alloc_keys.length() {
+          known[access.alloc_keys[j]] = access.alloc_values[j]
+        }
+      }
+      FmWrite => known[access.key] = access.value
+      FmRead => if record {
+        match known.get(access.key) {
+          Some(value) => {
+            alias_values[access.result.to_int()] = fm_resolve(
+              alias_values, value.to_int(),
+            )
+            flags[i] = true
           }
+          None => ()
         }
-        handled = true
       }
-      TupleNew(result~, elems~) => {
-        known = Map([])
-        let raw = result.to_int()
-        if fm_eligible(alias, raw) {
-          for i, elem in elems {
-            if elem.is_valid() && elem.to_int() < func.values.length() &&
-              fm_value_ok(func.values[elem.to_int()]) {
-              known[fm_key_tuple(raw, i)] = elem
-            }
-          }
-        }
-        handled = true
-      }
-      EnumNew(result~, payload~, ..) => {
-        known = Map([])
-        let raw = result.to_int()
-        if fm_eligible(alias, raw) {
-          for i, item in payload {
-            if item.is_valid() && item.to_int() < func.values.length() &&
-              fm_value_ok(func.values[item.to_int()]) {
-              known[fm_key_enum(raw, i)] = item
-            }
-          }
-        }
-        handled = true
-      }
-      RefCellNew(result~, value~) => {
-        known = Map([])
-        let raw = result.to_int()
-        if fm_eligible(alias, raw) && value.is_valid() &&
-          value.to_int() < func.values.length() &&
-          fm_value_ok(func.values[value.to_int()]) {
-          known[fm_key_refcell(raw)] = value
-        }
-        handled = true
-      }
-      StructSet(object~, field~, value~) => {
-        let raw = object.to_int()
-        if fm_eligible(alias, raw) && value.is_valid() &&
-          value.to_int() < func.values.length() &&
-          fm_value_ok(func.values[value.to_int()]) {
-          known[fm_key_struct(raw, field)] = value
-        } else {
-          known = Map([])
-        }
-        handled = true
-      }
-      StructGet(result~, object~, field~) => {
-        let raw = object.to_int()
-        if fm_eligible(alias, raw) && result.is_valid() &&
-          result.to_int() < func.values.length() &&
-          fm_value_ok(func.values[result.to_int()]) {
-          let key = fm_key_struct(raw, field)
-          match known.get(key) {
-            Some(value) => if record {
-              alias_values[result.to_int()] = fm_resolve(
-                alias_values, value.to_int(),
-              )
-              flags[instr_index] = true
-            } else {
-              ()
-            }
-            None => ()
-          }
-        }
-        handled = true
-      }
-      TupleGet(result~, tuple~, index~) => {
-        let raw = tuple.to_int()
-        if fm_eligible(alias, raw) && result.is_valid() &&
-          result.to_int() < func.values.length() &&
-          fm_value_ok(func.values[result.to_int()]) {
-          let key = fm_key_tuple(raw, index)
-          match known.get(key) {
-            Some(value) => if record {
-              alias_values[result.to_int()] = fm_resolve(
-                alias_values, value.to_int(),
-              )
-              flags[instr_index] = true
-            } else {
-              ()
-            }
-            None => ()
-          }
-        }
-        handled = true
-      }
-      EnumPayload(result~, value=object, index~) => {
-        let raw = object.to_int()
-        if fm_eligible(alias, raw) && result.is_valid() &&
-          result.to_int() < func.values.length() &&
-          fm_value_ok(func.values[result.to_int()]) {
-          let key = fm_key_enum(raw, index)
-          match known.get(key) {
-            Some(value) => if record {
-              alias_values[result.to_int()] = fm_resolve(
-                alias_values, value.to_int(),
-              )
-              flags[instr_index] = true
-            } else {
-              ()
-            }
-            None => ()
-          }
-        }
-        handled = true
-      }
-      EnumPayloadSet(object~, index~, value~) => {
-        let raw = object.to_int()
-        if fm_eligible(alias, raw) && value.is_valid() &&
-          value.to_int() < func.values.length() &&
-          fm_value_ok(func.values[value.to_int()]) {
-          known[fm_key_enum(raw, index)] = value
-        } else {
-          known = Map([])
-        }
-        handled = true
-      }
-      RefCellGet(result~, cell~) => {
-        let raw = cell.to_int()
-        if fm_eligible(alias, raw) && result.is_valid() &&
-          result.to_int() < func.values.length() &&
-          fm_value_ok(func.values[result.to_int()]) {
-          let key = fm_key_refcell(raw)
-          match known.get(key) {
-            Some(value) => if record {
-              alias_values[result.to_int()] = fm_resolve(
-                alias_values, value.to_int(),
-              )
-              flags[instr_index] = true
-            } else {
-              ()
-            }
-            None => ()
-          }
-        }
-        handled = true
-      }
-      RefCellSet(cell~, value~) => {
-        let raw = cell.to_int()
-        if fm_eligible(alias, raw) && value.is_valid() &&
-          value.to_int() < func.values.length() &&
-          fm_value_ok(func.values[value.to_int()]) {
-          known[fm_key_refcell(raw)] = value
-        } else {
-          known = Map([])
-        }
-        handled = true
-      }
-      FixedArrayGet(result~, array~, index~) => {
-        let raw = array.to_int()
-        if fm_eligible(alias, raw) && result.is_valid() &&
-          result.to_int() < func.values.length() &&
-          fm_value_ok(func.values[result.to_int()]) {
-          match fm_const_index(const_ints, index) {
-            Some(idx) => {
-              let key = fm_key_fixed(raw, idx)
-              match known.get(key) {
-                Some(value) => if record {
-                  alias_values[result.to_int()] = fm_resolve(
-                    alias_values, value.to_int(),
-                  )
-                  flags[instr_index] = true
-                } else {
-                  ()
-                }
-                None => ()
-              }
-            }
-            None => ()
-          }
-        }
-        handled = true
-      }
-      FixedArraySet(array~, index~, value~) => {
-        let raw = array.to_int()
-        if fm_eligible(alias, raw) && value.is_valid() &&
-          value.to_int() < func.values.length() &&
-          fm_value_ok(func.values[value.to_int()]) {
-          match fm_const_index(const_ints, index) {
-            Some(idx) => known[fm_key_fixed(raw, idx)] = value
-            None => known = Map([])
-          }
-        } else {
-          known = Map([])
-        }
-        handled = true
-      }
-      _ => ()
+      FmBarrier => known = Map([])
+      FmNeutral => ()
     }
-    if !handled && fm_instr_barrier(instr) {
-      known = Map([])
-    }
-    instr_index = instr_index + 1
   }
   known
 }
@@ -460,112 +546,12 @@ fn fm_action_for_instr(
   const_ints : Array[Option[Int]],
   alias : AliasEscapeInfo,
 ) -> (Int, String) {
-  if is_allocation_instruction(instr) {
-    return (3, "")
-  }
-  match instr.kind {
-    StructSet(object~, field~, value~) => {
-      let raw = object.to_int()
-      if fm_eligible(alias, raw) && value.is_valid() &&
-        value.to_int() < func.values.length() &&
-        fm_value_ok(func.values[value.to_int()]) {
-        (2, fm_key_struct(raw, field))
-      } else {
-        (3, "")
-      }
-    }
-    StructGet(result~, object~, field~) => {
-      let raw = object.to_int()
-      if fm_eligible(alias, raw) && result.is_valid() &&
-        result.to_int() < func.values.length() &&
-        fm_value_ok(func.values[result.to_int()]) {
-        (1, fm_key_struct(raw, field))
-      } else {
-        (0, "")
-      }
-    }
-    TupleGet(result~, tuple~, index~) => {
-      let raw = tuple.to_int()
-      if fm_eligible(alias, raw) && result.is_valid() &&
-        result.to_int() < func.values.length() &&
-        fm_value_ok(func.values[result.to_int()]) {
-        (1, fm_key_tuple(raw, index))
-      } else {
-        (0, "")
-      }
-    }
-    EnumPayload(result~, value=object, index~) => {
-      let raw = object.to_int()
-      if fm_eligible(alias, raw) && result.is_valid() &&
-        result.to_int() < func.values.length() &&
-        fm_value_ok(func.values[result.to_int()]) {
-        (1, fm_key_enum(raw, index))
-      } else {
-        (0, "")
-      }
-    }
-    EnumPayloadSet(object~, index~, value~) => {
-      let raw = object.to_int()
-      if fm_eligible(alias, raw) && value.is_valid() &&
-        value.to_int() < func.values.length() &&
-        fm_value_ok(func.values[value.to_int()]) {
-        (2, fm_key_enum(raw, index))
-      } else {
-        (3, "")
-      }
-    }
-    RefCellGet(result~, cell~) => {
-      let raw = cell.to_int()
-      if fm_eligible(alias, raw) && result.is_valid() &&
-        result.to_int() < func.values.length() &&
-        fm_value_ok(func.values[result.to_int()]) {
-        (1, fm_key_refcell(raw))
-      } else {
-        (0, "")
-      }
-    }
-    RefCellSet(cell~, value~) => {
-      let raw = cell.to_int()
-      if fm_eligible(alias, raw) && value.is_valid() &&
-        value.to_int() < func.values.length() &&
-        fm_value_ok(func.values[value.to_int()]) {
-        (2, fm_key_refcell(raw))
-      } else {
-        (3, "")
-      }
-    }
-    FixedArrayGet(result~, array~, index~) => {
-      let raw = array.to_int()
-      if fm_eligible(alias, raw) && result.is_valid() &&
-        result.to_int() < func.values.length() &&
-        fm_value_ok(func.values[result.to_int()]) {
-        match fm_const_index(const_ints, index) {
-          Some(idx) => (1, fm_key_fixed(raw, idx))
-          None => (0, "")
-        }
-      } else {
-        (0, "")
-      }
-    }
-    FixedArraySet(array~, index~, value~) => {
-      let raw = array.to_int()
-      if fm_eligible(alias, raw) && value.is_valid() &&
-        value.to_int() < func.values.length() &&
-        fm_value_ok(func.values[value.to_int()]) {
-        match fm_const_index(const_ints, index) {
-          Some(idx) => (2, fm_key_fixed(raw, idx))
-          None => (3, "")
-        }
-      } else {
-        (3, "")
-      }
-    }
-    _ =>
-      if fm_instr_barrier(instr) {
-        (3, "")
-      } else {
-        (0, "")
-      }
+  let access = fm_classify(instr, func, const_ints, alias)
+  match access.kind {
+    FmRead => (1, access.key)
+    FmWrite => (2, access.key)
+    FmBarrier | FmAlloc => (3, "")
+    FmNeutral => (0, "")
   }
 }
 

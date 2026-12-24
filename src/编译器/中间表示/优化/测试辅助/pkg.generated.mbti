@@ -1,0 +1,25 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "sunlot/编译器/中间表示/优化/测试辅助"
+
+import {
+  "sunlot/编译器/中间表示",
+}
+
+// Values
+pub fn 优化测试单函数模块(@中间表示.Function) -> @中间表示.Module
+
+pub fn 优化测试查找块(@中间表示.Function, String) -> Int32
+
+pub fn 优化测试校验通过(@中间表示.Module) -> Unit raise
+
+pub fn 优化测试空函数(String, String) -> @中间表示.Function
+
+pub fn 优化测试计数(@中间表示.Function, String) -> Int32
+
+// Errors
+
+// Types and methods
+
+// Type aliases
+
+// Traits

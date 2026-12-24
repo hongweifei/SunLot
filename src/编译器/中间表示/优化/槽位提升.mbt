@@ -98,54 +98,6 @@ fn slot_reads_definitely_initialized(func : Function, slot_index : Int) -> Bool 
   true
 }
 
-fn clone_function_for_promotion(func : Function) -> Function {
-  let blocks : Array[Block] = []
-  for block in func.blocks {
-    let instrs : Array[Instr] = []
-    for instr in block.instrs {
-      instrs.push(instr.deep_clone())
-    }
-    blocks.push({ ..block, params: block.params.copy(), instrs })
-  }
-  let safepoints : Array[Safepoint] = []
-  for sp in func.safepoints {
-    safepoints.push({ ..sp, live_slots: sp.live_slots.copy() })
-  }
-  let cleanups : Array[CleanupAction] = []
-  for action in func.cleanups {
-    cleanups.push({ ..action, args: action.args.copy() })
-  }
-  {
-    ..func,
-    blocks,
-    values: func.values.copy(),
-    safepoints,
-    slots: func.slots.copy(),
-    params: func.params.copy(),
-    error_types: func.error_types.copy(),
-    cleanups,
-  }
-}
-
-fn copy_promoted_state(dst : Function, src : Function) -> Unit {
-  dst.blocks.clear()
-  for block in src.blocks {
-    dst.blocks.push(block)
-  }
-  dst.values.clear()
-  for ty in src.values {
-    dst.values.push(ty)
-  }
-  dst.safepoints.clear()
-  for sp in src.safepoints {
-    dst.safepoints.push(sp)
-  }
-  dst.cleanups.clear()
-  for action in src.cleanups {
-    dst.cleanups.push({ ..action, args: action.args.copy() })
-  }
-}
-
 fn branch_target_has_phi(
   target : BranchTarget,
   phi_value : Array[Int],
@@ -505,9 +457,9 @@ pub fn promote_slots_function(func : Function) -> Bool {
   let slot_count = func.slots.length()
   for slot_index in 0..<slot_count {
     // 每个槽位在克隆上尝试提升，失败不污染原函数。
-    let clone = clone_function_for_promotion(func)
+    let clone = clone_function_for_transform(func)
     if promote_slot_in_place(clone, slot_index) {
-      copy_promoted_state(func, clone)
+      copy_transformed_state(func, clone)
       changed = true
     }
   }

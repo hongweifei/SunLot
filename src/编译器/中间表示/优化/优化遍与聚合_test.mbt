@@ -2,40 +2,19 @@
 /// 循环不变分支外提与跨块引用/根对优化的正负测试。
 
 fn b_valid(m : @ir.Module) -> Unit raise {
-  let result = @verify.校验(m)
-  if !result.通过 {
-    let message = if result.诊断列表.length() > 0 {
-      result.诊断列表[0].message
-    } else {
-      "校验失败"
-    }
-    fail(message)
-  }
+  @opt_test.优化测试校验通过(m)
 }
 
 fn b_module(func : @ir.Function) -> @ir.Module {
-  let m = @ir.new_module("阶段二B")
-  ignore(m.add_function(func))
-  m.with_entry(0)
+  @opt_test.优化测试单函数模块(func)
 }
 
 fn b_count_kind(func : @ir.Function, name : String) -> Int {
-  let mut count = 0
-  for block in func.blocks {
-    for instr in block.instrs {
-      if @ir.kind_name(instr.kind) == name {
-        count = count + 1
-      }
-    }
-  }
-  count
+  @opt_test.优化测试计数(func, name)
 }
 
 fn b_empty_func(name : String, symbol : String) -> @ir.Function {
-  let b = @ir.new_func_builder(name, symbol, @ir.CInternal)
-  b.set_return_type(@ir.TUnit)
-  b.emit(@ir.instr_return_unit())
-  b.finish()
+  @opt_test.优化测试空函数(name, symbol)
 }
 
 fn b_struct_type(m : @ir.Module, id : Int, fields : Array[@ir.StructFieldDesc]) -> @ir.TypeId {

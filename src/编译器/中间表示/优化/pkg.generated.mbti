@@ -178,10 +178,6 @@ pub(all) struct CfgInfo {
   reachable_blocks : Array[Int32]
 }
 
-type ConstFact
-
-type ConstVal
-
 pub(all) struct DefUseInfo {
   def_block : Array[Int32]
   def_index : Array[Int32]
@@ -344,14 +340,6 @@ pub(all) struct PassReport {
   round : Int32
   changed : Bool
 }
-
-type SrPlan
-
-type SroaNestedChild
-
-type SroaNestedNode
-
-type SroaTarget
 
 pub(all) struct UseSite {
   block : Int32

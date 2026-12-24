@@ -1,4 +1,5 @@
 import {
   "sunlot/编译器/中间表示" @ir,
   "sunlot/编译器/中间表示/校验" @verify,
+  "sunlot/编译器/中间表示/优化/测试辅助" @opt_test,
 }

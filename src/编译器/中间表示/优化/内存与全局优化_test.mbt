@@ -1,0 +1,785 @@
+/// 内存、聚合与全局优化测试：SROA、跨块字段转发、安全点重映射与死全局消除。
+
+test "SROA 扩展：定长数组常量下标零初始化与动态下标/受管理元素保守跳过" {
+  let m = @ir.new_module("SROA固定数组")
+  let b = @ir.new_func_builder("固定数组", "sunlot_固定数组", @ir.CInternal)
+  b.set_return_type(@ir.ty_i32())
+  let len = b.new_value(@ir.ty_i32())
+  b.emit(@ir.instr_const_int(len, 3L))
+  let arr = b.new_value(@ir.TFixedArray(@ir.ty_i32(), 3))
+  b.emit(@ir.instr_fixed_array_new(arr, len))
+  let idx0 = b.new_value(@ir.ty_i32())
+  b.emit(@ir.instr_const_int(idx0, 0L))
+  let idx1 = b.new_value(@ir.ty_i32())
+  b.emit(@ir.instr_const_int(idx1, 1L))
+  let v = b.new_value(@ir.ty_i32())
+  b.emit(@ir.instr_const_int(v, 8L))
+  b.emit(@ir.instr_fixed_array_set(arr, idx1, v))
+  let g1 = b.new_value(@ir.ty_i32())
+  b.emit(@ir.instr_fixed_array_get(g1, arr, idx1))
+  let g0 = b.new_value(@ir.ty_i32())
+  b.emit(@ir.instr_fixed_array_get(g0, arr, idx0))
+  let sum = b.new_value(@ir.ty_i32())
+  b.emit(@ir.instr_int_bin(@ir.IntAdd, sum, g1, g0))
+  b.emit(@ir.instr_return(sum))
+  let module = @opt_test.优化测试单函数模块(b.finish())
+  @opt_test.优化测试校验通过(module)
+  assert_true(scalarize_aggregates_module(module))
+  @opt_test.优化测试校验通过(module)
+  let f = module.function_at(@ir.FunctionId::from_int(0))
+  assert_eq(@opt_test.优化测试计数(f, "新建定长数组"), 0)
+  assert_eq(@opt_test.优化测试计数(f, "定长数组取"), 0)
+  assert_eq(@opt_test.优化测试计数(f, "定长数组置"), 0)
+  // 动态下标保守跳过。
+  let db = @ir.new_func_builder("动态数组", "sunlot_动态数组", @ir.CInternal)
+  db.set_return_type(@ir.ty_i32())
+  let dp = db.add_param("下标", @ir.ty_i32())
+  let didx = db.new_value(@ir.ty_i32())
+  db.emit(@ir.instr_slot_read(didx, dp))
+  let dlen = db.new_value(@ir.ty_i32())
+  db.emit(@ir.instr_const_int(dlen, 3L))
+  let darr = db.new_value(@ir.TFixedArray(@ir.ty_i32(), 3))
+  db.emit(@ir.instr_fixed_array_new(darr, dlen))
+  let dget = db.new_value(@ir.ty_i32())
+  db.emit(@ir.instr_fixed_array_get(dget, darr, didx))
+  db.emit(@ir.instr_return(dget))
+  let dm = @opt_test.优化测试单函数模块(db.finish())
+  @opt_test.优化测试校验通过(dm)
+  assert_true(!scalarize_aggregates_module(dm))
+  @opt_test.优化测试校验通过(dm)
+  assert_eq(@opt_test.优化测试计数(dm.function_at(@ir.FunctionId::from_int(0)), "新建定长数组"), 1)
+  // 受管理元素保守跳过。
+  let mb = @ir.new_func_builder("管理数组", "sunlot_管理数组", @ir.CInternal)
+  mb.set_return_type(@ir.TUnit)
+  let mlen = mb.new_value(@ir.ty_i32())
+  mb.emit(@ir.instr_const_int(mlen, 1L))
+  let marr = mb.new_value(@ir.TFixedArray(@ir.TText, 1))
+  mb.emit(@ir.instr_fixed_array_new(marr, mlen))
+  mb.emit(@ir.instr_return_unit())
+  let mm = @opt_test.优化测试单函数模块(mb.finish())
+  @opt_test.优化测试校验通过(mm)
+  assert_true(!scalarize_aggregates_module(mm))
+  @opt_test.优化测试校验通过(mm)
+  assert_eq(@opt_test.优化测试计数(mm.function_at(@ir.FunctionId::from_int(0)), "新建定长数组"), 1)
+}
+
+test "SROA 扩展：嵌套非逃逸标量聚合（结构中的元组）扁平化与保守边界" {
+  let m = @ir.new_module("SROA嵌套")
+  let sid = m.add_type(@ir.struct_type_desc(
+    @ir.default_target_layout(), @ir.TypeId::from_int(1), "外层", [
+      { name: "对", ty: @ir.TTuple([@ir.ty_i32(), @ir.ty_i32()]), mutable: false },
+      { name: "尾", ty: @ir.ty_i32(), mutable: true },
+    ], "测试",
+  ))
+  let b = @ir.new_func_builder("嵌套标量", "sunlot_嵌套标量", @ir.CInternal)
+  b.set_return_type(@ir.ty_i32())
+  let a = b.new_value(@ir.ty_i32())
+  b.emit(@ir.instr_const_int(a, 1L))
+  let c = b.new_value(@ir.ty_i32())
+  b.emit(@ir.instr_const_int(c, 2L))
+  let d = b.new_value(@ir.ty_i32())
+  b.emit(@ir.instr_const_int(d, 3L))
+  let inner = b.new_value(@ir.TTuple([@ir.ty_i32(), @ir.ty_i32()]))
+  b.emit(@ir.instr_tuple_new(inner, [a, c]))
+  let outer = b.new_value(@ir.TStruct(sid))
+  b.emit(@ir.instr_struct_new(outer, sid, [inner, d]))
+  let pair = b.new_value(@ir.TTuple([@ir.ty_i32(), @ir.ty_i32()]))
+  b.emit(@ir.instr_struct_get(pair, outer, 0))
+  let x = b.new_value(@ir.ty_i32())
+  b.emit(@ir.instr_tuple_get(x, pair, 1))
+  let y = b.new_value(@ir.ty_i32())
+  b.emit(@ir.instr_struct_get(y, outer, 1))
+  let sum = b.new_value(@ir.ty_i32())
+  b.emit(@ir.instr_int_bin(@ir.IntAdd, sum, x, y))
+  b.emit(@ir.instr_return(sum))
+  let module = m.with_functions([b.finish()]).with_entry(@ir.FunctionId::from_int(0))
+  @opt_test.优化测试校验通过(module)
+  assert_true(scalarize_aggregates_module(module))
+  @opt_test.优化测试校验通过(module)
+  let f = module.function_at(@ir.FunctionId::from_int(0))
+  assert_eq(@opt_test.优化测试计数(f, "新建元组"), 0)
+  assert_eq(@opt_test.优化测试计数(f, "新建结构"), 0)
+  assert_eq(@opt_test.优化测试计数(f, "元组取"), 0)
+  assert_eq(@opt_test.优化测试计数(f, "结构取字段"), 0)
+  // 内层对象被直接再次使用：非单父嵌套，保守跳过。
+  let nb = @ir.new_func_builder("嵌套逃逸", "sunlot_嵌套逃逸", @ir.CInternal)
+  nb.set_return_type(@ir.ty_i32())
+  let na = nb.new_value(@ir.ty_i32())
+  nb.emit(@ir.instr_const_int(na, 1L))
+  let nd = nb.new_value(@ir.ty_i32())
+  nb.emit(@ir.instr_const_int(nd, 2L))
+  let ninner = nb.new_value(@ir.TTuple([@ir.ty_i32(), @ir.ty_i32()]))
+  nb.emit(@ir.instr_tuple_new(ninner, [na, nd]))
+  let nouter = nb.new_value(@ir.TStruct(sid))
+  nb.emit(@ir.instr_struct_new(nouter, sid, [ninner, nd]))
+  let direct = nb.new_value(@ir.ty_i32())
+  nb.emit(@ir.instr_tuple_get(direct, ninner, 0))
+  let npair = nb.new_value(@ir.TTuple([@ir.ty_i32(), @ir.ty_i32()]))
+  nb.emit(@ir.instr_struct_get(npair, nouter, 0))
+  let via = nb.new_value(@ir.ty_i32())
+  nb.emit(@ir.instr_tuple_get(via, npair, 1))
+  let nsum = nb.new_value(@ir.ty_i32())
+  nb.emit(@ir.instr_int_bin(@ir.IntAdd, nsum, direct, via))
+  nb.emit(@ir.instr_return(nsum))
+  let nm = m.with_functions([nb.finish()]).with_entry(@ir.FunctionId::from_int(0))
+  @opt_test.优化测试校验通过(nm)
+  assert_true(!scalarize_aggregates_module(nm))
+  @opt_test.优化测试校验通过(nm)
+  assert_eq(@opt_test.优化测试计数(nm.function_at(@ir.FunctionId::from_int(0)), "新建元组"), 1)
+  assert_eq(@opt_test.优化测试计数(nm.function_at(@ir.FunctionId::from_int(0)), "新建结构"), 1)
+}
+
+test "死全局变量消除：删除未引用全局并重映射全局编号" {
+  let m = @ir.new_module("死全局")
+  ignore(m.add_global({
+    name: "甲", ty: @ir.ty_i32(), mutable: false, root: false,
+    has_init: true, init_int: 1L, line: 1, col: 1,
+  }))
+  ignore(m.add_global({
+    name: "乙", ty: @ir.ty_i32(), mutable: true, root: false,
+    has_init: false, init_int: 0L, line: 1, col: 2,
+  }))
+  let g2 = m.add_global({
+    name: "丙", ty: @ir.ty_i32(), mutable: true, root: false,
+    has_init: true, init_int: 3L, line: 1, col: 3,
+  })
+  let g0 = m.find_global("甲")
+  let b = @ir.new_func_builder("使用全局", "sunlot_使用全局", @ir.CInternal)
+  b.set_return_type(@ir.ty_i32())
+  let loaded = b.new_value(@ir.ty_i32())
+  b.emit(@ir.instr_get_global(loaded, g0))
+  b.emit(@ir.instr_set_global(g2, loaded))
+  let gaddr = b.new_value(@ir.TRawPtr)
+  b.emit(@ir.instr_global_addr(gaddr, g2))
+  b.emit(@ir.instr_return(loaded))
+  let fid = m.add_function(b.finish())
+  let module = m.with_entry(fid)
+  @opt_test.优化测试校验通过(module)
+  assert_true(eliminate_dead_globals_module(module))
+  @opt_test.优化测试校验通过(module)
+  assert_eq(module.globals.length(), 2)
+  assert_true(module.find_global("乙") < 0)
+  assert_eq(module.find_global("甲"), @ir.GlobalId::from_int(0))
+  assert_eq(module.find_global("丙"), @ir.GlobalId::from_int(1))
+  assert_eq(module.symbol_table_issues().length(), 0)
+  let f = module.function_at(fid)
+  let mut saw_get = false
+  let mut saw_set = false
+  let mut saw_addr = false
+  for block in f.blocks {
+    for instr in block.instrs {
+      match instr.kind {
+        @ir.GetGlobal(global~, ..) => {
+          assert_eq(global, @ir.GlobalId::from_int(0))
+          saw_get = true
+        }
+        @ir.SetGlobal(global~, ..) => {
+          assert_eq(global, @ir.GlobalId::from_int(1))
+          saw_set = true
+        }
+        @ir.GlobalAddr(global~, ..) => {
+          assert_eq(global, @ir.GlobalId::from_int(1))
+          saw_addr = true
+        }
+        _ => ()
+      }
+    }
+  }
+  assert_true(saw_get)
+  assert_true(saw_set)
+  assert_true(saw_addr)
+  assert_true(!eliminate_dead_globals_module(module))
+}
+
+test "字段内存跨块：直线转发、汇合交集、循环回边与内存写入屏障" {
+  let m = @ir.new_module("跨块字段")
+  let sid = m.add_type(@ir.struct_type_desc(
+    @ir.default_target_layout(), @ir.TypeId::from_int(1), "记录", [
+      { name: "文本", ty: @ir.TText, mutable: true },
+      { name: "计数", ty: @ir.ty_i32(), mutable: true },
+    ], "测试",
+  ))
+  // 跨基本块直线转发并删除冗余存储。
+  let b = @ir.new_func_builder("直线转发", "sunlot_直线转发", @ir.CInternal)
+  b.set_return_type(@ir.ty_i32())
+  let p = b.add_param("文本", @ir.TText)
+  let text = b.new_value(@ir.TText)
+  b.emit(@ir.instr_slot_read(text, p))
+  let one = b.new_value(@ir.ty_i32())
+  b.emit(@ir.instr_const_int(one, 1L))
+  let two = b.new_value(@ir.ty_i32())
+  b.emit(@ir.instr_const_int(two, 2L))
+  let obj = b.new_value(@ir.TStruct(sid))
+  b.emit(@ir.instr_struct_new(obj, sid, [text, one]))
+  b.emit(@ir.instr_struct_set(obj, 1, two))
+  let mid = b.add_block("中")
+  let exit = b.add_block("出")
+  b.emit(@ir.instr_jump(mid, []))
+  b.set_block(mid)
+  let got = b.new_value(@ir.ty_i32())
+  b.emit(@ir.instr_struct_get(got, obj, 1))
+  b.emit(@ir.instr_jump(exit, []))
+  b.set_block(exit)
+  b.emit(@ir.instr_return(got))
+  let module = m.with_functions([b.finish()]).with_entry(@ir.FunctionId::from_int(0))
+  @opt_test.优化测试校验通过(module)
+  assert_true(optimize_field_memory_module(module))
+  @opt_test.优化测试校验通过(module)
+  let uf = module.function_at(@ir.FunctionId::from_int(0))
+  assert_eq(@opt_test.优化测试计数(uf, "结构取字段"), 0)
+  assert_eq(@opt_test.优化测试计数(uf, "结构置字段"), 0)
+  // 汇合点两侧写入相同值时转发；不同值时保守保留读取。
+  let merge_same = fn(same : Bool) -> @ir.Module {
+    let mb = @ir.new_func_builder("汇合转发", "sunlot_汇合转发", @ir.CInternal)
+    mb.set_return_type(@ir.ty_i32())
+    let mp = mb.add_param("文本", @ir.TText)
+    let mtext = mb.new_value(@ir.TText)
+    mb.emit(@ir.instr_slot_read(mtext, mp))
+    let mc = mb.add_param("条件", @ir.TBool)
+    let mcond = mb.new_value(@ir.TBool)
+    mb.emit(@ir.instr_slot_read(mcond, mc))
+    let mone = mb.new_value(@ir.ty_i32())
+    mb.emit(@ir.instr_const_int(mone, 1L))
+    let mtwo = mb.new_value(@ir.ty_i32())
+    mb.emit(@ir.instr_const_int(mtwo, 2L))
+    let mthree = mb.new_value(@ir.ty_i32())
+    mb.emit(@ir.instr_const_int(mthree, 3L))
+    let mobj = mb.new_value(@ir.TStruct(sid))
+    mb.emit(@ir.instr_struct_new(mobj, sid, [mtext, mone]))
+    let left = mb.add_block("左")
+    let right = mb.add_block("右")
+    let merge = mb.add_block("合流")
+    mb.emit(@ir.instr_cond_jump(mcond, left, [], right, []))
+    mb.set_block(left)
+    mb.emit(@ir.instr_struct_set(mobj, 1, mtwo))
+    mb.emit(@ir.instr_jump(merge, []))
+    mb.set_block(right)
+    if same {
+      mb.emit(@ir.instr_struct_set(mobj, 1, mtwo))
+    } else {
+      mb.emit(@ir.instr_struct_set(mobj, 1, mthree))
+    }
+    mb.emit(@ir.instr_jump(merge, []))
+    mb.set_block(merge)
+    let mgot = mb.new_value(@ir.ty_i32())
+    mb.emit(@ir.instr_struct_get(mgot, mobj, 1))
+    mb.emit(@ir.instr_return(mgot))
+    m.with_functions([mb.finish()]).with_entry(@ir.FunctionId::from_int(0))
+  }
+  let sm = merge_same(true)
+  @opt_test.优化测试校验通过(sm)
+  assert_true(optimize_field_memory_module(sm))
+  @opt_test.优化测试校验通过(sm)
+  assert_eq(@opt_test.优化测试计数(sm.function_at(@ir.FunctionId::from_int(0)), "结构取字段"), 0)
+  let dm = merge_same(false)
+  @opt_test.优化测试校验通过(dm)
+  assert_true(!optimize_field_memory_module(dm))
+  @opt_test.优化测试校验通过(dm)
+  assert_eq(@opt_test.优化测试计数(dm.function_at(@ir.FunctionId::from_int(0)), "结构取字段"), 1)
+  assert_eq(@opt_test.优化测试计数(dm.function_at(@ir.FunctionId::from_int(0)), "结构置字段"), 2)
+  // 循环回边：循环前写入、循环内读取且无修改时可转发。
+  let lb = @ir.new_func_builder("循环转发", "sunlot_循环转发", @ir.CInternal)
+  lb.set_return_type(@ir.ty_i32())
+  let lp = lb.add_param("文本", @ir.TText)
+  let lf = lb.add_param("条件", @ir.TBool)
+  let ltext = lb.new_value(@ir.TText)
+  lb.emit(@ir.instr_slot_read(ltext, lp))
+  let lflag = lb.new_value(@ir.TBool)
+  lb.emit(@ir.instr_slot_read(lflag, lf))
+  let lfive = lb.new_value(@ir.ty_i32())
+  lb.emit(@ir.instr_const_int(lfive, 5L))
+  let lobj = lb.new_value(@ir.TStruct(sid))
+  lb.emit(@ir.instr_struct_new(lobj, sid, [ltext, lfive]))
+  let lh = lb.add_block("头")
+  let lbody = lb.add_block("体")
+  let lexit = lb.add_block("出")
+  lb.emit(@ir.instr_jump(lh, []))
+  lb.set_block(lh)
+  let lgot = lb.new_value(@ir.ty_i32())
+  lb.emit(@ir.instr_struct_get(lgot, lobj, 1))
+  lb.emit(@ir.instr_cond_jump(lflag, lbody, [], lexit, []))
+  lb.set_block(lbody)
+  lb.emit(@ir.instr_jump(lh, []))
+  lb.set_block(lexit)
+  lb.emit(@ir.instr_return(lgot))
+  let lm = m.with_functions([lb.finish()]).with_entry(@ir.FunctionId::from_int(0))
+  @opt_test.优化测试校验通过(lm)
+  assert_true(optimize_field_memory_module(lm))
+  @opt_test.优化测试校验通过(lm)
+  assert_eq(@opt_test.优化测试计数(lm.function_at(@ir.FunctionId::from_int(0)), "结构取字段"), 0)
+  // 循环回边有写入时汇合未知，读取不得跨回边转发。
+  let wb = @ir.new_func_builder("回边写", "sunlot_回边写", @ir.CInternal)
+  wb.set_return_type(@ir.ty_i32())
+  let wp = wb.add_param("文本", @ir.TText)
+  let wf = wb.add_param("条件", @ir.TBool)
+  let wtext = wb.new_value(@ir.TText)
+  wb.emit(@ir.instr_slot_read(wtext, wp))
+  let wflag = wb.new_value(@ir.TBool)
+  wb.emit(@ir.instr_slot_read(wflag, wf))
+  let wone = wb.new_value(@ir.ty_i32())
+  wb.emit(@ir.instr_const_int(wone, 1L))
+  let wtwo = wb.new_value(@ir.ty_i32())
+  wb.emit(@ir.instr_const_int(wtwo, 2L))
+  let wobj = wb.new_value(@ir.TStruct(sid))
+  wb.emit(@ir.instr_struct_new(wobj, sid, [wtext, wone]))
+  let wh = wb.add_block("头")
+  let wbody = wb.add_block("体")
+  let wexit = wb.add_block("出")
+  wb.emit(@ir.instr_jump(wh, []))
+  wb.set_block(wh)
+  let wgot = wb.new_value(@ir.ty_i32())
+  wb.emit(@ir.instr_struct_get(wgot, wobj, 1))
+  wb.emit(@ir.instr_cond_jump(wflag, wbody, [], wexit, []))
+  wb.set_block(wbody)
+  wb.emit(@ir.instr_struct_set(wobj, 1, wtwo))
+  wb.emit(@ir.instr_jump(wh, []))
+  wb.set_block(wexit)
+  wb.emit(@ir.instr_return(wgot))
+  let wm = m.with_functions([wb.finish()]).with_entry(@ir.FunctionId::from_int(0))
+  @opt_test.优化测试校验通过(wm)
+  assert_true(!optimize_field_memory_module(wm))
+  @opt_test.优化测试校验通过(wm)
+  assert_eq(@opt_test.优化测试计数(wm.function_at(@ir.FunctionId::from_int(0)), "结构取字段"), 1)
+  // 未知内存写入作为别名屏障阻止转发。
+  let ab = @ir.new_func_builder("内存屏障", "sunlot_内存屏障", @ir.CInternal)
+  ab.set_return_type(@ir.ty_i32())
+  let ap = ab.add_param("文本", @ir.TText)
+  let aptr = ab.add_param("地址", @ir.TRawPtr)
+  let atext = ab.new_value(@ir.TText)
+  ab.emit(@ir.instr_slot_read(atext, ap))
+  let aaddr = ab.new_value(@ir.TRawPtr)
+  ab.emit(@ir.instr_slot_read(aaddr, aptr))
+  let aone = ab.new_value(@ir.ty_i32())
+  ab.emit(@ir.instr_const_int(aone, 1L))
+  let aobj = ab.new_value(@ir.TStruct(sid))
+  ab.emit(@ir.instr_struct_new(aobj, sid, [atext, aone]))
+  ab.emit(@ir.instr_struct_set(aobj, 1, aone))
+  ab.emit(@ir.instr_mem_store(aaddr, aone, @ir.W32))
+  let agot = ab.new_value(@ir.ty_i32())
+  ab.emit(@ir.instr_struct_get(agot, aobj, 1))
+  ab.emit(@ir.instr_return(agot))
+  let am = m.with_functions([ab.finish()]).with_entry(@ir.FunctionId::from_int(0))
+  @opt_test.优化测试校验通过(am)
+  assert_true(!optimize_field_memory_module(am))
+  @opt_test.优化测试校验通过(am)
+  assert_eq(@opt_test.优化测试计数(am.function_at(@ir.FunctionId::from_int(0)), "结构取字段"), 1)
+  assert_eq(@opt_test.优化测试计数(am.function_at(@ir.FunctionId::from_int(0)), "结构置字段"), 1)
+}
+
+test "SROA 修复：多字段结构、定长数组与嵌套扁平化重映射安全点表" {
+  let sp_check = fn(f : @ir.Function) -> Bool {
+    if f.safepoints.length() != 1 {
+      return false
+    }
+    let sp = f.safepoints[0]
+    let b = sp.block.to_int()
+    if b < 0 || b >= f.blocks.length() || sp.instr_index < 0 ||
+      sp.instr_index >= f.blocks[b].instrs.length() {
+      return false
+    }
+    let instr = f.blocks[b].instrs[sp.instr_index]
+    sp.kind == @ir.Check && instr.is_safepoint() &&
+      instr.safepoint_kind() == @ir.Check
+  }
+  // 多字段 StructNew：分配安全点被删除，后续显式安全点索引重映射。
+  let m = @ir.new_module("SROA安全点结构")
+  let sid = m.add_type(@ir.struct_type_desc(
+    @ir.default_target_layout(), @ir.TypeId::from_int(1), "记录", [
+      { name: "甲", ty: @ir.ty_i32(), mutable: true },
+      { name: "乙", ty: @ir.ty_i32(), mutable: true },
+    ], "测试",
+  ))
+  let b = @ir.new_func_builder("安全点结构", "sunlot_安全点结构", @ir.CInternal)
+  b.set_return_type(@ir.ty_i32())
+  let a = b.new_value(@ir.ty_i32())
+  b.emit(@ir.instr_const_int(a, 1L))
+  let c = b.new_value(@ir.ty_i32())
+  b.emit(@ir.instr_const_int(c, 2L))
+  let obj = b.new_value(@ir.TStruct(sid))
+  b.emit(@ir.instr_struct_new(obj, sid, [a, c]))
+  let g0 = b.new_value(@ir.ty_i32())
+  b.emit(@ir.instr_struct_get(g0, obj, 0))
+  b.emit(@ir.instr_safepoint(@ir.Check, []))
+  let g1 = b.new_value(@ir.ty_i32())
+  b.emit(@ir.instr_struct_get(g1, obj, 1))
+  let sum = b.new_value(@ir.ty_i32())
+  b.emit(@ir.instr_int_bin(@ir.IntAdd, sum, g0, g1))
+  b.emit(@ir.instr_return(sum))
+  let mut sfn = b.finish()
+  sfn = {
+    ..sfn,
+    safepoints: [
+      { block: @ir.BlockId::from_int(0), instr_index: 2, kind: @ir.Allocation, live_slots: [] },
+      { block: @ir.BlockId::from_int(0), instr_index: 4, kind: @ir.Check, live_slots: [] },
+    ],
+  }
+  let module = m.with_functions([sfn]).with_entry(@ir.FunctionId::from_int(0))
+  @opt_test.优化测试校验通过(module)
+  assert_true(scalarize_aggregates_module(module))
+  @opt_test.优化测试校验通过(module)
+  assert_true(sp_check(module.function_at(@ir.FunctionId::from_int(0))))
+  // FixedArrayNew：分配安全点删除，显式安全点重映射。
+  let fm = @ir.new_module("SROA安全点数组")
+  let fb = @ir.new_func_builder("安全点数组", "sunlot_安全点数组", @ir.CInternal)
+  fb.set_return_type(@ir.ty_i32())
+  let len = fb.new_value(@ir.ty_i32())
+  fb.emit(@ir.instr_const_int(len, 3L))
+  let arr = fb.new_value(@ir.TFixedArray(@ir.ty_i32(), 3))
+  fb.emit(@ir.instr_fixed_array_new(arr, len))
+  let idx = fb.new_value(@ir.ty_i32())
+  fb.emit(@ir.instr_const_int(idx, 1L))
+  let v = fb.new_value(@ir.ty_i32())
+  fb.emit(@ir.instr_const_int(v, 8L))
+  fb.emit(@ir.instr_fixed_array_set(arr, idx, v))
+  let ag = fb.new_value(@ir.ty_i32())
+  fb.emit(@ir.instr_fixed_array_get(ag, arr, idx))
+  fb.emit(@ir.instr_safepoint(@ir.Check, []))
+  let ag2 = fb.new_value(@ir.ty_i32())
+  fb.emit(@ir.instr_fixed_array_get(ag2, arr, idx))
+  let asum = fb.new_value(@ir.ty_i32())
+  fb.emit(@ir.instr_int_bin(@ir.IntAdd, asum, ag, ag2))
+  fb.emit(@ir.instr_return(asum))
+  let mut ffn = fb.finish()
+  ffn = {
+    ..ffn,
+    safepoints: [
+      { block: @ir.BlockId::from_int(0), instr_index: 1, kind: @ir.Allocation, live_slots: [] },
+      { block: @ir.BlockId::from_int(0), instr_index: 6, kind: @ir.Check, live_slots: [] },
+    ],
+  }
+  let fmod = fm.with_functions([ffn]).with_entry(@ir.FunctionId::from_int(0))
+  @opt_test.优化测试校验通过(fmod)
+  assert_true(scalarize_aggregates_module(fmod))
+  @opt_test.优化测试校验通过(fmod)
+  assert_true(sp_check(fmod.function_at(@ir.FunctionId::from_int(0))))
+  // 嵌套扁平化：内外分配安全点均删除，显式安全点重映射。
+  let nm = @ir.new_module("SROA安全点嵌套")
+  let nsid = nm.add_type(@ir.struct_type_desc(
+    @ir.default_target_layout(), @ir.TypeId::from_int(1), "外层", [
+      { name: "对", ty: @ir.TTuple([@ir.ty_i32(), @ir.ty_i32()]), mutable: false },
+      { name: "尾", ty: @ir.ty_i32(), mutable: true },
+    ], "测试",
+  ))
+  let nb = @ir.new_func_builder("安全点嵌套", "sunlot_安全点嵌套", @ir.CInternal)
+  nb.set_return_type(@ir.ty_i32())
+  let na = nb.new_value(@ir.ty_i32())
+  nb.emit(@ir.instr_const_int(na, 1L))
+  let nc = nb.new_value(@ir.ty_i32())
+  nb.emit(@ir.instr_const_int(nc, 2L))
+  let nd = nb.new_value(@ir.ty_i32())
+  nb.emit(@ir.instr_const_int(nd, 3L))
+  let inner = nb.new_value(@ir.TTuple([@ir.ty_i32(), @ir.ty_i32()]))
+  nb.emit(@ir.instr_tuple_new(inner, [na, nc]))
+  let outer = nb.new_value(@ir.TStruct(nsid))
+  nb.emit(@ir.instr_struct_new(outer, nsid, [inner, nd]))
+  let pair = nb.new_value(@ir.TTuple([@ir.ty_i32(), @ir.ty_i32()]))
+  nb.emit(@ir.instr_struct_get(pair, outer, 0))
+  let nx = nb.new_value(@ir.ty_i32())
+  nb.emit(@ir.instr_tuple_get(nx, pair, 1))
+  let ny = nb.new_value(@ir.ty_i32())
+  nb.emit(@ir.instr_struct_get(ny, outer, 1))
+  nb.emit(@ir.instr_safepoint(@ir.Check, []))
+  let nsum = nb.new_value(@ir.ty_i32())
+  nb.emit(@ir.instr_int_bin(@ir.IntAdd, nsum, nx, ny))
+  nb.emit(@ir.instr_return(nsum))
+  let mut nfn = nb.finish()
+  nfn = {
+    ..nfn,
+    safepoints: [
+      { block: @ir.BlockId::from_int(0), instr_index: 3, kind: @ir.Allocation, live_slots: [] },
+      { block: @ir.BlockId::from_int(0), instr_index: 4, kind: @ir.Allocation, live_slots: [] },
+      { block: @ir.BlockId::from_int(0), instr_index: 8, kind: @ir.Check, live_slots: [] },
+    ],
+  }
+  let nmod = nm.with_functions([nfn]).with_entry(@ir.FunctionId::from_int(0))
+  @opt_test.优化测试校验通过(nmod)
+  assert_true(scalarize_aggregates_module(nmod))
+  @opt_test.优化测试校验通过(nmod)
+  assert_true(sp_check(nmod.function_at(@ir.FunctionId::from_int(0))))
+}
+
+test "字段内存跨块扩展：引用单元、枚举载荷、定长数组与屏障" {
+  // RefCell 跨块转发。
+  let m = @ir.new_module("跨块引用单元")
+  let rb = @ir.new_func_builder("跨块引用单元", "sunlot_跨块引用单元", @ir.CInternal)
+  rb.set_return_type(@ir.ty_i32())
+  let rone = rb.new_value(@ir.ty_i32())
+  rb.emit(@ir.instr_const_int(rone, 1L))
+  let rtwo = rb.new_value(@ir.ty_i32())
+  rb.emit(@ir.instr_const_int(rtwo, 2L))
+  let cell = rb.new_value(@ir.TRefCell(@ir.ty_i32()))
+  rb.emit(@ir.instr_ref_cell_new(cell, rone))
+  let mid = rb.add_block("中")
+  let exit = rb.add_block("出")
+  rb.emit(@ir.instr_jump(mid, []))
+  rb.set_block(mid)
+  rb.emit(@ir.instr_ref_cell_set(cell, rtwo))
+  rb.emit(@ir.instr_jump(exit, []))
+  rb.set_block(exit)
+  let got = rb.new_value(@ir.ty_i32())
+  rb.emit(@ir.instr_ref_cell_get(got, cell))
+  rb.emit(@ir.instr_return(got))
+  let rmod = @opt_test.优化测试单函数模块(rb.finish())
+  @opt_test.优化测试校验通过(rmod)
+  assert_true(optimize_field_memory_module(rmod))
+  @opt_test.优化测试校验通过(rmod)
+  assert_eq(@opt_test.优化测试计数(rmod.function_at(@ir.FunctionId::from_int(0)), "读取引用单元"), 0)
+  assert_eq(@opt_test.优化测试计数(rmod.function_at(@ir.FunctionId::from_int(0)), "写入引用单元"), 0)
+  // 枚举载荷跨块转发。
+  let em = @ir.new_module("跨块枚举")
+  let eid = em.add_type(@ir.enum_type_desc(
+    @ir.default_target_layout(), @ir.TypeId::from_int(1), "选项", [
+      { name: "值", tag: 0, payload: [@ir.ty_i32()] },
+    ], "测试",
+  ))
+  let eb = @ir.new_func_builder("跨块枚举", "sunlot_跨块枚举", @ir.CInternal)
+  eb.set_return_type(@ir.ty_i32())
+  let ev0 = eb.new_value(@ir.ty_i32())
+  eb.emit(@ir.instr_const_int(ev0, 9L))
+  let ev = eb.new_value(@ir.TEnum(eid))
+  eb.emit(@ir.instr_enum_new(ev, eid, 0, [ev0]))
+  let emid = eb.add_block("中")
+  let eexit = eb.add_block("出")
+  eb.emit(@ir.instr_jump(emid, []))
+  eb.set_block(emid)
+  let egot = eb.new_value(@ir.ty_i32())
+  eb.emit(@ir.instr_enum_payload(egot, ev, 0))
+  eb.emit(@ir.instr_jump(eexit, []))
+  eb.set_block(eexit)
+  eb.emit(@ir.instr_return(egot))
+  let emod = em.with_functions([eb.finish()]).with_entry(@ir.FunctionId::from_int(0))
+  @opt_test.优化测试校验通过(emod)
+  assert_true(optimize_field_memory_module(emod))
+  @opt_test.优化测试校验通过(emod)
+  assert_eq(@opt_test.优化测试计数(emod.function_at(@ir.FunctionId::from_int(0)), "枚举载荷"), 0)
+  // 定长数组跨块转发。
+  let fm = @ir.new_module("跨块定长数组")
+  let fb = @ir.new_func_builder("跨块定长数组", "sunlot_跨块定长数组", @ir.CInternal)
+  fb.set_return_type(@ir.ty_i32())
+  let len = fb.new_value(@ir.ty_i32())
+  fb.emit(@ir.instr_const_int(len, 3L))
+  let arr = fb.new_value(@ir.TFixedArray(@ir.ty_i32(), 3))
+  fb.emit(@ir.instr_fixed_array_new(arr, len))
+  let idx = fb.new_value(@ir.ty_i32())
+  fb.emit(@ir.instr_const_int(idx, 1L))
+  let val = fb.new_value(@ir.ty_i32())
+  fb.emit(@ir.instr_const_int(val, 6L))
+  fb.emit(@ir.instr_fixed_array_set(arr, idx, val))
+  let fmid = fb.add_block("中")
+  let fexit = fb.add_block("出")
+  fb.emit(@ir.instr_jump(fmid, []))
+  fb.set_block(fmid)
+  let fgot = fb.new_value(@ir.ty_i32())
+  fb.emit(@ir.instr_fixed_array_get(fgot, arr, idx))
+  fb.emit(@ir.instr_jump(fexit, []))
+  fb.set_block(fexit)
+  fb.emit(@ir.instr_return(fgot))
+  let fmod = fm.with_functions([fb.finish()]).with_entry(@ir.FunctionId::from_int(0))
+  @opt_test.优化测试校验通过(fmod)
+  assert_true(optimize_field_memory_module(fmod))
+  @opt_test.优化测试校验通过(fmod)
+  assert_eq(@opt_test.优化测试计数(fmod.function_at(@ir.FunctionId::from_int(0)), "定长数组取"), 0)
+  assert_eq(@opt_test.优化测试计数(fmod.function_at(@ir.FunctionId::from_int(0)), "定长数组置"), 0)
+  // RefCell 跨安全点屏障不得转发。
+  let bm = @ir.new_module("跨块引用单元屏障")
+  let bb = @ir.new_func_builder("跨块引用单元屏障", "sunlot_跨块引用单元屏障", @ir.CInternal)
+  bb.set_return_type(@ir.ty_i32())
+  let bone = bb.new_value(@ir.ty_i32())
+  bb.emit(@ir.instr_const_int(bone, 1L))
+  let bcell = bb.new_value(@ir.TRefCell(@ir.ty_i32()))
+  bb.emit(@ir.instr_ref_cell_new(bcell, bone))
+  bb.emit(@ir.instr_ref_cell_set(bcell, bone))
+  bb.emit(@ir.instr_safepoint(@ir.Check, []))
+  let bmid = bb.add_block("中")
+  let bexit = bb.add_block("出")
+  bb.emit(@ir.instr_jump(bmid, []))
+  bb.set_block(bmid)
+  let bgot = bb.new_value(@ir.ty_i32())
+  bb.emit(@ir.instr_ref_cell_get(bgot, bcell))
+  bb.emit(@ir.instr_jump(bexit, []))
+  bb.set_block(bexit)
+  bb.emit(@ir.instr_return(bgot))
+  let bmod = @opt_test.优化测试单函数模块(bb.finish())
+  @opt_test.优化测试校验通过(bmod)
+  assert_true(!optimize_field_memory_module(bmod))
+  @opt_test.优化测试校验通过(bmod)
+  assert_eq(@opt_test.优化测试计数(bmod.function_at(@ir.FunctionId::from_int(0)), "读取引用单元"), 1)
+  assert_eq(@opt_test.优化测试计数(bmod.function_at(@ir.FunctionId::from_int(0)), "写入引用单元"), 1)
+}
+
+test "SROA 扩展：布尔/浮点定长数组零初始化与越界常量下标拒绝" {
+  // 布尔定长数组。
+  let bm = @ir.new_module("SROA布尔数组")
+  let bb = @ir.new_func_builder("布尔数组", "sunlot_布尔数组", @ir.CInternal)
+  bb.set_return_type(@ir.TBool)
+  let blen = bb.new_value(@ir.ty_i32())
+  bb.emit(@ir.instr_const_int(blen, 2L))
+  let barr = bb.new_value(@ir.TFixedArray(@ir.TBool, 2))
+  bb.emit(@ir.instr_fixed_array_new(barr, blen))
+  let bi = bb.new_value(@ir.ty_i32())
+  bb.emit(@ir.instr_const_int(bi, 1L))
+  let bv = bb.new_value(@ir.TBool)
+  bb.emit(@ir.instr_const_bool(bv, true))
+  bb.emit(@ir.instr_fixed_array_set(barr, bi, bv))
+  let bg1 = bb.new_value(@ir.TBool)
+  bb.emit(@ir.instr_fixed_array_get(bg1, barr, bi))
+  let bi0 = bb.new_value(@ir.ty_i32())
+  bb.emit(@ir.instr_const_int(bi0, 0L))
+  let bg0 = bb.new_value(@ir.TBool)
+  bb.emit(@ir.instr_fixed_array_get(bg0, barr, bi0))
+  let band = bb.new_value(@ir.TBool)
+  bb.emit(@ir.instr_bool_bin(@ir.BoolAnd, band, bg1, bg0))
+  bb.emit(@ir.instr_return(band))
+  let bmod = bm.with_functions([bb.finish()]).with_entry(@ir.FunctionId::from_int(0))
+  @opt_test.优化测试校验通过(bmod)
+  assert_true(scalarize_aggregates_module(bmod))
+  @opt_test.优化测试校验通过(bmod)
+  assert_eq(@opt_test.优化测试计数(bmod.function_at(@ir.FunctionId::from_int(0)), "新建定长数组"), 0)
+  assert_eq(@opt_test.优化测试计数(bmod.function_at(@ir.FunctionId::from_int(0)), "定长数组取"), 0)
+  // 浮点定长数组。
+  let fm = @ir.new_module("SROA浮点数组")
+  let fb = @ir.new_func_builder("浮点数组", "sunlot_浮点数组", @ir.CInternal)
+  fb.set_return_type(@ir.ty_f64())
+  let flen = fb.new_value(@ir.ty_i32())
+  fb.emit(@ir.instr_const_int(flen, 2L))
+  let farr = fb.new_value(@ir.TFixedArray(@ir.ty_f64(), 2))
+  fb.emit(@ir.instr_fixed_array_new(farr, flen))
+  let fi = fb.new_value(@ir.ty_i32())
+  fb.emit(@ir.instr_const_int(fi, 0L))
+  let fv = fb.new_value(@ir.ty_f64())
+  fb.emit(@ir.instr_const_float(fv, 1.5))
+  fb.emit(@ir.instr_fixed_array_set(farr, fi, fv))
+  let fg0 = fb.new_value(@ir.ty_f64())
+  fb.emit(@ir.instr_fixed_array_get(fg0, farr, fi))
+  let fi1 = fb.new_value(@ir.ty_i32())
+  fb.emit(@ir.instr_const_int(fi1, 1L))
+  let fg1 = fb.new_value(@ir.ty_f64())
+  fb.emit(@ir.instr_fixed_array_get(fg1, farr, fi1))
+  let fsum = fb.new_value(@ir.ty_f64())
+  fb.emit(@ir.instr_float_bin(@ir.FloatAdd, fsum, fg0, fg1))
+  fb.emit(@ir.instr_return(fsum))
+  let fmod = fm.with_functions([fb.finish()]).with_entry(@ir.FunctionId::from_int(0))
+  @opt_test.优化测试校验通过(fmod)
+  assert_true(scalarize_aggregates_module(fmod))
+  @opt_test.优化测试校验通过(fmod)
+  assert_eq(@opt_test.优化测试计数(fmod.function_at(@ir.FunctionId::from_int(0)), "新建定长数组"), 0)
+  // 越界/负常量下标：不精确且保守跳过，不修改函数。
+  for bad_index in [5L, -1L] {
+    let xb = @ir.new_func_builder("越界下标", "sunlot_越界下标", @ir.CInternal)
+    xb.set_return_type(@ir.ty_i32())
+    let xlen = xb.new_value(@ir.ty_i32())
+    xb.emit(@ir.instr_const_int(xlen, 3L))
+    let xarr = xb.new_value(@ir.TFixedArray(@ir.ty_i32(), 3))
+    xb.emit(@ir.instr_fixed_array_new(xarr, xlen))
+    let xi = xb.new_value(@ir.ty_i32())
+    xb.emit(@ir.instr_const_int(xi, bad_index))
+    let xg = xb.new_value(@ir.ty_i32())
+    xb.emit(@ir.instr_fixed_array_get(xg, xarr, xi))
+    xb.emit(@ir.instr_return(xg))
+    let xf = xb.finish()
+    let alias = compute_alias_escape(xf)
+    assert_true(!alias.allocation_field_exact[xarr.to_int()])
+    let xmod = @opt_test.优化测试单函数模块(xf)
+    let before = @ir.dump_module(xmod)
+    assert_true(!scalarize_aggregates_module(xmod))
+    assert_eq(@ir.dump_module(xmod), before)
+  }
+}
+
+test "SROA 回滚：嵌套校验失败与不可达块保持原函数不变" {
+  let m = @ir.new_module("SROA回滚")
+  let sid = m.add_type(@ir.struct_type_desc(
+    @ir.default_target_layout(), @ir.TypeId::from_int(1), "外层", [
+      { name: "对", ty: @ir.TTuple([@ir.ty_i32(), @ir.ty_i32()]), mutable: false },
+      { name: "尾", ty: @ir.ty_i32(), mutable: true },
+    ], "测试",
+  ))
+  let b = @ir.new_func_builder("嵌套外泄", "sunlot_嵌套外泄", @ir.CInternal)
+  b.set_return_type(@ir.TTuple([@ir.ty_i32(), @ir.ty_i32()]))
+  let a = b.new_value(@ir.ty_i32())
+  b.emit(@ir.instr_const_int(a, 1L))
+  let c = b.new_value(@ir.ty_i32())
+  b.emit(@ir.instr_const_int(c, 2L))
+  let d = b.new_value(@ir.ty_i32())
+  b.emit(@ir.instr_const_int(d, 3L))
+  let inner = b.new_value(@ir.TTuple([@ir.ty_i32(), @ir.ty_i32()]))
+  b.emit(@ir.instr_tuple_new(inner, [a, c]))
+  let outer = b.new_value(@ir.TStruct(sid))
+  b.emit(@ir.instr_struct_new(outer, sid, [inner, d]))
+  let pair = b.new_value(@ir.TTuple([@ir.ty_i32(), @ir.ty_i32()]))
+  b.emit(@ir.instr_struct_get(pair, outer, 0))
+  b.emit(@ir.instr_return(pair))
+  let module = m.with_functions([b.finish()]).with_entry(@ir.FunctionId::from_int(0))
+  @opt_test.优化测试校验通过(module)
+  let before = @ir.dump_module(module)
+  assert_true(!scalarize_aggregates_module(module))
+  assert_eq(@ir.dump_module(module), before)
+  @opt_test.优化测试校验通过(module)
+  // 不可达块存在时基础 SROA 保守跳过且不修改。
+  let um = @ir.new_module("SROA不可达")
+  let usid = um.add_type(@ir.struct_type_desc(
+    @ir.default_target_layout(), @ir.TypeId::from_int(1), "记录", [
+      { name: "值", ty: @ir.ty_i32(), mutable: true },
+    ], "测试",
+  ))
+  let ub = @ir.new_func_builder("不可达结构", "sunlot_不可达结构", @ir.CInternal)
+  ub.set_return_type(@ir.ty_i32())
+  let uv = ub.new_value(@ir.ty_i32())
+  ub.emit(@ir.instr_const_int(uv, 4L))
+  let uobj = ub.new_value(@ir.TStruct(usid))
+  ub.emit(@ir.instr_struct_new(uobj, usid, [uv]))
+  let ug = ub.new_value(@ir.ty_i32())
+  ub.emit(@ir.instr_struct_get(ug, uobj, 0))
+  ub.emit(@ir.instr_return(ug))
+  let dead = ub.add_block("不可达")
+  ub.set_block(dead)
+  let deadv = ub.new_value(@ir.ty_i32())
+  ub.emit(@ir.instr_const_int(deadv, 0L))
+  ub.emit(@ir.instr_return(deadv))
+  let umod = um.with_functions([ub.finish()]).with_entry(@ir.FunctionId::from_int(0))
+  @opt_test.优化测试校验通过(umod)
+  let ubefore = @ir.dump_module(umod)
+  assert_true(!scalarize_aggregates_module(umod))
+  assert_eq(@ir.dump_module(umod), ubefore)
+}
+
+test "死全局消除扩展：死函数独占引用、无效全局引用保守不修改" {
+  let m = @ir.new_module("死全局扩展")
+  ignore(m.add_global({
+    name: "仅死函数使用", ty: @ir.ty_i32(), mutable: false, root: false,
+    has_init: true, init_int: 1L, line: 1, col: 1,
+  }))
+  let g = m.find_global("仅死函数使用")
+  let entry = m.add_function(@opt_test.优化测试空函数("入口", "sunlot_入口"))
+  let db = @ir.new_func_builder("死函数", "sunlot_死函数", @ir.CInternal)
+  db.set_return_type(@ir.ty_i32())
+  let dv = db.new_value(@ir.ty_i32())
+  db.emit(@ir.instr_get_global(dv, g))
+  db.emit(@ir.instr_return(dv))
+  ignore(m.add_function(db.finish()))
+  let module = m.with_entry(entry)
+  @opt_test.优化测试校验通过(module)
+  assert_true(eliminate_dead_functions_module(module))
+  @opt_test.优化测试校验通过(module)
+  assert_eq(module.globals.length(), 1)
+  assert_true(eliminate_dead_globals_module(module))
+  @opt_test.优化测试校验通过(module)
+  assert_eq(module.globals.length(), 0)
+  assert_eq(module.symbol_table_issues().length(), 0)
+  // 越界全局编号：保守返回 false 且不修改。
+  let im = @ir.new_module("无效全局")
+  ignore(im.add_global({
+    name: "保留", ty: @ir.ty_i32(), mutable: false, root: false,
+    has_init: true, init_int: 1L, line: 1, col: 1,
+  }))
+  let ib = @ir.new_func_builder("坏引用", "sunlot_坏引用", @ir.CInternal)
+  ib.set_return_type(@ir.ty_i32())
+  let iv = ib.new_value(@ir.ty_i32())
+  ib.emit(@ir.instr_get_global(iv, @ir.GlobalId::from_int(99)))
+  ib.emit(@ir.instr_return(iv))
+  let ifid = im.add_function(ib.finish())
+  let imod = im.with_entry(ifid)
+  assert_true(!eliminate_dead_globals_module(imod))
+  assert_eq(imod.globals.length(), 1)
+  assert_true(imod.find_global("保留") >= 0)
+}

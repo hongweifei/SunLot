@@ -4,14 +4,14 @@
 /// 跟踪块参数与未取地址槽位的常量事实，并折叠可精确计算的指令。
 /// 除零、余零、有符号除负一、越界移位与非有限浮点等边界情形保持原指令。
 
-enum ConstVal {
+priv enum ConstVal {
   CIntVal(Int64)
   CBoolVal(Bool)
   CCharVal(Int)
   CFloatVal(Double)
 }
 
-enum ConstFact {
+priv enum ConstFact {
   CUnknown
   CKnown(ConstVal)
   COverdefined

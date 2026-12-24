@@ -8,7 +8,7 @@
 /// 非整数类型、因子/步长非循环不变、锁存更新非直接形式、多回边或不可约循环
 /// 均保守跳过。
 
-struct SrPlan {
+priv struct SrPlan {
   iv_index : Int
   iv_param : ValueId
   factor_value : ValueId
@@ -127,11 +127,11 @@ fn sr_find_plan(
     latch == header {
     return None
   }
-  let preheader = unroll_outside_pred(func, cfg, loop_set, header)
+  let preheader = loop_outside_preheader(func, cfg, loop_set, header)
   if preheader < 0 {
     return None
   }
-  let pre_args = unroll_preheader_args(func, preheader)
+  let pre_args = loop_preheader_args(func, preheader)
   if pre_args.length() != header_block.params.length() {
     return None
   }
@@ -236,14 +236,14 @@ fn sr_transform(
     }
   }
   let latch = loop_info.back_edges[0].from
-  let preheader = unroll_outside_pred(func, cfg, loop_set, header)
+  let preheader = loop_outside_preheader(func, cfg, loop_set, header)
   if preheader < 0 || latch < 0 {
     return false
   }
-  let pre_args = unroll_preheader_args(func, preheader)
+  let pre_args = loop_preheader_args(func, preheader)
   let iv_ty = func.value_ty_at(plan.iv_param)
   let pos = plan.first_mul_instr.pos
-  let clone = clone_function_for_promotion(func)
+  let clone = clone_function_for_transform(func)
   let make_value = fn(ty : Ty) -> ValueId {
     let id = ValueId::from_int(clone.values.length())
     clone.values.push(ty)
@@ -391,7 +391,7 @@ fn sr_transform(
     }
     _ => return false
   }
-  copy_promoted_state(func, clone)
+  copy_transformed_state(func, clone)
   true
 }
 
@@ -404,7 +404,7 @@ fn strength_reduce_function(func : Function) -> Bool {
     }
     let cfg = compute_cfg(func)
     let defs = compute_def_use(func)
-    let consts = unroll_collect_const_i64(func)
+    let consts = collect_const_int64_values(func)
     let dom = compute_dominators(func)
     let order : Array[Int] = []
     for i in 0..<info.loops.length() {

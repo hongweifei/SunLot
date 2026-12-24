@@ -1,42 +1,19 @@
 /// 第二阶段全局分析、GVN、LICM、槽位提升与死存储优化测试。
 
 fn phase2_assert_valid(m : @ir.Module) -> Unit raise {
-  let result = @verify.校验(m)
-  if !result.通过 {
-    let message = if result.诊断列表.length() > 0 {
-      result.诊断列表[0].message
-    } else {
-      "校验失败"
-    }
-    fail(message)
-  }
+  @opt_test.优化测试校验通过(m)
 }
 
 fn phase2_module(func : @ir.Function) -> @ir.Module {
-  let m = @ir.new_module("阶段二")
-  ignore(m.add_function(func))
-  m.with_entry(0)
+  @opt_test.优化测试单函数模块(func)
 }
 
 fn phase2_count_kind(func : @ir.Function, kind_name : String) -> Int {
-  let mut count = 0
-  for block in func.blocks {
-    for instr in block.instrs {
-      if @ir.kind_name(instr.kind) == kind_name {
-        count = count + 1
-      }
-    }
-  }
-  count
+  @opt_test.优化测试计数(func, kind_name)
 }
 
 fn phase2_find_block(func : @ir.Function, label : String) -> Int {
-  for i, block in func.blocks {
-    if block.label == label {
-      return i
-    }
-  }
-  -1
+  @opt_test.优化测试查找块(func, label)
 }
 
 test "循环分析：自然循环、前导、出口与嵌套深度" {

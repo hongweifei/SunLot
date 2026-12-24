@@ -6,13 +6,9 @@
 /// 外提到前导块（前导块只在进入循环头时执行，保持陷阱与零次迭代语义）。
 /// 不可约循环、含清理/根操作的循环、多外部前驱循环保守跳过。
 
-fn licm_pure_hoistable(instr : Instr) -> Bool {
-  let result = instr.result_id()
-  if !result.is_valid() || @ir.is_terminator(instr) {
-    return false
-  }
+fn licm_pure_safe(instr : Instr) -> Bool {
   match instr.kind {
-    MemLoad(..) | Safepoint(..) | RootPush(..) | RootPop(..)
+    Safepoint(..) | RootPush(..) | RootPop(..)
     | CleanupPush(..) | CleanupPop | CleanupExitTo(..)
     | RefInc(..) | RefDec(..) | RefReplace(..)
     | FloatBin(..) | FloatNeg(..) | FloatCmp(..) => false
@@ -21,6 +17,17 @@ fn licm_pure_hoistable(instr : Instr) -> Bool {
       _ => is_dead_removable(instr)
     }
     _ => is_dead_removable(instr)
+  }
+}
+
+fn licm_pure_hoistable(instr : Instr) -> Bool {
+  let result = instr.result_id()
+  if !result.is_valid() || @ir.is_terminator(instr) {
+    return false
+  }
+  match instr.kind {
+    MemLoad(..) => false
+    _ => licm_pure_safe(instr)
   }
 }
 
@@ -59,7 +66,7 @@ fn loop_allows_load_hoist(func : Function, loop_set : Array[Bool]) -> Bool {
       match instr.kind {
         MemLoad(..) => ()
         _ =>
-          if @ir.is_terminator(instr) || is_dead_removable(instr) {
+          if @ir.is_terminator(instr) || licm_pure_safe(instr) {
             ()
           } else {
             return false
@@ -222,69 +229,6 @@ fn existing_preheader(
     Jump(target~) if target.block.to_int() == header && target.args.length() == 0 =>
       true
     _ => false
-  }
-}
-
-fn unique_block_label(func : Function, base : String) -> String {
-  let mut label = base
-  let mut suffix = 0
-  let mut duplicate = true
-  while duplicate {
-    duplicate = false
-    for block in func.blocks {
-      if block.label == label {
-        duplicate = true
-        break
-      }
-    }
-    if duplicate {
-      suffix = suffix + 1
-      label = base + "_" + suffix.to_string()
-    }
-  }
-  label
-}
-
-fn remove_marked_instructions(
-  func : Function,
-  remove_flags : Array[Array[Bool]],
-) -> Unit {
-  let maps : Array[Array[Int]] = []
-  for b in 0..<func.blocks.length() {
-    let block = func.blocks[b]
-    let flags : Array[Bool] = if b < remove_flags.length() {
-      remove_flags[b]
-    } else {
-      []
-    }
-    let map : Array[Int] = Array::make(block.instrs.length(), -1)
-    let kept : Array[Instr] = []
-    for i in 0..<block.instrs.length() {
-      if i >= flags.length() || !flags[i] {
-        map[i] = kept.length()
-        kept.push(block.instrs[i])
-      }
-    }
-    maps.push(map)
-    block.instrs.clear()
-    for instr in kept {
-      block.instrs.push(instr)
-    }
-  }
-  let old_safepoints = func.safepoints.copy()
-  func.safepoints.clear()
-  for sp in old_safepoints {
-    let b = sp.block.to_int()
-    if b >= 0 && b < maps.length() {
-      let map = maps[b]
-      if sp.instr_index >= 0 && sp.instr_index < map.length() &&
-        map[sp.instr_index] >= 0 {
-        func.safepoints.push({
-          ..sp,
-          instr_index: map[sp.instr_index],
-        })
-      }
-    }
   }
 }
 

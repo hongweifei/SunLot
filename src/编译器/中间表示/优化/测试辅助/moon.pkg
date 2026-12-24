@@ -1,0 +1,4 @@
+import {
+  "sunlot/编译器/中间表示" @ir,
+  "sunlot/编译器/中间表示/校验" @verify,
+}

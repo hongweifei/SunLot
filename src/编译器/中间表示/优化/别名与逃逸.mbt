@@ -276,22 +276,6 @@ fn value_used_as_self_field_operand(instr : Instr, value : ValueId) -> Bool {
   }
 }
 
-fn collect_const_ints(func : Function) -> Array[Option[Int]] {
-  let out : Array[Option[Int]] = Array::make(func.values.length(), None)
-  for block in func.blocks {
-    for instr in block.instrs {
-      match instr.kind {
-        ConstInt(result~, value~) =>
-          if result.is_valid() && result.to_int() < out.length() {
-            out[result.to_int()] = Some(value.to_int())
-          }
-        _ => ()
-      }
-    }
-  }
-  out
-}
-
 fn exact_field_receiver_use(
   instr : Instr,
   value : ValueId,

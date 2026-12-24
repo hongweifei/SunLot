@@ -39,20 +39,14 @@ fn unroll_invert_pred(pred : @ir.Pred) -> @ir.Pred? {
   }
 }
 
-fn unroll_collect_const_i64(func : Function) -> Array[Option[Int64]] {
-  let out : Array[Option[Int64]] = Array::make(func.values.length(), None)
-  for block in func.blocks {
-    for instr in block.instrs {
-      match instr.kind {
-        ConstInt(result~, value~) =>
-          if result.is_valid() && result.to_int() < out.length() {
-            out[result.to_int()] = Some(value)
-          }
-        _ => ()
-      }
-    }
+fn unroll_negate_pred(pred : @ir.Pred) -> @ir.Pred? {
+  match pred {
+    @ir.PLess => Some(@ir.PGreaterEqual)
+    @ir.PLessEqual => Some(@ir.PGreater)
+    @ir.PGreater => Some(@ir.PLessEqual)
+    @ir.PGreaterEqual => Some(@ir.PLess)
+    _ => None
   }
-  out
 }
 
 fn unroll_const_value(
@@ -96,8 +90,21 @@ fn unroll_trip_count(
     let q = diff_u / step_u
     let rem = diff_u % step_u
     let n_u = if pred == @ir.PLess {
-      q + (if rem != 0UL { 1UL } else { 0UL })
+      if q > 8UL {
+        return None
+      }
+      if rem != 0UL {
+        if q >= 8UL {
+          return None
+        }
+        q + 1UL
+      } else {
+        q
+      }
     } else {
+      if q >= 8UL {
+        return None
+      }
       q + 1UL
     }
     if n_u > 8UL {
@@ -142,8 +149,21 @@ fn unroll_trip_count(
     let q = diff_u / mag_u
     let rem = diff_u % mag_u
     let n_u = if pred == @ir.PGreater {
-      q + (if rem != 0UL { 1UL } else { 0UL })
+      if q > 8UL {
+        return None
+      }
+      if rem != 0UL {
+        if q >= 8UL {
+          return None
+        }
+        q + 1UL
+      } else {
+        q
+      }
     } else {
+      if q >= 8UL {
+        return None
+      }
       q + 1UL
     }
     if n_u > 8UL {
@@ -165,45 +185,6 @@ fn unroll_trip_count(
       return None
     }
     Some(n_u.to_int())
-  }
-}
-
-fn unroll_outside_pred(
-  func : Function,
-  cfg : CfgInfo,
-  loop_set : Array[Bool],
-  header : Int,
-) -> Int {
-  let outside : Array[Int] = []
-  for pred in cfg.predecessors[header] {
-    if pred >= 0 && pred < loop_set.length() && !loop_set[pred] {
-      outside.push(pred)
-    }
-  }
-  if outside.length() != 1 {
-    return -1
-  }
-  let pred = outside[0]
-  if pred < 0 || pred >= func.blocks.length() ||
-    !cfg.reachable[pred] {
-    return -1
-  }
-  let instrs = func.blocks[pred].instrs
-  if instrs.length() == 0 {
-    return -1
-  }
-  match instrs[instrs.length() - 1].kind {
-    Jump(target~) if target.block.to_int() == header => pred
-    _ => -1
-  }
-}
-
-fn unroll_preheader_args(func : Function, pred : Int) -> Array[ValueId] {
-  let instrs = func.blocks[pred].instrs
-  let term = instrs[instrs.length() - 1]
-  match term.kind {
-    Jump(target~) => target.args
-    _ => []
   }
 }
 
@@ -301,7 +282,7 @@ fn try_unroll_loop(
   if exit < 0 || exit >= func.blocks.length() || loop_set[exit] {
     return false
   }
-  let preheader = unroll_outside_pred(func, cfg, loop_set, header)
+  let preheader = loop_outside_preheader(func, cfg, loop_set, header)
   if preheader < 0 {
     return false
   }
@@ -383,15 +364,15 @@ fn try_unroll_loop(
   if back_args.length() != header_block.params.length() {
     return false
   }
-  let pre_args = unroll_preheader_args(func, preheader)
+  let pre_args = loop_preheader_args(func, preheader)
   if pre_args.length() != header_block.params.length() {
     return false
   }
-  // 归纳变量：条件一侧为循环头参数，另一侧为常量界。
+  // 归纳变量：先把条件归一化为 iv <op> 常量，再按循环体位于 then/else
+  // 取原谓词或其逻辑补，得到循环体实际执行时成立的循环条件。
   let mut iv_index = -1
   let mut bound_value = 0L
-  let mut normalized_pred = pred_raw
-  let mut lhs_is_iv = false
+  let mut cond_pred : @ir.Pred? = None
   for p in 0..<header_block.params.length() {
     let param = header_block.params[p]
     if lhs == param {
@@ -399,8 +380,7 @@ fn try_unroll_loop(
         Some(value) => {
           iv_index = p
           bound_value = value
-          normalized_pred = pred_raw
-          lhs_is_iv = true
+          cond_pred = Some(pred_raw)
         }
         None => ()
       }
@@ -410,8 +390,7 @@ fn try_unroll_loop(
           Some(inv) => {
             iv_index = p
             bound_value = value
-            normalized_pred = inv
-            lhs_is_iv = false
+            cond_pred = Some(inv)
           }
           None => ()
         }
@@ -421,6 +400,17 @@ fn try_unroll_loop(
   }
   if iv_index < 0 {
     return false
+  }
+  let normalized_pred = match cond_pred {
+    Some(condition_pred) => if then_in {
+      condition_pred
+    } else {
+      match unroll_negate_pred(condition_pred) {
+        Some(negated) => negated
+        None => return false
+      }
+    }
+    None => return false
   }
   let iv_param = header_block.params[iv_index]
   let width = match func.value_ty_at(iv_param) {
@@ -479,7 +469,6 @@ fn try_unroll_loop(
   if step_value == 0L || !unroll_width_ok(step_value, width) {
     return false
   }
-  let _ = lhs_is_iv
   let trip = match unroll_trip_count(
     width, initial_value, bound_value, step_value, normalized_pred,
   ) {
@@ -507,7 +496,7 @@ fn try_unroll_loop(
       return false
     }
   }
-  let clone = clone_function_for_promotion(func)
+  let clone = clone_function_for_transform(func)
   let pre_instrs = clone.blocks[preheader].instrs
   let pre_term_index = pre_instrs.length() - 1
   let pre_term = pre_instrs[pre_term_index]
@@ -517,7 +506,7 @@ fn try_unroll_loop(
       kind: InstrKind::Jump(target={ block: BlockId::from_int(exit), args: [] }),
     }
     ignore(remove_unreachable_blocks(clone))
-    copy_promoted_state(func, clone)
+    copy_transformed_state(func, clone)
     return true
   }
   let original_block_count = func.blocks.length()
@@ -656,7 +645,7 @@ fn try_unroll_loop(
     }),
   }
   ignore(remove_unreachable_blocks(clone))
-  copy_promoted_state(func, clone)
+  copy_transformed_state(func, clone)
   true
 }
 
@@ -669,7 +658,7 @@ fn unroll_loops_function(func : Function) -> Bool {
     }
     let cfg = compute_cfg(func)
     let defs = compute_def_use(func)
-    let consts = unroll_collect_const_i64(func)
+    let consts = collect_const_int64_values(func)
     let order : Array[Int] = []
     for i in 0..<info.loops.length() {
       order.push(i)

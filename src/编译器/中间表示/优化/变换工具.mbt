@@ -418,3 +418,114 @@ pub fn resolve_value_map(map : Array[Int]) -> Array[Int] {
 pub fn identity_map(length : Int) -> Array[Int] {
   Array::make(length, -1)
 }
+
+fn clone_function_for_transform(func : Function) -> Function {
+  let blocks : Array[Block] = []
+  for block in func.blocks {
+    let instrs : Array[Instr] = []
+    for instr in block.instrs {
+      instrs.push(instr.deep_clone())
+    }
+    blocks.push({ ..block, params: block.params.copy(), instrs })
+  }
+  let safepoints : Array[Safepoint] = []
+  for sp in func.safepoints {
+    safepoints.push({ ..sp, live_slots: sp.live_slots.copy() })
+  }
+  let cleanups : Array[CleanupAction] = []
+  for action in func.cleanups {
+    cleanups.push({ ..action, args: action.args.copy() })
+  }
+  {
+    ..func,
+    blocks,
+    values: func.values.copy(),
+    safepoints,
+    slots: func.slots.copy(),
+    params: func.params.copy(),
+    error_types: func.error_types.copy(),
+    cleanups,
+  }
+}
+
+fn copy_transformed_state(dst : Function, src : Function) -> Unit {
+  dst.blocks.clear()
+  for block in src.blocks {
+    dst.blocks.push(block)
+  }
+  dst.values.clear()
+  for ty in src.values {
+    dst.values.push(ty)
+  }
+  dst.safepoints.clear()
+  for sp in src.safepoints {
+    dst.safepoints.push(sp)
+  }
+  dst.cleanups.clear()
+  for action in src.cleanups {
+    dst.cleanups.push({ ..action, args: action.args.copy() })
+  }
+}
+
+fn unique_block_label(func : Function, base : String) -> String {
+  let mut label = base
+  let mut suffix = 0
+  let mut duplicate = true
+  while duplicate {
+    duplicate = false
+    for block in func.blocks {
+      if block.label == label {
+        duplicate = true
+        break
+      }
+    }
+    if duplicate {
+      suffix = suffix + 1
+      label = base + "_" + suffix.to_string()
+    }
+  }
+  label
+}
+
+fn remove_marked_instructions(
+  func : Function,
+  remove_flags : Array[Array[Bool]],
+) -> Unit {
+  let maps : Array[Array[Int]] = []
+  for b in 0..<func.blocks.length() {
+    let block = func.blocks[b]
+    let flags : Array[Bool] = if b < remove_flags.length() {
+      remove_flags[b]
+    } else {
+      []
+    }
+    let map : Array[Int] = Array::make(block.instrs.length(), -1)
+    let kept : Array[Instr] = []
+    for i in 0..<block.instrs.length() {
+      if i >= flags.length() || !flags[i] {
+        map[i] = kept.length()
+        kept.push(block.instrs[i])
+      }
+    }
+    maps.push(map)
+    block.instrs.clear()
+    for instr in kept {
+      block.instrs.push(instr)
+    }
+  }
+  let old_safepoints = func.safepoints.copy()
+  func.safepoints.clear()
+  for sp in old_safepoints {
+    let b = sp.block.to_int()
+    if b >= 0 && b < maps.length() {
+      let map = maps[b]
+      if sp.instr_index >= 0 && sp.instr_index < map.length() &&
+        map[sp.instr_index] >= 0 {
+        func.safepoints.push({
+          ..sp,
+          instr_index: map[sp.instr_index],
+        })
+      }
+    }
+  }
+}

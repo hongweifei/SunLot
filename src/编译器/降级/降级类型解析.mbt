@@ -197,9 +197,6 @@ fn LowerCtx::resolve_type(self : LowerCtx, te : @sem.TypeExpr) -> Ty {
         return @ir.TRawPtr
       }
       if args.length() == 0 {
-        if name == "Repr" {
-          return @ir.TEnum(self.ensure_repr_layout())
-        }
         if name == "Debug" {
           return @ir.TRawPtr
         }

@@ -162,7 +162,10 @@ fn mb_deriving_names(
 /// 从属性表达式读取派生名称。
 fn mb_derive_attribute_name(expr : @mb_attribute.Expr) -> String? {
   match expr {
-    @mb_attribute.Expr::Ident(id) => Some(id.name)
+    @mb_attribute.Expr::Ident(id) => match id.qual {
+      Some(qual) => Some(qual + "::" + id.name)
+      None => Some(id.name)
+    }
     _ => None
   }
 }

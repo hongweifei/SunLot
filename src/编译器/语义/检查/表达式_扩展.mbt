@@ -31,6 +31,11 @@ fn Checker::iterable_binding_types(
         [self.subst.apply(Tuple([key, value]))]
       }
     }
+    Range(inner) => if pattern_count == 2 {
+      [signed_int(Bits32), self.subst.apply(inner)]
+    } else {
+      [self.subst.apply(inner)]
+    }
     EnumInst(id, args) if id.pkg == "moonbitlang/core/builtin" &&
       (id.name == "Iter" || id.display_name == "Iter" ||
         id.name == "Iterator" || id.display_name == "Iterator") =>

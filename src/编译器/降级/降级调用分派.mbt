@@ -886,25 +886,46 @@ fn LowerCtx::lower_call(
     }
     return self.lower_builtin(b, name, vals, meta)
   }
-  if self.ctor_owner.get(name) is Some(base_owner) {
-    let tag = self.enum_case_tag(name)
-    let fields = self.enum_case_fields(name)
+  let ctor_base = self.ctor_resolution_owner(name, meta)
+  if ctor_base is Some(_) {
+    let base_owner = match ctor_base {
+      Some(found) => found
+      None => @ir.TypeId::from_int(-1)
+    }
     let mut owner = base_owner
-    let mut payload_types = self.enum_payload_types_for(base_owner, name)
-    match self.checked_enum_constructs.get(checked_meta_key(meta)) {
-      Some(resolution) => if resolution.type_arguments.length() > 0 {
-        let ir_args : Array[Ty] = []
-        for arg in resolution.type_arguments {
-          ir_args.push(self.semantic_ty_to_ir(arg))
+    let mut tag = match self.checked_enum_constructs.get(checked_meta_key(meta)) {
+      Some(resolution) => resolution.discriminant
+      None => self.enum_case_tag(name)
+    }
+    let mut fields = match self.checked_enum_constructs.get(checked_meta_key(meta)) {
+      Some(resolution) => {
+        let names : Array[String] = []
+        for item in resolution.payload_fields {
+          names.push(item.field_name)
         }
-        let base_name = resolution.enum_type_id.display_name
-        if self.enum_ids.get(base_name) is Some(_) {
-          owner = self.specialize_enum_type(base_name, ir_args)
-          let spec_variant = self.spec_type_name(base_name, ir_args) + "::" + name
-          match self.specialized_enum_payload_types.get(spec_variant) {
-            Some(types) => payload_types = types
+        names
+      }
+      None => self.enum_case_fields(name)
+    }
+    let mut payload_types = self.enum_payload_types_for(owner, name)
+    match self.checked_enum_constructs.get(checked_meta_key(meta)) {
+      Some(resolution) => {
+        if resolution.type_arguments.length() > 0 {
+          let ir_args : Array[Ty] = []
+          for arg in resolution.type_arguments {
+            ir_args.push(self.semantic_ty_to_ir(arg))
+          }
+          match self.semantic_enum_owner(resolution.enum_type_id, ir_args) {
+            Some(resolved) => owner = resolved
             None => ()
           }
+          tag = resolution.discriminant
+          payload_types = self.enum_payload_types_for(owner, name)
+          let resolved_fields : Array[String] = []
+          for item in resolution.payload_fields {
+            resolved_fields.push(item.field_name)
+          }
+          fields = resolved_fields
         }
       }
       None => ()

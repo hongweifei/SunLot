@@ -186,6 +186,48 @@ fn LowerCtx::imported_layout_ty(
   }
 }
 
+///|
+/// 按语义类型标识解析枚举布局，优先本包声明，其次导入声明，最后按类型实参特化。
+fn LowerCtx::semantic_enum_owner(
+  self : LowerCtx,
+  id : @sem.NamedTypeId,
+  args : Array[Ty],
+) -> @ir.TypeId? {
+  if id.pkg == self.current_package_path || id.pkg.length() == 0 {
+    let local_key = match self.enum_ids.get(id.display_name) {
+      Some(_) => id.display_name
+      None => match self.enum_ids.get(id.name) {
+        Some(_) => id.name
+        None => ""
+      }
+    }
+    if local_key.length() > 0 {
+      if args.length() > 0 {
+        match self.enum_decls.get(local_key) {
+          Some(decl) => if decl.type_params.length() == args.length() {
+            return Some(self.specialize_enum_type(local_key, args))
+          }
+          None => ()
+        }
+      }
+      return self.enum_ids.get(local_key)
+    }
+  }
+  let base = match self.imported_base_for_semantic(id) {
+    Some(found) => found
+    None => id.pkg + "::" + id.display_name
+  }
+  if self.imported_types.get(base) is None {
+    return None
+  }
+  let layout = self.ensure_imported_layout(base, args)
+  if layout.to_int() > 0 {
+    Some(layout)
+  } else {
+    None
+  }
+}
+
 fn LowerCtx::semantic_ty_to_ir(self : LowerCtx, ty : @sem.Type) -> Ty {
   match ty {
     @sem.Type::Unit => @ir.TUnit
@@ -250,6 +292,7 @@ fn LowerCtx::semantic_ty_to_ir(self : LowerCtx, ty : @sem.Type) -> Ty {
     @sem.Type::V128 => @ir.TVector(@ir.V128Bits)
     @sem.Type::BigInt => @ir.TRawPtr
     @sem.Type::FixedArray(elem) => @ir.TFixedArray(self.semantic_ty_to_ir(elem), 0)
+    @sem.Type::Range(inner) => self.semantic_ty_to_ir(inner)
     @sem.Type::Map(key, value) =>
       @ir.TMap(self.semantic_ty_to_ir(key), self.semantic_ty_to_ir(value))
     @sem.Type::Option(elem) => @ir.TOption(self.semantic_ty_to_ir(elem))

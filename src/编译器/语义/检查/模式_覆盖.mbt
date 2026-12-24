@@ -43,6 +43,7 @@ fn pattern_irrefutable(pattern : @ast.Pattern) -> Bool {
       field_patterns_all_irrefutable(field_patterns)
     @ast.PatternKind::As(inner, _) => pattern_irrefutable(inner)
     @ast.PatternKind::Typed(inner, _) => pattern_irrefutable(inner)
+    @ast.PatternKind::With(inner, _) => pattern_irrefutable(inner)
     @ast.PatternKind::Or(left, right) => pattern_irrefutable(left) ||
       pattern_irrefutable(right)
     _ => false
@@ -77,6 +78,7 @@ fn pattern_bool_coverage(pattern : @ast.Pattern) -> (Bool, Bool) {
     }
     @ast.PatternKind::As(inner, _) | @ast.PatternKind::Typed(inner, _) =>
       pattern_bool_coverage(inner)
+    @ast.PatternKind::With(inner, _) => pattern_bool_coverage(inner)
     _ => (false, false)
   }
 }
@@ -90,6 +92,7 @@ fn pattern_unit_coverage(pattern : @ast.Pattern) -> Bool {
       pattern_unit_coverage(right)
     @ast.PatternKind::As(inner, _) | @ast.PatternKind::Typed(inner, _) =>
       pattern_unit_coverage(inner)
+    @ast.PatternKind::With(inner, _) => pattern_unit_coverage(inner)
     _ => false
   }
 }
@@ -129,7 +132,8 @@ fn pattern_prelude_coverage(pattern : @ast.Pattern) -> Array[BuiltinConstructor]
         result.push(ctor)
       }
     }
-    @ast.PatternKind::As(inner, _) | @ast.PatternKind::Typed(inner, _) => {
+    @ast.PatternKind::As(inner, _) | @ast.PatternKind::Typed(inner, _) |
+    @ast.PatternKind::With(inner, _) => {
       for ctor in pattern_prelude_coverage(inner) {
         result.push(ctor)
       }

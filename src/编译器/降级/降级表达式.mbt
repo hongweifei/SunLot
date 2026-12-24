@@ -324,6 +324,13 @@ fn LowerCtx::lower_semantic_builtin(
         return (lower_default_value(self, b, @ir.TBytes, meta), @ir.TBytes)
       }
       let (arr, arr_ty) = self.lower_expr(b, env, args[0], None)
+      if arr_ty is @ir.TArrayView(_, _) {
+        let raw = self.runtime_call(
+          b, "运行库_数组视图转字节串", [arr], @ir.TRawPtr, meta,
+        )
+        let result = lower_coerce(self, b, raw, @ir.TRawPtr, @ir.TBytes, meta)
+        return (result, @ir.TBytes)
+      }
       let len32 = match arr_ty {
         @ir.TArray(_) => self.runtime_call(b, "运行库_数组长度", [arr], ty_i32(), meta)
         @ir.TFixedArray(_, _) => self.runtime_call(b, "运行库_定长数组长度", [arr], ty_i32(), meta)

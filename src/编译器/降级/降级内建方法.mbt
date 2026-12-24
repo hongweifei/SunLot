@@ -535,6 +535,23 @@ fn LowerCtx::lower_builtin_receiver_method(
         let out = self.runtime_call(b, "运行库_尾段匹配", [source, arg], @ir.TBool, meta)
         return Some((out, @ir.TBool))
       }
+      if name == "code_units" {
+        let raw = self.runtime_call(
+          b, "运行库_文本视图转定长码元", [receiver], @ir.TRawPtr, meta,
+        )
+        let elem_ty = @ir.TInt(@ir.I16, @ir.Unsigned)
+        let fixed_ty = @ir.TFixedArray(elem_ty, 0)
+        let fixed = lower_coerce(self, b, raw, @ir.TRawPtr, fixed_ty, meta)
+        let len = self.runtime_call(b, "运行库_定长数组长度", [fixed], ty_i32(), meta)
+        let len64 = lower_coerce(self, b, len, ty_i32(), ty_i64(), meta)
+        let zero = self.int_const(b, ty_i64(), 0L)
+        let view_raw = self.runtime_call(
+          b, "运行库_数组视图构造", [fixed, zero, len64], @ir.TRawPtr, meta,
+        )
+        let view_ty = @ir.TArrayView(elem_ty, @ir.ViewReadOnly)
+        let view = lower_coerce(self, b, view_raw, @ir.TRawPtr, view_ty, meta)
+        return Some((view, view_ty))
+      }
       if name == "map" {
         return Some(self.lower_sequence_map(b, env, receiver, rv_ty, call, meta, expected))
       }

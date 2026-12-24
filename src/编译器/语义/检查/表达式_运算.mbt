@@ -174,6 +174,7 @@ fn Checker::binary_result_type(
     @ast.BinaryOp::Add => match (left, right) {
       (Text, _) | (_, Text) if sun => Text
       (Text, Text) => Text
+      (Byte, Byte) => Byte
       (Address, Int(_)) | (Int(_), Address) => Address
       (Char, Char) => signed_int(Bits32)
       (Char, Int(width)) | (Int(width), Char) => Int(width)
@@ -216,6 +217,7 @@ fn Checker::binary_result_type(
     }
     @ast.BinaryOp::Sub | @ast.BinaryOp::Mul | @ast.BinaryOp::Div |
     @ast.BinaryOp::Mod => match (left, right) {
+      (Byte, Byte) => Byte
       (Address, Int(_)) if op == @ast.BinaryOp::Sub => Address
       (Address, Address) if op == @ast.BinaryOp::Sub => signed_int(Bits64)
       (Char, Char) => signed_int(Bits32)
@@ -255,6 +257,7 @@ fn Checker::binary_result_type(
     }
     @ast.BinaryOp::BitAnd | @ast.BinaryOp::BitOr |
     @ast.BinaryOp::BitXor => match (left, right) {
+      (Byte, Byte) => Byte
       (Int(a), Int(b)) => match promote_integers(a, b) {
         Some(promoted) => Int(promoted)
         None => raise SemanticError(
@@ -273,6 +276,8 @@ fn Checker::binary_result_type(
       )
     }
     @ast.BinaryOp::Shl | @ast.BinaryOp::Shr => match (left, right) {
+      (Byte, Int(_)) => Byte
+      (Byte, Byte) => Byte
       (Int(a), Int(_)) => Int(a)
       _ => raise SemanticError(
         meta_diagnostic(
@@ -334,6 +339,7 @@ fn Checker::binary_result_type(
     }
     @ast.BinaryOp::Lt | @ast.BinaryOp::Le | @ast.BinaryOp::Gt |
     @ast.BinaryOp::Ge => match (left, right) {
+      (Byte, Byte) => Bool
       (Address, Address) => Bool
       (Int(a), Int(b)) => match promote_integers(a, b) {
         Some(_) => Bool

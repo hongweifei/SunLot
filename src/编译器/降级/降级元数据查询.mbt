@@ -203,6 +203,49 @@ fn LowerCtx::enum_name_of(self : LowerCtx, id : @ir.TypeId) -> String {
   ""
 }
 
+///|
+/// 解析构造子所属枚举布局：语义构造解析优先，未记录时退回名称登记表。
+fn LowerCtx::ctor_resolution_owner(
+  self : LowerCtx,
+  ctor : String,
+  meta : @sem.NodeMeta,
+) -> @ir.TypeId? {
+  match self.checked_enum_constructs.get(checked_meta_key(meta)) {
+    Some(resolution) => {
+      let id = resolution.enum_type_id
+      if id.pkg == self.current_package_path || id.pkg.length() == 0 {
+        match self.enum_ids.get(id.name) {
+          Some(found) => return Some(found)
+          None => ()
+        }
+        match self.enum_ids.get(id.display_name) {
+          Some(found) => return Some(found)
+          None => ()
+        }
+      }
+      let base = match self.imported_base_for_semantic(id) {
+        Some(found) => found
+        None => id.pkg + "::" + id.display_name
+      }
+      match self.imported_types.get(base) {
+        Some(_) => {
+          let layout = self.ensure_imported_layout(base, [])
+          if layout.to_int() > 0 {
+            Some(layout)
+          } else {
+            None
+          }
+        }
+        None => None
+      }
+    }
+    None => match self.ctor_owner.get(ctor) {
+      Some(found) => Some(found)
+      None => None
+    }
+  }
+}
+
 fn LowerCtx::enum_case_fields(self : LowerCtx, ctor : String) -> Array[String] {
   match self.ctor_fields.get(ctor) {
     Some(fields) => fields

@@ -53,7 +53,10 @@ fn derive_one(
       ))
     }
     "Debug" => {
-      let repr_ty = derive_named_type("Repr", meta)
+      // Repr 属于 Debug 特质所在包；派生实现必须使用派生命中携带的包别名。
+      let repr_ty = derive_type(
+        @ast.TypeKind::Named("Repr", derive_package, []), meta,
+      )
       methods.push({
         name: "to_repr",
         kind: @ast.FunctionKind::Extern,

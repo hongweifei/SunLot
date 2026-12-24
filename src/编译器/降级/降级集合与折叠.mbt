@@ -140,6 +140,193 @@ fn LowerCtx::lower_array_spread_literal(
   (out, rty)
 }
 
+///|
+/// 折叠循环以范围表达式为数据源：按边界生成计数循环。
+fn LowerCtx::lower_fold_range_expr(
+  self : LowerCtx,
+  b : FuncBuilder,
+  env : Array[LowerVar],
+  fold : @sem.FoldLoopExpr,
+  meta : @sem.NodeMeta,
+  expected : Ty?,
+) -> (@ir.ValueId, Ty) {
+  let range = match fold.source.kind {
+    @sem.ExprKind::Range(r) => r
+    _ => {
+      self.report(meta, "范围折叠缺少范围表达式。")
+      return (lower_default_value(self, b, @ir.TUnit, meta), @ir.TUnit)
+    }
+  }
+  let start_expr = match range.start {
+    Some(found) => found
+    None => {
+      self.report(meta, "范围折叠需要起始边界。")
+      return (lower_default_value(self, b, @ir.TUnit, meta), @ir.TUnit)
+    }
+  }
+  let end_expr = match range.end {
+    Some(found) => found
+    None => {
+      self.report(meta, "范围折叠需要结束边界。")
+      return (lower_default_value(self, b, @ir.TUnit, meta), @ir.TUnit)
+    }
+  }
+  let start_ty = match self.infer_expr_type(env, start_expr) {
+    Some(@ir.TInt(_, _) as t) => t
+    _ => ty_i32()
+  }
+  let (sv, st) = self.lower_expr(b, env, start_expr, Some(start_ty))
+  let start_val = lower_coerce(self, b, sv, st, start_ty, meta)
+  let (ev, et) = self.lower_expr(b, env, end_expr, Some(start_ty))
+  let end_val = lower_coerce(self, b, ev, et, start_ty, meta)
+  let reverse = range.kind == @sem.RangeKind::ReverseExclusive ||
+    range.kind == @sem.RangeKind::ReverseInclusive
+  let initial = if range.kind == @sem.RangeKind::ReverseExclusive {
+    let one = self.int_const(b, start_ty, 1L)
+    let shifted = b.new_value(start_ty)
+    b.emit(instr_int_bin(@ir.IntSub, shifted, start_val, one))
+    shifted
+  } else {
+    start_val
+  }
+  let result_ty = match self.checked_type_of(meta) {
+    Some(found) => found
+    None => match expected {
+      Some(found) => found
+      None => @ir.TUnit
+    }
+  }
+  let unit_result = ty_equal(result_ty, @ir.TUnit)
+  let result_slot = if unit_result {
+    @ir.SlotId::from_int(-1)
+  } else {
+    let slot = b.add_slot(self.fresh("折叠值"), result_ty, true, false)
+    let init = lower_default_value(self, b, result_ty, meta)
+    b.emit(instr_slot_write(slot, init))
+    slot
+  }
+  let break_block = b.add_block(b.fresh_label("折叠断"))
+  let idx_slot = b.add_slot(self.fresh("折叠索引"), start_ty, true, false)
+  b.emit(instr_slot_write(idx_slot, initial))
+  let acc_slots : Array[@ir.SlotId] = []
+  let acc_tys : Array[Ty] = []
+  let loop_env = env.copy()
+  for acc in fold.accumulators {
+    let (init_val, init_ty) = self.lower_expr(b, loop_env, acc.init, None)
+    let slot = b.add_slot(self.fresh(acc.name), init_ty, true, false)
+    b.emit(instr_slot_write(slot, init_val))
+    acc_slots.push(slot)
+    acc_tys.push(init_ty)
+    loop_env.push({ name: acc.name, slot, ty: init_ty, mutable: true })
+  }
+  let cond_block = b.add_block(b.fresh_label("折叠条件"))
+  let body_block = b.add_block(b.fresh_label("折叠体"))
+  let step_block = b.add_block(b.fresh_label("折叠步"))
+  let exit_block = b.add_block(b.fresh_label("折叠出"))
+  b.emit(instr_jump(cond_block, []))
+  b.set_block(cond_block)
+  let cur = b.new_value(start_ty)
+  b.emit(instr_slot_read(cur, idx_slot))
+  let pred = if reverse {
+    @ir.PGreaterEqual
+  } else if range.kind == @sem.RangeKind::Inclusive {
+    @ir.PLessEqual
+  } else {
+    @ir.PLess
+  }
+  let cmp = b.new_value(@ir.TBool)
+  b.emit(instr_int_cmp(pred, cmp, cur, end_val))
+  b.emit(instr_cond_jump(cmp, body_block, [], exit_block, []))
+  b.set_block(body_block)
+  let body_env = loop_env.copy()
+  let item = b.new_value(start_ty)
+  b.emit(instr_slot_read(item, idx_slot))
+  let pat_value = if fold.indexed {
+    let idx32 = lower_coerce(self, b, item, start_ty, ty_i32(), meta)
+    let tuple_ty = @ir.TTuple([ty_i32(), start_ty])
+    let tuple_val = b.new_value(tuple_ty)
+    b.emit(instr_tuple_new(tuple_val, [idx32, item]))
+    tuple_val
+  } else {
+    item
+  }
+  let pat_ty = if fold.indexed {
+    @ir.TTuple([ty_i32(), start_ty])
+  } else {
+    start_ty
+  }
+  let pat_test = self.lower_pattern_test(b, pat_value, pat_ty, fold.pattern, meta)
+  for bind in pat_test.1 {
+    body_env.push({
+      name: bind.name,
+      slot: self.bind_pattern_slot(b, bind),
+      ty: bind.ty,
+      mutable: false,
+    })
+  }
+  let body_ok = b.add_block(b.fresh_label("折叠匹配"))
+  b.emit(instr_cond_jump(pat_test.0, body_ok, [], step_block, []))
+  b.set_block(body_ok)
+  self.fold_contexts.push({
+    acc_slots,
+    acc_tys,
+    continue_block: step_block,
+    cleanup_depth: 0,
+    label: None,
+  })
+  let inner_loops : Array[LowerLoop] = [{
+    break_block,
+    continue_block: step_block,
+    cleanup_depth: 0,
+    result_slot,
+    result_ty,
+    label: None,
+  }]
+  let _ = self.lower_block_value(b, body_env, fold.body, None, inner_loops, 0)
+  ignore(self.fold_contexts.pop())
+  if !b.current_terminated() { b.emit(instr_jump(step_block, [])) }
+  b.set_block(step_block)
+  let cur2 = b.new_value(start_ty)
+  b.emit(instr_slot_read(cur2, idx_slot))
+  let one = self.int_const(b, start_ty, 1L)
+  let next = b.new_value(start_ty)
+  if reverse {
+    b.emit(instr_int_bin(@ir.IntSub, next, cur2, one))
+  } else {
+    b.emit(instr_int_bin(@ir.IntAdd, next, cur2, one))
+  }
+  b.emit(instr_slot_write(idx_slot, next))
+  b.emit(instr_jump(cond_block, []))
+  b.set_block(exit_block)
+  match fold.else_block {
+    Some(block) => {
+      let (value, value_ty) = self.lower_block_value(
+        b, loop_env, block, Some(result_ty), [], 0,
+      )
+      if !b.current_terminated() {
+        if unit_result {
+          b.emit(instr_jump(break_block, []))
+        } else {
+          let coerced = lower_coerce(self, b, value, value_ty, result_ty, meta)
+          b.emit(instr_slot_write(result_slot, coerced))
+          b.emit(instr_jump(break_block, []))
+        }
+      }
+    }
+    None => if !b.current_terminated() {
+      b.emit(instr_jump(break_block, []))
+    }
+  }
+  b.set_block(break_block)
+  if unit_result {
+    (-1, @ir.TUnit)
+  } else {
+    let out = b.new_value(result_ty)
+    b.emit(instr_slot_read(out, result_slot))
+    (out, result_ty)
+  }
+}
+
 fn LowerCtx::collection_len_i64(
   self : LowerCtx,
   b : FuncBuilder,
@@ -388,6 +575,9 @@ fn LowerCtx::lower_fold_loop_expr(
   meta : @sem.NodeMeta,
   expected : Ty?,
 ) -> (@ir.ValueId, Ty) {
+  if fold.source.kind is @sem.ExprKind::Range(_) {
+    return self.lower_fold_range_expr(b, env, fold, meta, expected)
+  }
   let (src, src_ty) = self.lower_expr(b, env, fold.source, None)
   match src_ty {
     @ir.TFunc([], @ir.TOption(elem_ty), _) => {
@@ -478,11 +668,13 @@ fn LowerCtx::lower_fold_loop_expr(
   }
   let elem_ty = match src_ty {
     @ir.TArray(elem) | @ir.TFixedArray(elem, _) => elem
+    @ir.TArrayView(elem, _) => elem
+    @ir.TInt(_, _) => @ir.TInt(@ir.I32, @ir.Signed)
     @ir.TText => @ir.TChar
     @ir.TBytes => @ir.TInt(@ir.I8, @ir.Unsigned)
     @ir.TMap(key, value) => @ir.TTuple([key, value])
     _ => {
-      self.report(meta, "折叠循环数据源必须为数组、定长数组、映射或文本。")
+      self.report(meta, "折叠循环数据源必须为数组、定长数组、数组视图、映射或文本。")
       @ir.TRawPtr
     }
   }

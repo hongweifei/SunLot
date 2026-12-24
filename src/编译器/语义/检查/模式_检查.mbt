@@ -53,7 +53,23 @@ fn Checker::check_literal_pattern(
           )
       }
     }
-    @ast.Literal::Char(_) => self.expect_pattern_type(expected, Char, meta, "字符模式")
+    @ast.Literal::Char(_) => {
+      let e = self.subst.apply(expected)
+      match e {
+        Char => ()
+        Int(_) | Byte => ()
+        TypeVar(_) => {
+          let _ = self.subst.unify(e, Char)
+        }
+        _ => raise SemanticError(
+          meta_diagnostic(
+            meta, SE_PATTERN_TYPE,
+            "模式类型不匹配：字符模式需要匹配类型“字符”或整数，实际匹配对象类型为“" +
+            type_text(e) + "”",
+          ),
+        )
+      }
+    }
     @ast.Literal::String(_) => self.expect_pattern_type(expected, Text, meta, "文本模式")
     @ast.Literal::Bytes(_) => self.expect_pattern_type(expected, Bytes, meta, "字节串模式")
     @ast.Literal::Float(_) => {

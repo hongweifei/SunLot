@@ -159,11 +159,20 @@ fn LowerCtx::lower_refined_test(
   value : @ir.ValueId,
   value_ty : Ty,
   display_name : String,
+  subject_meta : @sem.NodeMeta,
   meta : @sem.NodeMeta,
 ) -> @ir.ValueId? {
   let function_name = match self.refined_runtime.get(display_name) {
     Some(found) => found
     None => return None
+  }
+  // 静态类型已是该细化类型时，判断句折叠为真。
+  match self.checked_semantic_types.get(checked_meta_key(subject_meta)) {
+    Some(@sem.Type::Refined(id, _)) =>
+      if id.display_name == display_name {
+        return Some(self.bool_const(b, true))
+      }
+    _ => ()
   }
   let sig = match self.find_sig(function_name) {
     Some(found) => found

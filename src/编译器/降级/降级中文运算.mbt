@@ -253,12 +253,22 @@ fn LowerCtx::lower_cn_type_test(
     self.report(meta, "中文类型判断需要一个主语与一个类型名。")
     return (self.bool_const(b, false), @ir.TBool)
   }
-  let (_, subject_ty) = self.lower_expr(b, env, call.args[0], None)
+  let (subject, subject_ty) = self.lower_expr(b, env, call.args[0], None)
   let type_name = match call.args[1].kind {
     @sem.ExprKind::Var(target) => target
     _ => {
       self.report(meta, "类型判断的目标必须是类型名。")
       ""
+    }
+  }
+  // 细化类型的判断句按校验谓词判定：静态类型已是该细化类型时折叠为真，
+  // 否则运行时执行校验谓词；其他类型仍按静态身份折叠。
+  if self.refined_runtime.get(type_name) is Some(_) {
+    match self.lower_refined_test(
+      b, subject, subject_ty, type_name, call.args[0].meta, meta,
+    ) {
+      Some(cond) => return (cond, @ir.TBool)
+      None => ()
     }
   }
   let folded = self.fold_sun_type_test(subject_ty, type_name, meta)

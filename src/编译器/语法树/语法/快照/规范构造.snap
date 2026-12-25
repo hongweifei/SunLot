@@ -2041,7 +2041,7 @@
                         },
                       ],
                       arg_labels: [None, None],
-                      arg_optionals: [],
+                      arg_optionals: [false, false],
                       style: Patient,
                       type_args: [],
                       meta: {
@@ -2106,7 +2106,7 @@
                     },
                   ],
                   arg_labels: [None],
-                  arg_optionals: [],
+                  arg_optionals: [false],
                   style: VerbObject,
                   type_args: [],
                   meta: {
@@ -2400,7 +2400,7 @@
                             },
                             args: [{ kind: ..., meta: ... }],
                             arg_labels: [None],
-                            arg_optionals: [],
+                            arg_optionals: [false],
                             style: Instrument,
                             type_args: [],
                             meta: { file: "快照.sun", span: { start: ..., end: ... }, lang: SunLot },
@@ -3098,7 +3098,7 @@
                     },
                   ],
                   arg_labels: [None],
-                  arg_optionals: [],
+                  arg_optionals: [false],
                   style: Instrument,
                   type_args: [],
                   meta: {

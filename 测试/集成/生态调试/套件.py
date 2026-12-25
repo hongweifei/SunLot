@@ -45,6 +45,12 @@ CASES = [
         [],
         True,
     ),
+    (
+        "错误捕获",
+        "除数为零\n6\n除数为零\n0\n",
+        [],
+        True,
+    ),
 ]
 
 DEBUG_IMPORT = "moonbitlang/core/debug"

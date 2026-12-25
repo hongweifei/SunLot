@@ -201,22 +201,25 @@ fn mb_field_decl(
   file : String,
   source : String,
   field : @mb_ast.FieldDecl,
+  owner_visibility : @ast.Visibility,
 ) -> @ast.FieldDecl raise @pub.CompileError {
   {
     name: field.name.label,
     type_expr: mb_type(file, source, field.ty),
     is_mut: field.mut_,
-    // 记录字段的可见性由所属声明的可见性决定；未显式标注字段时按声明公开。
-    visibility: mb_field_visibility(field.vis),
+    visibility: mb_field_visibility(field.vis, owner_visibility),
     meta: mb_meta(file, source, field.loc),
   }
 }
 
 ///|
-/// 记录字段可见性：未标注时随所属声明公开，其余按原始标注转换。
-fn mb_field_visibility(vis : @mb_ast.Visibility) -> @ast.Visibility {
+/// 记录字段可见性：显式标注按原始标记转换，未标注时随所属类型的可见性。
+fn mb_field_visibility(
+  vis : @mb_ast.Visibility,
+  owner_visibility : @ast.Visibility,
+) -> @ast.Visibility {
   match vis {
-    @mb_ast.Visibility::Default => @ast.Visibility::Public
+    @mb_ast.Visibility::Default => owner_visibility
     other => mb_visibility(other)
   }
 }
@@ -386,7 +389,7 @@ fn mb_type_decl(
       }
       let converted_fields : Array[@ast.FieldDecl] = []
       for field in fields.to_array() {
-        converted_fields.push(mb_field_decl(file, source, field))
+        converted_fields.push(mb_field_decl(file, source, field, visibility))
       }
       let struct_decl : @ast.StructDecl = {
         name: decl.tycon,

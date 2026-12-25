@@ -336,7 +336,13 @@ fn Checker::check_try_expr(
   expected : Type?,
   meta : @ast.NodeMeta,
 ) -> ExprInfo raise SemanticError {
-  let body_info = self.check_expr(try_expr.body, expected)
+  // 带无错误分支时，try 主体给出交给该分支的成功值，独立于整体返回类型；
+  // 无无错误分支时，主体结果即整体结果，沿用外层期望以支持匿名记录等上下文推断。
+  let body_expected : Type? = match try_expr.no_error_expr {
+    Some(_) => None
+    None => expected
+  }
+  let body_info = self.check_expr(try_expr.body, body_expected)
   let body_errors = body_info.effects
   if body_errors.length() == 0 {
     raise SemanticError(

@@ -81,15 +81,17 @@ fn make_call(
   meta : @ast.NodeMeta,
 ) -> @ast.Expr {
   let labels : Array[String?] = []
+  let optionals : Array[Bool] = []
   for _ in args {
     labels.push(None)
+    optionals.push(false)
   }
   let expr : @ast.Expr = {
     kind: @ast.ExprKind::Call({
       callee: callee,
       args: args,
       arg_labels: labels,
-      arg_optionals: [],
+      arg_optionals: optionals,
       style: style,
       type_args: [],
       meta: meta,
@@ -256,7 +258,7 @@ fn Parser::parse_logical_or(self : Parser) -> @ast.Expr raise @pub.CompileError 
       callee,
       args,
       arg_labels: labels,
-      arg_optionals: [],
+      arg_optionals: [false, false],
       style: @ast.CallStyle::Direct,
       type_args: [],
       meta,
@@ -317,14 +319,16 @@ fn Parser::make_cn_call(
   }
   let callee : @ast.Expr = { kind: @ast.ExprKind::Var(name), meta }
   let labels : Array[String?] = []
+  let optionals : Array[Bool] = []
   for _ in args {
     labels.push(None)
+    optionals.push(false)
   }
   let call : @ast.CallExpr = {
     callee,
     args,
     arg_labels: labels,
-    arg_optionals: [],
+    arg_optionals: optionals,
     style: @ast.CallStyle::Direct,
     type_args: [],
     meta,

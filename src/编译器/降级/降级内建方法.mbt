@@ -108,6 +108,150 @@ fn normalize_text_method_name(name : String) -> String {
 }
 
 ///|
+/// 按浮点宽度统一处理浮点接收者方法：绝对值、取负、取整与数值判定。
+fn LowerCtx::lower_float_receiver_method(
+  self : LowerCtx,
+  b : FuncBuilder,
+  env : Array[LowerVar],
+  receiver : @ir.ValueId,
+  rv_ty : Ty,
+  name : String,
+  call : @sem.CallExpr,
+  meta : @sem.NodeMeta,
+) -> (@ir.ValueId, Ty)? {
+  let is_f32 = rv_ty is @ir.TFloat(@ir.F32)
+  let wide = if is_f32 {
+    let v = b.new_value(ty_f64())
+    b.emit(instr_convert(@ir.FloatCast, v, receiver))
+    v
+  } else {
+    receiver
+  }
+  match name {
+    "abs" => {
+      if is_f32 {
+        let bits = b.new_value(ty_i32())
+        b.emit(instr_convert(@ir.Bitcast, bits, receiver))
+        let mask = self.int_const(b, ty_i32(), 2147483647L)
+        let masked = b.new_value(ty_i32())
+        b.emit(instr_int_bin(@ir.IntAnd, masked, bits, mask))
+        let out = b.new_value(@ir.TFloat(@ir.F32))
+        b.emit(instr_convert(@ir.Bitcast, out, masked))
+        return Some((out, @ir.TFloat(@ir.F32)))
+      } else {
+        let bits = b.new_value(ty_i64())
+        b.emit(instr_convert(@ir.Bitcast, bits, receiver))
+        let mask = self.int_const(b, ty_i64(), 9223372036854775807L)
+        let masked = b.new_value(ty_i64())
+        b.emit(instr_int_bin(@ir.IntAnd, masked, bits, mask))
+        let out = b.new_value(@ir.TFloat(@ir.F64))
+        b.emit(instr_convert(@ir.Bitcast, out, masked))
+        return Some((out, @ir.TFloat(@ir.F64)))
+      }
+    }
+    "neg" => {
+      let out = b.new_value(rv_ty)
+      b.emit(instr_float_neg(out, receiver))
+      return Some((out, rv_ty))
+    }
+    "sqrt" => {
+      let root = self.runtime_call(b, "运行库_数值平方根", [wide], ty_f64(), meta)
+      return Some((self.lower_float_narrow(b, root, rv_ty), rv_ty))
+    }
+    "floor" => {
+      let rounded = self.runtime_call(b, "运行库_数值向下取整", [wide], ty_f64(), meta)
+      return Some((self.lower_float_narrow(b, rounded, rv_ty), rv_ty))
+    }
+    "ceil" => {
+      let rounded = self.runtime_call(b, "运行库_数值向上取整", [wide], ty_f64(), meta)
+      return Some((self.lower_float_narrow(b, rounded, rv_ty), rv_ty))
+    }
+    "trunc" => {
+      let rounded = self.runtime_call(b, "运行库_数值截断", [wide], ty_f64(), meta)
+      return Some((self.lower_float_narrow(b, rounded, rv_ty), rv_ty))
+    }
+    "is_nan" => {
+      let out = b.new_value(@ir.TBool)
+      b.emit(instr_float_cmp(@ir.PNotEqual, out, receiver, receiver))
+      return Some((out, @ir.TBool))
+    }
+    "is_inf" | "is_infinite" => {
+      let bits = if is_f32 {
+        let raw = b.new_value(ty_i32())
+        b.emit(instr_convert(@ir.Bitcast, raw, receiver))
+        let mask = self.int_const(b, ty_i32(), 2147483647L)
+        let masked = b.new_value(ty_i32())
+        b.emit(instr_int_bin(@ir.IntAnd, masked, raw, mask))
+        masked
+      } else {
+        let raw = b.new_value(ty_i64())
+        b.emit(instr_convert(@ir.Bitcast, raw, receiver))
+        let mask = self.int_const(b, ty_i64(), 9223372036854775807L)
+        let masked = b.new_value(ty_i64())
+        b.emit(instr_int_bin(@ir.IntAnd, masked, raw, mask))
+        masked
+      }
+      let inf = if is_f32 {
+        self.int_const(b, ty_i32(), 2139095040L)
+      } else {
+        self.int_const(b, ty_i64(), 9218868437227405312L)
+      }
+      let out = b.new_value(@ir.TBool)
+      b.emit(instr_int_cmp(@ir.PEqual, out, bits, inf))
+      return Some((out, @ir.TBool))
+    }
+    "is_finite" => {
+      let bits = if is_f32 {
+        let raw = b.new_value(ty_i32())
+        b.emit(instr_convert(@ir.Bitcast, raw, receiver))
+        let mask = self.int_const(b, ty_i32(), 2147483647L)
+        let masked = b.new_value(ty_i32())
+        b.emit(instr_int_bin(@ir.IntAnd, masked, raw, mask))
+        masked
+      } else {
+        let raw = b.new_value(ty_i64())
+        b.emit(instr_convert(@ir.Bitcast, raw, receiver))
+        let mask = self.int_const(b, ty_i64(), 9223372036854775807L)
+        let masked = b.new_value(ty_i64())
+        b.emit(instr_int_bin(@ir.IntAnd, masked, raw, mask))
+        masked
+      }
+      let inf = if is_f32 {
+        self.int_const(b, ty_i32(), 2139095040L)
+      } else {
+        self.int_const(b, ty_i64(), 9218868437227405312L)
+      }
+      let out = b.new_value(@ir.TBool)
+      b.emit(instr_int_cmp(@ir.PLess, out, bits, inf))
+      return Some((out, @ir.TBool))
+    }
+    _ => {
+      let _ = (env, call)
+      ()
+    }
+  }
+  None
+}
+
+///|
+/// 将双精度结果转换回原浮点宽度。
+fn LowerCtx::lower_float_narrow(
+  self : LowerCtx,
+  b : FuncBuilder,
+  value : @ir.ValueId,
+  target_ty : Ty,
+) -> @ir.ValueId {
+  match target_ty {
+    @ir.TFloat(@ir.F32) => {
+      let out = b.new_value(@ir.TFloat(@ir.F32))
+      b.emit(instr_convert(@ir.FloatCast, out, value))
+      out
+    }
+    _ => value
+  }
+}
+
+///|
 /// 处理内建容器、文本与标量接收者方法。
 fn LowerCtx::lower_builtin_receiver_method(
   self : LowerCtx,
@@ -712,28 +856,12 @@ fn LowerCtx::lower_builtin_receiver_method(
         return Some((receiver, rv_ty))
       }
     }
-    @ir.TFloat(@ir.F64) => {
-      if name == "abs" {
-        let bits = b.new_value(ty_i64())
-        b.emit(instr_convert(@ir.Bitcast, bits, receiver))
-        let mask = self.int_const(b, ty_i64(), 9223372036854775807L)
-        let masked = b.new_value(ty_i64())
-        b.emit(instr_int_bin(@ir.IntAnd, masked, bits, mask))
-        let out = b.new_value(@ir.TFloat(@ir.F64))
-        b.emit(instr_convert(@ir.Bitcast, out, masked))
-        return Some((out, @ir.TFloat(@ir.F64)))
-      }
-    }
-    @ir.TFloat(@ir.F32) => {
-      if name == "abs" {
-        let bits = b.new_value(ty_i32())
-        b.emit(instr_convert(@ir.Bitcast, bits, receiver))
-        let mask = self.int_const(b, ty_i32(), 2147483647L)
-        let masked = b.new_value(ty_i32())
-        b.emit(instr_int_bin(@ir.IntAnd, masked, bits, mask))
-        let out = b.new_value(@ir.TFloat(@ir.F32))
-        b.emit(instr_convert(@ir.Bitcast, out, masked))
-        return Some((out, @ir.TFloat(@ir.F32)))
+    @ir.TFloat(@ir.F32) | @ir.TFloat(@ir.F64) => {
+      match self.lower_float_receiver_method(
+        b, env, receiver, rv_ty, name, call, meta,
+      ) {
+        Some(found) => return Some(found)
+        None => ()
       }
     }
     _ => ()

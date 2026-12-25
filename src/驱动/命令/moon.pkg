@@ -5,7 +5,7 @@ import {
   "sunlot/编译器/语法树/入口" @entry,
   "sunlot/编译器/语法树/格式化" @fmt,
   "sunlot/公共" @pub,
-  "moonbitlang/x/fs" @fs,
+  "sunlot/公共/文件系统" @fs,
 }
 
 import {

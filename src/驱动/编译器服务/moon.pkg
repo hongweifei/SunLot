@@ -16,7 +16,7 @@ import {
   "sunlot/编译器/后端/接口" @biface,
   "moonbitlang/core/env" @env,
   "moonbitlang/core/encoding/utf8" @utf8,
-  "moonbitlang/x/fs" @fs,
+  "sunlot/公共/文件系统" @fs,
 }
 
 warnings = "-test_unqualified_package"

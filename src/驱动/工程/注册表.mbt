@@ -1667,15 +1667,15 @@ fn rename_file_replace(source : String, target : String) -> Result[Unit, @pub.Di
   )
   @async.run_async_main(async fn() {
     try {
-      @afs.mkdir(@pub.path_parent(target), recursive=true, allow_existing=true)
-      @afs.rename(source, target, replace=true)
+      @fs.create_dir_recursive(@pub.path_parent(target))
+      @fs.rename_path(source, target, true)
       holder.val = Ok(())
     } catch {
-      error =>
+      @fs.IOError(message) =>
         holder.val = Err(
           @driver.input_error(
             target, @driver.SF_WRITE_OUTPUT,
-            "无法把暂存文件发布到「" + target + "」：" + error.to_string(),
+            "无法把暂存文件发布到「" + target + "」：" + message,
           ),
         )
     }
@@ -1691,14 +1691,14 @@ fn rename_directory_replace(source : String, target : String) -> Result[Unit, @p
   )
   @async.run_async_main(async fn() {
     try {
-      @afs.rename(source, target, replace=true)
+      @fs.rename_path(source, target, true)
       holder.val = Ok(())
     } catch {
-      error =>
+      @fs.IOError(message) =>
         holder.val = Err(
           @driver.input_error(
             target, @driver.SF_WRITE_OUTPUT,
-            "无法发布目录「" + target + "」：" + error.to_string(),
+            "无法发布目录「" + target + "」：" + message,
           ),
         )
     }
@@ -1898,10 +1898,10 @@ pub fn install_registry_module(
     let holder : @ref.Ref[Result[Unit, String]] = @ref.Ref(Err("未执行备份"))
     @async.run_async_main(async fn() {
       try {
-        @afs.rename(target, backup_path, replace=true)
+        @fs.rename_path(target, backup_path, true)
         holder.val = Ok(())
       } catch {
-        error => holder.val = Err(error.to_string())
+        @fs.IOError(message) => holder.val = Err(message)
       }
     })
     match holder.val {

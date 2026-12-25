@@ -10,7 +10,7 @@ import {
   "moonbitlang/parser/attribute" @mb_attribute,
   "moonbitlang/core/list" @list,
   "moonbitlang/core/env" @env,
-  "moonbitlang/x/fs" @fs,
+  "sunlot/公共/文件系统" @fs,
 }
 
 import {

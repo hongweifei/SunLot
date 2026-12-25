@@ -1,0 +1,8 @@
+import {
+  "moonbitlang/core/debug" @debug,
+  "moonbitlang/core/async" @async,
+  "moonbitlang/core/async/fs" @afs,
+  "moonbitlang/core/ref" @ref,
+}
+
+warnings = "-test_unqualified_package"

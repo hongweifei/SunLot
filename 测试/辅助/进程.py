@@ -19,12 +19,16 @@ def run_cmd(
     *,
     cwd: Path | None = None,
     env: dict[str, str] | None = None,
+    env_unset: set[str] | None = None,
     timeout: int = 180,
 ) -> subprocess.CompletedProcess:
+    child_env = {**os.environ, **(env or {})}
+    for key in env_unset or ():
+        child_env.pop(key, None)
     return subprocess.run(
         [str(a) for a in args],
         cwd=str(cwd) if cwd else None,
-        env={**os.environ, **(env or {})},
+        env=child_env,
         capture_output=True,
         timeout=timeout,
     )

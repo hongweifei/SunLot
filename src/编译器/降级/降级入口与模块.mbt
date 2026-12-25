@@ -483,7 +483,8 @@ fn link_external_stub(
     return Err(lower_diag("<链接>", 1, 1, "无法解析外部函数链接项名称「" + stub.name + "」。"))
   }
   let chars = stub.name.to_array()
-  let key = String::from_array(chars[prefix.length():chars.length()])
+  let instance_key = String::from_array(chars[prefix.length():chars.length()])
+  let key = link_stub_target_key(instance_key)
   let actual_index = module.find_function(key)
   if !actual_index.is_valid() {
     return Err(
@@ -505,7 +506,7 @@ fn link_external_stub(
         "<链接>",
         1,
         1,
-        "外部函数「" + key + "」的返回类型与调用点不一致，需要单态化。",
+        "外部函数「" + key + "」的返回类型与调用点不一致。",
       ),
     )
   }
@@ -553,9 +554,22 @@ fn link_external_stub(
 }
 
 ///|
+/// 从外部函数链接项键中剥离调用点实例签名，得到源码符号名。
+fn link_stub_target_key(key : String) -> String {
+  let chars = key.to_array()
+  for index, ch in chars {
+    if ch == '@' {
+      return String::from_array(chars[0:index])
+    }
+  }
+  key
+}
+
+///|
 /// 取外部函数链接项键中的包路径。
 fn link_key_package(key : String) -> String {
-  let chars = key.to_array()
+  let target = link_stub_target_key(key)
+  let chars = target.to_array()
   let mut split_index = -1
   for index, ch in chars {
     if ch == ':' && split_index < 0 {
@@ -563,7 +577,7 @@ fn link_key_package(key : String) -> String {
     }
   }
   if split_index <= 0 {
-    key
+    target
   } else {
     String::from_array(chars[0:split_index])
   }
@@ -578,9 +592,10 @@ pub fn 缺失链接包(module : Module) -> Array[String] {
   for func in module.functions {
     if @pub.text_starts_with(func.name, prefix) {
       let chars = func.name.to_array()
-      let key = String::from_array(chars[prefix.length():chars.length()])
+      let instance_key = String::from_array(chars[prefix.length():chars.length()])
+      let key = link_stub_target_key(instance_key)
       if module.find_function(key) < 0 {
-        let package_path = link_key_package(key)
+        let package_path = link_key_package(instance_key)
         if seen.get(package_path) is None {
           seen[package_path] = true
           packages.push(package_path)

@@ -74,7 +74,82 @@ fn LowerCtx::lower_linked_default(
 }
 
 ///|
-/// 确保源码链接函数的外部函数链接项存在并返回其签名。
+/// 为链接调用生成包含调用点类型的实例键。
+fn linked_stub_instance_key(
+  key : String,
+  fallible : Bool,
+  stub_ret : Ty,
+  params : Array[Ty],
+) -> String {
+  let mut suffix = key + "|" + (if fallible { "可失败" } else { "直接" }) + "|" + ty_name(stub_ret)
+  for ty in params {
+    suffix = suffix + "|" + ty_name(ty)
+  }
+  suffix
+}
+
+///|
+/// 生成外部函数链接项的函数名：实例后缀不会被链接器误当作源码符号名。
+fn linked_stub_instance_name(key : String, instance : String) -> String {
+  let prefix_len = key.length()
+  if @pub.text_starts_with(instance, key) && instance.length() > prefix_len {
+    let chars = instance.to_array()
+    let rest = String::from_array(chars[prefix_len:chars.length()])
+    // 以 '@' 分隔源码符号与实例签名，链接时按源码符号查找。
+    "__外部链接:" + key + "@" + rest
+  } else {
+    外部函数链接项名称(key)
+  }
+}
+
+///|
+/// 尝试将链接调用按调用点类型实参实例化为泛型源码单态函数。
+fn LowerCtx::try_specialize_linked_generic(
+  self : LowerCtx,
+  b : FuncBuilder,
+  env : Array[LowerVar],
+  key : String,
+  call : @sem.CallExpr,
+  meta : @sem.NodeMeta,
+  expected : Ty?,
+) -> (@ir.ValueId, Ty)? {
+  let item = match self.generic_sources.get(key) {
+    Some(found) => found
+    None => return None
+  }
+  let decl = match item.kind {
+    @sem.TopItemKind::Function(found) => found
+    _ => return None
+  }
+  if decl.type_params.length() == 0 {
+    return None
+  }
+  let type_args : Array[Ty] = match self.checked_calls.get(checked_meta_key(meta)) {
+    Some(resolution) => {
+      let converted : Array[Ty] = []
+      for ty in resolution.type_arguments {
+        converted.push(self.semantic_ty_to_ir(ty))
+      }
+      converted
+    }
+    None => []
+  }
+  if type_args.length() != decl.type_params.length() {
+    return None
+  }
+  let sig = match self.specialize_generic_function(key, type_args, meta) {
+    Some(found) => found
+    None => return None
+  }
+  let (vals, tys) = self.lower_call_sig_arguments(
+    b, env, sig, call.args, call.arg_labels, call.arg_optionals,
+    None, meta,
+  )
+  Some(self.call_named(b, sig.name, vals, tys, meta, expected))
+}
+
+///|
+/// 确保源码链接函数的调用点实例外部函数链接项存在并返回其签名。
 fn LowerCtx::ensure_linked_stub(
   self : LowerCtx,
   key : String,
@@ -84,18 +159,11 @@ fn LowerCtx::ensure_linked_stub(
   error_ids : Array[@ir.TypeId],
   meta : @sem.NodeMeta,
 ) -> LowerSig {
-  match self.linked_stubs.get(key) {
-    Some(found) => {
-      if !ty_equal(found.ret, stub_ret) {
-        self.report(
-          meta,
-          "链接函数“" + key + "”在不同调用点的返回类型不一致，需要单态化。",
-        )
-      }
-      found
-    }
+  let instance = linked_stub_instance_key(key, fallible, stub_ret, params)
+  match self.linked_stubs.get(instance) {
+    Some(found) => found
     None => {
-      let name = 外部函数链接项名称(key)
+      let name = linked_stub_instance_name(key, instance)
       let stub_builder = new_func_builder(name, "sunlot_" + name, @ir.CInternal)
       stub_builder.set_return_type(stub_ret)
       for index, ty in params {
@@ -121,7 +189,7 @@ fn LowerCtx::ensure_linked_stub(
         is_syscall: false,
         param_specs: [],
       }
-      self.linked_stubs[key] = found
+      self.linked_stubs[instance] = found
       found
     }
   }
@@ -199,6 +267,11 @@ fn LowerCtx::lower_linked_call(
   call : @sem.CallExpr,
   meta : @sem.NodeMeta,
 ) -> (@ir.ValueId, Ty) {
+  let specialization_expected = self.checked_type_of(meta)
+  match self.try_specialize_linked_generic(b, env, key, call, meta, specialization_expected) {
+    Some(found) => return found
+    None => ()
+  }
   let ret_ir = self.semantic_ty_to_ir(decl.ret)
   let base_ret = match self.checked_type_of(meta) {
     Some(found) => found

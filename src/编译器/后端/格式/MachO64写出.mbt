@@ -304,7 +304,7 @@ fn write_macho64_arch(
     }
     apply_fixup_to_code(code, fixup, target_base, code_vaddr, is_aarch64, "Mach-O 写出器")
   }
-  // 入口桩：读取初始栈 argc/argv 并调用运行库入口。
+  // 入口代码：读取初始栈 argc/argv 并调用运行库入口。
   let entry_addr = code_vaddr +
     entry_offset_for_compiled(compiled).to_int64().reinterpret_as_uint64()
   let stub : Array[Byte] = Array::make(stub_size, (0).to_byte())

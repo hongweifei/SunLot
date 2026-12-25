@@ -30,7 +30,7 @@ pub(all) struct LowerOptions {
   collect_all_diagnostics : Bool
   /// 调试与默认配置保留断言求值；发布配置不生成断言求值代码。
   assertions_enabled : Bool
-  /// 是否为用户函数插入调用栈进入/离开探针；运行库自身编译时关闭，避免诊断函数递归。
+  /// 是否为用户函数插入调用栈进入/离开最小复现；运行库自身编译时关闭，避免诊断函数递归。
   instrument_frames : Bool
 }
 

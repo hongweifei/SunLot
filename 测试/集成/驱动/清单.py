@@ -15,7 +15,7 @@ from 辅助 import (
     write_library_project,
 )
 
-from .夹具 import base_check, is_subsequence_lines
+from .样例 import base_check, is_subsequence_lines
 
 
 def _test_new(reporter: Reporter, sun: Path, work: Path) -> None:

@@ -1,4 +1,4 @@
-/// 后端抽象、内置注册表与原生后端编排。
+/// 后端抽象、内置注册表与原生后端组织。
 
 /// BackendConfig。
 pub(all) struct BackendConfig {

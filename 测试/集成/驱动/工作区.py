@@ -19,7 +19,7 @@ from 辅助 import (
     write_library_project,
 )
 
-from .夹具 import base_check
+from .样例 import base_check
 
 
 def _make_profile_workspace(work: Path) -> Path:
@@ -65,7 +65,7 @@ def _make_profile_workspace(work: Path) -> Path:
     write_file(app / "src" / "main.sun", "#语言 中文\n输出“工作区应用”。\n")
     write_file(
         app / "src" / "工作区测试.sun",
-        "#语言 中文\n测试“工作区冒烟”如下：断言真。\n",
+        "#语言 中文\n测试“工作区基本功能”如下：断言真。\n",
     )
     write_library_project(workspace / "库成员", "库成员")
     return workspace

@@ -151,24 +151,6 @@ pub fn scan_mooncakes_directory(
 }
 
 ///|
-/// 定位当前 MoonBit 工具链的核心库根目录：`MOON_HOME/lib/core`。
-pub fn resolve_moon_core_root() -> String? {
-  match @env.get_env_var("MOON_HOME") {
-    Some(home) =>
-      if home.length() > 0 {
-        let candidate = @pub.path_join(@pub.path_join(home, "lib"), "core")
-        if roots_directory_exists(candidate) {
-          return Some(candidate)
-        }
-        None
-      } else {
-        None
-      }
-    None => None
-  }
-}
-
-///|
 /// 判断导入路径是否属于 MoonBit 标准库。
 pub fn is_core_package_path(import_path : String) -> Bool {
   @pub.text_starts_with(import_path, "moonbitlang/core/") ||
@@ -305,8 +287,30 @@ pub fn PackageRoots::describe_unresolved(
   } else {
     builder.write_string("当前工程没有登记任何模块根。")
   }
-  if self.core_root is None {
-    builder.write_string("未定位到 MOON_HOME/lib/core。")
+  match self.core_root {
+    Some(core) => {
+      builder.write_string("核心库根目录：" + core + "；候选包路径：")
+      let relative = package_relative_path(import_path, "moonbitlang/core")
+      let candidate = if relative.length() == 0 {
+        core
+      } else {
+        @pub.path_join(core, relative)
+      }
+      builder.write_string(candidate + "（不存在）。")
+    }
+    None => builder.write_string(moon_core_root_diagnostic_text())
+  }
+  if self.scanned_caches.length() > 0 {
+    builder.write_string("已扫描缓存目录：")
+    for index, directory in self.scanned_caches {
+      if index > 0 {
+        builder.write_string("、")
+      }
+      builder.write_string(directory)
+    }
+    builder.write_string("。")
+  } else {
+    builder.write_string("未扫描到任何 .mooncakes 缓存目录。")
   }
   builder.to_string()
 }

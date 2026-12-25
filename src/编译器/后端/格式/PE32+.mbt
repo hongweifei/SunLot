@@ -1,6 +1,6 @@
 /// PE32+ 可执行文件写出器（Windows x86_64 与 ARM64）。
 ///
-/// 生成两节静态映像：`.text` 为入口桩与代码，`.data` 为常量、全局、导入地址表、
+/// 生成两节静态映像：`.text` 为入口代码与代码，`.data` 为常量、全局、导入地址表、
 /// 导入目录、导入名称与基址重定位表，仅导入 kernel32.dll 与
 /// ws2_32.dll（端口原语）。
 
@@ -201,7 +201,7 @@ fn write_pe32plus_arch(
     }
   }
 
-  // 构造入口桩。
+  // 构造入口代码。
   let stub : Array[Byte] = Array::make(stub_size, (0).to_byte())
   let main_rva = PE_TEXT_RVA + stub_size + entry_offset_for_compiled(compiled)
   let exit_slot_va = PE_IMAGE_BASE + (data_rva + iat_slot_offsets[exit_index]).to_int64().reinterpret_as_uint64()
@@ -233,7 +233,7 @@ fn write_pe32plus_arch(
     append_bytes(x86_stub, [(0x41).to_byte(), (0xFF).to_byte(), (0xD3).to_byte()])
     append_bytes(x86_stub, [(0x0F).to_byte(), (0x0B).to_byte()])
     if x86_stub.length() != stub_size {
-      abort("PE32+ 写出器：x86_64 入口桩长度与预期不一致。")
+      abort("PE32+ 写出器：x86_64 入口代码长度与预期不一致。")
     }
     let call_next_rva = PE_TEXT_RVA + call_offset + 5
     put_u32(x86_stub, call_offset + 1, main_rva - call_next_rva)

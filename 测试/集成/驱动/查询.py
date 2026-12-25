@@ -15,7 +15,7 @@ from 辅助 import (
     write_library_project,
 )
 
-from .夹具 import pick
+from .样例 import pick
 
 
 def _test_tree_and_metadata(reporter: Reporter, sun: Path, work: Path) -> None:

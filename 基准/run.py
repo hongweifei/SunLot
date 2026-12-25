@@ -487,7 +487,7 @@ def _compiler_copy(sun: Path) -> Path:
 
 def _moon_probe(combo: Combo, target: str, timeout: int) -> tuple[bool, str]:
     backend = BACKEND_KEYS[combo.backend]
-    project = WORK_ROOT / f"moonc探针-{backend}-{combo.build_mode}-{target}"
+    project = WORK_ROOT / f"moonc最小复现-{backend}-{combo.build_mode}-{target}"
     if project.exists():
         shutil.rmtree(project)
     (project / "cmd" / "main").mkdir(parents=True)

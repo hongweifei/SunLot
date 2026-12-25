@@ -423,8 +423,8 @@ pub fn 降级测试(
 }
 
 ///|
-/// 外部源码包函数的链接桩名称前缀。
-fn 链接桩名称(key : String) -> String {
+/// 外部源码包函数的外部函数链接项名称前缀。
+fn 外部函数链接项名称(key : String) -> String {
   "__外部链接:" + key
 }
 
@@ -472,7 +472,7 @@ fn specialize_error_result_function(
 }
 
 ///|
-/// 把链接桩改写为对已编译源码包函数的真实调用。
+/// 把外部函数链接项改写为对已编译源码包函数的真实调用。
 fn link_external_stub(
   module : Module,
   stub_index : Int,
@@ -480,7 +480,7 @@ fn link_external_stub(
   let stub = module.functions[stub_index]
   let prefix = "__外部链接:"
   if !@pub.text_starts_with(stub.name, prefix) {
-    return Err(lower_diag("<链接>", 1, 1, "无法解析外部函数链接桩名称「" + stub.name + "」。"))
+    return Err(lower_diag("<链接>", 1, 1, "无法解析外部函数链接项名称「" + stub.name + "」。"))
   }
   let chars = stub.name.to_array()
   let key = String::from_array(chars[prefix.length():chars.length()])
@@ -553,7 +553,7 @@ fn link_external_stub(
 }
 
 ///|
-/// 取链接桩键中的包路径。
+/// 取外部函数链接项键中的包路径。
 fn link_key_package(key : String) -> String {
   let chars = key.to_array()
   let mut split_index = -1
@@ -592,7 +592,7 @@ pub fn 缺失链接包(module : Module) -> Array[String] {
 }
 
 ///|
-/// 把取值链接桩改写为读取已编译源码包全局值。
+/// 把取值外部函数链接项改写为读取已编译源码包全局值。
 fn link_external_value_stub(
   module : Module,
   stub_index : Int,
@@ -600,7 +600,7 @@ fn link_external_value_stub(
   let stub = module.functions[stub_index]
   let prefix = "__外部取值:"
   if !@pub.text_starts_with(stub.name, prefix) {
-    return Err(lower_diag("<链接>", 1, 1, "无法解析外部取值链接桩名称「" + stub.name + "」。"))
+    return Err(lower_diag("<链接>", 1, 1, "无法解析外部取值链接项名称「" + stub.name + "」。"))
   }
   let chars = stub.name.to_array()
   let key = String::from_array(chars[prefix.length():chars.length()])
@@ -633,7 +633,7 @@ fn link_external_value_stub(
 }
 
 ///|
-/// 合并后链接全部外部源码包函数与取值链接桩；缺少实现时返回显式诊断。
+/// 合并后链接全部外部源码包函数与取值外部函数链接项；缺少实现时返回显式诊断。
 pub fn 链接外部调用(
   module : Module,
 ) -> Result[Module, Array[@pub.Diagnostic]] {

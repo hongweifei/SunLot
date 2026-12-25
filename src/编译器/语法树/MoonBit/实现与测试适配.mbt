@@ -106,7 +106,7 @@ fn mb_impl_decl(
                 extern_name = stub_name
               }
               @mb_ast.FuncStubs::Embedded(..) =>
-                unsupported_node(file, source, loc, "实现方法的多行内嵌代码函数桩")
+                unsupported_node(file, source, loc, "实现方法的多行内嵌代码函数外部函数链接项")
             }
             None
           }

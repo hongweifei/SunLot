@@ -82,6 +82,10 @@ pub fn missing_dependency_diagnostic(String, Array[String]) -> @公共.Diagnosti
 
 pub fn missing_installed_modules(MoonModuleManifest, PackageRoots) -> Array[String]
 
+pub fn moon_core_root_candidates() -> Array[String]
+
+pub fn moon_core_root_diagnostic_text() -> String
+
 pub fn moon_dependency_diagnostic(String, MoonDependency, String) -> @公共.Diagnostic
 
 pub fn moon_home_root() -> String?
@@ -91,6 +95,8 @@ pub fn moon_manifest_has_dependency(String, String) -> Bool
 pub fn moon_module_source_root(String, MoonModuleManifest) -> String
 
 pub fn moon_pkg_target_file_excluded(String, String) -> Bool
+
+pub fn moon_toolchain_root() -> String?
 
 pub fn order_packages_by_dependencies(Array[PackageSpec]) -> Result[Array[PackageSpec], @公共.Diagnostic]
 

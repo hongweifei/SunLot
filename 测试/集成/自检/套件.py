@@ -183,7 +183,7 @@ def _test_helpers(reporter: Reporter, work: Path) -> None:
         and '"甲" = "甲"' in (executable / "src" / "sun.pkg").read_text(encoding="utf-8")
         and (library / "src" / "lib.sun").is_file()
         and '类型 = "库"' in (library / "src" / "sun.pkg").read_text(encoding="utf-8"),
-        "可执行与库工程夹具构造",
+        "可执行与库工程样例构造",
         f"可执行={executable} 库={library}",
     )
 

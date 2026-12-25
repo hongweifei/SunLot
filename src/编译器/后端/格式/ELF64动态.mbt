@@ -205,7 +205,7 @@ fn write_elf64_dynamic(
   let dynamic_items = libraries.length() + 10
   let dynamic_size = dynamic_items * 16
 
-  // 代码区布局：头部、解释器、入口桩、代码。
+  // 代码区布局：头部、解释器、入口代码、代码。
   let header_end = ELF_HEADER_SIZE + ELF_DYN_PHCOUNT * PROGRAM_HEADER_SIZE
   let interp_path = if is_aarch64 {
     "/lib/ld-linux-aarch64.so.1"
@@ -344,7 +344,7 @@ fn write_elf64_dynamic(
   elf_dyn_push_string(shstr, ".shstrtab")
   let shcount = 11
 
-  // 组装文件：头、程序头、解释器、入口桩、代码、数据，最后节区头。
+  // 组装文件：头、程序头、解释器、入口代码、代码、数据，最后节区头。
   let out : Array[Byte] = []
   append_zeros(out, ELF_HEADER_SIZE)
   append_zeros(out, ELF_DYN_PHCOUNT * PROGRAM_HEADER_SIZE)

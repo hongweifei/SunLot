@@ -31,7 +31,7 @@ test "ELF64：头部与程序头布局" {
   assert_true(elf[19].to_int() == 0)
   // e_phnum = 3
   assert_true(elf[56].to_int() == 3)
-  // 入口桩起始于偏移 240，读取 argc/argv 后代码起始于偏移 272。
+  // 入口代码起始于偏移 240，读取 argc/argv 后代码起始于偏移 272。
   assert_true(elf[240].to_int() == 0x48)
   assert_true(elf[241].to_int() == 0x8B)
   assert_true(elf[242].to_int() == 0x3C)
@@ -43,7 +43,7 @@ test "ELF64：头部与程序头布局" {
   assert_true(elf[4099].to_int() == 4)
 }
 
-test "ELF64：AArch64 头部、入口桩与绝对地址修正" {
+test "ELF64：AArch64 头部、入口代码与绝对地址修正" {
   let compiled : @backend.CompiledCode = {
     code: [(0).to_byte(), (0).to_byte(), (0).to_byte(), (0).to_byte()],
     entry_func: 0,
@@ -64,12 +64,12 @@ test "ELF64：AArch64 头部、入口桩与绝对地址修正" {
   // e_machine = EM_AARCH64 (183)
   assert_true(elf[18].to_int() == 0xB7)
   assert_true(elf[19].to_int() == 0)
-  // 入口桩起始于偏移 240：ldr x0, [sp]。
+  // 入口代码起始于偏移 240：ldr x0, [sp]。
   assert_true(elf[240].to_int() == 0xE0)
   assert_true(elf[241].to_int() == 0x03)
   assert_true(elf[242].to_int() == 0x40)
   assert_true(elf[243].to_int() == 0xF9)
-  // 入口桩偏移 16 处的 bl 指向代码偏移 272（虚拟地址 0x400110）。
+  // 入口代码偏移 16 处的 bl 指向代码偏移 272（虚拟地址 0x400110）。
   assert_true(elf[256].to_int() == 0x04)
   assert_true(elf[257].to_int() == 0x00)
   assert_true(elf[258].to_int() == 0x00)

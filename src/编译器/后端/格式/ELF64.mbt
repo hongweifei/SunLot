@@ -1,13 +1,13 @@
 /// ELF64 可执行文件写出器。
 ///
-/// 生成静态 ET_EXEC 布局，仅使用固定段、入口桩与直接系统调用。
-/// 布局：ELF 头与三个程序头、入口桩、代码段、按页对齐的数据段。
-/// 入口桩保持栈 16 字节对齐，调用入口函数，并以返回值为退出状态调用 exit_group。
+/// 生成静态 ET_EXEC 布局，仅使用固定段、入口代码与直接系统调用。
+/// 布局：ELF 头与三个程序头、入口代码、代码段、按页对齐的数据段。
+/// 入口代码保持栈 16 字节对齐，调用入口函数，并以返回值为退出状态调用 exit_group。
 
 const BASE_ADDR : UInt64 = 0x400000UL
 const PROGRAM_HEADER_COUNT : Int = 3
 
-/// 构造 x86_64 入口桩：读取初始栈 argc/argv，对齐栈后调用入口，退出并停机。
+/// 构造 x86_64 入口代码：读取初始栈 argc/argv，对齐栈后调用入口，退出并停机。
 fn build_stub_x86_64(entry_vaddr : UInt64, entry_func_vaddr : UInt64) -> Array[Byte] {
   let stub : Array[Byte] = []
   // mov rdi, [rsp]（argc）
@@ -50,7 +50,7 @@ fn build_stub_x86_64(entry_vaddr : UInt64, entry_func_vaddr : UInt64) -> Array[B
   stub
 }
 
-/// 构造 AArch64 入口桩：读取 argc/argv/envp 后调用入口函数，并以 exit_group 退出。
+/// 构造 AArch64 入口代码：读取 argc/argv/envp 后调用入口函数，并以 exit_group 退出。
 fn build_stub_aarch64(entry_vaddr : UInt64, entry_func_vaddr : UInt64) -> Array[Byte] {
   let stub : Array[Byte] = []
   // ldr x0, [sp]
@@ -151,7 +151,7 @@ fn write_elf64_generic(
 
   // 程序头。
   append_zeros(out, PROGRAM_HEADER_COUNT * PROGRAM_HEADER_SIZE)
-  // PT_LOAD 可执行段：覆盖头部、入口桩与代码。
+  // PT_LOAD 可执行段：覆盖头部、入口代码与代码。
   write_elf64_program_header(out, 0, 1, 5, 0, BASE_ADDR, data_offset, data_offset, ELF_PAGE_SIZE)
   // PT_LOAD 可读写数据段。
   write_elf64_program_header(
@@ -168,7 +168,7 @@ fn write_elf64_generic(
   // PT_GNU_STACK 不可执行栈。
   write_elf64_program_header(out, 2, 0x6474E551, 6, 0, 0UL, 0, 0, 16)
 
-  // 入口桩与代码。
+  // 入口代码与代码。
   while out.length() < stub_offset {
     out.push((0).to_byte())
   }

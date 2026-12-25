@@ -271,13 +271,13 @@ test "裸机 ELF64 x86_64 与 AArch64 结构、符号与负向畸形拒绝" {
   if boot_name_off >= 0 {
     missing_boot[boot_name_off] = ('X').to_int().to_byte()
   }
-  fs_assert_rejected(校验BARE_METAL_ELF64(missing_boot, false), ".text.boot", "裸机缺少入口桩节")
+  fs_assert_rejected(校验BARE_METAL_ELF64(missing_boot, false), ".text.boot", "裸机缺少入口代码节")
   let bad_perm = bm_x64.copy()
   let boot_sh = fs_elf_section_header(bad_perm, ".text.boot")
   if boot_sh >= 0 {
     fs_set_u64_le(bad_perm, boot_sh + 8, 2UL) // 去掉可执行权限
   }
-  fs_assert_rejected(校验BARE_METAL_ELF64(bad_perm, false), "权限", "裸机入口桩权限错误")
+  fs_assert_rejected(校验BARE_METAL_ELF64(bad_perm, false), "权限", "裸机入口代码权限错误")
   let missing_bss = bm_a64.copy()
   let bss_sym = fs_find_byte_sequence(missing_bss, "__bss_start")
   if bss_sym >= 0 {

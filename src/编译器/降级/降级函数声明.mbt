@@ -188,7 +188,7 @@ fn LowerCtx::collect_globals_and_entry(
         }
       }
       @sem.TopItemKind::ConstDecl(decl) => {
-        // 顶层固定名称按普通全局登记并生成初始化语句，令外部取值桩能解析到同名全局；
+        // 顶层固定名称按普通全局登记并生成初始化语句，令外部取值链接项能解析到同名全局；
         // 内联展开只用于局部固定名称的降级路径，模块全局保持单一权威定义。
         let ty = match decl.type_expr {
           Some(te) => self.resolve_type(te)

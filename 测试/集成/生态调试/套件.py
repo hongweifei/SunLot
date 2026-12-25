@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""生态调试套件：Debug/Repr 源码链路、视图方法与范围折叠的真实执行对照。
+"""生态调试套件：Debug/Repr 源码流程、视图方法与范围折叠的真实执行对照。
 
 用例在 `用例/<名称>` 下给出正式工程布局（sun.mod、src/sun.pkg、src/main.mbt）；
 套件按同一源码生成 sun 工程与 moonc 工程，比较构建产物的运行输出。
@@ -159,7 +159,7 @@ def _check_case(
 
 
 def _check_debug_source_blocker(reporter: Reporter, sun: Path, work: Path) -> None:
-    """core/debug 源码链路当前的真实阻塞诊断；源码可编译通过时撤销本项。"""
+    """core/debug 源码流程当前的真实阻塞诊断；源码可编译通过时撤销本项。"""
     project = _write_sun_project(work / "debug_source", "视图码元", None)
     write_file(
         project / "src" / "sun.pkg",

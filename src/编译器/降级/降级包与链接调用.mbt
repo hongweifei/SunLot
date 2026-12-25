@@ -20,7 +20,7 @@ fn LowerCtx::resolve_package_member(
 }
 
 ///|
-/// 为已编译源码包的函数创建链接桩并返回调用结果。
+/// 为已编译源码包的函数创建外部函数链接项并返回调用结果。
 ///|
 /// 按标签查找链接函数参数下标。
 fn linked_param_index_by_label(
@@ -74,7 +74,7 @@ fn LowerCtx::lower_linked_default(
 }
 
 ///|
-/// 确保源码链接函数的桩存在并返回其签名。
+/// 确保源码链接函数的外部函数链接项存在并返回其签名。
 fn LowerCtx::ensure_linked_stub(
   self : LowerCtx,
   key : String,
@@ -95,7 +95,7 @@ fn LowerCtx::ensure_linked_stub(
       found
     }
     None => {
-      let name = 链接桩名称(key)
+      let name = 外部函数链接项名称(key)
       let stub_builder = new_func_builder(name, "sunlot_" + name, @ir.CInternal)
       stub_builder.set_return_type(stub_ret)
       for index, ty in params {

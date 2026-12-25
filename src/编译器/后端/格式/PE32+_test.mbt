@@ -1,6 +1,6 @@
 /// PE32+ 结构测试。
 
-test "PE32+：头部、两节、导入表与入口桩" {
+test "PE32+：头部、两节、导入表与入口代码" {
   let compiled : @backend.CompiledCode = {
     code: [(0xC3).to_byte()],
     entry_func: 0,
@@ -42,14 +42,14 @@ test "PE32+：头部、两节、导入表与入口桩" {
   let dirs = 0x58 + 112
   assert_true(pe[dirs + 8 + 4].to_int() != 0)
   assert_true(pe[dirs + 12 * 8 + 4].to_int() != 0)
-  // 入口桩起始于 0x200，包含栈对齐与调用 ExitProcess 的间接调用。
+  // 入口代码起始于 0x200，包含栈对齐与调用 ExitProcess 的间接调用。
   assert_true(pe[0x200].to_int() == 0x48)
   assert_true(pe[0x200 + 1].to_int() == 0x83)
   assert_true(pe[0x200 + 2].to_int() == 0xE4)
   assert_true(pe[0x200 + 3].to_int() == 0xF0)
 }
 
-test "PE32+：ARM64 机器类型、入口桩与导入表" {
+test "PE32+：ARM64 机器类型、入口代码与导入表" {
   let compiled : @backend.CompiledCode = {
     code: [(0x00).to_byte(), (0x00).to_byte(), (0x80).to_byte(), (0xD2).to_byte()],
     entry_func: 0,
@@ -70,7 +70,7 @@ test "PE32+：ARM64 机器类型、入口桩与导入表" {
   // COFF 机器类型 IMAGE_FILE_MACHINE_ARM64 = 0xAA64。
   assert_true(pe[0x44].to_int() == 0x64)
   assert_true(pe[0x45].to_int() == 0xAA)
-  // 入口桩起始于 0x200，首条为 bl 指令，偏移 20 为 ldr x16,[x16]，24 为 blr x16。
+  // 入口代码起始于 0x200，首条为 bl 指令，偏移 20 为 ldr x16,[x16]，24 为 blr x16。
   assert_true(pe[0x200].to_int() == 0x07)
   assert_true(pe[0x203].to_int() == 0x94)
   assert_true(pe[0x214].to_int() == 0x10)

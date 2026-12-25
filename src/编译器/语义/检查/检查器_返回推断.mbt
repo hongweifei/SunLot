@@ -8,7 +8,7 @@ struct PendingReturn {
 }
 
 ///|
-/// 判断函数键是否仍处于未完成推断状态：状态表保留已收敛条目，值才表示状态。
+/// 判断函数键是否仍处于未完成推断状态：状态表保留已稳定条目，值才表示状态。
 fn Checker::function_is_unresolved(self : Checker, key : String) -> Bool {
   match self.inference_unresolved.get(key) {
     Some(flag) => flag
@@ -430,7 +430,7 @@ fn Checker::stmt_references_unresolved(
 }
 
 ///|
-/// 构造用于返回类型探针的检查器副本。
+/// 构造用于返回类型最小复现的检查器副本。
 fn Checker::make_probe_checker(self : Checker) -> Checker {
   let functions : Map[String, FunctionInfo] = Map([])
   for key, info in self.functions {
@@ -528,7 +528,7 @@ fn Checker::make_probe_checker(self : Checker) -> Checker {
 }
 
 ///|
-/// 探针执行单个未标注函数的成功返回表达式类型收集。
+/// 最小复现执行单个未标注函数的成功返回表达式类型收集。
 fn Checker::probe_return_candidates(
   self : Checker,
   pending : PendingReturn,

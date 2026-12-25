@@ -34,31 +34,143 @@ pub(all) enum ArchiveCheck {
 }
 
 ///|
-/// 读取 `MOON_HOME`；未设置时回退到用户目录下的 `.moon`。
+/// 规范化非空目录路径：统一斜杠、转为绝对路径并移除尾部多余斜杠。
+fn normalize_moon_root(text : String) -> String? {
+  let trimmed = text.trim().to_owned()
+  if trimmed.length() == 0 {
+    return None
+  }
+  let normalized = @pub.normalize_slashes(trimmed)
+  let absolute = absolute_path(normalized)
+  let chars = absolute.to_array()
+  let mut end = chars.length()
+  while end > 1 && chars[end - 1] == '/' {
+    // 保留盘符根（如 `C:/`）与 POSIX 根 `/`。
+    if end == 3 && chars[1] == ':' {
+      break
+    }
+    end = end - 1
+  }
+  Some(String::from_array(chars[0:end]))
+}
+
+///|
+/// 由用户主目录推导默认 MoonBit 安装目录：优先 `HOME`，其次 `USERPROFILE`。
+fn moon_default_home() -> String? {
+  let candidates : Array[String?] = [
+    @env.get_env_var("HOME"),
+    @env.get_env_var("USERPROFILE"),
+  ]
+  for candidate in candidates {
+    match candidate {
+      Some(value) =>
+        match normalize_moon_root(value) {
+          Some(home) => return Some(@pub.path_join(home, ".moon"))
+          None => ()
+        }
+      None => ()
+    }
+  }
+  None
+}
+
+///|
+/// 读取 `MOON_HOME`；未设置、空白或未配置主目录时回退到用户目录下的 `.moon`。
 pub fn moon_home_root() -> String? {
   match @env.get_env_var("MOON_HOME") {
     Some(value) =>
-      if value.length() > 0 {
-        Some(@pub.normalize_slashes(value))
-      } else {
-        moon_default_home()
+      match normalize_moon_root(value) {
+        Some(root) => Some(root)
+        None => moon_default_home()
       }
     None => moon_default_home()
   }
 }
 
 ///|
-/// 由用户主目录推导默认 MoonBit 安装目录。
-fn moon_default_home() -> String? {
-  let home = match (@env.get_env_var("USERPROFILE"), @env.get_env_var("HOME")) {
-    (Some(value), _) => value
-    (None, Some(value)) => value
-    (None, None) => return None
+/// 解析 MoonBit 工具链根目录：显式 `MOON_TOOLCHAIN_ROOT` 优先，否则使用安装目录。
+pub fn moon_toolchain_root() -> String? {
+  match @env.get_env_var("MOON_TOOLCHAIN_ROOT") {
+    Some(value) =>
+      match normalize_moon_root(value) {
+        Some(root) => Some(root)
+        None => moon_home_root()
+      }
+    None => moon_home_root()
   }
-  if home.length() == 0 {
-    return None
+}
+
+///|
+/// 按优先级列出核心库目录候选：`MOON_CORE_OVERRIDE`、工具链 `lib/core`
+/// 与安装目录 `lib/core`。去重后保持固定顺序。
+pub fn moon_core_root_candidates() -> Array[String] {
+  let candidates : Array[String] = []
+  let push_candidate = fn(path : String) {
+    for existing in candidates {
+      if existing == path {
+        return
+      }
+    }
+    candidates.push(path)
   }
-  Some(@pub.path_join(@pub.normalize_slashes(home), ".moon"))
+  match @env.get_env_var("MOON_CORE_OVERRIDE") {
+    Some(value) =>
+      match normalize_moon_root(value) {
+        Some(path) => push_candidate(path)
+        None => ()
+      }
+    None => ()
+  }
+  match moon_toolchain_root() {
+    Some(root) => push_candidate(@pub.path_join(@pub.path_join(root, "lib"), "core"))
+    None => ()
+  }
+  match moon_home_root() {
+    Some(root) => push_candidate(@pub.path_join(@pub.path_join(root, "lib"), "core"))
+    None => ()
+  }
+  candidates
+}
+
+///|
+/// 判断目录存在且为目录。
+fn moon_root_directory_exists(path : String) -> Bool {
+  @fs.path_exists(path) && (try @fs.is_dir(path) catch { _ => false })
+}
+
+///|
+/// 定位当前 MoonBit 工具链的核心库源码根目录。
+/// 显式 `MOON_CORE_OVERRIDE` 优先，其次 `MOON_TOOLCHAIN_ROOT/lib/core` 与
+/// `MOON_HOME/lib/core`（默认主目录 `~/.moon/lib/core`）。
+pub fn resolve_moon_core_root() -> String? {
+  for candidate in moon_core_root_candidates() {
+    if moon_root_directory_exists(candidate) {
+      return Some(candidate)
+    }
+  }
+  None
+}
+
+///|
+/// 生成核心库缺失时的精确诊断文本，列出实际检查过的候选路径。
+pub fn moon_core_root_diagnostic_text() -> String {
+  let builder = StringBuilder()
+  builder.write_string("未定位到 MoonBit 核心库目录 lib/core；已检查路径：")
+  let candidates = moon_core_root_candidates()
+  if candidates.length() == 0 {
+    builder.write_string("（无法确定用户主目录，请设置 MOON_HOME 或 HOME/USERPROFILE）")
+  } else {
+    for index, candidate in candidates {
+      if index > 0 {
+        builder.write_string("、")
+      }
+      builder.write_string(candidate)
+    }
+  }
+  builder.write_string(
+    "。请安装 MoonBit 工具链，或设置 MOON_HOME 指向包含 lib/core 的安装目录。",
+  )
+  builder.to_string()
 }
 
 ///|

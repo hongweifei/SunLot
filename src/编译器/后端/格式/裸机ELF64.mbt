@@ -1,7 +1,7 @@
 /// 裸机参考平台 ELF64 静态映像写出器。
 ///
-/// 按目标与格式规范生成 ET_EXEC 映像：`.text.boot` 入口桩、`.text`、`.rodata`、
-/// `.data`、`.bss`、符号表与字符串表；采用固定段、入口桩与静态裸机布局。
+/// 按目标与格式规范生成 ET_EXEC 映像：`.text.boot` 入口代码、`.text`、`.rodata`、
+/// `.data`、`.bss`、符号表与字符串表；采用固定段、入口代码与静态裸机布局。
 /// x86_64 同时写出 Xen PVH 启动 note，并将入口地址与栈/堆/映像边界符号写入符号表。
 
 const BM_BOOT_OFFSET : Int = 0x1000
@@ -208,7 +208,7 @@ fn write_baremetal_elf64(
     bm_build_stub_x86_64(stack_top, bss_addr, bss_size, entry_func_addr)
   }
   if stub.length() != boot_size {
-    abort("裸机 ELF64 写出器：入口桩长度与布局不一致。")
+    abort("裸机 ELF64 写出器：入口代码长度与布局不一致。")
   }
   let code : Array[Byte] = []
   for b in compiled.code {
@@ -274,7 +274,7 @@ fn write_baremetal_elf64(
     shnum - 1,
   )
 
-  // 程序头：RX 段（入口桩与代码）、R 段（只读数据）、RW 段（数据与 BSS），x86_64 附加 PT_NOTE。
+  // 程序头：RX 段（入口代码与代码）、R 段（只读数据）、RW 段（数据与 BSS），x86_64 附加 PT_NOTE。
   let rx_size = (text_off - boot_off) + code_len
   write_elf64_program_header(out, 0, 1, 5, boot_off, base, rx_size, rx_size, ELF_PAGE_SIZE)
   write_elf64_program_header(out, 1, 1, 4, ro_off, ro_addr, ro_len, ro_len, ELF_PAGE_SIZE)
@@ -303,7 +303,7 @@ fn write_baremetal_elf64(
     )
   }
 
-  // 文件内容：note、入口桩、代码、只读数据、可写数据、符号表与字符串表。
+  // 文件内容：note、入口代码、代码、只读数据、可写数据、符号表与字符串表。
   if has_note {
     bm_write_note(out, BM_NOTE_OFFSET, base)
   }

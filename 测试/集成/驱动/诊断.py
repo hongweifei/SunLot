@@ -17,7 +17,7 @@ from 辅助 import (
     write_file,
 )
 
-from .夹具 import base_check
+from .样例 import base_check
 
 
 def _test_diagnostics_and_formats(

@@ -209,31 +209,54 @@ def test_mbt_exit_package(reporter: Reporter, sun: Path, work: Path) -> None:
     )
 
 
-def test_illegal_cases(reporter: Reporter, sun: Path, work: Path) -> None:
-    for case_id, lang, path, expected in ILLEGAL:
-        completed = sun_check(sun, "windows-x86_64", path)
-        diags = parse_diagnostics(completed)
-        codes = [str(d.get("code", "")) for d in diags]
-        has_error = any(d.get("severity") == "error" for d in diags)
-        code_ok = bool(codes) and codes[0].startswith(expected)
-        if completed.returncode == 0 or not has_error or not code_ok:
-            reporter.fail(
-                f"{case_id}/{lang} check 拒绝",
-                (
-                    f"期望退出码非零且错误码以 {expected} 开头；实际退出码={completed.returncode} "
-                    f"诊断={diags[:1]} 文本={decode(completed.stderr)[:200]!r}"
-                ),
-            )
-            continue
-        reporter.ok(f"{case_id}/{lang} check 拒绝（{codes[0]}）")
-        project = make_project(
-            work / f"非法_{case_id}_{lang}",
-            path,
-            package_name="非法用例",
+def run_legal_case(
+    reporter: Reporter,
+    sun: Path,
+    work: Path,
+    case_id: str,
+    lang: str,
+    source: Path,
+    expected_stdout: str,
+    expected_exit: int,
+) -> None:
+    check_case(reporter, sun, case_id, lang, source)
+    compile_and_run_case(
+        reporter, sun, work, case_id, lang, source, expected_stdout, expected_exit
+    )
+
+
+def run_illegal_case(
+    reporter: Reporter,
+    sun: Path,
+    work: Path,
+    case_id: str,
+    lang: str,
+    path: Path,
+    expected: str,
+) -> None:
+    completed = sun_check(sun, "windows-x86_64", path)
+    diags = parse_diagnostics(completed)
+    codes = [str(d.get("code", "")) for d in diags]
+    has_error = any(d.get("severity") == "error" for d in diags)
+    code_ok = bool(codes) and codes[0].startswith(expected)
+    if completed.returncode == 0 or not has_error or not code_ok:
+        reporter.fail(
+            f"{case_id}/{lang} check 拒绝",
+            (
+                f"期望退出码非零且错误码以 {expected} 开头；实际退出码={completed.returncode} "
+                f"诊断={diags[:1]} 文本={decode(completed.stderr)[:200]!r}"
+            ),
         )
-        compiled, artifacts = build_project(sun, project, "windows-x86_64")
-        reporter.check(
-            compiled.returncode != 0 and not artifacts,
-            f"{case_id}/{lang} build 拒绝且无产物",
-            f"期望非零退出码且无产物；实际退出码={compiled.returncode} 产物数={len(artifacts)}",
-        )
+        return
+    reporter.ok(f"{case_id}/{lang} check 拒绝（{codes[0]}）")
+    project = make_project(
+        work / f"非法_{case_id}_{lang}",
+        path,
+        package_name="非法用例",
+    )
+    compiled, artifacts = build_project(sun, project, "windows-x86_64")
+    reporter.check(
+        compiled.returncode != 0 and not artifacts,
+        f"{case_id}/{lang} build 拒绝且无产物",
+        f"期望非零退出码且无产物；实际退出码={compiled.returncode} 产物数={len(artifacts)}",
+    )

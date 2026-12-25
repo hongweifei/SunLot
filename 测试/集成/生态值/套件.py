@@ -2,9 +2,11 @@ from __future__ import annotations
 
 import re
 import shutil
+from functools import partial
 from pathlib import Path
 from 辅助 import (
     Reporter,
+    并发执行,
     WorkDir,
     build_project,
     decode,
@@ -95,9 +97,12 @@ def _visibility(reporter: Reporter, sun: Path, work: Path) -> None:
 
 
 def run(reporter: Reporter, sun: Path, work: Path) -> None:
-    _compare(reporter, sun, work, "命名错误", "命名错误")
-    _compare(reporter, sun, work, "可错函数值", "可错函数值")
-    _visibility(reporter, sun, work)
+    tasks = [
+        partial(_compare, sun=sun, work=work, label="命名错误", fixture="命名错误"),
+        partial(_compare, sun=sun, work=work, label="可错函数值", fixture="可错函数值"),
+        partial(_visibility, sun=sun, work=work),
+    ]
+    并发执行(reporter, tasks)
 
 
 def main() -> int:

@@ -4,10 +4,12 @@
 from __future__ import annotations
 
 import shutil
+from functools import partial
 from pathlib import Path
 
 from 辅助 import (
     Reporter,
+    并发执行,
     WorkDir,
     build_project,
     decode,
@@ -67,129 +69,154 @@ def _moonc_compare(reporter: Reporter, work: Path, label: str, source: Path) -> 
     reporter.ok(f"{label} moonc 执行")
 
 
+def _run_case(
+    reporter,
+    *,
+    sun: Path,
+    work: Path,
+    name: str,
+    fixture: str,
+    expected: str,
+    compare: bool,
+) -> None:
+    source = FIXTURES / fixture / "main.mbt"
+    project = write_executable_project(
+        work / f"case_{name}",
+        f"标准{name}",
+        source=source.read_text(encoding="utf-8"),
+        imports={
+            "moonbitlang/core/string": "string",
+            "moonbitlang/core/array": "array",
+            "moonbitlang/core/builtin": "builtin",
+        },
+        source_name="main.mbt",
+        description=None,
+    )
+    compiled, artifacts = build_project(sun, project, "windows-x86_64")
+    if compiled.returncode != 0 or not artifacts:
+        reporter.fail(f"{name} 构建", f"期望生成产物；实际 {detail_of(compiled)}")
+        return
+    reporter.ok(f"{name} 构建")
+    ran = run_cmd([artifacts[0]], timeout=60)
+    out = decode(ran.stdout).replace("\r\n", "\n")
+    reporter.check(
+        ran.returncode == 0 and out == expected,
+        f"{name} 运行",
+        f"期望={expected!r}；实际={out!r} 退出码={ran.returncode}",
+    )
+    if compare:
+        moon_project = work / f"moonc_{name}"
+        if moon_project.exists():
+            shutil.rmtree(moon_project)
+        (moon_project / "src").mkdir(parents=True)
+        (moon_project / "moon.mod").write_text(
+            'name = "stdlib-compare"\nversion = "0.1.0"\n', encoding="utf-8"
+        )
+        import_line = (
+            '"moonbitlang/core/array"' if name == "标准数组"
+            else '"moonbitlang/core/string"'
+        )
+        if name == "标准内建":
+            import_line = '"moonbitlang/core/builtin"'
+        (moon_project / "src" / "moon.pkg").write_text(
+            'options("is-main": true)\n\nimport {\n  ' + import_line + ',\n}\n',
+            encoding="utf-8",
+        )
+        shutil.copyfile(source, moon_project / "src" / "main.mbt")
+        moon_ran = run_cmd(
+            [moon_executable(), "run", "src", "--target", "native"],
+            cwd=moon_project,
+            timeout=300,
+            env={"MOON_HOME": str(moon_home())},
+        )
+        if moon_ran.returncode != 0:
+            reporter.fail(f"{name} moonc 对照", f"moonc 失败：{detail_of(moon_ran)}")
+        else:
+            moon_out = decode(moon_ran.stdout).replace("\r\n", "\n")
+            reporter.check(
+                moon_out == out,
+                f"{name} moonc 对照",
+                f"moonc={moon_out!r}；sun={out!r}",
+            )
+
+
+def _run_support(reporter, *, sun: Path, work: Path) -> None:
+    exported = FIXTURES / "再导出"
+    project = write_executable_project(
+        work / "case_再导出",
+        "再导出",
+        source=(exported / "main.mbt").read_text(encoding="utf-8"),
+        imports={},
+        source_name="main.mbt",
+        description=None,
+    )
+    shutil.copyfile(exported / "sun.pkg", project / "src" / "sun.pkg")
+    install_vendored_packages(project, exported / "third_party")
+    compiled, artifacts = build_project(sun, project, "windows-x86_64")
+    if compiled.returncode == 0 and artifacts:
+        reporter.ok("再导出 构建")
+        ran = run_cmd([artifacts[0]], timeout=60)
+        out = decode(ran.stdout).replace("\r\n", "\n")
+        reporter.check(
+            ran.returncode == 0 and out == "14\n5\n",
+            "再导出 运行",
+            f"实际={out!r} 退出码={ran.returncode}",
+        )
+    else:
+        reporter.fail("再导出 构建", detail_of(compiled))
+    # 结构检查：包成员运行库映射表已删除，仅保留编译器内建原语集合。
+    lowering = (REPO_ROOT / "src" / "编译器" / "降级" / "降级包与链接调用.mbt").read_text(
+        encoding="utf-8"
+    )
+    reporter.check(
+        "core_package_runtime_function" not in lowering
+        and "生态包使用运行库映射" not in lowering,
+        "映射表已删除",
+        "期望降级包与链接调用中不存在包成员运行库映射表",
+    )
+    reporter.check(
+        "moonbitlang/core/fixedarray" not in lowering
+        and "moonbitlang/core/arrayview" not in lowering,
+        "不存在的包已移出内建集合",
+        "期望内建原语集合不再列出 core 中不存在的 fixedarray/arrayview 包",
+    )
+    sun_fixture = FIXTURES / "中文调用" / "main.sun"
+    project = write_executable_project(
+        work / "case_中文调用",
+        "中文调用",
+        source=sun_fixture.read_text(encoding="utf-8"),
+        imports={"moonbitlang/core/builtin": "builtin"},
+        source_name="main.sun",
+        description=None,
+    )
+    compiled, artifacts = build_project(sun, project, "windows-x86_64")
+    if compiled.returncode == 0 and artifacts:
+        reporter.ok("中文调用 构建")
+        ran = run_cmd([artifacts[0]], timeout=60)
+        out = decode(ran.stdout).replace("\r\n", "\n")
+        reporter.check(ran.returncode == 0 and out == "甲乙丙丁\n", "中文调用 运行", f"实际={out!r}")
+    else:
+        reporter.fail("中文调用 构建", detail_of(compiled))
+
+
 def main() -> int:
     sun = resolve_sun()
     reporter = Reporter("生态标准库")
-    printed: dict[str, str] = {}
     with WorkDir("eco-stdlib") as work:
-        for name, fixture, expected, compare in CASES:
-            source = FIXTURES / fixture / "main.mbt"
-            project = write_executable_project(
-                work / f"case_{name}",
-                f"标准{name}",
-                source=source.read_text(encoding="utf-8"),
-                imports={
-                    "moonbitlang/core/string": "string",
-                    "moonbitlang/core/array": "array",
-                    "moonbitlang/core/builtin": "builtin",
-                },
-                source_name="main.mbt",
-                description=None,
+        tasks = [
+            partial(
+                _run_case,
+                sun=sun,
+                work=work,
+                name=name,
+                fixture=fixture,
+                expected=expected,
+                compare=compare,
             )
-            compiled, artifacts = build_project(sun, project, "windows-x86_64")
-            if compiled.returncode != 0 or not artifacts:
-                reporter.fail(f"{name} 构建", f"期望生成产物；实际 {detail_of(compiled)}")
-                continue
-            reporter.ok(f"{name} 构建")
-            ran = run_cmd([artifacts[0]], timeout=60)
-            out = decode(ran.stdout).replace("\r\n", "\n")
-            reporter.check(
-                ran.returncode == 0 and out == expected,
-                f"{name} 运行",
-                f"期望={expected!r}；实际={out!r} 退出码={ran.returncode}",
-            )
-            printed[name] = out
-            if compare:
-                moon_project = work / f"moonc_{name}"
-                if moon_project.exists():
-                    shutil.rmtree(moon_project)
-                (moon_project / "src").mkdir(parents=True)
-                (moon_project / "moon.mod").write_text(
-                    'name = "stdlib-compare"\nversion = "0.1.0"\n', encoding="utf-8"
-                )
-                import_line = (
-                    '"moonbitlang/core/array"' if name == "标准数组"
-                    else '"moonbitlang/core/string"'
-                )
-                if name == "标准内建":
-                    import_line = '"moonbitlang/core/builtin"'
-                (moon_project / "src" / "moon.pkg").write_text(
-                    'options("is-main": true)\n\nimport {\n  ' + import_line + ',\n}\n',
-                    encoding="utf-8",
-                )
-                shutil.copyfile(source, moon_project / "src" / "main.mbt")
-                moon_ran = run_cmd(
-                    [moon_executable(), "run", "src", "--target", "native"],
-                    cwd=moon_project,
-                    timeout=300,
-                    env={"MOON_HOME": str(moon_home())},
-                )
-                if moon_ran.returncode != 0:
-                    reporter.fail(f"{name} moonc 对照", f"moonc 失败：{detail_of(moon_ran)}")
-                else:
-                    moon_out = decode(moon_ran.stdout).replace("\r\n", "\n")
-                    reporter.check(
-                        moon_out == out,
-                        f"{name} moonc 对照",
-                        f"moonc={moon_out!r}；sun={out!r}",
-                    )
-        exported = FIXTURES / "再导出"
-        project = write_executable_project(
-            work / "case_再导出",
-            "再导出",
-            source=(exported / "main.mbt").read_text(encoding="utf-8"),
-            imports={},
-            source_name="main.mbt",
-            description=None,
-        )
-        shutil.copyfile(exported / "sun.pkg", project / "src" / "sun.pkg")
-        install_vendored_packages(project, exported / "third_party")
-        compiled, artifacts = build_project(sun, project, "windows-x86_64")
-        if compiled.returncode == 0 and artifacts:
-            reporter.ok("再导出 构建")
-            ran = run_cmd([artifacts[0]], timeout=60)
-            out = decode(ran.stdout).replace("\r\n", "\n")
-            reporter.check(
-                ran.returncode == 0 and out == "14\n5\n",
-                "再导出 运行",
-                f"实际={out!r} 退出码={ran.returncode}",
-            )
-        else:
-            reporter.fail("再导出 构建", detail_of(compiled)
-        )
-        # 结构检查：包成员运行库映射表已删除，仅保留编译器内建原语集合。
-        lowering = (REPO_ROOT / "src" / "编译器" / "降级" / "降级包与链接调用.mbt").read_text(
-            encoding="utf-8"
-        )
-        reporter.check(
-            "core_package_runtime_function" not in lowering
-            and "生态包使用运行库映射" not in lowering,
-            "映射表已删除",
-            "期望降级包与链接调用中不存在包成员运行库映射表",
-        )
-        reporter.check(
-            "moonbitlang/core/fixedarray" not in lowering
-            and "moonbitlang/core/arrayview" not in lowering,
-            "不存在的包已移出内建集合",
-            "期望内建原语集合不再列出 core 中不存在的 fixedarray/arrayview 包",
-        )
-        sun_fixture = FIXTURES / "中文调用" / "main.sun"
-        project = write_executable_project(
-            work / "case_中文调用",
-            "中文调用",
-            source=sun_fixture.read_text(encoding="utf-8"),
-            imports={"moonbitlang/core/builtin": "builtin"},
-            source_name="main.sun",
-            description=None,
-        )
-        compiled, artifacts = build_project(sun, project, "windows-x86_64")
-        if compiled.returncode == 0 and artifacts:
-            reporter.ok("中文调用 构建")
-            ran = run_cmd([artifacts[0]], timeout=60)
-            out = decode(ran.stdout).replace("\r\n", "\n")
-            reporter.check(ran.returncode == 0 and out == "甲乙丙丁\n", "中文调用 运行", f"实际={out!r}")
-        else:
-            reporter.fail("中文调用 构建", detail_of(compiled))
+            for name, fixture, expected, compare in CASES
+        ]
+        tasks.append(partial(_run_support, sun=sun, work=work))
+        并发执行(reporter, tasks)
     return reporter.finish()
 
 

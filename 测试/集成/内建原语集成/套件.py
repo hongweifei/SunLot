@@ -13,9 +13,11 @@ Linux 产物经 WSL 运行。构建产物写入 `测试/target/sunlot-tests/buil
 from __future__ import annotations
 
 import sys
+from functools import partial
 from pathlib import Path
 
 from 辅助 import (  # noqa: E402
+    并发执行,
     selected_targets,
     Reporter,
     WorkDir,
@@ -61,6 +63,105 @@ ILLEGAL = [
 ]
 
 
+def _legal_case(
+    reporter,
+    *,
+    sun: Path,
+    work: Path,
+    index: int,
+    family: str,
+    filename: str,
+    expected_stdout: str,
+    targets,
+) -> None:
+    source = LEGAL_DIR / filename
+    checked = run_cmd(
+        [
+            sun,
+            "check",
+            "--backend",
+            "原生",
+            "--target",
+            "windows-x86_64",
+            "--profile",
+            "debug",
+            source,
+        ]
+    )
+    if checked.returncode == 0 and not parse_diagnostics(checked):
+        reporter.ok(f"{family} 合法 check")
+    else:
+        reporter.fail(
+            f"{family} 合法 check",
+            f"期望退出码 0 且无诊断；实际 {detail_of(checked)}",
+        )
+        return
+    for target, use_wsl in targets:
+        project = make_project(
+            work / f"{index}_{target.split('-')[0]}",
+            source,
+            package_name="内建用例",
+        )
+        compiled, artifacts = build_project(sun, project, target)
+        if compiled.returncode != 0 or not artifacts:
+            reporter.fail(
+                f"{family} 合法 {target} 编译",
+                f"期望生成产物；实际 {detail_of(compiled)} 产物数={len(artifacts)}",
+            )
+            continue
+        reporter.ok(f"{family} 合法 {target} 编译")
+        exe = artifacts[0]
+        if use_wsl and not wsl_available():
+            reporter.fail(f"{family} 合法 {target} 运行", "环境缺少 wsl.exe")
+            continue
+        ran = run_wsl(exe, timeout=60) if use_wsl else run_cmd([exe], timeout=60)
+        stdout = decode(ran.stdout)
+        stderr = decode(ran.stderr)
+        ok = ran.returncode == 0 and stdout == expected_stdout and stderr == ""
+        reporter.check(
+            ok,
+            f"{family} 合法 {target} 运行",
+            (
+                f"期望退出码 0 输出={expected_stdout!r} 标准错误=''；"
+                f"实际退出码={ran.returncode} 输出={stdout!r} 标准错误={stderr!r}"
+            ),
+        )
+
+
+def _illegal_case(
+    reporter,
+    *,
+    sun: Path,
+    family: str,
+    filename: str,
+) -> None:
+    source = ILLEGAL_DIR / filename
+    checked = run_cmd(
+        [
+            sun,
+            "check",
+            "--backend",
+            "原生",
+            "--target",
+            "windows-x86_64",
+            "--profile",
+            "debug",
+            source,
+        ]
+    )
+    diags = parse_diagnostics(checked)
+    codes = [str(d.get("code", "")) for d in diags]
+    has_error = any(d.get("severity") == "error" for d in diags)
+    code_ok = bool(codes) and (
+        codes[0].startswith("SL") or codes[0].startswith("SE")
+    )
+    reporter.check(
+        checked.returncode != 0 and has_error and code_ok,
+        f"{family} 非法诊断",
+        f"期望非零退出且返回 SL/SE 诊断；实际 {detail_of(checked)}",
+    )
+
+
 def main() -> int:
     try:
         sun = resolve_sun()
@@ -69,89 +170,27 @@ def main() -> int:
         return 2
     reporter = Reporter("内建原语编译/运行对照")
     with WorkDir("builtins") as work:
-        for index, (family, filename, expected_stdout) in enumerate(LEGAL):
-            source = LEGAL_DIR / filename
-            checked = run_cmd(
-                [
-                    sun,
-                    "check",
-                    "--backend",
-                    "原生",
-                    "--target",
-                    "windows-x86_64",
-                    "--profile",
-                    "debug",
-                    source,
-                ]
+        targets = selected_targets(
+            (("windows-x86_64", False), ("linux-x86_64", True))
+        )
+        tasks = [
+            partial(
+                _legal_case,
+                sun=sun,
+                work=work,
+                index=index,
+                family=family,
+                filename=filename,
+                expected_stdout=expected_stdout,
+                targets=targets,
             )
-            if checked.returncode == 0 and not parse_diagnostics(checked):
-                reporter.ok(f"{family} 合法 check")
-            else:
-                reporter.fail(
-                    f"{family} 合法 check",
-                    f"期望退出码 0 且无诊断；实际 {detail_of(checked)}",
-                )
-                continue
-            for target, use_wsl in selected_targets(
-                (("windows-x86_64", False), ("linux-x86_64", True))
-            ):
-                project = make_project(
-                    work / f"{index}_{target.split('-')[0]}",
-                    source,
-                    package_name="内建用例",
-                )
-                compiled, artifacts = build_project(sun, project, target)
-                if compiled.returncode != 0 or not artifacts:
-                    reporter.fail(
-                        f"{family} 合法 {target} 编译",
-                        f"期望生成产物；实际 {detail_of(compiled)} 产物数={len(artifacts)}",
-                    )
-                    continue
-                reporter.ok(f"{family} 合法 {target} 编译")
-                exe = artifacts[0]
-                if use_wsl and not wsl_available():
-                    reporter.fail(
-                        f"{family} 合法 {target} 运行", "环境缺少 wsl.exe"
-                    )
-                    continue
-                ran = run_wsl(exe, timeout=60) if use_wsl else run_cmd([exe], timeout=60)
-                stdout = decode(ran.stdout)
-                stderr = decode(ran.stderr)
-                ok = ran.returncode == 0 and stdout == expected_stdout and stderr == ""
-                reporter.check(
-                    ok,
-                    f"{family} 合法 {target} 运行",
-                    (
-                        f"期望退出码 0 输出={expected_stdout!r} 标准错误=''；"
-                        f"实际退出码={ran.returncode} 输出={stdout!r} 标准错误={stderr!r}"
-                    ),
-                )
-        for family, filename in ILLEGAL:
-            source = ILLEGAL_DIR / filename
-            checked = run_cmd(
-                [
-                    sun,
-                    "check",
-                    "--backend",
-                    "原生",
-                    "--target",
-                    "windows-x86_64",
-                    "--profile",
-                    "debug",
-                    source,
-                ]
-            )
-            diags = parse_diagnostics(checked)
-            codes = [str(d.get("code", "")) for d in diags]
-            has_error = any(d.get("severity") == "error" for d in diags)
-            code_ok = bool(codes) and (
-                codes[0].startswith("SL") or codes[0].startswith("SE")
-            )
-            reporter.check(
-                checked.returncode != 0 and has_error and code_ok,
-                f"{family} 非法诊断",
-                f"期望非零退出且返回 SL/SE 诊断；实际 {detail_of(checked)}",
-            )
+            for index, (family, filename, expected_stdout) in enumerate(LEGAL)
+        ]
+        tasks.extend(
+            partial(_illegal_case, sun=sun, family=family, filename=filename)
+            for family, filename in ILLEGAL
+        )
+        并发执行(reporter, tasks)
     return reporter.finish()
 
 

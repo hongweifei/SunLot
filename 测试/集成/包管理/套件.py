@@ -13,10 +13,12 @@ import hashlib
 import json
 import os
 import shutil
+from functools import partial
 from pathlib import Path
 
 from 辅助 import (
     Reporter,
+    并发执行,
     WorkDir,
     decode,
     detail_of,
@@ -183,6 +185,8 @@ def _test_workspace_and_nested(reporter: Reporter, sun: Path, work: Path) -> Non
         f"实际 {detail_of(completed)}",
     )
 
+
+def _test_nested_caches(reporter: Reporter, sun: Path, work: Path) -> None:
     nested = work / "嵌套依赖"
     _write_vendored_module(nested, "moonbitlang/outer", ["api"])
     _write_vendored_module(nested, "moonbitlang/inner", ["util"])
@@ -406,14 +410,18 @@ def _test_network_gated(reporter: Reporter, sun: Path, work: Path) -> None:
     )
 
 def run(reporter: Reporter, sun: Path, work: Path) -> None:
-    _test_tree_json_registry(reporter, sun, work)
-    _test_manifest_failures(reporter, sun, work)
-    _test_workspace_and_nested(reporter, sun, work)
-    _test_cli_commands(reporter, sun, work)
-    _test_offline_frozen_checksum(reporter, sun, work)
-    _test_local_dependency_add_remove(reporter, sun, work)
-    _test_deterministic_tree(reporter, sun, work)
-    _test_network_gated(reporter, sun, work)
+    tasks = [
+        partial(_test_tree_json_registry, sun=sun, work=work),
+        partial(_test_manifest_failures, sun=sun, work=work),
+        partial(_test_workspace_and_nested, sun=sun, work=work),
+        partial(_test_nested_caches, sun=sun, work=work),
+        partial(_test_cli_commands, sun=sun, work=work),
+        partial(_test_offline_frozen_checksum, sun=sun, work=work),
+        partial(_test_local_dependency_add_remove, sun=sun, work=work),
+        partial(_test_deterministic_tree, sun=sun, work=work),
+        partial(_test_network_gated, sun=sun, work=work),
+    ]
+    并发执行(reporter, tasks)
 
 
 def main() -> int:

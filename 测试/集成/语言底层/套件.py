@@ -11,10 +11,12 @@ from __future__ import annotations
 
 import shutil
 import sys
+from functools import partial
 from pathlib import Path
 
 from 辅助 import (
     Reporter,
+    并发执行,
     WorkDir,
     decode,
     detail_of,
@@ -120,9 +122,12 @@ def main() -> int:
         return 2
     reporter = Reporter("语言底层原语矩阵")
     with WorkDir("语言底层") as work:
-        _memory_read(reporter, sun, work)
-        _barrier_targets(reporter, sun, work)
-        _port_matrix(reporter, sun, work)
+        tasks = [
+            partial(_memory_read, sun=sun, work=work),
+            partial(_barrier_targets, sun=sun, work=work),
+            partial(_port_matrix, sun=sun, work=work),
+        ]
+        并发执行(reporter, tasks)
     return reporter.finish()
 
 

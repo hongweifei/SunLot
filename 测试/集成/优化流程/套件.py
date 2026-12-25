@@ -12,10 +12,12 @@
 from __future__ import annotations
 
 import sys
+from functools import partial
 from pathlib import Path
 
 from 辅助 import (  # noqa: E402
     Reporter,
+    并发执行,
     WorkDir,
     build_project,
     decode,
@@ -56,6 +58,93 @@ def make_build(
     return completed, artifacts
 
 
+def _run_case(
+    reporter,
+    *,
+    sun: Path,
+    work: Path,
+    name: str,
+    source: Path,
+    expected_stdout: str,
+    expected_exit: int,
+) -> None:
+    # Windows 目标：默认/Release 构建并运行。
+    comp0, art0 = make_build(sun, work, source, "windows-x86_64", "debug", "_debug")
+    if comp0.returncode != 0 or not art0:
+        reporter.fail(
+            f"{name} windows-x86_64 默认构建",
+            f"期望生成产物；实际 {detail_of(comp0)}",
+        )
+        return
+    comp3, art3 = make_build(sun, work, source, "windows-x86_64", "release", "_release")
+    if comp3.returncode != 0 or not art3:
+        reporter.fail(
+            f"{name} windows-x86_64 --profile release 构建",
+            f"期望生成产物；实际 {detail_of(comp3)}",
+        )
+        return
+    comp3b, art3b = make_build(
+        sun, work, source, "windows-x86_64", "release", "_release_b"
+    )
+    reporter.check(
+        comp3b.returncode == 0
+        and bool(art3b)
+        and art3b[0].read_bytes() == art3[0].read_bytes(),
+        f"{name} 重复 --profile release 构建字节一致",
+        "期望两次 --profile release 构建产物逐字节一致",
+    )
+    run0 = run_cmd([art0[0]], timeout=60)
+    run3 = run_cmd([art3[0]], timeout=60)
+    out0, out3 = decode(run0.stdout), decode(run3.stdout)
+    err0, err3 = decode(run0.stderr), decode(run3.stderr)
+    reporter.check(
+        run0.returncode == run3.returncode == expected_exit
+        and out0 == out3 == expected_stdout
+        and err0 == err3 == "",
+        f"{name} windows-x86_64 默认/--profile release 运行一致",
+        (
+            f"期望输出={expected_stdout!r} 退出码={expected_exit}；"
+            f"实际默认输={out0!r} 退出码={run0.returncode} 标准错误={err0!r}；"
+            f"--profile release 输出={out3!r} 退出码={run3.returncode} 标准错误={err3!r}"
+        ),
+    )
+    if not wsl_available():
+        reporter.fail(f"{name} linux-x86_64 运行", "环境缺少 wsl.exe")
+        return
+    lcomp0, lart0 = make_build(
+        sun, work, source, "linux-x86_64", "debug", "_linux_debug"
+    )
+    lcomp3, lart3 = make_build(
+        sun, work, source, "linux-x86_64", "release", "_linux_release"
+    )
+    if (
+        lcomp0.returncode != 0
+        or lcomp3.returncode != 0
+        or not lart0
+        or not lart3
+    ):
+        reporter.fail(
+            f"{name} linux-x86_64 构建",
+            f"默认: {detail_of(lcomp0)}；--profile release: {detail_of(lcomp3)}",
+        )
+        return
+    lrun0 = run_wsl(lart0[0], timeout=60)
+    lrun3 = run_wsl(lart3[0], timeout=60)
+    lout0, lout3 = decode(lrun0.stdout), decode(lrun3.stdout)
+    lerr0, lerr3 = decode(lrun0.stderr), decode(lrun3.stderr)
+    reporter.check(
+        lrun0.returncode == lrun3.returncode == expected_exit
+        and lout0 == lout3 == expected_stdout
+        and lerr0 == lerr3 == "",
+        f"{name} linux-x86_64 默认/--profile release WSL 运行一致",
+        (
+            f"期望输出={expected_stdout!r} 退出码={expected_exit}；"
+            f"实际默认输出={lout0!r} 退出码={lrun0.returncode} 标准错误={lerr0!r}；"
+            f"--profile release 输出={lout3!r} 退出码={lrun3.returncode} 标准错误={lerr3!r}"
+        ),
+    )
+
+
 def main() -> int:
     try:
         sun = resolve_sun()
@@ -64,82 +153,19 @@ def main() -> int:
         return 2
     reporter = Reporter("优化不变量对照")
     with WorkDir("optimize") as work:
-        for name, source, expected_stdout, expected_exit in CASES:
-            # Windows 目标：默认/Release 构建并运行。
-            comp0, art0 = make_build(sun, work, source, "windows-x86_64", "debug", "_debug")
-            if comp0.returncode != 0 or not art0:
-                reporter.fail(
-                    f"{name} windows-x86_64 默认构建",
-                    f"期望生成产物；实际 {detail_of(comp0)}",
-                )
-                continue
-            comp3, art3 = make_build(sun, work, source, "windows-x86_64", "release", "_release")
-            if comp3.returncode != 0 or not art3:
-                reporter.fail(
-                    f"{name} windows-x86_64 --profile release 构建",
-                    f"期望生成产物；实际 {detail_of(comp3)}",
-                )
-                continue
-            comp3b, art3b = make_build(
-                sun, work, source, "windows-x86_64", "release", "_release_b"
+        tasks = [
+            partial(
+                _run_case,
+                sun=sun,
+                work=work,
+                name=name,
+                source=source,
+                expected_stdout=expected_stdout,
+                expected_exit=expected_exit,
             )
-            reporter.check(
-                comp3b.returncode == 0
-                and bool(art3b)
-                and art3b[0].read_bytes() == art3[0].read_bytes(),
-                f"{name} 重复 --profile release 构建字节一致",
-                "期望两次 --profile release 构建产物逐字节一致",
-            )
-            run0 = run_cmd([art0[0]], timeout=60)
-            run3 = run_cmd([art3[0]], timeout=60)
-            out0, out3 = decode(run0.stdout), decode(run3.stdout)
-            err0, err3 = decode(run0.stderr), decode(run3.stderr)
-            reporter.check(
-                run0.returncode == run3.returncode == expected_exit
-                and out0 == out3 == expected_stdout
-                and err0 == err3 == "",
-                f"{name} windows-x86_64 默认/--profile release 运行一致",
-                (
-                    f"期望输出={expected_stdout!r} 退出码={expected_exit}；"
-                    f"实际默认输={out0!r} 退出码={run0.returncode} 标准错误={err0!r}；"
-                    f"--profile release 输出={out3!r} 退出码={run3.returncode} 标准错误={err3!r}"
-                ),
-            )
-            if not wsl_available():
-                reporter.fail(f"{name} linux-x86_64 运行", "环境缺少 wsl.exe")
-                continue
-            lcomp0, lart0 = make_build(
-                sun, work, source, "linux-x86_64", "debug", "_linux_debug"
-            )
-            lcomp3, lart3 = make_build(
-                sun, work, source, "linux-x86_64", "release", "_linux_release"
-            )
-            if (
-                lcomp0.returncode != 0
-                or lcomp3.returncode != 0
-                or not lart0
-                or not lart3
-            ):
-                reporter.fail(
-                    f"{name} linux-x86_64 构建",
-                    f"默认: {detail_of(lcomp0)}；--profile release: {detail_of(lcomp3)}",
-                )
-                continue
-            lrun0 = run_wsl(lart0[0], timeout=60)
-            lrun3 = run_wsl(lart3[0], timeout=60)
-            lout0, lout3 = decode(lrun0.stdout), decode(lrun3.stdout)
-            lerr0, lerr3 = decode(lrun0.stderr), decode(lrun3.stderr)
-            reporter.check(
-                lrun0.returncode == lrun3.returncode == expected_exit
-                and lout0 == lout3 == expected_stdout
-                and lerr0 == lerr3 == "",
-                f"{name} linux-x86_64 默认/--profile release WSL 运行一致",
-                (
-                    f"期望输出={expected_stdout!r} 退出码={expected_exit}；"
-                    f"实际默认输出={lout0!r} 退出码={lrun0.returncode} 标准错误={lerr0!r}；"
-                    f"--profile release 输出={lout3!r} 退出码={lrun3.returncode} 标准错误={lerr3!r}"
-                ),
-            )
+            for name, source, expected_stdout, expected_exit in CASES
+        ]
+        并发执行(reporter, tasks)
     return reporter.finish()
 
 

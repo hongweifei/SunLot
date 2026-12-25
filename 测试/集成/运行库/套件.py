@@ -9,9 +9,11 @@
 from __future__ import annotations
 
 import sys
+from functools import partial
 from pathlib import Path
 
 from 辅助 import (  # noqa: E402
+    并发执行,
     selected_targets,
     repo_root,
     Reporter,
@@ -55,6 +57,65 @@ CASES = [
 ]
 
 
+def _run_case(
+    reporter,
+    *,
+    sun: Path,
+    work: Path,
+    index: int,
+    name: str,
+    source: Path,
+    expected_stdout: str,
+    expected_exit: int,
+    expect_runtime_error: bool,
+    target: str,
+    use_wsl: bool,
+) -> None:
+    project = make_project(
+        work / f"{index}_{target.split('-')[0]}",
+        source,
+        package_name="运行库用例",
+    )
+    compiled, artifacts = build_project(sun, project, target)
+    if compiled.returncode != 0 or not artifacts:
+        reporter.fail(
+            f"{name} {target} 编译",
+            f"期望生成产物；实际 {detail_of(compiled)} 产物数={len(artifacts)}",
+        )
+        return
+    reporter.ok(f"{name} {target} 编译")
+    exe = artifacts[0]
+    if use_wsl and not wsl_available():
+        reporter.fail(f"{name} {target} 运行", "环境缺少 wsl.exe")
+        return
+    ran = run_wsl(exe, timeout=90) if use_wsl else run_cmd([exe], timeout=90)
+    stdout = decode(ran.stdout)
+    stderr = decode(ran.stderr)
+    if expect_runtime_error:
+        ok = (
+            ran.returncode != 0
+            and stdout == expected_stdout
+            and len(stderr) > 0
+        )
+        requirement = (
+            f"期望非零退出码、标准输出={expected_stdout!r} 且标准错误非空"
+        )
+    else:
+        ok = (
+            ran.returncode == expected_exit
+            and stdout == expected_stdout
+            and stderr == ""
+        )
+        requirement = (
+            f"期望退出码={expected_exit} 标准输出={expected_stdout!r} 标准错误=''"
+        )
+    reporter.check(
+        ok,
+        f"{name} {target} 运行",
+        f"{requirement}；实际退出码={ran.returncode} 标准输出={stdout!r} 标准错误={stderr!r}",
+    )
+
+
 def main() -> int:
     try:
         sun = resolve_sun()
@@ -63,59 +124,33 @@ def main() -> int:
         return 2
     reporter = Reporter("运行库核心行为")
     with WorkDir("runtime") as work:
-        for index, (
-            name,
-            source,
-            expected_stdout,
-            expected_exit,
-            expect_runtime_error,
-        ) in enumerate(CASES):
-            for target, use_wsl in selected_targets(
-                (("windows-x86_64", False), ("linux-x86_64", True))
-            ):
-                project = make_project(
-                    work / f"{index}_{target.split('-')[0]}",
-                    source,
-                    package_name="运行库用例",
-                )
-                compiled, artifacts = build_project(sun, project, target)
-                if compiled.returncode != 0 or not artifacts:
-                    reporter.fail(
-                        f"{name} {target} 编译",
-                        f"期望生成产物；实际 {detail_of(compiled)} 产物数={len(artifacts)}",
-                    )
-                    continue
-                reporter.ok(f"{name} {target} 编译")
-                exe = artifacts[0]
-                if use_wsl and not wsl_available():
-                    reporter.fail(f"{name} {target} 运行", "环境缺少 wsl.exe")
-                    continue
-                ran = run_wsl(exe, timeout=90) if use_wsl else run_cmd([exe], timeout=90)
-                stdout = decode(ran.stdout)
-                stderr = decode(ran.stderr)
-                if expect_runtime_error:
-                    ok = (
-                        ran.returncode != 0
-                        and stdout == expected_stdout
-                        and len(stderr) > 0
-                    )
-                    requirement = (
-                        f"期望非零退出码、标准输出={expected_stdout!r} 且标准错误非空"
-                    )
-                else:
-                    ok = (
-                        ran.returncode == expected_exit
-                        and stdout == expected_stdout
-                        and stderr == ""
-                    )
-                    requirement = (
-                        f"期望退出码={expected_exit} 标准输出={expected_stdout!r} 标准错误=''"
-                    )
-                reporter.check(
-                    ok,
-                    f"{name} {target} 运行",
-                    f"{requirement}；实际退出码={ran.returncode} 标准输出={stdout!r} 标准错误={stderr!r}",
-                )
+        targets = selected_targets(
+            (("windows-x86_64", False), ("linux-x86_64", True))
+        )
+        tasks = [
+            partial(
+                _run_case,
+                sun=sun,
+                work=work,
+                index=index,
+                name=name,
+                source=source,
+                expected_stdout=expected_stdout,
+                expected_exit=expected_exit,
+                expect_runtime_error=expect_runtime_error,
+                target=target,
+                use_wsl=use_wsl,
+            )
+            for index, (
+                name,
+                source,
+                expected_stdout,
+                expected_exit,
+                expect_runtime_error,
+            ) in enumerate(CASES)
+            for target, use_wsl in targets
+        ]
+        并发执行(reporter, tasks)
     return reporter.finish()
 
 

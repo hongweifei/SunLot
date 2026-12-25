@@ -10,10 +10,12 @@
 from __future__ import annotations
 
 import sys
+from functools import partial
 from pathlib import Path
 
 from 辅助 import (  # noqa: E402
     Reporter,
+    并发执行,
     WorkDir,
     build_project,
     decode,
@@ -109,6 +111,137 @@ RELEASE_CASES = [
 BARE_METAL_CASES = ["设置退出码", "写出错误", "常量有效", "取余除零"]
 
 
+def _run_protocol_case(
+    reporter,
+    *,
+    sun: Path,
+    work: Path,
+    index: int,
+    name: str,
+    fixture: str,
+    expected_stdout: str,
+    expected_exit: int,
+    expected_stderr: str,
+    expect_compile_error: bool,
+    target: str,
+    use_wsl: bool,
+) -> None:
+    source = FIXTURES / fixture
+    project = make_project(
+        work / f"{index}_{target.split('-')[0]}", source, package_name="语言运行时用例"
+    )
+    compiled, artifacts = build_project(sun, project, target)
+    if expect_compile_error:
+        ok = compiled.returncode != 0 and has_fragment(
+            compiled, expected_stderr
+        )
+        reporter.check(
+            ok,
+            f"{name} {target} 编译诊断",
+            f"期望编译失败且诊断包含“{expected_stderr}”；实际 {detail_of(compiled)}",
+        )
+        if ok:
+            codes = diagnostic_codes(compiled)
+            reporter.check(
+                len(codes) > 0,
+                f"{name} {target} 诊断代码",
+                f"期望至少一个诊断代码；实际 {detail_of(compiled)}",
+            )
+        return
+    if compiled.returncode != 0 or not artifacts:
+        reporter.fail(
+            f"{name} {target} 编译",
+            f"期望生成产物；实际 {detail_of(compiled)} 产物数={len(artifacts)}",
+        )
+        return
+    reporter.ok(f"{name} {target} 编译")
+    ran = run_artifact(artifacts[0], use_wsl)
+    if ran is None:
+        reporter.fail(f"{name} {target} 运行", "环境缺少 wsl.exe")
+        return
+    stdout = decode(ran.stdout)
+    stderr = decode(ran.stderr)
+    ok = (
+        ran.returncode == expected_exit
+        and stdout == expected_stdout
+        and expected_stderr in stderr
+    )
+    reporter.check(
+        ok,
+        f"{name} {target} 运行",
+        (
+            f"期望退出码={expected_exit} 标准输出={expected_stdout!r} "
+            f"且标准错误包含={expected_stderr!r}；"
+            f"实际退出码={ran.returncode} 标准输出={stdout!r} 标准错误={stderr!r}"
+        ),
+    )
+
+
+def _run_release_case(
+    reporter,
+    *,
+    sun: Path,
+    work: Path,
+    index: int,
+    name: str,
+    fixture: str,
+    expected_stdout: str,
+    expected_exit: int,
+    expected_stderr: str,
+    target: str,
+    use_wsl: bool,
+) -> None:
+    source = FIXTURES / fixture
+    project = make_project(
+        work / f"release_{index}_{target.split('-')[0]}",
+        source,
+        package_name="语言运行时发布用例",
+    )
+    compiled, artifacts = build_project(sun, project, target, profile="release")
+    if compiled.returncode != 0 or not artifacts:
+        reporter.fail(
+            f"{name} {target} 编译",
+            f"期望生成产物；实际 {detail_of(compiled)} 产物数={len(artifacts)}",
+        )
+        return
+    ran = run_artifact(artifacts[0], use_wsl)
+    if ran is None:
+        reporter.fail(f"{name} {target} 运行", "环境缺少 wsl.exe")
+        return
+    stdout = decode(ran.stdout)
+    stderr = decode(ran.stderr)
+    reporter.check(
+        stdout == expected_stdout
+        and expected_stderr in stderr
+        and ran.returncode == expected_exit,
+        f"{name} {target} 运行",
+        (
+            f"期望退出码={expected_exit} 标准输出={expected_stdout!r}；"
+            f"实际退出码={ran.returncode} 标准输出={stdout!r} 标准错误={stderr!r}"
+        ),
+    )
+
+
+def _run_bare_metal_case(
+    reporter,
+    *,
+    sun: Path,
+    work: Path,
+    index: int,
+    fixture: str,
+) -> None:
+    source = FIXTURES / (fixture + ".sun")
+    project = make_project(
+        work / f"bare_{index}", source, package_name="语言运行时裸机用例"
+    )
+    compiled, artifacts = build_project(sun, project, "bare-metal-x86_64")
+    reporter.check(
+        compiled.returncode == 0 and len(artifacts) > 0,
+        f"{fixture} 裸机编译",
+        f"期望生成裸机产物；实际 {detail_of(compiled)} 产物数={len(artifacts)}",
+    )
+
+
 def main() -> int:
     try:
         sun = resolve_sun()
@@ -117,115 +250,69 @@ def main() -> int:
         return 2
     reporter = Reporter("语言运行时协议")
     with WorkDir("language-runtime") as work:
-        for index, (
-            name,
-            fixture,
-            expected_stdout,
-            expected_exit,
-            expected_stderr,
-            expect_compile_error,
-            _debug_only,
-        ) in enumerate(CASES):
-            source = FIXTURES / fixture
-            for target, use_wsl in selected_targets(
-                (("windows-x86_64", False), ("linux-x86_64", True))
-            ):
-                project = make_project(
-                    work / f"{index}_{target.split('-')[0]}", source, package_name="语言运行时用例"
-                )
-                compiled, artifacts = build_project(sun, project, target)
-                if expect_compile_error:
-                    ok = compiled.returncode != 0 and has_fragment(
-                        compiled, expected_stderr
-                    )
-                    reporter.check(
-                        ok,
-                        f"{name} {target} 编译诊断",
-                        f"期望编译失败且诊断包含“{expected_stderr}”；实际 {detail_of(compiled)}",
-                    )
-                    if ok:
-                        codes = diagnostic_codes(compiled)
-                        reporter.check(
-                            len(codes) > 0,
-                            f"{name} {target} 诊断代码",
-                            f"期望至少一个诊断代码；实际 {detail_of(compiled)}",
-                        )
-                    continue
-                if compiled.returncode != 0 or not artifacts:
-                    reporter.fail(
-                        f"{name} {target} 编译",
-                        f"期望生成产物；实际 {detail_of(compiled)} 产物数={len(artifacts)}",
-                    )
-                    continue
-                reporter.ok(f"{name} {target} 编译")
-                ran = run_artifact(artifacts[0], use_wsl)
-                if ran is None:
-                    reporter.fail(f"{name} {target} 运行", "环境缺少 wsl.exe")
-                    continue
-                stdout = decode(ran.stdout)
-                stderr = decode(ran.stderr)
-                ok = (
-                    ran.returncode == expected_exit
-                    and stdout == expected_stdout
-                    and expected_stderr in stderr
-                )
-                reporter.check(
-                    ok,
-                    f"{name} {target} 运行",
-                    (
-                        f"期望退出码={expected_exit} 标准输出={expected_stdout!r} "
-                        f"且标准错误包含={expected_stderr!r}；"
-                        f"实际退出码={ran.returncode} 标准输出={stdout!r} 标准错误={stderr!r}"
-                    ),
-                )
-
-        for index, (name, fixture, expected_stdout, expected_exit, expected_stderr) in enumerate(
-            RELEASE_CASES
-        ):
-            source = FIXTURES / fixture
-            for target, use_wsl in selected_targets(
-                (("windows-x86_64", False), ("linux-x86_64", True))
-            ):
-                project = make_project(
-                    work / f"release_{index}_{target.split('-')[0]}",
-                    source,
-                    package_name="语言运行时发布用例",
-                )
-                compiled, artifacts = build_project(sun, project, target, profile="release")
-                if compiled.returncode != 0 or not artifacts:
-                    reporter.fail(
-                        f"{name} {target} 编译",
-                        f"期望生成产物；实际 {detail_of(compiled)} 产物数={len(artifacts)}",
-                    )
-                    continue
-                ran = run_artifact(artifacts[0], use_wsl)
-                if ran is None:
-                    reporter.fail(f"{name} {target} 运行", "环境缺少 wsl.exe")
-                    continue
-                stdout = decode(ran.stdout)
-                stderr = decode(ran.stderr)
-                reporter.check(
-                    stdout == expected_stdout
-                    and expected_stderr in stderr
-                    and ran.returncode == expected_exit,
-                    f"{name} {target} 运行",
-                    (
-                        f"期望退出码={expected_exit} 标准输出={expected_stdout!r}；"
-                        f"实际退出码={ran.returncode} 标准输出={stdout!r} 标准错误={stderr!r}"
-                    ),
-                )
-
-        for index, fixture in enumerate(BARE_METAL_CASES):
-            source = FIXTURES / (fixture + ".sun")
-            project = make_project(
-                work / f"bare_{index}", source, package_name="语言运行时裸机用例"
+        targets = selected_targets(
+            (("windows-x86_64", False), ("linux-x86_64", True))
+        )
+        tasks = [
+            partial(
+                _run_protocol_case,
+                sun=sun,
+                work=work,
+                index=index,
+                name=name,
+                fixture=fixture,
+                expected_stdout=expected_stdout,
+                expected_exit=expected_exit,
+                expected_stderr=expected_stderr,
+                expect_compile_error=expect_compile_error,
+                target=target,
+                use_wsl=use_wsl,
             )
-            compiled, artifacts = build_project(sun, project, "bare-metal-x86_64")
-            reporter.check(
-                compiled.returncode == 0 and len(artifacts) > 0,
-                f"{fixture} 裸机编译",
-                f"期望生成裸机产物；实际 {detail_of(compiled)} 产物数={len(artifacts)}",
+            for index, (
+                name,
+                fixture,
+                expected_stdout,
+                expected_exit,
+                expected_stderr,
+                expect_compile_error,
+                _debug_only,
+            ) in enumerate(CASES)
+            for target, use_wsl in targets
+        ]
+        tasks.extend(
+            partial(
+                _run_release_case,
+                sun=sun,
+                work=work,
+                index=index,
+                name=name,
+                fixture=fixture,
+                expected_stdout=expected_stdout,
+                expected_exit=expected_exit,
+                expected_stderr=expected_stderr,
+                target=target,
+                use_wsl=use_wsl,
             )
+            for index, (
+                name,
+                fixture,
+                expected_stdout,
+                expected_exit,
+                expected_stderr,
+            ) in enumerate(RELEASE_CASES)
+            for target, use_wsl in targets
+        )
+        tasks.extend(
+            partial(
+                _run_bare_metal_case,
+                sun=sun,
+                work=work,
+                index=index,
+                fixture=fixture,
+            )
+            for index, fixture in enumerate(BARE_METAL_CASES)
+        )
+        并发执行(reporter, tasks)
     return reporter.finish()
 
 

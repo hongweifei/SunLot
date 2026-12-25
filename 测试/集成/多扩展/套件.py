@@ -3,10 +3,12 @@
 from __future__ import annotations
 
 import shutil
+from functools import partial
 from pathlib import Path
 
 from 辅助 import (
     Reporter,
+    并发执行,
     WorkDir,
     build_project,
     decode,
@@ -201,11 +203,14 @@ def _run(reporter: Reporter, sun: Path, work: Path) -> None:
         target = work / name
         if target.exists():
             shutil.rmtree(target)
-    test_moon_executable(reporter, sun, work)
-    test_mixed_sun_moon_calls(reporter, sun, work)
-    test_mbt_consumer_links_moon_package(reporter, sun, work)
-    test_format_moon(reporter, sun, work)
-    test_unsupported_extension(reporter, sun, work)
+    tasks = [
+        partial(test_moon_executable, sun=sun, work=work),
+        partial(test_mixed_sun_moon_calls, sun=sun, work=work),
+        partial(test_mbt_consumer_links_moon_package, sun=sun, work=work),
+        partial(test_format_moon, sun=sun, work=work),
+        partial(test_unsupported_extension, sun=sun, work=work),
+    ]
+    并发执行(reporter, tasks)
 
 
 def main() -> int:

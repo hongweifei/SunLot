@@ -8,10 +8,12 @@
 from __future__ import annotations
 
 import shutil
+from functools import partial
 from pathlib import Path
 
 from 辅助 import (
     Reporter,
+    并发执行,
     WorkDir,
     build_project,
     decode,
@@ -183,9 +185,20 @@ def _check_debug_source_blocker(reporter: Reporter, sun: Path, work: Path) -> No
 
 
 def run(reporter: Reporter, sun: Path, work: Path) -> None:
-    for name, expected, imports, compare in CASES:
-        _check_case(reporter, sun, work, name, expected, imports, compare)
-    _check_debug_source_blocker(reporter, sun, work)
+    tasks = [
+        partial(
+            _check_case,
+            sun=sun,
+            work=work,
+            name=name,
+            expected=expected,
+            imports=imports,
+            compare=compare,
+        )
+        for name, expected, imports, compare in CASES
+    ]
+    tasks.append(partial(_check_debug_source_blocker, sun=sun, work=work))
+    并发执行(reporter, tasks)
 
 
 def main() -> int:

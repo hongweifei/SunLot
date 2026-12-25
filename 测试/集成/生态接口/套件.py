@@ -8,10 +8,12 @@
 from __future__ import annotations
 
 import shutil
+from functools import partial
 from pathlib import Path
 
 from 辅助 import (
     Reporter,
+    并发执行,
     WorkDir,
     build_project,
     install_vendored_packages,
@@ -182,10 +184,20 @@ def _interface_only_cases(reporter: Reporter, sun: Path, work: Path) -> None:
 
 
 def run(reporter: Reporter, sun: Path, work: Path) -> None:
-    for label, fixture, expected in RUN_CASES:
-        _build_and_run(reporter, sun, work, label, fixture, expected)
-    _cycle_is_deterministic(reporter, sun, work)
-    _interface_only_cases(reporter, sun, work)
+    tasks = [
+        partial(
+            _build_and_run,
+            sun=sun,
+            work=work,
+            label=label,
+            fixture=fixture,
+            expected=expected,
+        )
+        for label, fixture, expected in RUN_CASES
+    ]
+    tasks.append(partial(_cycle_is_deterministic, sun=sun, work=work))
+    tasks.append(partial(_interface_only_cases, sun=sun, work=work))
+    并发执行(reporter, tasks)
 
 
 def main() -> int:

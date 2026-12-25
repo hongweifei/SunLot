@@ -8,10 +8,12 @@
 from __future__ import annotations
 
 import shutil
+from functools import partial
 from pathlib import Path
 
 from 辅助 import (
     Reporter,
+    并发执行,
     WorkDir,
     build_project,
     install_vendored_packages,
@@ -327,29 +329,35 @@ def _compare_source_call(reporter: Reporter, sun: Path, work: Path) -> None:
     )
 
 
-def _core_import_checks(reporter: Reporter, sun: Path, work: Path, root: Path) -> None:
-    for name, package in CORE_IMPORTS:
-        project = _write_core_project(work, name, package)
-        completed = run_cmd(
-            [
-                sun,
-                "check",
-                "--backend",
-                "原生",
-                "--target",
-                "windows-x86_64",
-                str(project),
-            ],
-            cwd=root,
-            timeout=120,
-        )
-        diagnostics = parse_diagnostics(completed)
-        has_error = any(item.get("severity") == "error" for item in diagnostics)
-        reporter.check(
-            completed.returncode == 0 and not has_error,
-            f"核心包 {name} 接口装载",
-            f"期望检查通过且无错误诊断；实际 {detail_of(completed)}",
-        )
+def _core_import_case(
+    reporter: Reporter,
+    sun: Path,
+    work: Path,
+    root: Path,
+    name: str,
+    package: str,
+) -> None:
+    project = _write_core_project(work, name, package)
+    completed = run_cmd(
+        [
+            sun,
+            "check",
+            "--backend",
+            "原生",
+            "--target",
+            "windows-x86_64",
+            str(project),
+        ],
+        cwd=root,
+        timeout=120,
+    )
+    diagnostics = parse_diagnostics(completed)
+    has_error = any(item.get("severity") == "error" for item in diagnostics)
+    reporter.check(
+        completed.returncode == 0 and not has_error,
+        f"核心包 {name} 接口装载",
+        f"期望检查通过且无错误诊断；实际 {detail_of(completed)}",
+    )
 
 
 def _compare_core(reporter: Reporter, sun: Path, work: Path) -> None:
@@ -394,101 +402,113 @@ def _compare_core(reporter: Reporter, sun: Path, work: Path) -> None:
     )
 
 
-def _compare_cmp_source(reporter: Reporter, sun: Path, work: Path) -> None:
-    for fixture_name in ["cmp调用", "cmp回调", "cmp类型"]:
-        label = (
-            "cmp 源码调用 moonc 对照"
-            if fixture_name == "cmp调用"
-            else f"{fixture_name} moonc 对照"
-        )
-        fixture = FIXTURES / fixture_name
-        project = make_project(work / f"{fixture_name}_sun", fixture / "main.mbt")
-        shutil.copyfile(fixture / "sun.pkg", project / "src" / "sun.pkg")
-        compiled, artifacts = build_project(sun, project, "windows-x86_64")
-        if compiled.returncode != 0 or not artifacts:
-            reporter.fail(label, f"sun 构建失败：{detail_of(compiled)}")
-            continue
-        ran = run_cmd([artifacts[0]], timeout=60)
-        actual = decode(ran.stdout).replace("\r\n", "\n")
-        moon_project = work / f"{fixture_name}_moon"
-        if moon_project.exists():
-            shutil.rmtree(moon_project)
-        (moon_project / "src").mkdir(parents=True)
-        (moon_project / "moon.mod").write_text(
-            'name = "cmp-source"\nversion = "0.1.0"\n', encoding="utf-8"
-        )
-        (moon_project / "src" / "moon.pkg").write_text(
-            'options("is-main": true)\n\n'
-            'import {\n  "moonbitlang/core/cmp",\n}\n',
-            encoding="utf-8",
-        )
-        (moon_project / "src" / "main.mbt").write_text(
-            (fixture / "main.mbt").read_text(encoding="utf-8"), encoding="utf-8"
-        )
-        completed = run_cmd(
-            [moon_executable(), "run", "src", "--target", "native"],
-            cwd=moon_project,
-            timeout=300,
-            env={"MOON_HOME": str(moon_home())},
-        )
-        if completed.returncode != 0:
-            reporter.fail(label, f"moonc 运行失败：{detail_of(completed)}")
-            continue
-        expected = decode(completed.stdout).replace("\r\n", "\n")
-        reporter.check(
-            actual == expected and ran.returncode == completed.returncode,
-            label,
-            f"moonc 输出={expected!r}；sun 输出={actual!r}",
-        )
+def _compare_cmp_source_case(
+    reporter: Reporter,
+    sun: Path,
+    work: Path,
+    fixture_name: str,
+    label: str,
+) -> None:
+    fixture = FIXTURES / fixture_name
+    project = make_project(work / f"{fixture_name}_sun", fixture / "main.mbt")
+    shutil.copyfile(fixture / "sun.pkg", project / "src" / "sun.pkg")
+    compiled, artifacts = build_project(sun, project, "windows-x86_64")
+    if compiled.returncode != 0 or not artifacts:
+        reporter.fail(label, f"sun 构建失败：{detail_of(compiled)}")
+        return
+    ran = run_cmd([artifacts[0]], timeout=60)
+    actual = decode(ran.stdout).replace("\r\n", "\n")
+    moon_project = work / f"{fixture_name}_moon"
+    if moon_project.exists():
+        shutil.rmtree(moon_project)
+    (moon_project / "src").mkdir(parents=True)
+    (moon_project / "moon.mod").write_text(
+        'name = "cmp-source"\nversion = "0.1.0"\n', encoding="utf-8"
+    )
+    (moon_project / "src" / "moon.pkg").write_text(
+        'options("is-main": true)\n\n'
+        'import {\n  "moonbitlang/core/cmp",\n}\n',
+        encoding="utf-8",
+    )
+    (moon_project / "src" / "main.mbt").write_text(
+        (fixture / "main.mbt").read_text(encoding="utf-8"), encoding="utf-8"
+    )
+    completed = run_cmd(
+        [moon_executable(), "run", "src", "--target", "native"],
+        cwd=moon_project,
+        timeout=300,
+        env={"MOON_HOME": str(moon_home())},
+    )
+    if completed.returncode != 0:
+        reporter.fail(label, f"moonc 运行失败：{detail_of(completed)}")
+        return
+    expected = decode(completed.stdout).replace("\r\n", "\n")
+    reporter.check(
+        actual == expected and ran.returncode == completed.returncode,
+        label,
+        f"moonc 输出={expected!r}；sun 输出={actual!r}",
+    )
 
 
 def run(reporter: Reporter, sun: Path, work: Path) -> None:
-    for label, fixture, expected in CASES:
-        _run_sun_case(reporter, sun, work, label, fixture, expected)
-    for label, source in COMPARE_SOURCES.items():
-        _moonc_compare(reporter, sun, work, label, source)
-    _compare_core(reporter, sun, work)
-    _compare_cmp_source(reporter, sun, work)
-    _compare_source_call(reporter, sun, work)
-    _compare_source_result(reporter, sun, work)
-    _compare_cross_package_error(reporter, sun, work)
-    _moonc_compare(
-        reporter,
-        sun,
-        work,
-        "特性扩展",
-        (FIXTURES / "特性扩展" / "main.mbt").read_text(encoding="utf-8"),
+    tasks = [
+        partial(
+            _run_sun_case,
+            sun=sun,
+            work=work,
+            label=label,
+            fixture=fixture,
+            expected=expected,
+        )
+        for label, fixture, expected in CASES
+    ]
+    tasks.extend(
+        partial(_moonc_compare, sun=sun, work=work, label=label, source=source)
+        for label, source in COMPARE_SOURCES.items()
     )
-    _moonc_compare(
-        reporter,
-        sun,
-        work,
-        "语法扩展",
-        (FIXTURES / "语法扩展" / "main.mbt").read_text(encoding="utf-8"),
+    tasks.append(partial(_compare_core, sun=sun, work=work))
+    tasks.extend(
+        partial(
+            _compare_cmp_source_case,
+            sun=sun,
+            work=work,
+            fixture_name=fixture_name,
+            label=(
+                "cmp 源码调用 moonc 对照"
+                if fixture_name == "cmp调用"
+                else f"{fixture_name} moonc 对照"
+            ),
+        )
+        for fixture_name in ("cmp调用", "cmp回调", "cmp类型")
     )
-    _moonc_compare(
-        reporter,
-        sun,
-        work,
-        "局部控制流",
-        (FIXTURES / "局部控制流" / "main.mbt").read_text(encoding="utf-8"),
+    tasks.append(partial(_compare_source_call, sun=sun, work=work))
+    tasks.append(partial(_compare_source_result, sun=sun, work=work))
+    tasks.append(partial(_compare_cross_package_error, sun=sun, work=work))
+    for label in ("特性扩展", "语法扩展", "局部控制流", "泛型特质", "扩展操作"):
+        tasks.append(
+            partial(
+                _moonc_compare,
+                sun=sun,
+                work=work,
+                label=label,
+                source=(FIXTURES / label / "main.mbt").read_text(encoding="utf-8"),
+            )
+        )
+    tasks.append(
+        partial(_source_blocker_checks, sun=sun, work=work, root=work.parent)
     )
-    _moonc_compare(
-        reporter,
-        sun,
-        work,
-        "泛型特质",
-        (FIXTURES / "泛型特质" / "main.mbt").read_text(encoding="utf-8"),
+    tasks.extend(
+        partial(
+            _core_import_case,
+            sun=sun,
+            work=work,
+            root=work.parent,
+            name=name,
+            package=package,
+        )
+        for name, package in CORE_IMPORTS
     )
-    _moonc_compare(
-        reporter,
-        sun,
-        work,
-        "扩展操作",
-        (FIXTURES / "扩展操作" / "main.mbt").read_text(encoding="utf-8"),
-    )
-    _source_blocker_checks(reporter, sun, work, work.parent)
-    _core_import_checks(reporter, sun, work, work.parent)
+    并发执行(reporter, tasks)
 
 
 def main() -> int:

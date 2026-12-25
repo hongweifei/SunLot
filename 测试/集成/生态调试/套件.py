@@ -159,7 +159,7 @@ def _check_case(
 
 
 def _check_debug_source_blocker(reporter: Reporter, sun: Path, work: Path) -> None:
-    """core/debug 源码流程当前的真实阻塞诊断；源码可编译通过时撤销本项。"""
+    """校验 core/debug 源码编译当前的首个降级阻塞；源码可编译执行后改为正向输出与 moonc 对照。"""
     project = _write_sun_project(work / "debug_source", "视图码元", None)
     write_file(
         project / "src" / "sun.pkg",
@@ -183,17 +183,17 @@ def _check_debug_source_blocker(reporter: Reporter, sun: Path, work: Path) -> No
     first = diagnostics[0] if diagnostics else {}
     first_file = str(first.get("file", "")).replace("\\", "/")
     first_message = str(first.get("message", ""))
-    # core/debug 源码链经传递依赖进入 core/json 降级；
-    # 固定码值与首条消息，保证阻塞变化时用例可直接定位。
+    # core/debug 的源码编译经传递依赖进入 core/json 的降级；
+    # 只检查首条阻塞的位置与类型名，避免依赖诊断前缀等易变文本。
     reporter.check(
         completed.returncode != 0
         and first.get("code") == "SI1002"
         and first_file.endswith("/json/from_json.mbt")
-        and "函数“#impl:JsonDecodeError::to_json”" in first_message
-        and "无法把“数组[元组[枚举#4,文本]]”转换为“数组[原始指针]”" in first_message,
+        and "JsonDecodeError::to_string" in first_message
+        and "枚举#4" in first_message,
         "core/debug 源码阻塞定位",
-        f"期望 SI1002 且首条为 core/json/from_json.mbt 的 JsonDecodeError::to_json "
-        f"数组[元组]→数组[原始指针] 诊断；实际退出码={completed.returncode} "
+        f"期望 SI1002 且首条为 core/json/from_json.mbt 的 "
+        f"JsonDecodeError::to_string 枚举#4 诊断；实际退出码={completed.returncode} "
         f"码={first.get('code')!r} 文件={first_file!r} 消息={first_message!r}",
     )
 

@@ -35,6 +35,221 @@ fn local_impl_symbol(qualified : String) -> String {
   }
 }
 
+
+///|
+/// 把带包前缀的符号键映射为当前模块内的本地函数键。
+fn local_symbol_key_for_package(qualified : String, pkg : String) -> String {
+  if pkg.length() > 0 && @pub.text_starts_with(qualified, pkg + "::") {
+    String::from_array(qualified.to_array()[pkg.length() + 2:qualified.to_array().length()])
+  } else {
+    qualified
+  }
+}
+
+///|
+/// 降低跨包限定类型方法、关联方法以及特质静态调用。
+fn LowerCtx::lower_package_type_member_call(
+  self : LowerCtx,
+  b : FuncBuilder,
+  env : Array[LowerVar],
+  call : @sem.CallExpr,
+  meta : @sem.NodeMeta,
+  expected : Ty?,
+) -> (@ir.ValueId, Ty)? {
+  let (alias, type_name, method_name) = match call.callee.kind {
+    @sem.ExprKind::Member(outer) => match outer.object.kind {
+      @sem.ExprKind::Member(inner) => match inner.object.kind {
+        @sem.ExprKind::PackageRef(alias) => (alias, inner.member_name, outer.member_name)
+        _ => return None
+      }
+      _ => return None
+    }
+    _ => return None
+  }
+  let resolution = self.checked_calls.get(checked_meta_key(meta))
+  let _ = (alias, type_name)
+  let trait_method : String? = match resolution {
+    Some(found) => found.trait_method_name
+    None => None
+  }
+  let method_display = match trait_method {
+    Some(found) => found
+    None => method_name
+  }
+  match resolution {
+    Some(found) => if found.trait_dispatch && found.impl_target is None {
+      if call.args.length() == 0 {
+        self.report(meta, "特质静态调用“" + method_display + "”缺少接收者实参。")
+        let ty = match expected { Some(t) => t; None => @ir.TRawPtr }
+        return Some((lower_default_value(self, b, ty, meta), ty))
+      }
+      let (rv, rv_ty) = self.lower_expr(b, env, call.args[0], None)
+      match self.lower_trait_method_dispatch(
+        b, env, rv, rv_ty, method_display, call, meta, expected,
+      ) {
+        Some(result) => return Some(result)
+        None => ()
+      }
+    } else {
+      ()
+    }
+    None => ()
+  }
+  let symbol_key = match resolution {
+    Some(found) => if found.impl_target is Some(target) {
+      target
+    } else {
+      found.callee_symbol_key
+    }
+    None => ""
+  }
+  let candidates : Array[String] = []
+  if symbol_key.length() > 0 {
+    candidates.push(symbol_key)
+    candidates.push(lower_stripped_impl_symbol(symbol_key))
+    candidates.push(local_impl_symbol(symbol_key))
+    candidates.push(local_symbol_key_for_package(symbol_key, self.current_package_path))
+    candidates.push(local_symbol_key_for_package(local_impl_symbol(symbol_key), self.current_package_path))
+  }
+  let type_args : Array[Ty] = match resolution {
+    Some(found) => {
+      let converted : Array[Ty] = []
+      for ty in found.type_arguments {
+        converted.push(self.semantic_ty_to_ir(ty))
+      }
+      converted
+    }
+    None => []
+  }
+  for key in candidates {
+    if key.length() == 0 {
+      continue
+    }
+    if self.generic_sources.get(key) is Some(item) {
+      let matches_shape = match item.kind {
+        @sem.TopItemKind::Function(decl) => decl.type_params.length() == type_args.length()
+        _ => false
+      }
+      if matches_shape {
+        match self.specialize_generic_function(key, type_args, meta) {
+          Some(sig) => {
+            let (vals, tys) = self.lower_call_sig_arguments(
+              b, env, sig, call.args, call.arg_labels, call.arg_optionals,
+              None, meta,
+            )
+            return Some(self.call_named(b, sig.name, vals, tys, meta, expected))
+          }
+          None => ()
+        }
+      }
+    }
+    match self.find_sig(key) {
+      Some(sig) => {
+        let (vals, tys) = self.lower_call_sig_arguments(
+          b, env, sig, call.args, call.arg_labels, call.arg_optionals,
+          None, meta,
+        )
+        return Some(self.call_named(b, sig.name, vals, tys, meta, expected))
+      }
+      None => ()
+    }
+    match self.linked_signatures.get(key) {
+      Some(decl) =>
+        return Some(self.lower_linked_call(b, env, key, decl, call, meta))
+      None => ()
+    }
+  }
+  // 默认处理按类型名与方法名匹配已登记的导入签名或泛型源码。
+  let suffix = "::" + type_name + "::" + method_name
+  let impl_suffix = "::#impl:" + type_name + "::" + method_name
+  for key in self.linked_signatures.keys() {
+    if @pub.text_ends_with(key, suffix) || @pub.text_ends_with(key, impl_suffix) {
+      match self.linked_signatures.get(key) {
+        Some(decl) =>
+          return Some(self.lower_linked_call(b, env, key, decl, call, meta))
+        None => ()
+      }
+    }
+  }
+  for key in self.generic_sources.keys() {
+    if @pub.text_ends_with(key, suffix) || @pub.text_ends_with(key, impl_suffix) {
+      let item = match self.generic_sources.get(key) {
+        Some(found) => found
+        None => continue
+      }
+      let matches_shape = match item.kind {
+        @sem.TopItemKind::Function(decl) => decl.type_params.length() == type_args.length()
+        _ => false
+      }
+      if matches_shape {
+        match self.specialize_generic_function(key, type_args, meta) {
+          Some(sig) => {
+            let (vals, tys) = self.lower_call_sig_arguments(
+              b, env, sig, call.args, call.arg_labels, call.arg_optionals,
+              None, meta,
+            )
+            return Some(self.call_named(b, sig.name, vals, tys, meta, expected))
+          }
+          None => ()
+        }
+      }
+    }
+  }
+  let fallback_ty = match expected { Some(t) => t; None => @ir.TRawPtr }
+  self.report(
+    meta,
+    "包限定类型方法“@" + alias + "." + type_name + "::" + method_name +
+    "”未找到可用的源码实现或链接签名。",
+  )
+  Some((lower_default_value(self, b, fallback_ty, meta), fallback_ty))
+}
+
+///|
+/// 去掉实现符号键中的包路径限定。
+fn lower_stripped_impl_symbol(qualified : String) -> String {
+  let marker = "#impl:"
+  let chars = qualified.to_array()
+  let marker_chars = marker.to_array()
+  let mut found = -1
+  if chars.length() >= marker_chars.length() {
+    for i in 0..=(chars.length() - marker_chars.length()) {
+      let mut same = true
+      for j in 0..<marker_chars.length() {
+        if chars[i + j] != marker_chars[j] {
+          same = false
+        }
+      }
+      if same {
+        found = i
+      }
+    }
+  }
+  if found < 0 {
+    return qualified
+  }
+  let rest = String::from_array(chars[found:chars.length()])
+  // 实现符号中类型标识本身可带包前缀，取最后两段组成本地方法键。
+  let parts : Array[String] = []
+  for part in rest.split("::") {
+    parts.push(part.to_string())
+  }
+  if parts.length() >= 3 {
+    let type_part = parts[parts.length() - 2]
+    let method_part = parts[parts.length() - 1]
+    let type_short = if type_part.contains("/") {
+      let sub = type_part.split("/")
+      let collected : Array[String] = []
+      for s in sub { collected.push(s.to_string()) }
+      collected[collected.length() - 1]
+    } else {
+      type_part
+    }
+    "#impl:" + type_short + "::" + method_part
+  } else {
+    rest
+  }
+}
+
 fn LowerCtx::lower_call(
   self : LowerCtx,
   b : FuncBuilder,
@@ -58,6 +273,10 @@ fn LowerCtx::lower_call(
       )
     }
     _ => ()
+  }
+  match self.lower_package_type_member_call(b, env, call, meta, expected) {
+    Some(found) => return found
+    None => ()
   }
   match call.callee.kind {
     @sem.ExprKind::Var(callee_name) => {
@@ -173,9 +392,17 @@ fn LowerCtx::lower_call(
   }
   let mut name = ""
   let mut receiver : @ir.ValueId? = None
+  let mut package_type_qualified = false
   match call.callee.kind {
     @sem.ExprKind::Var(n) => name = n
     @sem.ExprKind::Member(member) => {
+      match member.object.kind {
+        @sem.ExprKind::Member(inner) => match inner.object.kind {
+          @sem.ExprKind::PackageRef(_) => package_type_qualified = true
+          _ => ()
+        }
+        _ => ()
+      }
       match member.object.kind {
         @sem.ExprKind::Var(type_name) => {
           let is_trait = self.trait_names.get(type_name) is Some(_) ||
@@ -240,7 +467,7 @@ fn LowerCtx::lower_call(
               }
             }
           }
-          _ => {
+          _ => if !package_type_qualified {
             let (rv, rv_ty) = self.lower_expr(b, env, member.object, None)
             receiver = Some(rv)
             let type_key = self.lower_value_type_key(rv_ty)

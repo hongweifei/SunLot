@@ -38,6 +38,12 @@ fn LowerCtx::try_lower_primitive_body(
       None => -1
     }
     let second_ty = if sig.params.length() > 1 { sig.params[1] } else { @ir.TRawPtr }
+    if symbol == "%v128.make" {
+      let vector = b.new_value(@ir.TVector(@ir.V128Bits))
+      b.emit(instr_vector_make(vector, first, second))
+      b.emit(instr_return(vector))
+      return true
+    }
     let suffix = lower_primitive_member(symbol)
     let op_name = match suffix {
       "add" => Some(@ir.FloatAdd)

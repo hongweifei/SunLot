@@ -40,6 +40,7 @@ pub using @ast {
   type LoopStmt,
   type LoopStmtKind,
   type MapLiteral,
+  type MapPatternElem,
   type MatchExpr,
   type MemberExpr,
   type MethodSig,

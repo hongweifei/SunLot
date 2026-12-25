@@ -69,6 +69,7 @@ fn derive_method_call(
     callee: derive_member(object, name, meta),
     args,
     arg_labels: derive_labels(args),
+    arg_optionals: [],
     style: @ast.CallStyle::Method,
     type_args: [],
     meta,
@@ -86,6 +87,7 @@ fn derive_call(
     callee,
     args,
     arg_labels: derive_labels(args),
+    arg_optionals: [],
     style: @ast.CallStyle::Direct,
     type_args: [],
     meta,
@@ -136,7 +138,7 @@ fn derive_interp(
   parts : Array[@ast.StringPart],
   meta : @ast.NodeMeta,
 ) -> @ast.Expr {
-  derive_expr(@ast.ExprKind::StringInterp({ parts, meta }), meta)
+  derive_expr(@ast.ExprKind::StringInterp({ parts, receiver: None, meta }), meta)
 }
 
 ///|

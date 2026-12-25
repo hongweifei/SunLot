@@ -78,7 +78,7 @@ fn Checker::check_closure(
   self.current_return = ret_ty
   self.current_return_allowed = []
   self.current_function_name = "匿名函数"
-  self.current_function_symbol = ""
+  // 匿名函数沿用外层函数的符号键，泛型参数约束仍按外层函数登记查询。
   self.loop_depth = 0
   let body_expected : Type? = match declared_ret {
     Some(_) => Some(ret_ty)
@@ -336,7 +336,7 @@ fn Checker::check_try_expr(
   expected : Type?,
   meta : @ast.NodeMeta,
 ) -> ExprInfo raise SemanticError {
-  let body_info = self.check_expr(try_expr.body, None)
+  let body_info = self.check_expr(try_expr.body, expected)
   let body_errors = body_info.effects
   if body_errors.length() == 0 {
     raise SemanticError(

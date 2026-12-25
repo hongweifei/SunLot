@@ -39,7 +39,8 @@ fn LowerCtx::lower_local_direct_call(
     params: user_params,
   }
   let (values, tys) = self.lower_call_sig_arguments(
-    b, env, user_sig, call.args, call.arg_labels, None, meta,
+    b, env, user_sig, call.args, call.arg_labels, call.arg_optionals,
+    None, meta,
   )
   let all_values : Array[@ir.ValueId] = []
   let all_tys : Array[Ty] = []

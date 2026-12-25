@@ -1,6 +1,31 @@
 ///|
 /// 降级字面量：数组、映射、结构体与枚举字面量构造。
 
+///|
+/// 把任意值按 ToJson 特质转换为 core/json 的 Json 值。
+fn LowerCtx::lower_json_value(
+  self : LowerCtx,
+  b : FuncBuilder,
+  env : Array[LowerVar],
+  expr : @sem.Expr,
+  json_ty : Ty,
+  meta : @sem.NodeMeta,
+) -> @ir.ValueId {
+  let (v, vt) = self.lower_expr(b, env, expr, None)
+  if ty_equal(vt, json_ty) {
+    return v
+  }
+  match self.lower_trait_dispatch_core(
+    b, env, v, vt, "to_json", [], [], [], meta, Some(json_ty),
+  ) {
+    Some((result, _)) => lower_coerce(self, b, result, b.value_ty(result), json_ty, meta)
+    None => {
+      self.report(meta, "JSON 字面量元素需要类型“" + ty_name(vt) + "”实现 ToJson 特质。")
+      lower_default_value(self, b, json_ty, meta)
+    }
+  }
+}
+
 fn LowerCtx::lower_array_literal(
   self : LowerCtx,
   b : FuncBuilder,
@@ -9,6 +34,41 @@ fn LowerCtx::lower_array_literal(
   meta : @sem.NodeMeta,
   expected : Ty?,
 ) -> (@ir.ValueId, Ty) {
+  // JSON 数组字面量直接构造 core/json 的 Array 构造子；
+  // 期望为表[Json] 时（Json::Array 构造实参）逐元素定向到 Json。
+  if expected is Some(@ir.TArray(@ir.TEnum(id))) &&
+    self.enum_name_of(id) == "moonbitlang/core/json::Json" {
+    let json_ty = @ir.TEnum(id)
+    let len = self.int_const(b, ty_i64(), arr.elements.length().to_int64())
+    let result = b.new_value(@ir.TArray(json_ty))
+    b.emit(instr_array_new(result, len))
+    for i in 0..<arr.elements.length() {
+      let val = self.lower_json_value(b, env, arr.elements[i], json_ty, meta)
+      let idx = self.int_const(b, ty_i64(), i.to_int64())
+      b.emit(instr_array_set(result, idx, val))
+    }
+    return (result, @ir.TArray(json_ty))
+  }
+  // JSON 数组字面量直接构造 core/json 的 Array 构造子。
+  if expected is Some(@ir.TEnum(id)) &&
+    self.enum_name_of(id) == "moonbitlang/core/json::Json" {
+    let elem_ty = @ir.TEnum(id)
+    let len = self.int_const(b, ty_i64(), arr.elements.length().to_int64())
+    let array = b.new_value(@ir.TArray(elem_ty))
+    b.emit(instr_array_new(array, len))
+    for i in 0..<arr.elements.length() {
+      let val = self.lower_json_value(b, env, arr.elements[i], elem_ty, meta)
+      let idx = self.int_const(b, ty_i64(), i.to_int64())
+      b.emit(instr_array_set(array, idx, val))
+    }
+    let tag = match self.ctor_tag.get("Array") {
+      Some(found) => found
+      None => 0
+    }
+    let result = b.new_value(elem_ty)
+    b.emit(instr_enum_new(result, id, tag, [array]))
+    return (result, elem_ty)
+  }
   if expected is Some(@ir.TBytes) {
     let len = self.int_const(b, ty_i64(), arr.elements.length().to_int64())
     let raw = self.runtime_call(b, "运行库_字节串新建", [len], @ir.TRawPtr, meta)
@@ -93,6 +153,28 @@ fn LowerCtx::lower_map_literal(
 ) -> (@ir.ValueId, Ty) {
   let mut key_ty = @ir.TRawPtr
   let mut value_ty = @ir.TRawPtr
+  // JSON 对象字面量构造 core/json 的 Object 构造子。
+  if expected is Some(@ir.TEnum(id)) &&
+    self.enum_name_of(id) == "moonbitlang/core/json::Json" {
+    let json_ty = @ir.TEnum(id)
+    let text = @ir.TText
+    let cap = self.int_const(b, ty_i64(), map.entries.length().to_int64())
+    let entries = b.new_value(@ir.TMap(text, json_ty))
+    b.emit(instr_map_new(entries, cap))
+    for entry in map.entries {
+      let (k, kt) = self.lower_expr(b, env, entry.key, Some(text))
+      let kv = lower_coerce(self, b, k, kt, text, meta)
+      let vv = self.lower_json_value(b, env, entry.value, json_ty, meta)
+      b.emit(instr_map_set(entries, kv, vv))
+    }
+    let tag = match self.ctor_tag.get("Object") {
+      Some(found) => found
+      None => 0
+    }
+    let result = b.new_value(json_ty)
+    b.emit(instr_enum_new(result, id, tag, [entries]))
+    return (result, json_ty)
+  }
   let mut annotated = false
   match expected {
     Some(@ir.TMap(k, v)) => {

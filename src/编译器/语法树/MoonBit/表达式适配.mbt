@@ -114,25 +114,28 @@ fn mb_arguments(
   source : String,
   loc : @mb_basic.Location,
   args : @list.List[@mb_ast.Argument],
-) -> (Array[@ast.Expr], Array[String?]) raise @pub.CompileError {
+) -> (Array[@ast.Expr], Array[String?], Array[Bool]) raise @pub.CompileError {
   let _ = loc
   let values : Array[@ast.Expr] = []
   let labels : Array[String?] = []
+  let optionals : Array[Bool] = []
   for arg in args.to_array() {
-    let label : String? = match arg.kind {
-      @mb_ast.ArgumentKind::Positional => None
-      @mb_ast.ArgumentKind::Labelled(label) => Some(label.name)
-      @mb_ast.ArgumentKind::LabelledPun(label) => Some(label.name)
-      @mb_ast.ArgumentKind::LabelledOption(label~, ..) => Some(label.name)
+    let (label, optional) : (String?, Bool) = match arg.kind {
+      @mb_ast.ArgumentKind::Positional => (None, false)
+      @mb_ast.ArgumentKind::Labelled(label) => (Some(label.name), false)
+      @mb_ast.ArgumentKind::LabelledPun(label) => (Some(label.name), false)
+      @mb_ast.ArgumentKind::LabelledOption(label~, ..) =>
+        (Some(label.name), true)
       @mb_ast.ArgumentKind::LabelledOptionPun(label~, question_loc~) => {
         let _ = question_loc
-        Some(label.name)
+        (Some(label.name), true)
       }
     }
     values.push(mb_expr(file, source, arg.value))
     labels.push(label)
+    optionals.push(optional)
   }
-  (values, labels)
+  (values, labels, optionals)
 }
 
 ///|

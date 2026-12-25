@@ -195,6 +195,7 @@ pub fn builtin_specs() -> Array[BuiltinSpec] {
     mk_spec("Array::push", None, false, Some(ArrayPush), "运行库_数组压入", "运行库_数组压入", Builtin, "moonbitlang/core 导入", "表[T], T", "空", "core 表追加方法", false, false),
     mk_spec("Array::pop", None, false, Some(ArrayPop), "编译器直接降级", "", Compiler, "moonbitlang/core 导入", "表[T]", "可选[T]", "core 表弹出方法", false, false),
     mk_spec("Array::make", None, false, Some(ArrayMake), "运行库_数组分配", "运行库_数组分配", Builtin, "moonbitlang/core 导入", "整数, T", "表[T]", "core 表创建方法", false, false),
+    mk_spec("Array::unsafe_make_uninit", None, false, Some(ArrayMakeUninit), "编译器直接生成未初始化数组", "", Compiler, "moonbitlang/core 导入", "整数", "表[T]", "创建未初始化表", false, false),
     mk_spec("String::length", None, false, None, "运行库_文本长度", "运行库_文本长度", External, "moonbitlang/core 导入", "文本", "整数", "core 文本长度方法，调用 %string_length", false, true),
     mk_spec("String::substring", None, false, None, "运行库_文本切片", "运行库_文本切片", External, "moonbitlang/core 导入", "文本, 整数, 整数", "文本", "core 文本切片方法", true, false),
     mk_spec("String::compare", None, false, Some(TextCompare), "运行库_文本比较", "运行库_文本比较", Builtin, "moonbitlang/core 导入", "文本, 文本", "整数", "core 文本比较方法", false, true),

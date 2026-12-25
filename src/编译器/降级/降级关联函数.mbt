@@ -131,7 +131,8 @@ fn LowerCtx::lower_generic_associated_call(
   ) {
     Some(sig) => {
       let (vals, tys) = self.lower_call_sig_arguments(
-        b, env, sig, call.args, call.arg_labels, None, meta,
+        b, env, sig, call.args, call.arg_labels, call.arg_optionals,
+        None, meta,
       )
       Some(self.call_named(b, sig.name, vals, tys, meta, expected))
     }

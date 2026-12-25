@@ -141,6 +141,7 @@ fn entry_call_stmt(name : String, meta : @sem.NodeMeta) -> @sem.Stmt {
     callee,
     args: [],
     arg_labels: [],
+    arg_optionals: [],
     style: @sem.CallStyle::Direct,
     type_args: [],
     meta,

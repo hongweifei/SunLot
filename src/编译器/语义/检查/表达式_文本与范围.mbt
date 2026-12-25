@@ -65,6 +65,38 @@ fn Checker::check_string_interp(
   interp : @ast.StringInterpExpr,
 ) -> ExprInfo raise SemanticError {
   let mut effects : Array[ErrorEffect] = []
+  let logger_ty = NamedTypeId::{
+    pkg: "moonbitlang/core/builtin",
+    name: "Logger",
+    display_name: "Logger",
+  }
+  match interp.receiver {
+    Some(receiver) => {
+      // 模板写入 `接收者 <+ "..."`：接收者必须实现 Logger。
+      let receiver_info = self.check_expr(receiver, None)
+      effects = merge_effects(effects, receiver_info.effects)
+      let receiver_ty = self.subst.apply(receiver_info.ty)
+      let is_logger = match receiver_ty {
+        // 接收者本身为 &Logger（特质对象或引用）时无需再查实现表。
+        TraitObject(id) => id.key() == logger_ty.key()
+        Ref(inner) => match self.subst.apply(inner) {
+          TraitObject(id) => id.key() == logger_ty.key()
+          _ => self.trait_constraint_satisfied(receiver_ty, logger_ty)
+        }
+        _ => self.trait_constraint_satisfied(receiver_ty, logger_ty)
+      }
+      if !is_logger {
+        raise SemanticError(
+          meta_diagnostic(
+            receiver.meta, SE_TYPE_MISMATCH,
+            "模板写入的接收者类型“" + type_text(receiver_ty) +
+            "”没有实现 Logger 特质",
+          ),
+        )
+      }
+    }
+    None => ()
+  }
   for part in interp.parts {
     match part {
       @ast.StringPart::Text(_) => ()
@@ -74,9 +106,50 @@ fn Checker::check_string_interp(
         let ty = self.subst.apply(info.ty)
         self.require_showable_type(ty, expr.meta)
       }
+      @ast.StringPart::Callback(callback) => {
+        // 模板写入回调 `\{cb => ...}`：期望类型为「接受 &Logger 的函数」。
+        let expected_callback = Type::Func(FuncType::{
+          params: [Type::Ref(Type::TraitObject(logger_ty))],
+          ret: Type::Unit,
+          errors: [],
+        })
+        let callback_info = self.check_expr(callback, Some(expected_callback))
+        effects = merge_effects(effects, callback_info.effects)
+        let callback_ty = self.subst.apply(callback_info.ty)
+        let is_logger_function = match callback_ty {
+          Func(func_type) => {
+            let param_ty = match func_type.params.length() == 1 {
+              true => self.subst.apply(func_type.params[0])
+              false => Type::Unit
+            }
+            let param_deref = match param_ty {
+              Ref(inner) => self.subst.apply(inner)
+              _ => param_ty
+            }
+            func_type.params.length() == 1 &&
+              type_equal(param_deref, Type::TraitObject(logger_ty)) &&
+              self.subst.apply(func_type.ret) == Type::Unit
+          }
+          _ => false
+        }
+        if !is_logger_function {
+          raise SemanticError(
+            meta_diagnostic(
+              callback.meta, SE_TYPE_MISMATCH,
+              "模板写入回调必须是接受 Logger 并返回空值的函数，实际类型为“" +
+              type_text(callback_ty) + "”",
+            ),
+          )
+        }
+      }
     }
   }
-  { ty: Text, effects: effects }
+  // 模板写入直接写入接收者，结果为 `Unit`；普通文本插值结果为文本。
+  let result_ty = match interp.receiver {
+    Some(_) => Type::Unit
+    None => Type::Text
+  }
+  { ty: result_ty, effects: effects }
 }
 
 ///|

@@ -553,7 +553,32 @@ fn LowerCtx::lower_list_comprehension(
     b, "运行库_数组切片", [out, zero2, count_final], @ir.TRawPtr, meta,
   )
   let result = lower_coerce(self, b, raw, @ir.TRawPtr, @ir.TArray(body_ty), meta)
-  (result, @ir.TArray(body_ty))
+  match expected {
+    Some(@ir.TEnum(id)) if self.enum_name_of(id) == "moonbitlang/core/json::Json" => {
+      let json_ty = @ir.TEnum(id)
+      let array = lower_coerce(
+        self, b, result, @ir.TArray(body_ty), @ir.TArray(json_ty), meta,
+      )
+      let tag = match self.ctor_tag.get("Array") {
+        Some(found) => found
+        None => 0
+      }
+      let wrapped = b.new_value(json_ty)
+      b.emit(instr_enum_new(wrapped, id, tag, [array]))
+      (wrapped, json_ty)
+    }
+    _ => (result, @ir.TArray(body_ty))
+  }
+}
+
+fn LowerCtx::bind_pattern_slot_read(
+  self : LowerCtx,
+  b : FuncBuilder,
+  item : PatternBind,
+) -> PatternSlotBind {
+  let slot = b.add_slot(self.fresh(item.name), item.ty, true, false)
+  b.emit(instr_slot_write(slot, item.value))
+  { name: item.name, slot, ty: item.ty }
 }
 
 fn LowerCtx::bind_pattern_slot(

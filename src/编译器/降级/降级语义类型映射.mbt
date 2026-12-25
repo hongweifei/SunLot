@@ -421,6 +421,11 @@ fn LowerCtx::semantic_ty_to_ir(self : LowerCtx, ty : @sem.Type) -> Ty {
       }
     }
     @sem.Type::Any => @ir.TAny
+    @sem.Type::TraitObject(id) | @sem.Type::TraitObjectInst(id, _) => {
+      // 特质对象在中间表示中以闭包/函数值承载：调用方按实例化现场特化。
+      let _ = id
+      @ir.TRawPtr
+    }
     @sem.Type::Refined(_, base) => self.semantic_ty_to_ir(base)
     @sem.Type::GenericParam(name) => match self.specialization_types.get(name) {
       Some(ty) => ty

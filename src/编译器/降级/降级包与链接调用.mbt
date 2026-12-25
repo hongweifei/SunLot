@@ -587,7 +587,8 @@ fn LowerCtx::lower_package_call(
     match self.specialize_generic_function(key, type_args, meta) {
       Some(sig) => {
         let (vals, tys) = self.lower_call_sig_arguments(
-          b, env, sig, call.args, call.arg_labels, None, meta,
+          b, env, sig, call.args, call.arg_labels, call.arg_optionals,
+        None, meta,
         )
         return self.call_named(b, sig.name, vals, tys, meta, expected)
       }

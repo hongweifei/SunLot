@@ -51,6 +51,7 @@ fn LowerCtx::linked_method_call(
                 callee: { kind: @sem.ExprKind::Var(temp_name), meta },
                 args: synthetic_args,
                 arg_labels: synthetic_labels,
+                arg_optionals: [],
                 style: @sem.CallStyle::Direct,
                 type_args: [],
                 meta,
@@ -165,6 +166,19 @@ fn LowerCtx::lower_string_builder_method(
     } else {
       None
     }
+    "write_string_interpolation" | "write" | "write_object" => if call.args.length() > 0 {
+      // `x <+ "{v}"` 与 `logger.write_object(v)`：把实参按 Show 语义写入接收者。
+      let (piece, piece_ty) = self.lower_expr(b, env, call.args[0], None)
+      let text = self.to_text(b, piece, piece_ty, meta)
+      let current = b.new_value(@ir.TText)
+      b.emit(instr_struct_get(current, receiver, 0))
+      let next = b.new_value(@ir.TText)
+      b.emit(instr_text_concat(next, current, text))
+      b.emit(instr_struct_set(receiver, 0, next))
+      Some((-1, @ir.TUnit))
+    } else {
+      None
+    }
     "write_string" | "write_view" | "write_stringview" => if call.args.length() > 0 {
       let (piece, _) = self.lower_expr(b, env, call.args[0], Some(@ir.TText))
       let current = b.new_value(@ir.TText)
@@ -177,6 +191,29 @@ fn LowerCtx::lower_string_builder_method(
       None
     }
     _ => None
+  }
+}
+
+///|
+/// 把一段文本写入 Logger 接收者；当前支持的接收者为 StringBuilder 布局。
+fn LowerCtx::write_text_to_logger(
+  self : LowerCtx,
+  b : FuncBuilder,
+  sink : @ir.ValueId,
+  text : @ir.ValueId,
+  meta : @sem.NodeMeta,
+) -> Unit {
+  let sink_ty = b.value_ty(sink)
+  if self.is_string_builder_ty(sink_ty) {
+    let current = b.new_value(@ir.TText)
+    b.emit(instr_struct_get(current, sink, 0))
+    let next = b.new_value(@ir.TText)
+    b.emit(instr_text_concat(next, current, text))
+    b.emit(instr_struct_set(sink, 0, next))
+  } else {
+    self.report(
+      meta, "模板写入的接收者类型“" + ty_name(sink_ty) + "”尚未支持。",
+    )
   }
 }
 
@@ -502,7 +539,11 @@ fn LowerCtx::lower_member(
     }
   }
   let layout = self.module.layout
-  if name == "start" || name == "end" {
+  let is_view = match obj_ty {
+    @ir.TStringView | @ir.TBytesView | @ir.TArrayView(_, _) => true
+    _ => false
+  }
+  if is_view && (name == "start" || name == "end") {
     let offset = if name == "start" {
       layout.view_start_offset()
     } else {
@@ -511,7 +552,7 @@ fn LowerCtx::lower_member(
     let r = self.raw_field_load(b, obj, obj_ty, offset, ty_i64(), meta)
     return (r, ty_i64())
   }
-  if name == "str" || name == "text" {
+  if is_view && (name == "str" || name == "text") {
     let r = self.raw_field_load(
       b, obj, obj_ty, layout.view_source_offset(), @ir.TRawPtr, meta,
     )
@@ -519,7 +560,7 @@ fn LowerCtx::lower_member(
     b.emit(instr_convert(@ir.PtrToRef, out, r))
     return (out, @ir.TText)
   }
-  if name == "bytes" {
+  if is_view && name == "bytes" {
     let r = self.raw_field_load(
       b, obj, obj_ty, layout.view_source_offset(), @ir.TRawPtr, meta,
     )
@@ -527,7 +568,7 @@ fn LowerCtx::lower_member(
     b.emit(instr_convert(@ir.PtrToRef, out, r))
     return (out, @ir.TBytes)
   }
-  if name == "buf" {
+  if is_view && name == "buf" {
     let r = self.raw_field_load(
       b, obj, obj_ty, layout.view_source_offset(), @ir.TRawPtr, meta,
     )

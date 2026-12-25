@@ -449,12 +449,14 @@ fn api_summary_module_node(
           }
         }
         "不透明类型" => {
+          // 不透明类型仍是本包可见的类型声明：消费包可命名它，但不构造、不取字段；
+          // 与声明自身可见性无关，合成节点统一按公开类型登记符号。
           items.push(@ast.TopItem::{
             kind: @ast.TopItemKind::Enum(@ast.EnumDecl::{
               name: ty_summary.name,
               type_params: api_summary_type_params(ty_summary.type_params, meta),
               variants: [],
-              visibility: ty_summary.visibility,
+              visibility: @ast.Visibility::Public,
               derives: [],
               is_error: false,
               meta: meta,

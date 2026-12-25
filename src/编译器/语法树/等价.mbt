@@ -253,6 +253,7 @@ fn eq_string_part(
   match (left, right) {
     (StringPart::Text(a), StringPart::Text(b)) => a == b
     (StringPart::Expr(a), StringPart::Expr(b)) => eq_expr(a, b)
+    (StringPart::Callback(a), StringPart::Callback(b)) => eq_expr(a, b)
     _ => false
   }
 }
@@ -367,6 +368,7 @@ fn eq_expr(left : Expr, right : Expr) -> Bool {
   match (left.kind, right.kind) {
     (ExprKind::Literal(la), ExprKind::Literal(ra)) => la == ra
     (ExprKind::StringInterp(li), ExprKind::StringInterp(ri)) =>
+      eq_opt_expr(li.receiver, ri.receiver) &&
       eq_string_parts(li.parts, ri.parts)
     (ExprKind::Var(ln), ExprKind::Var(rn)) => ln == rn
     (ExprKind::PackageRef(ln), ExprKind::PackageRef(rn)) => ln == rn

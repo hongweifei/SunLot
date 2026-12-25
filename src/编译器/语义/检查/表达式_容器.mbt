@@ -157,9 +157,14 @@ fn Checker::check_array_literal(
   expected : Type?,
   meta : @ast.NodeMeta,
 ) -> ExprInfo raise SemanticError {
+  let json_array = match expected {
+    Some(exp) => is_json_enum(self.strip_refined(exp))
+    None => false
+  }
   let expected_elem : Type? = match expected {
     None => None
     Some(exp) => match self.strip_refined(exp) {
+      found if is_json_enum(found) => None
       Array(elem) => Some(elem)
       FixedArray(elem) => Some(elem)
       Bytes => Some(Byte)
@@ -177,7 +182,7 @@ fn Checker::check_array_literal(
     }
   }
   let mut effects : Array[ErrorEffect] = []
-  if expected_elem is None && !array_lit.is_fixed &&
+  if expected_elem is None && !json_array && !array_lit.is_fixed &&
     meta.lang == @ast.SourceLang::SunLot {
     for element in array_lit.elements {
       let info = self.check_expr(element, Some(Type::Any))
@@ -186,6 +191,15 @@ fn Checker::check_array_literal(
     return { ty: Type::Array(Type::Any), effects: effects }
   }
   let elem_ty = match expected_elem {
+    None if json_array => self.fresh_var()
+    Some(expected_type) if json_array => {
+      // JSON 数组元素按自身类型检查，降级时经 ToJson 转换。
+      for element in array_lit.elements {
+        let info = self.check_expr(element, None)
+        effects = merge_effects(effects, info.effects)
+      }
+      self.subst.apply(expected_type)
+    }
     Some(expected_type) => {
       for element in array_lit.elements {
         let info = self.check_expr(element, Some(expected_type))
@@ -214,12 +228,26 @@ fn Checker::check_array_literal(
     Some(exp) => self.subst.apply(exp) is FixedArray(_)
     None => false
   }
-  let result_ty = if expected_is_bytes {
-    Type::Bytes
-  } else if array_lit.is_fixed || (array_lit.elements.length() == 0 && expected_fixed) {
-    Type::FixedArray(elem_ty)
-  } else {
-    Type::Array(elem_ty)
+  let mut json_target : Type? = None
+  match expected {
+    Some(exp) => {
+      let base = self.strip_refined(exp)
+      if is_json_enum(base) {
+        json_target = Some(base)
+      }
+    }
+    None => ()
+  }
+  let result_ty = match json_target {
+    Some(found) => found
+    None => if expected_is_bytes {
+      Type::Bytes
+    } else if array_lit.is_fixed ||
+      (array_lit.elements.length() == 0 && expected_fixed) {
+      Type::FixedArray(elem_ty)
+    } else {
+      Type::Array(elem_ty)
+    }
   }
   { ty: result_ty, effects: effects }
 }
@@ -238,32 +266,35 @@ fn expr_is_constant_key(expr : @ast.Expr) -> Bool {
 }
 
 ///|
-/// 检查映射字面量；键必须为常量表达式。
+/// 检查映射字面量；键必须为常量表达式。期望 core/json 的 Json 时
+/// 构造 JSON 对象，键为文本、值为 Json。
 fn Checker::check_map_literal(
   self : Checker,
   map_lit : @ast.MapLiteral,
   expected : Type?,
   meta : @ast.NodeMeta,
 ) -> ExprInfo raise SemanticError {
-  let expected_kv : (Type, Type)? = match expected {
+  let expected_kv : (Type, Type, Type)? = match expected {
     None => None
     Some(exp) => match self.strip_refined(exp) {
-      Map(key, value) => Some((key, value))
+      found if is_json_enum(found) => Some((found, Type::Text, found))
+      Map(key, value) => Some((Map(key, value), key, value))
       TypeVar(_) => {
         let key = self.fresh_var()
         let value = self.fresh_var()
         let _ = self.subst.unify(exp, Map(key, value))
-        Some((key, value))
+        Some((
+          Map(self.subst.apply(key), self.subst.apply(value)),
+          self.subst.apply(key),
+          self.subst.apply(value),
+        ))
       }
       _ => None
     }
   }
   if map_lit.entries.length() == 0 {
     match expected_kv {
-      Some(pair) => {
-        let (key, value) = pair
-        { ty: Map(self.subst.apply(key), self.subst.apply(value)), effects: [] }
-      }
+      Some((container, _, _)) => { ty: self.subst.apply(container), effects: [] }
       None => raise SemanticError(
         meta_diagnostic(
           meta, SE_TYPE_MISMATCH,
@@ -273,9 +304,9 @@ fn Checker::check_map_literal(
     }
   } else {
     let mut effects : Array[ErrorEffect] = []
-    let (key_ty, value_ty) = match expected_kv {
-      Some(pair) => {
-        let (key, value) = pair
+    let result = match expected_kv {
+      Some((container, key, value)) => {
+        let json_object = is_json_enum(self.subst.apply(container))
         for entry in map_lit.entries {
           if !expr_is_constant_key(entry.key) {
             raise SemanticError(
@@ -286,12 +317,16 @@ fn Checker::check_map_literal(
             )
           }
           let key_info = self.check_expr(entry.key, Some(key))
-          let value_info = self.check_expr(entry.value, Some(value))
+          let value_info = if json_object {
+            self.check_expr(entry.value, None)
+          } else {
+            self.check_expr(entry.value, Some(value))
+          }
           effects = merge_effects(
             merge_effects(effects, key_info.effects), value_info.effects,
           )
         }
-        (self.subst.apply(key), self.subst.apply(value))
+        self.subst.apply(container)
       }
       None => {
         let first_entry = map_lit.entries[0]
@@ -326,10 +361,10 @@ fn Checker::check_map_literal(
             merge_effects(effects, key_info.effects), value_info.effects,
           )
         }
-        (self.subst.apply(inferred_key), self.subst.apply(inferred_value))
+        Map(self.subst.apply(inferred_key), self.subst.apply(inferred_value))
       }
     }
-    { ty: Map(key_ty, value_ty), effects: effects }
+    { ty: result, effects: effects }
   }
 }
 

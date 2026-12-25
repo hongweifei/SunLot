@@ -115,38 +115,41 @@ fn LowerCtx::lower_array_pattern_test(
   let len64 = self.collection_len_i64(b, value, value_ty, meta)
   let needed = before.length() + after.length()
   let needed64 = self.int_const(b, ty_i64(), needed.to_int64())
-  let mut cond = b.new_value(@ir.TBool)
   let predicate = if rest_binder is Some(_) || after.length() > 0 {
     @ir.PGreaterEqual
   } else {
     @ir.PEqual
   }
-  b.emit(instr_int_cmp(predicate, cond, len64, needed64))
-  for i in 0..<before.length() {
-    let idx = self.int_const(b, ty_i64(), i.to_int64())
-    let elem = self.collection_item_at(b, value, value_ty, idx, elem_ty, meta)
-    let (sub_cond, sub_binds) = self.lower_pattern_test(
-      b, elem, elem_ty, before[i], meta,
-    )
-    let combined = b.new_value(@ir.TBool)
-    b.emit(instr_bool_bin(@ir.BoolAnd, combined, cond, sub_cond))
-    cond = combined
-    for item in sub_binds { binds.push(item) }
+  let elem_cond = b.new_value(@ir.TBool)
+  b.emit(instr_int_cmp(predicate, elem_cond, len64, needed64))
+  let result_slot = b.add_slot(b.fresh_label("模式结果"), @ir.TBool, true, false)
+  let miss_block = b.add_block(b.fresh_label("模式不满足"))
+  let matched_block = b.add_block(b.fresh_label("模式元素"))
+  let merged_block = b.add_block(b.fresh_label("模式汇合"))
+  b.emit(instr_cond_jump(elem_cond, matched_block, [], miss_block, []))
+  // 先降级匹配分支以取得绑定槽位，再补写不满足分支的默认值，
+  // 使槽位初始化数据流在汇合点成立。
+  b.set_block(matched_block)
+  let slots : Array[PatternSlotBind] = []
+  self.lower_array_element_conditions(
+    b, value, value_ty, before, after, elem_ty, len64, result_slot, meta, slots,
+  )
+  b.emit(instr_jump(merged_block, []))
+  b.set_block(miss_block)
+  let fail_flag = self.bool_const(b, false)
+  b.emit(instr_slot_write(result_slot, fail_flag))
+  for item in slots {
+    let fallback = lower_default_value(self, b, item.ty, meta)
+    b.emit(instr_slot_write(item.slot, fallback))
   }
-  for j in 0..<after.length() {
-    let offset = self.int_const(
-      b, ty_i64(), (after.length() - j).to_int64(),
-    )
-    let idx = b.new_value(ty_i64())
-    b.emit(instr_int_bin(@ir.IntSub, idx, len64, offset))
-    let elem = self.collection_item_at(b, value, value_ty, idx, elem_ty, meta)
-    let (sub_cond, sub_binds) = self.lower_pattern_test(
-      b, elem, elem_ty, after[j], meta,
-    )
-    let combined = b.new_value(@ir.TBool)
-    b.emit(instr_bool_bin(@ir.BoolAnd, combined, cond, sub_cond))
-    cond = combined
-    for item in sub_binds { binds.push(item) }
+  b.emit(instr_jump(merged_block, []))
+  b.set_block(merged_block)
+  let cond = b.new_value(@ir.TBool)
+  b.emit(instr_slot_read(cond, result_slot))
+  for item in slots {
+    let value = b.new_value(item.ty)
+    b.emit(instr_slot_read(value, item.slot))
+    binds.push({ name: item.name, value, ty: item.ty })
   }
   match rest_binder {
     Some(name) => {
@@ -305,6 +308,172 @@ fn LowerCtx::lower_constructor_fields_pattern_test(
     for item in sub.1 {
       binds.push(item)
     }
+  }
+  (cond, binds)
+}
+
+///|
+/// 计算数组模式元素子条件并写入结果槽位；调用方位于已进入的块。
+fn LowerCtx::lower_array_element_conditions(
+  self : LowerCtx,
+  b : FuncBuilder,
+  value : @ir.ValueId,
+  value_ty : Ty,
+  before : Array[@sem.Pattern],
+  after : Array[@sem.Pattern],
+  elem_ty : Ty,
+  len64 : @ir.ValueId,
+  result_slot : @ir.SlotId,
+  meta : @sem.NodeMeta,
+  slots : Array[PatternSlotBind],
+) -> Unit {
+  let mut cond = self.bool_const(b, true)
+  for i in 0..<before.length() {
+    let idx = self.int_const(b, ty_i64(), i.to_int64())
+    let elem = self.collection_item_at(b, value, value_ty, idx, elem_ty, meta)
+    let (sub_cond, sub_binds) = self.lower_pattern_test(
+      b, elem, elem_ty, before[i], meta,
+    )
+    let combined = b.new_value(@ir.TBool)
+    b.emit(instr_bool_bin(@ir.BoolAnd, combined, cond, sub_cond))
+    cond = combined
+    for item in sub_binds {
+      slots.push(self.bind_pattern_slot_read(b, item))
+    }
+  }
+  for j in 0..<after.length() {
+    let offset = self.int_const(
+      b, ty_i64(), (after.length() - j).to_int64(),
+    )
+    let idx = b.new_value(ty_i64())
+    b.emit(instr_int_bin(@ir.IntSub, idx, len64, offset))
+    let elem = self.collection_item_at(b, value, value_ty, idx, elem_ty, meta)
+    let (sub_cond, sub_binds) = self.lower_pattern_test(
+      b, elem, elem_ty, after[j], meta,
+    )
+    let combined = b.new_value(@ir.TBool)
+    b.emit(instr_bool_bin(@ir.BoolAnd, combined, cond, sub_cond))
+    cond = combined
+    for item in sub_binds {
+      slots.push(self.bind_pattern_slot_read(b, item))
+    }
+  }
+  b.emit(instr_slot_write(result_slot, cond))
+}
+
+///|
+/// 判断中间表示类型是否为 core/json 的 Json 枚举。
+fn LowerCtx::is_json_enum_ty(self : LowerCtx, ty : Ty) -> Bool {
+  match ty {
+    @ir.TEnum(id) => self.enum_name_of(id) == "moonbitlang/core/json::Json"
+    _ => false
+  }
+}
+
+///|
+/// 提取 Json 枚举指定构造子的载荷，并返回构造子序号条件。
+fn LowerCtx::lower_json_variant_payload(
+  self : LowerCtx,
+  b : FuncBuilder,
+  value : @ir.ValueId,
+  value_ty : Ty,
+  variant : String,
+  meta : @sem.NodeMeta,
+) -> (@ir.ValueId, @ir.ValueId, Ty) {
+  let id = match value_ty {
+    @ir.TEnum(found) => found
+    _ => @ir.TypeId::from_int(-1)
+  }
+  let tag = self.enum_case_tag(variant)
+  let actual = b.new_value(ty_i32())
+  b.emit(instr_enum_tag(actual, value))
+  let expected = self.int_const(b, ty_i32(), tag.to_int64())
+  let cond = b.new_value(@ir.TBool)
+  b.emit(instr_int_cmp(@ir.PEqual, cond, actual, expected))
+  let payload_types = self.enum_payload_types_for(id, variant)
+  let payload_ty = if payload_types.length() > 0 {
+    payload_types[0]
+  } else {
+    @ir.TRawPtr
+  }
+  let payload = b.new_value(payload_ty)
+  b.emit(instr_enum_payload(payload, value, 0))
+  let _ = meta
+  (cond, payload, payload_ty)
+}
+
+///|
+/// 匹配 Json 数组字面量模式：构造子为 Array 且元素数组长度与子模式一致。
+fn LowerCtx::lower_json_array_pattern(
+  self : LowerCtx,
+  b : FuncBuilder,
+  value : @ir.ValueId,
+  value_ty : Ty,
+  subpatterns : Array[@sem.Pattern],
+  meta : @sem.NodeMeta,
+  binds : Array[PatternBind],
+) -> (@ir.ValueId, Array[PatternBind]) {
+  let (tag_cond, payload, payload_ty) =
+    self.lower_json_variant_payload(b, value, value_ty, "Array", meta)
+  let elem_ty = match payload_ty {
+    @ir.TArray(inner) => inner
+    _ => @ir.TRawPtr
+  }
+  let local : Array[PatternBind] = []
+  let inner_cond = self.lower_array_pattern_test(
+    b, payload, payload_ty, subpatterns, [], None, meta,
+  )
+  let combined = b.new_value(@ir.TBool)
+  b.emit(instr_bool_bin(@ir.BoolAnd, combined, tag_cond, inner_cond.0))
+  for item in inner_cond.1 { local.push(item) }
+  let _ = elem_ty
+  for item in local { binds.push(item) }
+  (combined, binds)
+}
+
+///|
+/// 匹配 Json 对象字面量模式：构造子为 Object 且映射含全部指定键。
+fn LowerCtx::lower_json_object_pattern(
+  self : LowerCtx,
+  b : FuncBuilder,
+  value : @ir.ValueId,
+  value_ty : Ty,
+  elems : Array[@sem.MapPatternElem],
+  is_open : Bool,
+  meta : @sem.NodeMeta,
+  binds : Array[PatternBind],
+) -> (@ir.ValueId, Array[PatternBind]) {
+  let _ = is_open
+  let (tag_cond, payload, payload_ty) =
+    self.lower_json_variant_payload(b, value, value_ty, "Object", meta)
+  let (key_ty, value_elem_ty) = match payload_ty {
+    @ir.TMap(k, v) => (k, v)
+    _ => (@ir.TText, value_ty)
+  }
+  let mut cond = tag_cond
+  for elem in elems {
+    let key_expr : @sem.Expr = {
+      kind: @sem.ExprKind::Literal(elem.key),
+      meta: elem.meta,
+    }
+    let (key_raw, key_raw_ty) = self.lower_expr(b, [], key_expr, Some(key_ty))
+    let key_val = lower_coerce(self, b, key_raw, key_raw_ty, key_ty, elem.meta)
+    let key_word = self.value_to_word(b, key_val, key_ty, elem.meta)
+    let present = self.runtime_call(
+      b, "运行库_映射含键", [payload, key_word], @ir.TBool, elem.meta,
+    )
+    let combined = b.new_value(@ir.TBool)
+    b.emit(instr_bool_bin(@ir.BoolAnd, combined, cond, present))
+    cond = combined
+    let mapped = b.new_value(value_elem_ty)
+    b.emit(instr_map_get(mapped, payload, key_val))
+    let (sub_cond, sub_binds) = self.lower_pattern_test(
+      b, mapped, value_elem_ty, elem.pattern, elem.meta,
+    )
+    let combined_sub = b.new_value(@ir.TBool)
+    b.emit(instr_bool_bin(@ir.BoolAnd, combined_sub, cond, sub_cond))
+    cond = combined_sub
+    for item in sub_binds { binds.push(item) }
   }
   (cond, binds)
 }
@@ -612,8 +781,8 @@ fn LowerCtx::lower_pattern_test(
       let actual_ty = b.new_value(ty_i32())
       b.emit(instr_enum_tag(actual_ty, value))
       let expected_ty = self.int_const(b, ty_i32(), tag.to_int64())
-      let mut cond = b.new_value(@ir.TBool)
-      b.emit(instr_int_cmp(@ir.PEqual, cond, actual_ty, expected_ty))
+      let tag_cond = b.new_value(@ir.TBool)
+      b.emit(instr_int_cmp(@ir.PEqual, tag_cond, actual_ty, expected_ty))
       let payload_types = match value_ty {
         @ir.TEnum(enum_id) => self.enum_payload_types_for(enum_id, variant_name)
         _ => match self.enum_payload_types.get(variant_name) {
@@ -621,17 +790,54 @@ fn LowerCtx::lower_pattern_test(
           None => []
         }
       }
+      // 载荷子模式仅在与构造子序号匹配的分支内求值，避免读取空载荷。
+      let matched_block = b.add_block(b.fresh_label("构造子载荷"))
+      let miss_block = b.add_block(b.fresh_label("构造子不匹配"))
+      let merged_block = b.add_block(b.fresh_label("构造子汇合"))
+      let result_slot = b.add_slot(
+        b.fresh_label("构造子结果"), @ir.TBool, true, false,
+      )
+      b.emit(instr_cond_jump(tag_cond, matched_block, [], miss_block, []))
+      b.set_block(matched_block)
+      let mut cond = tag_cond
+      let slots : Array[PatternSlotBind] = []
       for i in 0..<args.length() {
-        let payload_ty = if i < payload_types.length() { payload_types[i] } else { @ir.TRawPtr }
+        let payload_ty = if i < payload_types.length() {
+          payload_types[i]
+        } else {
+          @ir.TRawPtr
+        }
         let payload = b.new_value(payload_ty)
         b.emit(instr_enum_payload(payload, value, i))
-        let (sub_cond, sub_binds) = self.lower_pattern_test(b, payload, payload_ty, args[i], meta)
+        let (sub_cond, sub_binds) = self.lower_pattern_test(
+          b, payload, payload_ty, args[i], meta,
+        )
         let combined = b.new_value(@ir.TBool)
         b.emit(instr_bool_bin(@ir.BoolAnd, combined, cond, sub_cond))
         cond = combined
-        for item in sub_binds { binds.push(item) }
+        for item in sub_binds {
+          slots.push(self.bind_pattern_slot_read(b, item))
+        }
       }
-      (cond, binds)
+      b.emit(instr_slot_write(result_slot, cond))
+      b.emit(instr_jump(merged_block, []))
+      b.set_block(miss_block)
+      let fail_flag = self.bool_const(b, false)
+      b.emit(instr_slot_write(result_slot, fail_flag))
+      for item in slots {
+        let fallback = lower_default_value(self, b, item.ty, meta)
+        b.emit(instr_slot_write(item.slot, fallback))
+      }
+      b.emit(instr_jump(merged_block, []))
+      b.set_block(merged_block)
+      let cond_out = b.new_value(@ir.TBool)
+      b.emit(instr_slot_read(cond_out, result_slot))
+      for item in slots {
+        let bound = b.new_value(item.ty)
+        b.emit(instr_slot_read(bound, item.slot))
+        binds.push({ name: item.name, value: bound, ty: item.ty })
+      }
+      (cond_out, binds)
     }
     @sem.PatternKind::Tuple(args) => {
       let mut cond = self.bool_const(b, true)
@@ -727,6 +933,11 @@ fn LowerCtx::lower_pattern_test(
       (cond, binds)
     }
     @sem.PatternKind::Map(elems, is_open) => {
+      if self.is_json_enum_ty(value_ty) {
+        return self.lower_json_object_pattern(
+          b, value, value_ty, elems, is_open, pat.meta, binds,
+        )
+      }
       let (key_ty, value_ty_elem) = match value_ty {
         @ir.TMap(key_ty, value_ty) => (key_ty, value_ty)
         _ => {
@@ -781,13 +992,21 @@ fn LowerCtx::lower_pattern_test(
       (cond, binds)
     }
     @sem.PatternKind::Array(subpatterns, _) =>
-      self.lower_array_pattern_test(
-        b, value, value_ty, subpatterns, [], None, pat.meta,
-      )
+      if self.is_json_enum_ty(value_ty) {
+        self.lower_json_array_pattern(b, value, value_ty, subpatterns, pat.meta, binds)
+      } else {
+        self.lower_array_pattern_test(
+          b, value, value_ty, subpatterns, [], None, pat.meta,
+        )
+      }
     @sem.PatternKind::ArrayRest(before, after, rest_binder) =>
-      self.lower_array_pattern_test(
-        b, value, value_ty, before, after, rest_binder, pat.meta,
-      )
+      if self.is_json_enum_ty(value_ty) {
+        self.lower_json_array_pattern(b, value, value_ty, before, pat.meta, binds)
+      } else {
+        self.lower_array_pattern_test(
+          b, value, value_ty, before, after, rest_binder, pat.meta,
+        )
+      }
   }
 }
 
@@ -807,5 +1026,11 @@ fn LowerCtx::bind_pattern_values(
 struct PatternBind {
   name : String
   value : @ir.ValueId
+  ty : Ty
+}
+
+struct PatternSlotBind {
+  name : String
+  slot : @ir.SlotId
   ty : Ty
 }

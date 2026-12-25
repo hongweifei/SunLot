@@ -13,7 +13,7 @@ fn expr_ends_terminal_string(expr : @ast.Expr) -> Bool {
       } else {
         match parts[parts.length() - 1] {
           @ast.StringPart::Text(text) => text_ends_terminal(text)
-          @ast.StringPart::Expr(_) => false
+          @ast.StringPart::Expr(_) | @ast.StringPart::Callback(_) => false
         }
       }
     }

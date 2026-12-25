@@ -85,11 +85,42 @@ fn mb_call_expr(
   labels : Array[String?],
   meta : @ast.NodeMeta,
 ) -> @ast.Expr {
+  let _ = file
+  let _ = source
+  let optionals : Array[Bool] = []
+  for _ in args {
+    optionals.push(false)
+  }
   {
     kind: @ast.ExprKind::Call({
       callee,
       args,
       arg_labels: labels,
+      arg_optionals: optionals,
+      style,
+      type_args: [],
+      meta,
+    }),
+    meta,
+  }
+}
+
+///|
+/// 构造保留可选标签标记的调用表达式。
+fn mb_call_expr_with_optionals(
+  callee : @ast.Expr,
+  style : @ast.CallStyle,
+  args : Array[@ast.Expr],
+  labels : Array[String?],
+  optionals : Array[Bool],
+  meta : @ast.NodeMeta,
+) -> @ast.Expr {
+  {
+    kind: @ast.ExprKind::Call({
+      callee,
+      args,
+      arg_labels: labels,
+      arg_optionals: optionals,
       style,
       type_args: [],
       meta,
@@ -110,7 +141,7 @@ fn mb_pipe_rhs(
   let meta = mb_meta(file, source, loc)
   match rhs {
     @mb_ast.Expr::Apply(func~, args~, ..) => {
-      let (values, labels) = mb_arguments(file, source, loc, args)
+      let (values, labels, optionals) = mb_arguments(file, source, loc, args)
       let all_values : Array[@ast.Expr] = [left]
       for value in values { all_values.push(value) }
       let all_labels : Array[String?] = [None]
@@ -134,10 +165,10 @@ fn mb_pipe_rhs(
                 }),
                 meta,
               }
-              let (dot_values, dot_labels) = mb_arguments(file, source, loc, args)
-              mb_call_expr(
-                file, source, callee, @ast.CallStyle::Method,
-                dot_values, dot_labels, meta,
+              let (dot_values, dot_labels, dot_optionals) = mb_arguments(file, source, loc, args)
+              mb_call_expr_with_optionals(
+                callee, @ast.CallStyle::Method,
+                dot_values, dot_labels, dot_optionals, meta,
               )
             }
             _ => {
@@ -176,10 +207,10 @@ fn mb_pipe_rhs(
             }),
             meta,
           }
-          let (values, labels) = mb_arguments(file, source, loc, args)
-          mb_call_expr(
-            file, source, callee, @ast.CallStyle::Method,
-            values, labels, meta,
+          let (values, labels, optionals) = mb_arguments(file, source, loc, args)
+          mb_call_expr_with_optionals(
+            callee, @ast.CallStyle::Method,
+            values, labels, optionals, meta,
           )
         }
         _ => {

@@ -970,6 +970,8 @@ pub using @语法树 {type LoopStmtKind}
 
 pub using @语法树 {type MapLiteral}
 
+pub using @语法树 {type MapPatternElem}
+
 pub using @语法树 {type MatchExpr}
 
 pub using @语法树 {type MemberExpr}

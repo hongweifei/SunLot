@@ -89,6 +89,7 @@ fn make_call(
       callee: callee,
       args: args,
       arg_labels: labels,
+      arg_optionals: [],
       style: style,
       type_args: [],
       meta: meta,
@@ -168,7 +169,7 @@ fn expr_ends_terminal_string(expr : @ast.Expr) -> Bool {
       } else {
         match parts[parts.length() - 1] {
           @ast.StringPart::Text(text) => string_ends_with_terminal(text)
-          @ast.StringPart::Expr(_) => false
+          @ast.StringPart::Expr(_) | @ast.StringPart::Callback(_) => false
         }
       }
     }
@@ -255,6 +256,7 @@ fn Parser::parse_logical_or(self : Parser) -> @ast.Expr raise @pub.CompileError 
       callee,
       args,
       arg_labels: labels,
+      arg_optionals: [],
       style: @ast.CallStyle::Direct,
       type_args: [],
       meta,
@@ -322,6 +324,7 @@ fn Parser::make_cn_call(
     callee,
     args,
     arg_labels: labels,
+    arg_optionals: [],
     style: @ast.CallStyle::Direct,
     type_args: [],
     meta,

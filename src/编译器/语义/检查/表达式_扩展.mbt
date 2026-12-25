@@ -66,6 +66,7 @@ fn Checker::iterable_binding_types(
 fn Checker::check_list_comprehension(
   self : Checker,
   comp : @ast.ListComprehensionExpr,
+  expected : Type?,
 ) -> ExprInfo raise SemanticError {
   let source_info = self.check_expr(comp.source, None)
   let source_ty = self.subst.apply(source_info.ty)
@@ -102,11 +103,35 @@ fn Checker::check_list_comprehension(
     }
     None => ()
   }
-  let body_info = self.check_expr(comp.body, None)
+  let expected_elem : Type? = match expected {
+    Some(exp) => match self.subst.apply(exp) {
+      Array(inner) => Some(inner)
+      found if is_json_enum(found) => Some(found)
+      TypeVar(_) => {
+        let inner = self.fresh_var()
+        let _ = self.subst.unify(exp, Array(inner))
+        Some(self.subst.apply(inner))
+      }
+      _ => None
+    }
+    None => None
+  }
+  let body_info = self.check_expr(comp.body, expected_elem)
   let body_ty = self.subst.apply(body_info.ty)
   effects = merge_effects(effects, body_info.effects)
   self.scopes.pop()
-  { ty: Array(body_ty), effects }
+  let json_result = match expected {
+    Some(exp) => is_json_enum(self.subst.apply(exp))
+    None => false
+  }
+  if json_result {
+    { ty: self.subst.apply(match expected {
+      Some(exp) => exp
+      None => Array(body_ty)
+    }), effects }
+  } else {
+    { ty: Array(body_ty), effects }
+  }
 }
 
 fn Checker::check_array_spread_literal(

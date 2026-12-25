@@ -1,6 +1,17 @@
 // SunLot 语义层 · 职责：字面量类型、值符号与构造子取值检查。
 
 ///|
+/// 判断类型是否为 core/json 的 Json 枚举；JSON 字面量按该枚举定向。
+fn is_json_enum(ty : Type) -> Bool {
+  match ty {
+    Enum(id) | EnumInst(id, _) =>
+      id.pkg == "moonbitlang/core/json" &&
+      (id.name == "Json" || id.display_name == "Json")
+    _ => false
+  }
+}
+
+///|
 /// 检查字面量类型。数字字面量按期望类型重载，默认整数；数值字面量默认数值。
 fn Checker::check_literal(
   self : Checker,
@@ -9,8 +20,39 @@ fn Checker::check_literal(
   meta : @ast.NodeMeta,
 ) -> Type raise SemanticError {
   match lit {
-    @ast.Literal::Unit => Unit
-    @ast.Literal::Bool(_) => Bool
+    @ast.Literal::Unit => match expected {
+      Some(expected_ty) if is_json_enum(self.subst.apply(expected_ty)) =>
+        self.subst.apply(expected_ty)
+      _ => Unit
+    }
+    // 真伪字面量在期望枚举含同名无载荷构造子时定向到该枚举；
+    // 例如 core/json 的 `True`/`False` 与 `Json` 返回类型。
+    @ast.Literal::Bool(value) => match expected {
+      None => Bool
+      Some(expected_ty) if is_json_enum(self.subst.apply(expected_ty)) =>
+        self.subst.apply(expected_ty)
+      Some(expected_ty) => match self.subst.apply(expected_ty) {
+        Enum(id) | EnumInst(id, _) => {
+          let variant_name = if value { "True" } else { "False" }
+          let accepted = match self.enums.get(id.key()) {
+            Some(info) => match find_variant(info, variant_name) {
+              Some(variant) => match variant.payload {
+                UnitPayload => true
+                _ => false
+              }
+              None => false
+            }
+            None => false
+          }
+          if accepted {
+            self.subst.apply(expected_ty)
+          } else {
+            Bool
+          }
+        }
+        _ => Bool
+      }
+    }
     // 字符字面量按期望类型定向：整数上下文取该整数类型（如 Rechar 别名），
     // 否则保持 Char，与 MoonBit 的字面量定向规则一致。
     @ast.Literal::Char(_) => match expected {
@@ -25,9 +67,15 @@ fn Checker::check_literal(
         _ => Char
       }
     }
-    @ast.Literal::String(_) => Text
+    @ast.Literal::String(_) => match expected {
+      Some(expected_ty) if is_json_enum(self.subst.apply(expected_ty)) =>
+        self.subst.apply(expected_ty)
+      _ => Text
+    }
     @ast.Literal::Bytes(_) => Bytes
     @ast.Literal::Float(_) => match expected {
+      Some(expected_ty) if is_json_enum(self.subst.apply(expected_ty)) =>
+        self.subst.apply(expected_ty)
       None => Type::Float(FloatWidth::Double)
       Some(expected_ty) => match self.subst.apply(expected_ty) {
         Float(width) => Type::Float(width)
@@ -40,6 +88,8 @@ fn Checker::check_literal(
       }
     }
     @ast.Literal::Int(value) => match expected {
+      Some(expected_ty) if is_json_enum(self.subst.apply(expected_ty)) =>
+        self.subst.apply(expected_ty)
       None => signed_int(Bits32)
       Some(expected_ty) => match self.subst.apply(expected_ty) {
         Int(int_type) => if int_type_contains(int_type, value.to_int64()) {

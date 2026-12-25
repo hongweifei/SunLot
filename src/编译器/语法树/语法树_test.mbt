@@ -35,6 +35,7 @@ test "表达式与语句节点构造器" {
       callee: variable,
       args: [literal],
       arg_labels: [],
+      arg_optionals: [],
       style: CallStyle::Patient,
       type_args: [],
       meta: m,

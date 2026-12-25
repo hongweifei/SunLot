@@ -32,7 +32,9 @@ fn mb_expr(
     @mb_ast.Expr::Constr(constr~, loc~) =>
       mb_constr_callee(file, source, constr, loc)
     @mb_ast.Expr::Apply(func~, args~, loc~) => {
-      let (converted_args, converted_labels) = mb_arguments(file, source, loc, args)
+      let (converted_args, converted_labels, converted_optionals) = mb_arguments(
+        file, source, loc, args,
+      )
       let (callee, style, type_args) = match func {
         @mb_ast.Expr::ArrayGet(array~, index~, ..) => {
           match array {
@@ -67,6 +69,7 @@ fn mb_expr(
         callee: callee,
         args: converted_args,
         arg_labels: converted_labels,
+        arg_optionals: converted_optionals,
         style: style,
         type_args: type_args,
         meta: meta,
@@ -179,6 +182,7 @@ fn mb_expr(
       let result : @ast.Expr = {
         kind: @ast.ExprKind::StringInterp({
           parts: parts,
+          receiver: None,
           meta: meta,
         }),
         meta: meta,
@@ -203,6 +207,7 @@ fn mb_expr(
       let result : @ast.Expr = {
         kind: @ast.ExprKind::StringInterp({
           parts: parts,
+          receiver: None,
           meta: meta,
         }),
         meta: meta,
@@ -445,11 +450,14 @@ fn mb_expr(
         }),
         meta: meta,
       }
-      let (converted_args, converted_labels) = mb_arguments(file, source, loc, args)
+      let (converted_args, converted_labels, converted_optionals) = mb_arguments(
+        file, source, loc, args,
+      )
       let call : @ast.CallExpr = {
         callee: callee,
         args: converted_args,
         arg_labels: converted_labels,
+        arg_optionals: converted_optionals,
         style: @ast.CallStyle::Method,
         type_args: [],
         meta: meta,
@@ -693,6 +701,7 @@ fn mb_expr(
               callee: panic_callee,
               args: [],
               arg_labels: [],
+              arg_optionals: [],
               style: @ast.CallStyle::Direct,
               type_args: [],
               meta: meta,
@@ -842,22 +851,52 @@ fn mb_expr(
       }
       let meta = mb_meta(file, source, loc)
       let receiver = mb_expr(file, source, expr)
-      let member : @ast.Expr = {
-        kind: @ast.ExprKind::Member({
-          object: receiver,
-          member_name: "write_string",
-          meta,
-        }),
-        meta,
+      let parts = match template {
+        @mb_ast.Expr::Interp(elems~, ..) => mb_interp_parts(file, source, elems)
+        @mb_ast.Expr::MultilineString(elems~, ..) => {
+          // `$|...` 多行模板保留插值片段；`#|...` 原样文本同样按片段写入。
+          let sub_parts : Array[@ast.StringPart] = []
+          for elem in elems.to_array() {
+            match elem {
+              @mb_ast.MultilineStringElem::String(text) =>
+                sub_parts.push(@ast.StringPart::Text(text))
+              @mb_ast.MultilineStringElem::Interp(items) => {
+                for part in mb_interp_parts(file, source, items) {
+                  sub_parts.push(part)
+                }
+              }
+            }
+          }
+          sub_parts
+        }
+        @mb_ast.Expr::Constant(c=@mb_ast.Constant::String(text), ..) =>
+          [
+            @ast.StringPart::Text(
+              decode_string_escapes(file, source, loc, text),
+            ),
+          ]
+        @mb_ast.Expr::Constant(c=@mb_ast.Constant::Bytes(_), ..) =>
+          unsupported_node(file, source, loc, "模板写入的字节串字面量")
+        _ => unsupported_node(file, source, loc, "模板写入的非常量模板")
+      }
+      // 模板写入中的 `\{cb => 语句}` 片段为 Logger 回调，而非 Show 插值。
+      let converted : Array[@ast.StringPart] = []
+      for part in parts {
+        match part {
+          @ast.StringPart::Expr(inner) =>
+            match inner.kind {
+              @ast.ExprKind::Closure(closure) if closure.params.length() == 1 =>
+                converted.push(@ast.StringPart::Callback(inner))
+              _ => converted.push(part)
+            }
+          _ => converted.push(part)
+        }
       }
       {
-        kind: @ast.ExprKind::Call({
-          callee: member,
-          args: [mb_expr(file, source, template)],
-          arg_labels: [None],
-          style: @ast.CallStyle::Method,
-          type_args: [],
-          meta,
+        kind: @ast.ExprKind::StringInterp({
+          parts: converted,
+          receiver: Some(receiver),
+          meta: meta,
         }),
         meta,
       }

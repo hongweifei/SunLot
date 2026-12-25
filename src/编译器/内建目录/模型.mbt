@@ -56,6 +56,7 @@ pub(all) enum BuiltinFunction {
   ArrayPush
   ArrayPop
   ArrayMake
+  ArrayMakeUninit
   ArrayGet
   ArraySet
   FixedArrayLength
@@ -82,6 +83,7 @@ pub(all) enum BuiltinFunction {
   RefGet
   ToInt16
   ToInt32
+  IntToChar
   ToInt64
   FloatToInt32
   FloatToInt64

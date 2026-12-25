@@ -116,6 +116,7 @@ fn Parser::parse_string_expression(self : Parser) -> @ast.Expr raise @pub.Compil
     let expr : @ast.Expr = {
       kind: @ast.ExprKind::StringInterp({
         parts: parts,
+        receiver: None,
         meta: meta,
       }),
       meta: meta,

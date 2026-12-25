@@ -215,6 +215,8 @@ pub(all) struct CallExpr {
   args : Array[Expr]
   /// 与 args 一一对应的标签；位置实参为 None。
   arg_labels : Array[String?]
+  /// 与 args 一一对应的可选标签标记：`标签?` 表示实参按 `Some(...)` 传入。
+  arg_optionals : Array[Bool]
   style : CallStyle
   type_args : Array[TypeExpr]
   meta : NodeMeta
@@ -290,6 +292,9 @@ pub(all) struct StructLiteral {
 #derive(Debug, Eq)
 pub(all) struct StringInterpExpr {
   parts : Array[StringPart]
+  /// 模板写入的接收者：`接收者 <+ "..."` 中的接收者表达式；
+  /// 非模板写入的普通文本插值保持 None。
+  receiver : Expr?
   meta : NodeMeta
 }
 
@@ -299,6 +304,8 @@ pub(all) struct StringInterpExpr {
 pub(all) enum StringPart {
   Text(String)
   Expr(Expr)
+  /// 模板写入片段 `\{cb => 调用}`：把当前 Logger 交给该回调表达式。
+  Callback(Expr)
 }
 
 /// 结构体字面量中的字段初始化。

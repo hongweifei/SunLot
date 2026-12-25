@@ -297,6 +297,7 @@ fn LowerCtx::lower_linked_to_string(
           callee: { kind: @sem.ExprKind::Var(temp_name), meta },
           args: synthetic_args,
           arg_labels: [None],
+          arg_optionals: [],
           style: @sem.CallStyle::Direct,
           type_args: [],
           meta,

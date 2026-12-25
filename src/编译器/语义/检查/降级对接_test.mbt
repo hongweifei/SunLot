@@ -80,6 +80,7 @@ fn dc_method_call(
       callee: callee,
       args: args,
       arg_labels: [],
+      arg_optionals: [],
       style: @ast.CallStyle::Method,
       type_args: [],
       meta: meta,

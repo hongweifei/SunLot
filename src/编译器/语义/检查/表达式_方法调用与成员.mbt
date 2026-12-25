@@ -81,7 +81,14 @@ fn Checker::check_method_call(
   expected : Type?,
 ) -> ExprInfo raise SemanticError {
   let receiver_info = self.check_expr(receiver, None)
-  let receiver_ty = self.subst.apply(receiver_info.ty)
+  // &Trait 接收者按特质对象方法派发（引用不改变方法集合）。
+  let receiver_ty = match self.subst.apply(receiver_info.ty) {
+    Ref(inner) => match self.subst.apply(inner) {
+      TraitObject(_) | TraitObjectInst(_, _) as found => found
+      _ => self.subst.apply(receiver_info.ty)
+    }
+    found => found
+  }
   let receiver_key = type_identity_key(receiver_ty)
   match self.impl_methods.get(receiver_key + "::" + method_name) {
     Some(impl_info) => {
@@ -282,6 +289,14 @@ fn Checker::check_method_call(
         "hash" => Some(("hash", signed_int(Bits32)))
         "equal" => Some(("equal", Bool))
         "compare" => Some(("compare", signed_int(Bits32)))
+        "unsafe_to_char" => match receiver_ty {
+          Int(_) | Byte => Some(("unsafe_to_char", Char))
+          _ => None
+        }
+        "to_char" => match receiver_ty {
+          Byte => Some(("to_char", Char))
+          _ => None
+        }
         _ => None
       }
     _ => None

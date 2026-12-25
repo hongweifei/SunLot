@@ -206,8 +206,18 @@ fn mb_field_decl(
     name: field.name.label,
     type_expr: mb_type(file, source, field.ty),
     is_mut: field.mut_,
-    visibility: mb_visibility(field.vis),
+    // 记录字段的可见性由所属声明的可见性决定；未显式标注字段时按声明公开。
+    visibility: mb_field_visibility(field.vis),
     meta: mb_meta(file, source, field.loc),
+  }
+}
+
+///|
+/// 记录字段可见性：未标注时随所属声明公开，其余按原始标注转换。
+fn mb_field_visibility(vis : @mb_ast.Visibility) -> @ast.Visibility {
+  match vis {
+    @mb_ast.Visibility::Default => @ast.Visibility::Public
+    other => mb_visibility(other)
   }
 }
 

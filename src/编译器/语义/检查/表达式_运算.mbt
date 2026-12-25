@@ -108,6 +108,15 @@ fn Checker::require_equality_type(
       self.require_equality_type(err, meta)
     }
     Ref(inner) => self.require_equality_type(inner, meta)
+    Array(inner) | FixedArray(inner) | ArrayView(inner) |
+    ArrayViewMut(inner) => self.require_equality_type(inner, meta)
+    Map(key, value) => {
+      self.require_equality_type(key, meta)
+      self.require_equality_type(value, meta)
+    }
+    Tuple(items) => for item in items {
+      self.require_equality_type(item, meta)
+    }
     _ => raise SemanticError(
       meta_diagnostic(
         meta, SE_OPERATOR_TYPE,

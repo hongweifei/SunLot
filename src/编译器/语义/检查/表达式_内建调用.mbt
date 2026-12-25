@@ -232,6 +232,18 @@ fn Checker::check_builtin_call(
       let (elem, effects) = self.check_array_arg(args[0], "数组弹出")
       { ty: Option(self.subst.apply(elem)), effects: effects }
     }
+    ArrayMakeUninit => {
+      self.require_builtin_args(args, 1, "未初始化数组", meta)
+      let len_info = self.check_expr(args[0], Some(signed_int(Bits32)))
+      let elem = match expected {
+        Some(exp) => match self.subst.apply(exp) {
+          Array(inner) => inner
+          _ => self.fresh_var()
+        }
+        None => self.fresh_var()
+      }
+      { ty: Array(self.subst.apply(elem)), effects: len_info.effects }
+    }
     ArrayMake => {
       self.require_builtin_args(args, 2, "数组初始化", meta)
       let len_info = self.check_expr(args[0], Some(signed_int(Bits32)))
@@ -496,6 +508,11 @@ fn Checker::check_builtin_call(
       self.require_builtin_args(args, 1, "转为长整数", meta)
       let effects = self.check_numeric_conversion_arg(args[0], "转为长整数")
       { ty: signed_int(Bits64), effects: effects }
+    }
+    IntToChar => {
+      self.require_builtin_args(args, 1, "整数转字符", meta)
+      let effects = self.check_integer_conversion_arg(args[0], "整数转字符")
+      { ty: Char, effects: effects }
     }
     ToUInt8 => {
       self.require_builtin_args(args, 1, "转为八位无符号整数", meta)

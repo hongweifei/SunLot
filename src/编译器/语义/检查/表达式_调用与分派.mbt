@@ -181,9 +181,17 @@ fn Checker::check_function_call(
       match specs {
         Some(items) => if j < items.length() &&
           items[j].kind == @ast.ParamKind::Optional {
-          match optional_inner_type(param_ty) {
-            Some(inner) => param_ty = inner
-            None => ()
+          // `标签?` 显式传递可选值，按 Option 本身检查；其余按内层类型检查。
+          let explicit_optional = match self.pending_arg_optionals {
+            Some(items) =>
+              actual < items.length() && items[actual]
+            None => false
+          }
+          if !explicit_optional {
+            match optional_inner_type(param_ty) {
+              Some(inner) => param_ty = inner
+              None => ()
+            }
           }
         }
         None => ()
@@ -219,6 +227,8 @@ fn Checker::check_call(
     _ => ()
   }
   let saved_pending = self.pending_type_args
+  let saved_optionals = self.pending_arg_optionals
+  self.pending_arg_optionals = Some(call.arg_optionals)
   if call.type_args.length() > 0 {
     let resolved_args : Array[Type] = []
     for type_expr in call.type_args {
@@ -236,6 +246,7 @@ fn Checker::check_call(
     _ => {
       if self.pending_type_args is Some(_) {
         self.pending_type_args = saved_pending
+  self.pending_arg_optionals = saved_optionals
         raise SemanticError(
           meta_diagnostic(
             call.meta, SE_ARGUMENT_COUNT,

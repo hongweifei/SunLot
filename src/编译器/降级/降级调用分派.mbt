@@ -268,7 +268,8 @@ fn LowerCtx::lower_call(
         Some(symbol) => match self.find_sig(symbol) {
           Some(sig) => {
             let (vals, tys) = self.lower_call_sig_arguments(
-              b, env, sig, call.args, call.arg_labels, None, meta,
+              b, env, sig, call.args, call.arg_labels, call.arg_optionals,
+        None, meta,
             )
             return self.call_named(b, sig.name, vals, tys, meta, expected)
           }
@@ -283,7 +284,8 @@ fn LowerCtx::lower_call(
             Some(symbol) => match self.find_sig(symbol) {
               Some(sig) => {
                 let (vals, tys) = self.lower_call_sig_arguments(
-                  b, env, sig, call.args, call.arg_labels, None, meta,
+                  b, env, sig, call.args, call.arg_labels, call.arg_optionals,
+        None, meta,
                 )
                 return self.call_named(b, sig.name, vals, tys, meta, expected)
               }
@@ -346,7 +348,8 @@ fn LowerCtx::lower_call(
             ) {
               Some(sig) => {
                 let (vals, tys) = self.lower_call_sig_arguments(
-                  b, env, sig, call.args, call.arg_labels, Some(rv), meta,
+                  b, env, sig, call.args, call.arg_labels, call.arg_optionals,
+                  Some(rv), meta,
                 )
                 return self.call_named(b, sig.name, vals, tys, meta, expected)
               }
@@ -565,9 +568,11 @@ fn LowerCtx::lower_call(
       let rv_ty = b.value_ty(rv)
       match name {
         "to_byte" | "to_int" | "to_int16" | "to_int64" | "to_uint" |
-        "to_uint16" | "to_uint64" | "to_double" | "to_float" => {
+        "to_uint16" | "to_uint64" | "to_double" | "to_float" |
+        "unsafe_to_char" | "to_char" => {
           if call.args.length() == 0 {
             let target : Ty = match name {
+              "unsafe_to_char" | "to_char" => @ir.TChar
               "to_byte" => @ir.TInt(@ir.I8, @ir.Unsigned)
               "to_int" => ty_i32()
               "to_int16" => @ir.TInt(@ir.I16, @ir.Signed)
@@ -1042,7 +1047,8 @@ fn LowerCtx::lower_call(
   match sig_opt {
     Some(sig) => {
       let (vals, tys) = self.lower_call_sig_arguments(
-        b, env, sig, call.args, call.arg_labels, receiver, meta,
+        b, env, sig, call.args, call.arg_labels, call.arg_optionals,
+        receiver, meta,
       )
       self.call_named(b, name, vals, tys, meta, expected)
     }

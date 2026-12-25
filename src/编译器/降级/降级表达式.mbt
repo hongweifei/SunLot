@@ -259,6 +259,62 @@ fn LowerCtx::lower_semantic_builtin(
       b.emit(instr_int_bin(@ir.IntSub, result, xor_value, sign))
       (result, ty_i32())
     }
+    @builtin.BuiltinFunction::ArrayMakeUninit => {
+      if args.length() != 1 {
+        self.report(meta, "未初始化数组需要长度实参。")
+        return (lower_default_value(self, b, @ir.TArray(@ir.TRawPtr), meta), @ir.TArray(@ir.TRawPtr))
+      }
+      let (length_value, length_ty) = self.lower_expr(b, env, args[0], Some(ty_i32()))
+      let length64 = lower_coerce(self, b, length_value, length_ty, ty_i64(), meta)
+      let elem = match self.checked_type_of(meta) {
+        Some(@ir.TArray(inner)) => inner
+        _ => match expected {
+          Some(@ir.TArray(inner)) => inner
+          _ => @ir.TRawPtr
+        }
+      }
+      let result_ty = @ir.TArray(elem)
+      let result = b.new_value(result_ty)
+      b.emit(instr_array_new(result, length64))
+      (result, result_ty)
+    }
+    @builtin.BuiltinFunction::ArrayMake => {
+      if args.length() != 2 {
+        self.report(meta, "数组分配需要长度与初始值两个实参。")
+        return (lower_default_value(self, b, @ir.TArray(@ir.TRawPtr), meta), @ir.TArray(@ir.TRawPtr))
+      }
+      let (length_value, length_ty) = self.lower_expr(b, env, args[0], Some(ty_i32()))
+      let length64 = lower_coerce(self, b, length_value, length_ty, ty_i64(), meta)
+      let (initial_value, initial_ty) = self.lower_expr(b, env, args[1], None)
+      let result_ty = @ir.TArray(initial_ty)
+      let result = b.new_value(result_ty)
+      b.emit(instr_array_new(result, length64))
+      let initial = lower_coerce(self, b, initial_value, initial_ty, initial_ty, meta)
+      let zero = self.int_const(b, ty_i64(), 0L)
+      let one = self.int_const(b, ty_i64(), 1L)
+      let header = b.add_block(b.fresh_label("数组填充头"))
+      let body = b.add_block(b.fresh_label("数组填充体"))
+      let done = b.add_block(b.fresh_label("数组填充尾"))
+      let index_slot = b.add_slot(self.fresh("数组填充"), ty_i64(), true, false)
+      b.emit(instr_slot_write(index_slot, zero))
+      b.emit(instr_jump(header, []))
+      b.set_block(header)
+      let current = b.new_value(ty_i64())
+      b.emit(instr_slot_read(current, index_slot))
+      let cond = b.new_value(@ir.TBool)
+      b.emit(instr_int_cmp(@ir.PLess, cond, current, length64))
+      b.emit(instr_cond_jump(cond, body, [], done, []))
+      b.set_block(body)
+      let fill = b.new_value(ty_i64())
+      b.emit(instr_slot_read(fill, index_slot))
+      b.emit(instr_array_set(result, fill, initial))
+      let next_index = b.new_value(ty_i64())
+      b.emit(instr_int_bin(@ir.IntAdd, next_index, fill, one))
+      b.emit(instr_slot_write(index_slot, next_index))
+      b.emit(instr_jump(header, []))
+      b.set_block(done)
+      (result, result_ty)
+    }
     @builtin.BuiltinFunction::FixedArrayMake => {
       if args.length() != 2 {
         self.report(meta, "定长数组新建需要长度与初始值两个实参。")
@@ -1200,13 +1256,50 @@ fn LowerCtx::lower_expr(
   let meta = expr.meta
   match expr.kind {
     @sem.ExprKind::Literal(lit) => match lit {
-      @sem.Literal::Unit => (-1, @ir.TUnit)
-      @sem.Literal::Bool(value) => {
-        let r = b.new_value(@ir.TBool)
-        b.emit(instr_const_bool(r, value))
-        (r, @ir.TBool)
+      @sem.Literal::Unit => match expected {
+        Some(@ir.TEnum(id)) => {
+          let tag = match self.ctor_tag.get("Null") {
+            Some(found) => found
+            None => 0
+          }
+          let r = b.new_value(@ir.TEnum(id))
+          b.emit(instr_enum_new(r, id, tag, []))
+          (r, @ir.TEnum(id))
+        }
+        _ => (-1, @ir.TUnit)
       }
-      @sem.Literal::Int(value) => {
+      @sem.Literal::Bool(value) => match expected {
+        Some(@ir.TEnum(id)) => {
+          let variant = if value { "True" } else { "False" }
+          let tag = match self.ctor_tag.get(variant) {
+            Some(found) => found
+            None => 0
+          }
+          let r = b.new_value(@ir.TEnum(id))
+          b.emit(instr_enum_new(r, id, tag, []))
+          (r, @ir.TEnum(id))
+        }
+        _ => {
+          let r = b.new_value(@ir.TBool)
+          b.emit(instr_const_bool(r, value))
+          (r, @ir.TBool)
+        }
+      }
+      @sem.Literal::Int(value) => match expected {
+        Some(@ir.TEnum(id)) => {
+          let number = b.new_value(ty_f64())
+          b.emit(instr_const_float(number, value.to_double()))
+          let tag = match self.ctor_tag.get("Number") {
+            Some(found) => found
+            None => 0
+          }
+          let none_ty = @ir.TOption(@ir.TText)
+          let none = self.lower_option_none(b, none_ty, meta)
+          let r = b.new_value(@ir.TEnum(id))
+          b.emit(instr_enum_new(r, id, tag, [number, none]))
+          (r, @ir.TEnum(id))
+        }
+        _ => {
         let ty = match expected {
           Some(@ir.TInt(_, _) as t) => t
           Some(@ir.TFloat(_) as t) => t
@@ -1218,6 +1311,7 @@ fn LowerCtx::lower_expr(
           _ => b.emit(instr_const_int(r, value.to_int64()))
         }
         (r, ty)
+        }
       }
       @sem.Literal::UInt(value) => {
         let ty = match expected {
@@ -1259,25 +1353,54 @@ fn LowerCtx::lower_expr(
         b.emit(instr_const_int(r, value.reinterpret_as_int64()))
         (r, ty)
       }
-      @sem.Literal::Float(value) => {
-        let ty = match expected {
-          Some(@ir.TFloat(_) as t) => t
-          _ => ty_f64()
+      @sem.Literal::Float(value) => match expected {
+        Some(@ir.TEnum(id)) => {
+          let number = b.new_value(ty_f64())
+          b.emit(instr_const_float(number, value))
+          let tag = match self.ctor_tag.get("Number") {
+            Some(found) => found
+            None => 0
+          }
+          let none_ty = @ir.TOption(@ir.TText)
+          let none = self.lower_option_none(b, none_ty, meta)
+          let r = b.new_value(@ir.TEnum(id))
+          b.emit(instr_enum_new(r, id, tag, [number, none]))
+          (r, @ir.TEnum(id))
         }
-        let r = b.new_value(ty)
-        b.emit(instr_const_float(r, value))
-        (r, ty)
+        _ => {
+          let ty = match expected {
+            Some(@ir.TFloat(_) as t) => t
+            _ => ty_f64()
+          }
+          let r = b.new_value(ty)
+          b.emit(instr_const_float(r, value))
+          (r, ty)
+        }
       }
       @sem.Literal::Char(ch) => {
         let r = b.new_value(@ir.TChar)
         b.emit(instr_const_char(r, ch.to_int()))
         (r, @ir.TChar)
       }
-      @sem.Literal::String(text) => {
-        let index = self.module.add_constant(@ir.CText(text))
-        let r = b.new_value(@ir.TText)
-        b.emit(instr_const_text(r, index))
-        (r, @ir.TText)
+      @sem.Literal::String(text) => match expected {
+        Some(@ir.TEnum(id)) => {
+          let index = self.module.add_constant(@ir.CText(text))
+          let inner = b.new_value(@ir.TText)
+          b.emit(instr_const_text(inner, index))
+          let tag = match self.ctor_tag.get("String") {
+            Some(found) => found
+            None => 0
+          }
+          let r = b.new_value(@ir.TEnum(id))
+          b.emit(instr_enum_new(r, id, tag, [inner]))
+          (r, @ir.TEnum(id))
+        }
+        _ => {
+          let index = self.module.add_constant(@ir.CText(text))
+          let r = b.new_value(@ir.TText)
+          b.emit(instr_const_text(r, index))
+          (r, @ir.TText)
+        }
       }
       @sem.Literal::Bytes(text) => {
         let data : Array[Byte] = []
@@ -1291,27 +1414,83 @@ fn LowerCtx::lower_expr(
       }
     }
     @sem.ExprKind::StringInterp(interp) => {
-      let empty_index = self.module.add_constant(@ir.CText(""))
-      let mut acc = b.new_value(@ir.TText)
-      b.emit(instr_const_text(acc, empty_index))
-      for part in interp.parts {
-        match part {
-          @sem.StringPart::Text(text) => {
-            let index = self.module.add_constant(@ir.CText(text))
-            let piece = b.new_value(@ir.TText)
-            b.emit(instr_const_text(piece, index))
-            let next = self.runtime_call(b, "运行库_文本连接", [acc, piece], @ir.TText, meta)
-            acc = next
+      // 模板写入把各片段直接写入接收者；普通文本插值拼接为文本。
+      let receiver : @ir.ValueId? = match interp.receiver {
+        Some(receiver_expr) => Some(self.lower_expr(b, env, receiver_expr, None).0)
+        None => None
+      }
+      match receiver {
+        Some(sink) => {
+          for part in interp.parts {
+            match part {
+              @sem.StringPart::Text(text) => {
+                let index = self.module.add_constant(@ir.CText(text))
+                let piece = b.new_value(@ir.TText)
+                b.emit(instr_const_text(piece, index))
+                self.write_text_to_logger(b, sink, piece, meta)
+              }
+              @sem.StringPart::Expr(e) => {
+                let (v, ty) = self.lower_expr(b, env, e, None)
+                let text = self.to_text(b, v, ty, meta)
+                self.write_text_to_logger(b, sink, text, meta)
+              }
+              @sem.StringPart::Callback(callback) => {
+                // 回调按当前接收者具体类型特化，避免特质对象形参丢失动态类型。
+                let sink_ty = b.value_ty(sink)
+                let (f, f_ty) = self.lower_expr(
+                  b, env, callback, Some(@ir.TFunc([sink_ty], @ir.TUnit, [])),
+                )
+                let param_ty = match f_ty {
+                  @ir.TFunc(params, _, _) =>
+                    if params.length() == 1 { params[0] } else { sink_ty }
+                  _ => sink_ty
+                }
+                let arg = lower_coerce(self, b, sink, sink_ty, param_ty, meta)
+                let unit_like = match f_ty {
+                  @ir.TFunc(_, @ir.TUnit, _) => true
+                  _ => false
+                }
+                let result = if unit_like {
+                  @ir.ValueId::from_int(-1)
+                } else {
+                  let result_ty = match f_ty {
+                    @ir.TFunc(_, ret, _) => ret
+                    _ => @ir.TUnit
+                  }
+                  b.new_value(result_ty)
+                }
+                b.emit(instr_call_indirect(f, [arg], result))
+              }
+            }
           }
-          @sem.StringPart::Expr(e) => {
-            let (v, ty) = self.lower_expr(b, env, e, None)
-            let text = self.to_text(b, v, ty, meta)
-            let next = self.runtime_call(b, "运行库_文本连接", [acc, text], @ir.TText, meta)
-            acc = next
+          (-1, @ir.TUnit)
+        }
+        None => {
+          let empty_index = self.module.add_constant(@ir.CText(""))
+          let mut acc = b.new_value(@ir.TText)
+          b.emit(instr_const_text(acc, empty_index))
+          for part in interp.parts {
+            match part {
+              @sem.StringPart::Text(text) => {
+                let index = self.module.add_constant(@ir.CText(text))
+                let piece = b.new_value(@ir.TText)
+                b.emit(instr_const_text(piece, index))
+                let next = self.runtime_call(b, "运行库_文本连接", [acc, piece], @ir.TText, meta)
+                acc = next
+              }
+              @sem.StringPart::Expr(e) => {
+                let (v, ty) = self.lower_expr(b, env, e, None)
+                let text = self.to_text(b, v, ty, meta)
+                let next = self.runtime_call(b, "运行库_文本连接", [acc, text], @ir.TText, meta)
+                acc = next
+              }
+              @sem.StringPart::Callback(_) =>
+                self.report(meta, "普通文本插值不接受模板写入回调片段。")
+            }
           }
+          (acc, @ir.TText)
         }
       }
-      (acc, @ir.TText)
     }
     @sem.ExprKind::Var(name) => {
       if name == "None" || name == "无值" {
@@ -1543,11 +1722,13 @@ fn LowerCtx::lower_expr(
               lower_coerce(self, b, ok_val, ok_ty, result_ty, meta)
             }
           }
-          if unit_result {
-            b.emit(instr_jump(merge, []))
-          } else {
-            b.emit(instr_slot_write(slot, ok_result))
-            b.emit(instr_jump(merge, []))
+          if !b.current_terminated() {
+            if unit_result {
+              b.emit(instr_jump(merge, []))
+            } else {
+              b.emit(instr_slot_write(slot, ok_result))
+              b.emit(instr_jump(merge, []))
+            }
           }
           b.set_block(err_block)
           let err_val = b.new_value(err_ty)
@@ -1561,12 +1742,16 @@ fn LowerCtx::lower_expr(
             let arm_env = env.copy()
             self.bind_pattern_values(b, arm_env, binds)
             let (cv, _) = self.lower_expr(b, arm_env, arm.body, Some(result_ty))
-            if unit_result {
-              b.emit(instr_jump(merge, []))
-            } else {
-              let coerced = lower_coerce(self, b, cv, b.value_ty(cv), result_ty, meta)
-              b.emit(instr_slot_write(slot, coerced))
-              b.emit(instr_jump(merge, []))
+            if !b.current_terminated() {
+              if unit_result {
+                b.emit(instr_jump(merge, []))
+              } else {
+                let coerced = lower_coerce(
+                  self, b, cv, b.value_ty(cv), result_ty, meta,
+                )
+                b.emit(instr_slot_write(slot, coerced))
+                b.emit(instr_jump(merge, []))
+              }
             }
             b.set_block(next_blocks[arm_index])
           }

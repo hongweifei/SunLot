@@ -547,13 +547,24 @@ test "MoonBit 元组结构体、关联函数、extend 与模板写入转换" {
           match body.tail {
             Some(tail) =>
               match tail.kind {
-                @ast.ExprKind::Call(call) =>
-                  match call.callee.kind {
-                    @ast.ExprKind::Member(member) =>
-                      assert_eq(member.member_name, "write_string")
-                    _ => abort("模板写入未转换为成员调用")
+                @ast.ExprKind::StringInterp(interp) => {
+                  match interp.receiver {
+                    Some(receiver) =>
+                      match receiver.kind {
+                        @ast.ExprKind::Var(name) =>
+                          assert_eq(name, "logger")
+                        _ => abort("模板写入接收者应为变量")
+                      }
+                    None => abort("模板写入缺少接收者")
                   }
-                _ => abort("模板写入缺少调用表达式")
+                  assert_eq(interp.parts.length(), 1)
+                  match interp.parts[0] {
+                    @ast.StringPart::Text(text) =>
+                      assert_eq(text, "值")
+                    _ => abort("模板写入文本片段丢失")
+                  }
+                }
+                _ => abort("模板写入未转换为插值表达式")
               }
             None => abort("缺少模板写入尾表达式")
           }

@@ -1438,6 +1438,7 @@
                       ),
                       Text("。"),
                     ],
+                    receiver: None,
                     meta: {
                       file: "快照.sun",
                       span: { start: { line: 15, column: 3 }, end: { line: 15, column: 13 } },
@@ -2040,6 +2041,7 @@
                         },
                       ],
                       arg_labels: [None, None],
+                      arg_optionals: [],
                       style: Patient,
                       type_args: [],
                       meta: {
@@ -2104,6 +2106,7 @@
                     },
                   ],
                   arg_labels: [None],
+                  arg_optionals: [],
                   style: VerbObject,
                   type_args: [],
                   meta: {
@@ -2151,6 +2154,7 @@
                     },
                     args: [],
                     arg_labels: [],
+                    arg_optionals: [],
                     style: Direct,
                     type_args: [],
                     meta: {
@@ -2396,6 +2400,7 @@
                             },
                             args: [{ kind: ..., meta: ... }],
                             arg_labels: [None],
+                            arg_optionals: [],
                             style: Instrument,
                             type_args: [],
                             meta: { file: "快照.sun", span: { start: ..., end: ... }, lang: SunLot },
@@ -3093,6 +3098,7 @@
                     },
                   ],
                   arg_labels: [None],
+                  arg_optionals: [],
                   style: Instrument,
                   type_args: [],
                   meta: {

@@ -296,7 +296,7 @@ fn Checker::check_expr_inner(
       conversion, expr.meta,
     )
     @ast.ExprKind::ListComprehension(comp) =>
-      self.check_list_comprehension(comp)
+      self.check_list_comprehension(comp, expected)
     @ast.ExprKind::ArraySpreadLiteral(lit) =>
       self.check_array_spread_literal(lit, expected)
     @ast.ExprKind::RegexLiteral(pattern) =>
@@ -342,12 +342,27 @@ fn Checker::enforce_expected(
             self.validate_refinement_use(expr, actual, target, meta)
             { ty: Refined(id, self.subst.apply(resolved_base)), effects: info.effects }
           }
-          TraitObject(id) | TraitObjectInst(id, _) =>
-            if type_equal(actual, target) ||
-              self.trait_constraint_satisfied(actual, id) {
+          TraitObject(id) | TraitObjectInst(id, _) => {
+            // &Trait 实参与 Trait 形参等价（特质对象本身即引用语义）。
+            let actual_deref = match actual {
+              Ref(inner) => self.subst.apply(inner)
+              _ => actual
+            }
+            if type_equal(actual_deref, target) ||
+              self.trait_constraint_satisfied(actual_deref, id) {
               { ty: target, effects: info.effects }
             } else {
               raise SemanticError(type_mismatch_diag(meta, target, actual, ""))
+            }
+          }
+          Ref(inner) =>
+            // &T 实参可以传入 T 形参（引用按需自动降级为值传递）。
+            {
+              let concrete = self.subst.apply(inner)
+              if !self.subst.unify(concrete, target) {
+                raise SemanticError(type_mismatch_diag(meta, target, actual, ""))
+              }
+              { ty: target, effects: info.effects }
             }
           _ => if !self.subst.unify(actual, target) {
             raise SemanticError(type_mismatch_diag(meta, target, actual, ""))

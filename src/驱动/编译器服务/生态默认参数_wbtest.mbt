@@ -90,6 +90,7 @@ test "生态源码默认参数：非字面量保留表达式且不伪造默认�
       callee: { kind: @ast.ExprKind::Var("compute"), meta },
       args: [],
       arg_labels: [],
+      arg_optionals: [],
       style: @ast.CallStyle::Direct,
       type_args: [],
       meta,

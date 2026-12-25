@@ -124,6 +124,7 @@ pub(all) struct CallExpr {
   callee : Expr
   args : Array[Expr]
   arg_labels : Array[String?]
+  arg_optionals : Array[Bool]
   style : CallStyle
   type_args : Array[TypeExpr]
   meta : NodeMeta
@@ -762,6 +763,7 @@ pub(all) enum StmtKind {
 #derive(Eq, @debug.Debug)
 pub(all) struct StringInterpExpr {
   parts : Array[StringPart]
+  receiver : Expr?
   meta : NodeMeta
 }
 
@@ -769,6 +771,7 @@ pub(all) struct StringInterpExpr {
 pub(all) enum StringPart {
   Text(String)
   Expr(Expr)
+  Callback(Expr)
 }
 
 #derive(Eq, @debug.Debug)

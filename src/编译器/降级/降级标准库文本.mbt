@@ -50,6 +50,7 @@ fn LowerCtx::lower_string_parse_builtin(
     callee: @sem.Expr::{ kind: @sem.ExprKind::Var(""), meta },
     args,
     arg_labels: [],
+    arg_optionals: [],
     style: @sem.CallStyle::Direct,
     type_args: [],
     meta,

@@ -139,6 +139,7 @@ fn LowerCtx::lower_trait_dispatch_core(
   method_name : String,
   rest_args : Array[@sem.Expr],
   rest_labels : Array[String?],
+  rest_optionals : Array[Bool],
   meta : @sem.NodeMeta,
   expected : Ty?,
 ) -> (@ir.ValueId, Ty)? {
@@ -176,7 +177,8 @@ fn LowerCtx::lower_trait_dispatch_core(
       Some(symbol) => match self.find_sig(symbol) {
         Some(sig) => {
           let (vals, tys) = self.lower_call_sig_arguments(
-            b, env, sig, rest_args, rest_labels, Some(receiver), meta,
+            b, env, sig, rest_args, rest_labels, rest_optionals,
+            Some(receiver), meta,
           )
           return Some(self.call_named(b, sig.name, vals, tys, meta, expected))
         }
@@ -230,7 +232,8 @@ fn LowerCtx::lower_trait_dispatch_core(
         ) {
           Some(sig) => {
             let (vals, tys) = self.lower_call_sig_arguments(
-              b, env, sig, rest_args, rest_labels, Some(receiver), meta,
+              b, env, sig, rest_args, rest_labels, rest_optionals,
+              Some(receiver), meta,
             )
             return Some(self.call_named(b, sig.name, vals, tys, meta, expected))
           }
@@ -264,9 +267,13 @@ fn LowerCtx::lower_trait_method_dispatch(
   for i in 1..<call.arg_labels.length() {
     rest_labels.push(call.arg_labels[i])
   }
+  let rest_optionals : Array[Bool] = []
+  for i in 1..<call.arg_optionals.length() {
+    rest_optionals.push(call.arg_optionals[i])
+  }
   self.lower_trait_dispatch_core(
-    b, env, receiver, receiver_ty, method_name, rest_args, rest_labels, meta,
-    expected,
+    b, env, receiver, receiver_ty, method_name, rest_args, rest_labels,
+    rest_optionals, meta, expected,
   )
 }
 
@@ -427,7 +434,8 @@ fn LowerCtx::lower_trait_object_function_call(
     }
   }
   let (values, tys) = self.lower_call_sig_arguments(
-    b, env, sig, call.args, call.arg_labels, None, meta,
+    b, env, sig, call.args, call.arg_labels, call.arg_optionals,
+        None, meta,
   )
   self.call_named(b, sig.name, values, tys, meta, expected)
 }

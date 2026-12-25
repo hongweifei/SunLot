@@ -65,6 +65,8 @@ type LowerVar
 
 type PatternBind
 
+type PatternSlotBind
+
 pub(all) struct TargetParams {
   arch : String
   pointer_width : Int32

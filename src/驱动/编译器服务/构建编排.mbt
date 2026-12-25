@@ -386,6 +386,11 @@ fn run_ir_pipeline(
             Err(diagnostics) => return Err(diagnostics)
           }
           analyzed_sources[path] = analyzed_source
+          // 补充编译成功说明源码语义可用，登记其后源码符号以服务后续链接。
+          match @iface.load_interface_summary(analyzed_source.semantic.interface_summary) {
+            Ok(binding) => known_bindings[path] = binding
+            Err(_) => ()
+          }
           analyzed_source
         }
       }

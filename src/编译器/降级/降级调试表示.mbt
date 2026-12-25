@@ -98,7 +98,7 @@ fn LowerCtx::debug_repr_of_payload(
   meta : @sem.NodeMeta,
 ) -> @ir.ValueId {
   let result : (@ir.ValueId, Ty)? = self.lower_trait_dispatch_core(
-    b, [], value, value_ty, "to_repr", [], [], meta, None,
+    b, [], value, value_ty, "to_repr", [], [], [], meta, None,
   )
   match result {
     Some((repr_val, _)) => repr_val
@@ -328,7 +328,7 @@ fn LowerCtx::derive_debug_repr_value(
       self.emit_repr_node(b, repr_id, "Integer", [text], meta)
     }
     _ => match self.lower_trait_dispatch_core(
-      b, [], value, value_ty, "to_repr", [], [], meta, None,
+      b, [], value, value_ty, "to_repr", [], [], [], meta, None,
     ) {
       Some((repr_val, _)) => repr_val
       None => {

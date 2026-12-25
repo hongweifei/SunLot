@@ -82,10 +82,15 @@ fn collect_expr_vars(expr : @sem.Expr, names : Map[String, Bool]) -> Unit {
   match expr.kind {
     @sem.ExprKind::Var(name) => names[name] = true
     @sem.ExprKind::StringInterp(interp) => {
+      match interp.receiver {
+        Some(receiver) => collect_expr_vars(receiver, names)
+        None => ()
+      }
       for part in interp.parts {
         match part {
           @sem.StringPart::Text(_) => ()
-          @sem.StringPart::Expr(inner) => collect_expr_vars(inner, names)
+          @sem.StringPart::Expr(inner) | @sem.StringPart::Callback(inner) =>
+            collect_expr_vars(inner, names)
         }
       }
     }
@@ -614,9 +619,10 @@ fn LowerCtx::lower_closure_with_captures(
       mutable: false,
     })
   }
-  let expected_func = match self.checked_type_of(meta) {
+  // 调用点给出的期望函数类型优先：特质对象形参在特化现场按具体接收者落型。
+  let expected_func = match expected {
     Some(@ir.TFunc(_, _, _) as found) => Some(found)
-    _ => match expected {
+    _ => match self.checked_type_of(meta) {
       Some(@ir.TFunc(_, _, _) as found) => Some(found)
       _ => None
     }

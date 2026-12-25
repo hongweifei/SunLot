@@ -85,6 +85,252 @@ fn api_build_type_table(
 }
 
 ///|
+/// 判断符号种类是否为类型符号。
+fn api_is_type_symbol_kind(kind : SymbolKind) -> Bool {
+  match kind {
+    StructType | EnumType | ErrorType | TraitType | TypeAlias | RefinedType => true
+    _ => false
+  }
+}
+
+///|
+/// 把公开签名引用的本包类型名加入可达集合，并递归展开被引用类型的字段/载荷。
+fn api_mark_reachable_type(
+  checker : Checker,
+  table : SymbolTable,
+  full_pkg : String,
+  ty : Type,
+  reachable : Map[String, Bool],
+) -> Unit {
+  let visiting : Map[String, Bool] = Map([])
+  api_mark_reachable_type_inner(checker, table, full_pkg, ty, reachable, visiting)
+}
+
+fn api_mark_reachable_type_inner(
+  checker : Checker,
+  table : SymbolTable,
+  full_pkg : String,
+  ty : Type,
+  reachable : Map[String, Bool],
+  visiting : Map[String, Bool],
+) -> Unit {
+  match ty {
+    Struct(id) | StructInst(id, _) | Enum(id) | EnumInst(id, _) |
+    NamedError(id) | NamedErrorInst(id, _) => {
+      if id.pkg != full_pkg {
+        return
+      }
+      if visiting.get(id.key()) is Some(_) {
+        return
+      }
+      visiting[id.key()] = true
+      reachable[id.name] = true
+      let key = id.key()
+      match checker.structs.get(key) {
+        Some(info) => for field in info.fields {
+          api_mark_reachable_type_inner(
+            checker, table, full_pkg, field.ty, reachable, visiting,
+          )
+        }
+        None => ()
+      }
+      match checker.enums.get(key) {
+        Some(info) => for variant in info.variants {
+          match variant.payload {
+            UnitPayload => ()
+            TuplePayload(types) => for item in types {
+              api_mark_reachable_type_inner(
+                checker, table, full_pkg, item, reachable, visiting,
+              )
+            }
+            RecordPayload(fields) => for field in fields {
+              api_mark_reachable_type_inner(
+                checker, table, full_pkg, field.ty, reachable, visiting,
+              )
+            }
+          }
+        }
+        None => ()
+      }
+    }
+    Refined(id, base) => {
+      if id.pkg == full_pkg {
+        reachable[id.name] = true
+      }
+      api_mark_reachable_type_inner(
+        checker, table, full_pkg, base, reachable, visiting,
+      )
+    }
+    Array(inner) | FixedArray(inner) | ArrayView(inner) | ArrayViewMut(inner) |
+    Option(inner) | Ref(inner) | Range(inner) =>
+      api_mark_reachable_type_inner(
+        checker, table, full_pkg, inner, reachable, visiting,
+      )
+    Map(key, value) => {
+      api_mark_reachable_type_inner(
+        checker, table, full_pkg, key, reachable, visiting,
+      )
+      api_mark_reachable_type_inner(
+        checker, table, full_pkg, value, reachable, visiting,
+      )
+    }
+    Result(ok, err) => {
+      api_mark_reachable_type_inner(
+        checker, table, full_pkg, ok, reachable, visiting,
+      )
+      api_mark_reachable_type_inner(
+        checker, table, full_pkg, err, reachable, visiting,
+      )
+    }
+    Tuple(items) => for item in items {
+      api_mark_reachable_type_inner(
+        checker, table, full_pkg, item, reachable, visiting,
+      )
+    }
+    Func(func_type) => {
+      for param in func_type.params {
+        api_mark_reachable_type_inner(
+          checker, table, full_pkg, param, reachable, visiting,
+        )
+      }
+      api_mark_reachable_type_inner(
+        checker, table, full_pkg, func_type.ret, reachable, visiting,
+      )
+      for err in func_type.errors {
+        api_mark_reachable_type_inner(
+          checker, table, full_pkg, err, reachable, visiting,
+        )
+      }
+    }
+    _ => ()
+  }
+}
+
+///|
+/// 判断类型是否落在可达类型集合中：覆盖命名类型本身与其实例化实参。
+fn api_type_is_reachable(
+  reachable : Map[String, Bool],
+  ty : Type,
+) -> Bool {
+  match ty {
+    Struct(id) | StructInst(id, _) | Enum(id) | EnumInst(id, _) |
+    NamedError(id) | NamedErrorInst(id, _) | TraitObject(id) |
+    TraitObjectInst(id, _) | Refined(id, _) =>
+      reachable.get(id.name) is Some(_) || reachable.get(id.display_name) is Some(_)
+    Array(inner) | FixedArray(inner) | ArrayView(inner) | ArrayViewMut(inner) |
+    Option(inner) | Ref(inner) | Range(inner) =>
+      api_type_is_reachable(reachable, inner)
+    Map(key, value) =>
+      api_type_is_reachable(reachable, key) || api_type_is_reachable(reachable, value)
+    Result(ok, err) =>
+      api_type_is_reachable(reachable, ok) || api_type_is_reachable(reachable, err)
+    Tuple(items) => {
+      let mut hit = false
+      for item in items {
+        if api_type_is_reachable(reachable, item) {
+          hit = true
+        }
+      }
+      hit
+    }
+    Func(func_type) => {
+      let mut hit = api_type_is_reachable(reachable, func_type.ret)
+      for param in func_type.params {
+        if api_type_is_reachable(reachable, param) {
+          hit = true
+        }
+      }
+      hit
+    }
+    _ => false
+  }
+}
+
+///|
+/// 按公开签名计算本包必须公开的类型名集合。
+fn api_reachable_type_names(
+  checker : Checker,
+  table : SymbolTable,
+  full_pkg : String,
+  symbol_names : Array[String],
+) -> Map[String, Bool] {
+  let reachable : Map[String, Bool] = Map([])
+  for mapped_name in symbol_names {
+    let symbol = match table.package_scope(full_pkg) {
+      Some(scope) => match scope.symbols.get(mapped_name) {
+        Some(found) => found
+        None => continue
+      }
+      None => continue
+    }
+    if !api_is_public(symbol.visibility) {
+      continue
+    }
+    match symbol.kind {
+      Function => {
+        let info = match checker.functions.get(full_key(full_pkg, mapped_name)) {
+          Some(found) => found
+          None => continue
+        }
+        for param in info.func_type.params {
+          api_mark_reachable_type(checker, table, full_pkg, param, reachable)
+        }
+        api_mark_reachable_type(
+          checker, table, full_pkg, info.func_type.ret, reachable,
+        )
+        for err in info.func_type.errors {
+          api_mark_reachable_type(checker, table, full_pkg, err, reachable)
+        }
+      }
+      Constant | GlobalVariable(_) => {
+        let info = match checker.globals.get(full_key(full_pkg, mapped_name)) {
+          Some(found) => found
+          None => continue
+        }
+        api_mark_reachable_type(checker, table, full_pkg, info.ty, reachable)
+      }
+      _ => ()
+    }
+  }
+  for impl_info in checker.checked_impls {
+    if impl_info.pkg != full_pkg {
+      continue
+    }
+    let trait_public = match impl_info.trait_id {
+      Some(trait_id) => {
+        match table.package_scope(trait_id.pkg) {
+          Some(scope) => match scope.symbols.get(trait_id.name) {
+            Some(symbol) => api_is_public(symbol.visibility)
+            None => false
+          }
+          None => false
+        }
+      }
+      None => true
+    }
+    if trait_public {
+      api_mark_reachable_type(
+        checker, table, full_pkg, impl_info.for_type, reachable,
+      )
+      // 实现方法签名中的私有类型同样必须可被消费包命名，
+      // 否则接口摘要无法解析这些签名（例如 core/json 的私有记录）。
+      for method in impl_info.methods {
+        for param in method.func_type.params {
+          api_mark_reachable_type(checker, table, full_pkg, param, reachable)
+        }
+        api_mark_reachable_type(
+          checker, table, full_pkg, method.func_type.ret, reachable,
+        )
+        for err in method.func_type.errors {
+          api_mark_reachable_type(checker, table, full_pkg, err, reachable)
+        }
+      }
+    }
+  }
+  reachable
+}
+
+///|
 /// 构建包公开接口摘要。
 fn api_build_interface_summary(
   checker : Checker,
@@ -109,12 +355,17 @@ fn api_build_interface_summary(
     names.push(name)
   }
   api_sort_strings(names)
+  // 类型符号即使自身非 pub，只要出现在公开签名里也必须进入摘要，
+  // 否则消费包无法解析类型名（例如 core/buffer 的非 pub 记录 Buffer）。
+  let reachable_types = api_reachable_type_names(checker, table, full_pkg, names)
   for mapped_name in names {
     let symbol = match scope.symbols.get(mapped_name) {
       Some(found) => found
       None => abort("内部错误：符号缺失")
     }
-    if api_is_public(symbol.visibility) {
+    let type_reachable = api_is_type_symbol_kind(symbol.kind) &&
+      reachable_types.get(symbol.name) is Some(_)
+    if api_is_public(symbol.visibility) || type_reachable {
       match symbol.kind {
         Function => {
           let info = match checker.functions.get(full_key(symbol.pkg, mapped_name)) {
@@ -168,6 +419,24 @@ fn api_build_interface_summary(
             Some(found) => found
             None => abort("内部错误：记录信息缺失")
           }
+          // 私有记录仅以不透明类型对外公开：消费包可命名类型，但看不到字段。
+          if !api_is_public(symbol.visibility) {
+            let summary : InterfaceTypeSummary = {
+              name: symbol.display_name,
+              symbol_name: symbol.name,
+              kind: "不透明类型",
+              type_params: info.type_params,
+              derives: info.derives,
+              visibility: symbol.visibility,
+              fields: [],
+              variants: [],
+              base_type: None,
+              alias_target: None,
+              signature: "不透明类型 " + symbol.display_name,
+            }
+            types.push(summary)
+            continue
+          }
           let fields = api_public_fields(info.fields)
           let field_texts : Array[String] = []
           for field in fields {
@@ -197,6 +466,23 @@ fn api_build_interface_summary(
           let info = match checker.enums.get(full_key(full_pkg, mapped_name)) {
             Some(found) => found
             None => abort("内部错误：枚举信息缺失")
+          }
+          // 私有枚举仅以不透明类型对外公开：构造子不导出，仅供类型标注与特质。
+          if !api_is_public(symbol.visibility) && !info.is_error {
+            types.push({
+              name: symbol.display_name,
+              symbol_name: symbol.name,
+              kind: "不透明类型",
+              type_params: info.type_params,
+              derives: info.derives,
+              visibility: symbol.visibility,
+              fields: [],
+              variants: [],
+              base_type: None,
+              alias_target: None,
+              signature: "不透明类型 " + symbol.display_name,
+            })
+            continue
           }
           let variants : Array[InterfaceVariantSummary] = []
           for variant in info.variants {
@@ -328,7 +614,12 @@ fn api_build_interface_summary(
       let for_public = api_type_is_public(
         table, full_pkg, impl_info.for_type, visiting,
       )
-      if trait_public && for_public {
+      // 非 pub 但出现在公开签名中的类型仍需公开其实现方法，
+      // 否则消费包无法调用构造函数与方法（例如 core/buffer 的 Buffer）。
+      let for_reachable = api_type_is_reachable(
+        reachable_types, impl_info.for_type,
+      )
+      if trait_public && (for_public || for_reachable) {
         let methods : Array[InterfaceMethodSummary] = []
         let method_texts : Array[String] = []
         for method in impl_info.methods {

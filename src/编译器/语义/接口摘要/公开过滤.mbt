@@ -145,7 +145,19 @@ pub fn api_variant_summary(variant : VariantInfo) -> InterfaceVariantSummary {
       InterfacePayloadSummary::PayloadTuple(types)
     }
     RecordPayload(fields) => {
-      InterfacePayloadSummary::PayloadRecord(api_public_fields(fields))
+      // 枚举载荷字段属于构造子签名的一部分，位置字段名（"0"、"1"）
+      // 也必须随接口摘要导出，否则消费包无法匹配这些字段。
+      let summaries : Array[InterfaceFieldSummary] = []
+      for field in fields {
+        summaries.push({
+          name: field.name,
+          ty: field.ty,
+          mutable: field.mutable,
+          visibility: field.visibility,
+          type_text: type_text(field.ty),
+        })
+      }
+      InterfacePayloadSummary::PayloadRecord(summaries)
     }
   }
   let payload_text = match payload {

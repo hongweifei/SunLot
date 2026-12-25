@@ -152,6 +152,8 @@ struct Checker {
   mut current_type_params : Map[String, Bool]
   mut current_self_type : Type?
   mut pending_type_args : Array[Type]?
+  /// 当前调用实参的可选标签标记；仅在一次调用检查内有效。
+  mut pending_arg_optionals : Array[Bool]?
   mut loop_depth : Int
   loop_result_types : Array[Type]
   break_value_flags : Array[Bool]
@@ -274,6 +276,7 @@ fn Checker::make(
     current_type_params: Map([]),
     current_self_type: None,
     pending_type_args: None,
+    pending_arg_optionals: None,
     loop_depth: 0,
     loop_result_types: [],
     break_value_flags: [],

@@ -441,9 +441,10 @@ fn expr_has_break(expr : @ast.Expr) -> Bool {
       for part in interp.parts {
         match part {
           @ast.StringPart::Text(_) => ()
-          @ast.StringPart::Expr(inner) => if !found {
-            found = expr_has_break(inner)
-          }
+          @ast.StringPart::Expr(inner) | @ast.StringPart::Callback(inner) =>
+            if !found {
+              found = expr_has_break(inner)
+            }
         }
       }
       found
@@ -587,9 +588,10 @@ fn expr_has_control_transfer(expr : @ast.Expr) -> Bool {
       for part in interp.parts {
         match part {
           @ast.StringPart::Text(_) => ()
-          @ast.StringPart::Expr(inner) => if !has {
-            has = expr_has_control_transfer(inner)
-          }
+          @ast.StringPart::Expr(inner) | @ast.StringPart::Callback(inner) =>
+            if !has {
+              has = expr_has_control_transfer(inner)
+            }
         }
       }
       has

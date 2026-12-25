@@ -158,6 +158,26 @@ fn Checker::check_call_member(
       }
     _ => ()
   }
+  // `类型::函数` 形式的静态内建调用优先于同名构造子取值。
+  match member_expr.object.kind {
+    @ast.ExprKind::Var(qualifier) => match resolve_builtin_function(
+      qualifier + "::" + member_expr.member_name,
+    ) {
+      Some(func) => {
+        let callee_key = match lookup_builtin_type_rule(
+          qualifier + "::" + member_expr.member_name,
+        ) {
+          Some(_) => qualifier + "::" + member_expr.member_name
+          None => builtin_function_rule_name(func)
+        }
+        return self.check_builtin_call(
+          func, callee_key, call.args, call.meta, expected,
+        )
+      }
+      None => ()
+    }
+    _ => ()
+  }
   match self.check_package_type_method_call(member_expr, call) {
     Some(result) => return result
     None => ()
@@ -348,6 +368,23 @@ fn Checker::check_call_member(
                   }
                   None => ()
                 }
+              }
+              // 静态内建函数（如 `Array::unsafe_make_uninit`）优先按目录解析。
+              match resolve_builtin_function(
+                qualifier + "::" + member_expr.member_name,
+              ) {
+                Some(func) if builtin_receiver_key.length() > 0 => {
+                  let callee_key = match lookup_builtin_type_rule(
+                    qualifier + "::" + member_expr.member_name,
+                  ) {
+                    Some(_) => qualifier + "::" + member_expr.member_name
+                    None => builtin_function_rule_name(func)
+                  }
+                  return self.check_builtin_call(
+                    func, callee_key, call.args, call.meta, expected,
+                  )
+                }
+                _ => ()
               }
               if builtin_receiver_key.length() > 0 {
                 match self.impl_methods.get(

@@ -59,6 +59,7 @@ fn LowerCtx::lower_call_sig_arguments(
   sig : LowerSig,
   args : Array[@sem.Expr],
   labels : Array[String?],
+  optionals : Array[Bool],
   receiver : @ir.ValueId?,
   meta : @sem.NodeMeta,
 ) -> (Array[@ir.ValueId], Array[Ty]) {
@@ -136,16 +137,25 @@ fn LowerCtx::lower_call_sig_arguments(
     } else if actual >= 0 {
       match kind {
         @sem.ParamKind::Optional => {
-          let inner_ty = match param_ty {
-            @ir.TOption(inner) => inner
-            @ir.TErrorResult(inner, _) => inner
-            _ => param_ty
+          // `标签?` 已显式携带可选值，其余实参按 Some 包装。
+          let explicit_optional = actual < optionals.length() &&
+            optionals[actual]
+          if explicit_optional {
+            let (v, vt) = self.lower_expr(b, env, args[actual], Some(param_ty))
+            values.push(lower_coerce(self, b, v, vt, param_ty, meta))
+            tys.push(param_ty)
+          } else {
+            let inner_ty = match param_ty {
+              @ir.TOption(inner) => inner
+              @ir.TErrorResult(inner, _) => inner
+              _ => param_ty
+            }
+            let (v, vt) = self.lower_expr(b, env, args[actual], Some(inner_ty))
+            let coerced = lower_coerce(self, b, v, vt, inner_ty, meta)
+            let wrapped = self.lower_option_some(b, coerced, param_ty, meta)
+            values.push(wrapped)
+            tys.push(param_ty)
           }
-          let (v, vt) = self.lower_expr(b, env, args[actual], Some(inner_ty))
-          let coerced = lower_coerce(self, b, v, vt, inner_ty, meta)
-          let wrapped = self.lower_option_some(b, coerced, param_ty, meta)
-          values.push(wrapped)
-          tys.push(param_ty)
         }
         _ => {
           let (v, vt) = self.lower_expr(b, env, args[actual], Some(param_ty))

@@ -225,7 +225,7 @@ fn expr_text(
         match part {
           @ast.StringPart::Text(text) =>
             builder.write_string(quote_text_content(text, true))
-          @ast.StringPart::Expr(value) => {
+          @ast.StringPart::Expr(value) | @ast.StringPart::Callback(value) => {
             builder.write_string("［")
             builder.write_string(expr_text(ctx, value, level))
             builder.write_string("］")

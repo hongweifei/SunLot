@@ -345,6 +345,7 @@ fn Checker::check_pattern(
       let _ = is_open
       let subject = self.subst.apply(expected)
       let (key_ty, value_ty) : (Type, Type) = match subject {
+        found if is_json_enum(found) => (Type::Text, found)
         Map(key_ty, value_ty) => (key_ty, value_ty)
         TypeVar(_) => {
           let key_ty = self.fresh_var()
@@ -477,6 +478,7 @@ fn Checker::check_pattern(
     }
     @ast.PatternKind::Array(subpatterns, _) => {
       let elem_ty : Type = match self.subst.apply(expected) {
+        found if is_json_enum(found) => found
         Array(elem) | FixedArray(elem) | ArrayView(elem) => elem
         Bytes => Byte
         Text | StringView => Char

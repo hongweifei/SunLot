@@ -122,7 +122,7 @@ pub fn load_moon_project(
     Err(diag) => return Err(diag)
     Ok(_) => ()
   }
-  let moon_workspace = match find_moon_workspace_manifest(root) {
+  let moon_workspace = match find_moon_workspace_for_module(root, root) {
     Some(path) =>
       match load_moon_workspace_manifest(path) {
         Ok(value) => {
@@ -161,32 +161,4 @@ pub fn load_moon_project(
     moon_modules: [manifest],
     moon_workspace,
   })
-}
-
-///|
-/// 在模块根向上查找 `moon.work`（最多上溯到文件系统根）。
-fn find_moon_workspace_manifest(start : String) -> String? {
-  let mut directory = @pub.normalize_slashes(start)
-  let mut steps = 0
-  while directory.length() > 0 && steps < 32 {
-    steps = steps + 1
-    let candidate = @pub.path_join(directory, "moon.work")
-    if @fs.path_exists(candidate) {
-      return Some(candidate)
-    }
-    if directory == "/" || directory == "." {
-      return None
-    }
-    let chars = directory.to_array()
-    if chars.length() == 2 && chars[1] == ':' {
-      let candidate_root = @pub.path_join(directory + "/", "moon.work")
-      return if @fs.path_exists(candidate_root) { Some(candidate_root) } else { None }
-    }
-    let parent = @pub.path_parent(directory)
-    if parent.length() == 0 || parent == directory {
-      return None
-    }
-    directory = parent
-  }
-  None
 }

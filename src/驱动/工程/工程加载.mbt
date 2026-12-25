@@ -98,6 +98,81 @@ fn is_standalone_source_directory(
 }
 
 ///|
+/// 规范化用于成员身份比较的目录路径：统一斜杠并去掉尾部多余斜杠。
+fn normalize_directory_identity(path : String) -> String {
+  let normalized = @pub.normalize_slashes(path)
+  let chars = normalized.to_array()
+  let mut end = chars.length()
+  while end > 1 && chars[end - 1] == '/' {
+    if end == 3 && chars[1] == ':' {
+      break
+    }
+    end = end - 1
+  }
+  String::from_array(chars[0:end])
+}
+
+///|
+/// 工作区成员身份判定：`moon.work` 只对显式登记的成员模块及其根目录生效。
+fn is_moon_workspace_member(
+  workspace_path : String,
+  module_root : String,
+) -> Bool {
+  let workspace_root = normalize_directory_identity(@pub.path_parent(workspace_path))
+  let normalized_module = normalize_directory_identity(module_root)
+  match load_moon_workspace_manifest(workspace_path) {
+    Ok(workspace) => {
+      for member in workspace.members {
+        let member_path = if member == "." {
+          workspace_root
+        } else {
+          normalize_directory_identity(@pub.path_join(workspace_root, member))
+        }
+        if member_path == normalized_module {
+          return true
+        }
+      }
+      false
+    }
+    // 畸形工作区仍交由后续加载阶段给出精确诊断，不在定位阶段静默跳过。
+    Err(_) => true
+  }
+}
+
+///|
+/// 自模块根上溯查找显式包含该模块的工作区清单；未登记的祖先 `moon.work`
+/// 不改变模块归属，避免任意嵌套模块继承无关工作区。
+pub fn find_moon_workspace_for_module(
+  start : String,
+  module_root : String,
+) -> String? {
+  let mut directory = normalize_directory_identity(start)
+  let normalized_module = normalize_directory_identity(module_root)
+  let mut steps = 0
+  while directory.length() > 0 && steps < 32 {
+    steps = steps + 1
+    let candidate = @pub.path_join(directory, "moon.work")
+    if @fs.path_exists(candidate) &&
+      is_moon_workspace_member(candidate, normalized_module) {
+      return Some(candidate)
+    }
+    if directory == "/" || directory == "." {
+      return None
+    }
+    let chars = directory.to_array()
+    if chars.length() == 2 && chars[1] == ':' {
+      return None
+    }
+    let parent = @pub.path_parent(directory)
+    if parent.length() == 0 || parent == directory {
+      return None
+    }
+    directory = normalize_directory_identity(parent)
+  }
+  None
+}
+
+///|
 /// 定位工程或工作区根目录。
 pub fn resolve_project_location(path : String) -> Result[ProjectLocation, @pub.Diagnostic] {
   let target = absolute_path(path)
@@ -116,8 +191,14 @@ pub fn resolve_project_location(path : String) -> Result[ProjectLocation, @pub.D
   }
   let workspace = find_upward(start, "sun.work")
   let module_manifest = find_upward(start, "sun.mod")
-  let moon_workspace = find_upward(start, "moon.work")
   let moon_module = find_upward(start, "moon.mod")
+  let moon_workspace = match moon_module {
+    Some(manifest) => {
+      let module_root = @pub.path_parent(manifest)
+      find_moon_workspace_for_module(start, module_root)
+    }
+    None => find_upward(start, "moon.work")
+  }
   // 启动目录只有旧版 JSON 清单而没有 moon.mod：就地快速失败，不再上溯到
   // 父目录的无关模块，否则错误会指向用户没在编辑的工程。
   if !@fs.path_exists(@pub.path_join(start, "moon.mod")) &&
@@ -143,7 +224,7 @@ pub fn resolve_project_location(path : String) -> Result[ProjectLocation, @pub.D
       moon_workspace_manifest: None,
     })
   }
-  let root = match (workspace, module_manifest, moon_workspace, moon_module) {
+  let root = match (workspace, module_manifest, moon_module, moon_workspace) {
     (Some(ws), _, _, _) => {
       let parent = @pub.path_parent(ws)
       if parent.length() > 0 { parent } else { start }
@@ -152,12 +233,14 @@ pub fn resolve_project_location(path : String) -> Result[ProjectLocation, @pub.D
       let parent = @pub.path_parent(manifest)
       if parent.length() > 0 { parent } else { start }
     }
-    (None, None, Some(ws), _) => {
-      let parent = @pub.path_parent(ws)
+    // MoonBit 工作区成员模块以模块自身的 moon.mod 为工程根；
+    // moon.work 只扩展可解析的工作区成员，不改变模块源码根。
+    (None, None, Some(manifest), _) => {
+      let parent = @pub.path_parent(manifest)
       if parent.length() > 0 { parent } else { start }
     }
-    (None, None, None, Some(manifest)) => {
-      let parent = @pub.path_parent(manifest)
+    (None, None, None, Some(ws)) => {
+      let parent = @pub.path_parent(ws)
       if parent.length() > 0 { parent } else { start }
     }
     (None, None, None, None) => start

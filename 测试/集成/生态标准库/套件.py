@@ -178,7 +178,7 @@ def _run_support(reporter, *, sun: Path, work: Path) -> None:
         "moonbitlang/core/fixedarray" not in lowering
         and "moonbitlang/core/arrayview" not in lowering,
         "不存在的包已移出内建集合",
-        "期望内建原语集合不再列出 core 中不存在的 fixedarray/arrayview 包",
+        "期望内建原语集合只包含 core 中实际存在的包",
     )
     sun_fixture = FIXTURES / "中文调用" / "main.sun"
     project = write_executable_project(

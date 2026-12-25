@@ -183,8 +183,8 @@ def _check_debug_source_blocker(reporter: Reporter, sun: Path, work: Path) -> No
     first = diagnostics[0] if diagnostics else {}
     first_file = str(first.get("file", "")).replace("\\", "/")
     first_message = str(first.get("message", ""))
-    # 当前首因是 core/debug 传递拉入的 core/json 源码函数降级诊断；
-    # 固定码值与首条消息，避免阻塞漂移被“只断言失败”静默放过。
+    # core/debug 源码链经传递依赖进入 core/json 降级；
+    # 固定码值与首条消息，保证阻塞变化时用例可直接定位。
     reporter.check(
         completed.returncode != 0
         and first.get("code") == "SI1002"

@@ -524,15 +524,7 @@ fn LowerCtx::lower_lex_match(
         b, env, subject, zero, lm.cases[index], result_ty, result_slot, merge, meta,
       )
     None => {
-      let message = self.lower_regex_literal(b, "词法扫描无匹配分支", meta).0
-      let _ = self.runtime_call(b, "运行库_恐慌", [message], @ir.TUnit, meta)
-      if !b.current_terminated() {
-        if !unit_result {
-          let def = lower_default_value(self, b, result_ty, meta)
-          b.emit(instr_slot_write(result_slot, def))
-        }
-        b.emit(instr_jump(merge, []))
-      }
+      self.emit_runtime_error(b, meta, 2, "R2001", "词法扫描无匹配分支。")
     }
   }
   if !b.current_terminated() { b.emit(instr_jump(merge, [])) }

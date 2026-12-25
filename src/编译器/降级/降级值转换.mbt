@@ -84,8 +84,35 @@ fn lower_coerce(
     return value
   }
   match (from_ty, to_ty) {
-    (@ir.TErrorResult(ok_ty, _), _) if lower_ty_equal(ok_ty, to_ty) =>
-      ctx.implicit_unwrap_error(b, value, ok_ty, meta)
+    (@ir.TErrorResult(ok_ty, error_ids), @ir.TErrorResult(to_ok, to_errors)) =>
+      ctx.lower_error_result_coerce(b, value, ok_ty, to_ok, to_errors, meta)
+    (@ir.TErrorResult(ok_ty, _), @ir.TOption(_)) =>
+      ctx.lower_error_result_to_option(b, value, ok_ty, to_ty, meta)
+    (@ir.TErrorResult(@ir.TRawPtr, _), _) =>
+      ctx.implicit_unwrap_error(b, value, to_ty, meta)
+    (@ir.TErrorResult(ok_ty, _), _) => {
+      let ok = ctx.implicit_unwrap_error(b, value, ok_ty, meta)
+      lower_coerce(ctx, b, ok, ok_ty, to_ty, meta)
+    }
+    (@ir.TArray(from_elem), @ir.TArray(to_elem)) =>
+      ctx.lower_array_elem_coerce(b, value, from_elem, to_elem, to_ty, meta)
+    (@ir.TMap(from_key, from_value), @ir.TMap(to_key, to_value)) if lower_ty_equal(from_key, to_key) && lower_ty_equal(from_value, to_value) => {
+      let raw = lower_coerce(ctx, b, value, from_ty, @ir.TRawPtr, meta)
+      lower_coerce(ctx, b, raw, @ir.TRawPtr, to_ty, meta)
+    }
+    (@ir.TTuple(from_items), @ir.TTuple(to_items)) if from_items.length() == to_items.length() => {
+      let vals : Array[@ir.ValueId] = []
+      for i in 0..<to_items.length() {
+        let field = b.new_value(from_items[i])
+        b.emit(instr_tuple_get(field, value, i))
+        vals.push(lower_coerce(ctx, b, field, from_items[i], to_items[i], meta))
+      }
+      let out = b.new_value(to_ty)
+      b.emit(instr_tuple_new(out, vals))
+      out
+    }
+    (@ir.TOption(from_inner), @ir.TOption(to_inner)) =>
+      ctx.lower_option_elem_coerce(b, value, from_inner, to_inner, to_ty, meta)
     (_, @ir.TAny) => return ctx.box_any(b, value, from_ty, meta)
     (@ir.TAny, _) => return ctx.unbox_any(b, value, to_ty, meta)
     (@ir.TInt(fw, fs), @ir.TInt(tw, ts)) => {
@@ -265,6 +292,169 @@ fn lower_coerce(
 }
 
 
+
+///|
+/// 对错误结果做结果类型协调：保持错误分支，仅转换正常载荷。
+fn LowerCtx::lower_error_result_coerce(
+  self : LowerCtx,
+  b : FuncBuilder,
+  value : @ir.ValueId,
+  ok_ty : Ty,
+  to_ok : Ty,
+  to_errors : Array[@ir.TypeId],
+  meta : @sem.NodeMeta,
+) -> @ir.ValueId {
+  let result_ty = @ir.TErrorResult(to_ok, to_errors)
+  if lower_ty_equal(ok_ty, to_ok) {
+    let raw = lower_coerce(self, b, value, @ir.TErrorResult(ok_ty, to_errors), @ir.TRawPtr, meta)
+    return lower_coerce(self, b, raw, @ir.TRawPtr, result_ty, meta)
+  }
+  let ok_block = b.add_block(b.fresh_label("结果正常"))
+  let err_block = b.add_block(b.fresh_label("结果错误"))
+  let merge = b.add_block(b.fresh_label("结果合"))
+  let slot = b.add_slot(self.fresh("结果槽"), result_ty, true, false)
+  b.emit(instr_branch_error(value, ok_block, err_block))
+  b.set_block(ok_block)
+  let ok_raw = b.new_value(ok_ty)
+  b.emit(instr_unwrap_normal(ok_raw, value))
+  let converted = lower_coerce(self, b, ok_raw, ok_ty, to_ok, meta)
+  let rebuilt = b.new_value(result_ty)
+  let zero_err = lower_default_value(self, b, @ir.TError(None), meta)
+  b.emit(instr_new_error_result(rebuilt, converted, zero_err))
+  b.emit(instr_slot_write(slot, rebuilt))
+  b.emit(instr_jump(merge, []))
+  b.set_block(err_block)
+  let err = b.new_value(@ir.TError(None))
+  b.emit(instr_get_error(err, value))
+  let failed = b.new_value(result_ty)
+  let zero_ok = lower_default_value(self, b, to_ok, meta)
+  b.emit(instr_new_error_result(failed, zero_ok, err))
+  b.emit(instr_slot_write(slot, failed))
+  b.emit(instr_jump(merge, []))
+  b.set_block(merge)
+  let out = b.new_value(result_ty)
+  b.emit(instr_slot_read(out, slot))
+  out
+}
+
+///|
+/// 将错误结果正常分支转换为可选值，错误分支映射为无值。
+fn LowerCtx::lower_error_result_to_option(
+  self : LowerCtx,
+  b : FuncBuilder,
+  value : @ir.ValueId,
+  ok_ty : Ty,
+  option_ty : Ty,
+  meta : @sem.NodeMeta,
+) -> @ir.ValueId {
+  let to_inner = match option_ty {
+    @ir.TOption(inner) => inner
+    _ => ok_ty
+  }
+  let slot = b.add_slot(self.fresh("结果可选"), option_ty, true, false)
+  let ok_block = b.add_block(b.fresh_label("结果有值"))
+  let none_block = b.add_block(b.fresh_label("结果无值"))
+  let merge = b.add_block(b.fresh_label("结果可选合"))
+  b.emit(instr_branch_error(value, ok_block, none_block))
+  b.set_block(ok_block)
+  let ok_raw = b.new_value(ok_ty)
+  b.emit(instr_unwrap_normal(ok_raw, value))
+  let converted = lower_coerce(self, b, ok_raw, ok_ty, to_inner, meta)
+  let some = self.lower_option_some(b, converted, option_ty, meta)
+  b.emit(instr_slot_write(slot, some))
+  b.emit(instr_jump(merge, []))
+  b.set_block(none_block)
+  let none = self.lower_option_none(b, option_ty, meta)
+  b.emit(instr_slot_write(slot, none))
+  b.emit(instr_jump(merge, []))
+  b.set_block(merge)
+  let out = b.new_value(option_ty)
+  b.emit(instr_slot_read(out, slot))
+  out
+}
+
+///|
+/// 对数组做元素类型协调：逐项读取、转换并写入新数组。
+fn LowerCtx::lower_array_elem_coerce(
+  self : LowerCtx,
+  b : FuncBuilder,
+  value : @ir.ValueId,
+  from_elem : Ty,
+  to_elem : Ty,
+  to_ty : Ty,
+  meta : @sem.NodeMeta,
+) -> @ir.ValueId {
+  if lower_ty_equal(from_elem, to_elem) {
+    let raw = lower_coerce(self, b, value, @ir.TArray(from_elem), @ir.TRawPtr, meta)
+    return lower_coerce(self, b, raw, @ir.TRawPtr, to_ty, meta)
+  }
+  let len = b.new_value(ty_i64())
+  b.emit(instr_array_len(len, value))
+  let result = b.new_value(to_ty)
+  b.emit(instr_array_new(result, len))
+  let idx_slot = b.add_slot(self.fresh("元素转换索引"), ty_i64(), true, false)
+  let zero = self.int_const(b, ty_i64(), 0L)
+  let one = self.int_const(b, ty_i64(), 1L)
+  b.emit(instr_slot_write(idx_slot, zero))
+  let cond_block = b.add_block(b.fresh_label("元素转换条件"))
+  let body_block = b.add_block(b.fresh_label("元素转换体"))
+  let exit_block = b.add_block(b.fresh_label("元素转换出"))
+  b.emit(instr_jump(cond_block, []))
+  b.set_block(cond_block)
+  let idx = b.new_value(ty_i64())
+  b.emit(instr_slot_read(idx, idx_slot))
+  let cond = b.new_value(@ir.TBool)
+  b.emit(instr_int_cmp(@ir.PLess, cond, idx, len))
+  b.emit(instr_cond_jump(cond, body_block, [], exit_block, []))
+  b.set_block(body_block)
+  let element = b.new_value(from_elem)
+  b.emit(instr_array_get(element, value, idx))
+  let converted = lower_coerce(self, b, element, from_elem, to_elem, meta)
+  b.emit(instr_array_set(result, idx, converted))
+  let next = b.new_value(ty_i64())
+  b.emit(instr_int_bin(@ir.IntAdd, next, idx, one))
+  b.emit(instr_slot_write(idx_slot, next))
+  b.emit(instr_jump(cond_block, []))
+  b.set_block(exit_block)
+  result
+}
+
+///|
+/// 对可选值做元素类型协调：逐分支转换正常值，无值保持无值。
+fn LowerCtx::lower_option_elem_coerce(
+  self : LowerCtx,
+  b : FuncBuilder,
+  value : @ir.ValueId,
+  from_inner : Ty,
+  to_inner : Ty,
+  to_ty : Ty,
+  meta : @sem.NodeMeta,
+) -> @ir.ValueId {
+  if lower_ty_equal(from_inner, to_inner) {
+    let raw = lower_coerce(self, b, value, @ir.TOption(from_inner), @ir.TRawPtr, meta)
+    return lower_coerce(self, b, raw, @ir.TRawPtr, to_ty, meta)
+  }
+  let slot = b.add_slot(self.fresh("可选转换"), to_ty, true, false)
+  let some_block = b.add_block(b.fresh_label("可选有值"))
+  let none_block = b.add_block(b.fresh_label("可选无值"))
+  let merge = b.add_block(b.fresh_label("可选合"))
+  b.emit(instr_branch_error(value, some_block, none_block))
+  b.set_block(some_block)
+  let inner = b.new_value(from_inner)
+  b.emit(instr_unwrap_normal(inner, value))
+  let converted = lower_coerce(self, b, inner, from_inner, to_inner, meta)
+  let some = self.lower_option_some(b, converted, to_ty, meta)
+  b.emit(instr_slot_write(slot, some))
+  b.emit(instr_jump(merge, []))
+  b.set_block(none_block)
+  let none = self.lower_option_none(b, to_ty, meta)
+  b.emit(instr_slot_write(slot, none))
+  b.emit(instr_jump(merge, []))
+  b.set_block(merge)
+  let out = b.new_value(to_ty)
+  b.emit(instr_slot_read(out, slot))
+  out
+}
 
 ///|
 /// 通过链接签名调用导入类型的 to_string。

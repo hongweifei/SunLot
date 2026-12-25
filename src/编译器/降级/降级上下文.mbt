@@ -66,6 +66,7 @@ fn new_lower_ctx(
     local_call_targets: [],
     trait_names: Map([]),
     trait_function_decls: Map([]),
+    active_trait_instantiations: [],
     trait_methods: Map([]),
     trait_specialized: Map([]),
     string_builder_layout: @ir.TypeId::from_int(-1),

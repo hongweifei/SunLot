@@ -212,6 +212,7 @@ struct LowerCtx {
   local_call_targets : Array[Map[String, String]]
   trait_names : Map[String, Bool]
   trait_function_decls : Map[String, @sem.FunctionDecl]
+  active_trait_instantiations : Array[(String, Ty)]
   trait_methods : Map[String, @sem.MethodSig]
   trait_specialized : Map[String, String]
   mut string_builder_layout : @ir.TypeId

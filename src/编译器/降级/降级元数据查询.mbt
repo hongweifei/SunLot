@@ -138,11 +138,24 @@ fn LowerCtx::resolve_decl_type(self : LowerCtx, decl : @sem.FunctionDecl) -> (Ty
   let params : Array[Ty] = []
   for i in 0..<decl.params.length() {
     let p = decl.params[i]
-    let ty = match p.type_expr {
-      Some(te) => self.resolve_type(te)
-      None => match semantic {
-        Some(sig) if i < sig.params.length() => self.semantic_ty_to_ir(sig.params[i])
-        _ => @ir.TAny
+    let ty = if self.param_is_trait_object(decl, i) {
+      match self.active_trait_concrete_type(self.param_trait_name(decl, i)) {
+        Some(concrete) => concrete
+        None => match p.type_expr {
+          Some(te) => self.resolve_type(te)
+          None => match semantic {
+            Some(sig) if i < sig.params.length() => self.semantic_ty_to_ir(sig.params[i])
+            _ => @ir.TAny
+          }
+        }
+      }
+    } else {
+      match p.type_expr {
+        Some(te) => self.resolve_type(te)
+        None => match semantic {
+          Some(sig) if i < sig.params.length() => self.semantic_ty_to_ir(sig.params[i])
+          _ => @ir.TAny
+        }
       }
     }
     params.push(ty)

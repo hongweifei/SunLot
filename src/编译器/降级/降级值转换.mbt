@@ -469,6 +469,41 @@ fn LowerCtx::lower_option_elem_coerce(
 }
 
 ///|
+/// 按类型键查找实现方法：同时尝试全名、短名与布局名，兼容本包与导入类型登记方式。
+fn LowerCtx::lower_find_impl_method(
+  self : LowerCtx,
+  ty : Ty,
+  method : String,
+) -> String? {
+  let key = self.lower_value_type_key(ty)
+  let short = last_type_name_segment(key)
+  let candidates : Array[String] = [key]
+  if short != key {
+    candidates.push(short)
+  }
+  match ty {
+    @ir.TEnum(id) | @ir.TStruct(id) => {
+      let layout = self.layout_type_name(id)
+      if layout.length() > 0 {
+        candidates.push(layout)
+        let layout_short = last_type_name_segment(layout)
+        if layout_short != layout {
+          candidates.push(layout_short)
+        }
+      }
+    }
+    _ => ()
+  }
+  for candidate in candidates {
+    match self.impl_methods.get(candidate + "::" + method) {
+      Some(found) => return Some(found)
+      None => ()
+    }
+  }
+  None
+}
+
+///|
 /// 通过 Show::output 默认实现构造文本：创建 StringBuilder 记录器并调用类型的 output 实现。
 fn LowerCtx::lower_show_output_to_string(
   self : LowerCtx,
@@ -477,8 +512,7 @@ fn LowerCtx::lower_show_output_to_string(
   value_ty : Ty,
   meta : @sem.NodeMeta,
 ) -> @ir.ValueId? {
-  let type_key = self.lower_value_type_key(value_ty)
-  let symbol = match self.impl_methods.get(type_key + "::output") {
+  let symbol = match self.lower_find_impl_method(value_ty, "output") {
     Some(found) => found
     None => return None
   }
@@ -634,9 +668,7 @@ fn LowerCtx::to_text(
       b.emit(instr_struct_get(text, value, 0))
       text
     } else {
-      let type_key = self.lower_value_type_key(ty)
-      let method_key = type_key + "::to_string"
-      match self.impl_methods.get(method_key) {
+      match self.lower_find_impl_method(ty, "to_string") {
         Some(symbol) => match self.find_sig(symbol) {
           Some(sig) => {
             let result = self.call_named(
@@ -668,9 +700,7 @@ fn LowerCtx::to_text(
       }
     }
     _ => {
-      let type_key = self.lower_value_type_key(ty)
-      let method_key = type_key + "::to_string"
-      match self.impl_methods.get(method_key) {
+      match self.lower_find_impl_method(ty, "to_string") {
         Some(symbol) => match self.find_sig(symbol) {
           Some(sig) => {
             let result = self.call_named(

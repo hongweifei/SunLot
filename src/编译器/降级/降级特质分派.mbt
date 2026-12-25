@@ -307,19 +307,48 @@ fn semantic_type_is_trait_object(ty : @sem.Type) -> Bool {
   }
 }
 
+fn LowerCtx::type_expr_is_trait_object(self : LowerCtx, te : @sem.TypeExpr) -> Bool {
+  match te.kind {
+    @sem.TypeKind::Named(name, _, _) =>
+      self.trait_names.get(name) is Some(_) &&
+      self.struct_ids.get(name) is None &&
+      self.enum_ids.get(name) is None
+    @sem.TypeKind::Ref(inner) => self.type_expr_is_trait_object(inner)
+    _ => false
+  }
+}
+
+fn LowerCtx::param_trait_name(self : LowerCtx, decl : @sem.FunctionDecl, index : Int) -> String? {
+  match decl.params[index].type_expr {
+    Some(te) => match te.kind {
+      @sem.TypeKind::Named(name, _, _) =>
+        if self.trait_names.get(name) is Some(_) {
+          Some(name)
+        } else {
+          None
+        }
+      @sem.TypeKind::Ref(inner) => match inner.kind {
+        @sem.TypeKind::Named(name, _, _) =>
+          if self.trait_names.get(name) is Some(_) {
+            Some(name)
+          } else {
+            None
+          }
+        _ => None
+      }
+      _ => None
+    }
+    None => None
+  }
+}
+
 fn LowerCtx::param_is_trait_object(
   self : LowerCtx,
   decl : @sem.FunctionDecl,
   index : Int,
 ) -> Bool {
   match decl.params[index].type_expr {
-    Some(te) => match te.kind {
-      @sem.TypeKind::Named(name, _, _) =>
-        self.trait_names.get(name) is Some(_) &&
-        self.struct_ids.get(name) is None &&
-        self.enum_ids.get(name) is None
-      _ => false
-    }
+    Some(te) => self.type_expr_is_trait_object(te)
     None => match self.checked_function_types.get(checked_meta_key(decl.meta)) {
       Some(sig) =>
         if index < sig.params.length() {
@@ -328,6 +357,51 @@ fn LowerCtx::param_is_trait_object(
           false
         }
       None => false
+    }
+  }
+}
+
+fn LowerCtx::active_trait_concrete_type(
+  self : LowerCtx,
+  trait_name : String?,
+) -> Ty? {
+  if self.active_trait_instantiations.length() > 0 {
+    let last = self.active_trait_instantiations[self.active_trait_instantiations.length() - 1]
+    match trait_name {
+      Some(name) =>
+        for i in 0..<self.active_trait_instantiations.length() {
+          let entry = self.active_trait_instantiations[self.active_trait_instantiations.length() - 1 - i]
+          if entry.0 == name || entry.0 == "" {
+            return Some(entry.1)
+          }
+        }
+      None => return Some(last.1)
+    }
+  }
+  None
+}
+
+fn LowerCtx::resolve_param_type(
+  self : LowerCtx,
+  decl : @sem.FunctionDecl,
+  index : Int,
+) -> Ty {
+  if self.param_is_trait_object(decl, index) {
+    match self.active_trait_concrete_type(self.param_trait_name(decl, index)) {
+      Some(concrete) => return concrete
+      None => ()
+    }
+  }
+  match decl.params[index].type_expr {
+    Some(te) => self.resolve_type(te)
+    None => match self.checked_function_types.get(checked_meta_key(decl.meta)) {
+      Some(sig) =>
+        if index < sig.params.length() {
+          self.semantic_ty_to_ir(sig.params[index])
+        } else {
+          @ir.TRawPtr
+        }
+      None => @ir.TRawPtr
     }
   }
 }
@@ -355,23 +429,11 @@ fn LowerCtx::lower_trait_object_function_call(
 ) -> (@ir.ValueId, Ty) {
   let arg_tys : Array[Ty] = []
   for i in 0..<decl.params.length() {
-    let param = decl.params[i]
-    let mut ty = match param.type_expr {
-      Some(te) => self.resolve_type(te)
-      None => match self.checked_function_types.get(checked_meta_key(decl.meta)) {
-        Some(sig) =>
-          if i < sig.params.length() {
-            self.semantic_ty_to_ir(sig.params[i])
-          } else {
-            @ir.TRawPtr
-          }
-        None => @ir.TRawPtr
-      }
-    }
+    let mut ty = self.resolve_param_type(decl, i)
     let is_trait_object = self.param_is_trait_object(decl, i)
     if is_trait_object && i < call.args.length() {
       match self.infer_expr_type(env, call.args[i]) {
-        Some(concrete) => ty = concrete
+        Some(concrete) => if !ty_equal(concrete, @ir.TRawPtr) { ty = concrete }
         None => ()
       }
     }
@@ -421,7 +483,20 @@ fn LowerCtx::lower_trait_object_function_call(
       }
       self.funcs[created] = sig
       let specialized_decl = { ..decl, name: created }
+      let saved_len = self.active_trait_instantiations.length()
+      for i in 0..<decl.params.length() {
+        if self.param_is_trait_object(decl, i) && i < arg_tys.length() {
+          let trait_name = match self.param_trait_name(decl, i) {
+            Some(name) => name
+            None => ""
+          }
+          self.active_trait_instantiations.push((trait_name, arg_tys[i]))
+        }
+      }
       self.lower_function_impl(specialized_decl, sig)
+      while self.active_trait_instantiations.length() > saved_len {
+        ignore(self.active_trait_instantiations.pop())
+      }
       created
     }
   }

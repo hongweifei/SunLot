@@ -118,6 +118,30 @@ fn Parser::parse_postfix_chain(self : Parser, base : @ast.Expr) -> @ast.Expr rai
   let mut running = true
   while running {
     self.scanner.skip_trivia()
+    if !self.suppress_designator && self.scanner.at_char('·') {
+      // 中文模块限定名使用间隔号连接模块别名与成员。
+      let object = match current.kind {
+        @ast.ExprKind::Var(name) => {
+          let package_ref : @ast.Expr = {
+            kind: @ast.ExprKind::PackageRef(name),
+            meta: current.meta,
+          }
+          package_ref
+        }
+        _ => current
+      }
+      ignore(self.scanner.consume_char_if('·'))
+      let member_start = self.scanner.position()
+      let member_name = self.scanner.parse_long_name(
+        ["的", "、", "，", "。", "；", "？", "！", "：", "］", "）"],
+      )
+      if member_name.length() == 0 {
+        self.error_at(member_start, @pub.SL_SYNTAX, "限定名缺少成员名。")
+      }
+      let meta = self.meta_from(current.meta.span.start)
+      current = make_member(object, member_name, meta)
+      continue
+    }
     if !self.suppress_designator && self.scanner.at_char('的') {
       let designator_mark = self.scanner.mark()
       ignore(self.scanner.consume_char_if('的'))
@@ -379,6 +403,17 @@ fn Parser::parse_qualified_name_expr(self : Parser) -> @ast.Expr raise @pub.Comp
   let base_meta = self.meta_between(start, end)
   let mut current = make_expr_var(name, base_meta)
   while self.scanner.consume_char_if('·') {
+    // 中文模块限定名使用间隔号连接模块别名与成员。
+    match current.kind {
+      @ast.ExprKind::Var(package_alias) => {
+        let package_ref : @ast.Expr = {
+          kind: @ast.ExprKind::PackageRef(package_alias),
+          meta: base_meta,
+        }
+        current = package_ref
+      }
+      _ => ()
+    }
     self.scanner.skip_trivia()
     let member_start = self.scanner.position()
     let member_name = self.scanner.parse_long_name(stops)

@@ -290,11 +290,14 @@ fn Parser::parse_pattern_atom(self : Parser) -> @ast.Pattern raise @pub.CompileE
   // 名称、枚举模式、记录模式
   let name = self.parse_name(["、", "：", "为", "（", "；", "。", "，", "）"], "模式缺少名称或字面量。")
   let mut qualified = name
+  let mut package_alias : String? = None
   if self.scanner.consume_char_if('·') {
+    package_alias = Some(name)
     qualified = self.parse_name(["、", "：", "为", "；", "。", "，", "）"], "限定模式缺少成员名。")
   }
   // 记录模式：已声明的记录类型名后接冒号与字段模式列表。
-  if array_has(self.record_types, qualified) && self.scanner.consume_char_if('：') {
+  if package_alias is None && array_has(self.record_types, qualified) &&
+    self.scanner.consume_char_if('：') {
     let fields = self.parse_record_pattern_fields()
     let result : @ast.Pattern = {
       kind: @ast.PatternKind::RecordTyped(qualified, fields),
@@ -308,7 +311,15 @@ fn Parser::parse_pattern_atom(self : Parser) -> @ast.Pattern raise @pub.CompileE
     ignore(self.scanner.consume_char_if('、'))
     let fields = self.parse_constructor_pattern_fields()
     let result : @ast.Pattern = {
-      kind: @ast.PatternKind::ConstructorFields(qualified, None, fields),
+      kind: @ast.PatternKind::ConstructorFields(qualified, package_alias, fields),
+      meta: self.meta_from(start),
+    }
+    return result
+  }
+  // 带模块别名的限定模式按枚举构造子处理，避免降格为局部变量绑定。
+  if package_alias is Some(_) {
+    let result : @ast.Pattern = {
+      kind: @ast.PatternKind::Constructor(qualified, package_alias, []),
       meta: self.meta_from(start),
     }
     return result

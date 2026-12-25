@@ -512,59 +512,35 @@ fn Checker::check_member(
       }
     }
     @ast.ExprKind::Var(qualifier) => if !self.name_is_value(qualifier) {
-      match self.table.resolve_package_alias(self.current_pkg, qualifier) {
-        Some(target) => {
-          let actual = self.table.resolve_member_target(
-            self.current_pkg, qualifier, member_expr.member_name,
-          )
-          match self.table.resolve_in_package(target, actual, self.current_pkg) {
-            Found(symbol) => self.check_value_symbol(symbol, meta)
-            Invisible(symbol) => raise SemanticError(
+      match self.table.resolve_type(self.current_pkg, qualifier, None) {
+        Found(type_symbol) => match type_symbol.kind {
+          EnumType | ErrorType => match self.table.resolve_constructor(
+            self.current_pkg, member_expr.member_name, Some(qualifier),
+          ) {
+            Found(ctor) => self.constructor_value_type(ctor, meta)
+            Invisible(ctor) => raise SemanticError(
               meta_diagnostic(
                 meta, SE_MEMBER_ERROR,
-                "包“" + qualifier + "”中的成员“" + member_expr.member_name +
-                "”对当前包不可见",
+                "构造子“" + ctor.display_name + "”在当前包不可见",
               ),
             )
-            NotAType(symbol) => self.check_value_symbol(symbol, meta)
-            NotFound => raise SemanticError(
+            NotFound | QualifierNotFound => raise SemanticError(
               meta_diagnostic(
                 meta, SE_UNDEFINED_NAME,
-                "包“" + qualifier + "”中未定义成员“" + member_expr.member_name + "”",
+                "类型“" + type_symbol.display_name + "”没有构造子“" +
+                member_expr.member_name + "”",
               ),
             )
           }
-        }
-        None => match self.table.resolve_type(self.current_pkg, qualifier, None) {
-          Found(type_symbol) => match type_symbol.kind {
-            EnumType | ErrorType => match self.table.resolve_constructor(
-              self.current_pkg, member_expr.member_name, Some(qualifier),
-            ) {
-              Found(ctor) => self.constructor_value_type(ctor, meta)
-              Invisible(ctor) => raise SemanticError(
-                meta_diagnostic(
-                  meta, SE_MEMBER_ERROR,
-                  "构造子“" + ctor.display_name + "”在当前包不可见",
-                ),
-              )
-              NotFound | QualifierNotFound => raise SemanticError(
-                meta_diagnostic(
-                  meta, SE_UNDEFINED_NAME,
-                  "类型“" + type_symbol.display_name + "”没有构造子“" +
-                  member_expr.member_name + "”",
-                ),
-              )
-            }
-            _ => self.check_field_access(member_expr, meta)
-          }
-          Invisible(symbol) => raise SemanticError(
-            meta_diagnostic(
-              meta, SE_MEMBER_ERROR,
-              "类型“" + symbol.display_name + "”在当前包不可见",
-            ),
-          )
           _ => self.check_field_access(member_expr, meta)
         }
+        Invisible(symbol) => raise SemanticError(
+          meta_diagnostic(
+            meta, SE_MEMBER_ERROR,
+            "类型“" + symbol.display_name + "”在当前包不可见",
+          ),
+        )
+        _ => self.check_field_access(member_expr, meta)
       }
     } else {
       self.check_field_access(member_expr, meta)

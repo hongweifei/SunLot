@@ -348,20 +348,13 @@ fn LowerCtx::resolve_function_value_expr_target(
           alias, member.member_name, func_ty, meta,
         )
       @sem.ExprKind::Var(qualifier) =>
-        if find_lower_var(env, qualifier) is None &&
-          self.package_aliases.get(qualifier) is Some(_) {
-          self.resolve_package_function_value_target(
-            qualifier, member.member_name, func_ty, meta,
-          )
-        } else {
-          match self.impl_methods.get(qualifier + "::" + member.member_name) {
-            Some(symbol) => if self.find_sig(symbol) is Some(_) {
-              Some(FunctionValueLocal(symbol))
-            } else {
-              None
-            }
-            None => None
+        match self.impl_methods.get(qualifier + "::" + member.member_name) {
+          Some(symbol) => if self.find_sig(symbol) is Some(_) {
+            Some(FunctionValueLocal(symbol))
+          } else {
+            None
           }
+          None => None
         }
       _ => {
         let name = function_ref_name(expr)

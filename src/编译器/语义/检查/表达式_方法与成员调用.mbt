@@ -235,66 +235,31 @@ fn Checker::check_call_member(
       }
     }
     @ast.ExprKind::Var(qualifier) => if !self.name_is_value(qualifier) {
-      match self.table.resolve_package_alias(self.current_pkg, qualifier) {
-        Some(target) => {
-          let actual = self.table.resolve_member_target(
-            self.current_pkg, qualifier, member_expr.member_name,
-          )
-          match self.table.resolve_in_package(target, actual, self.current_pkg) {
-            Found(symbol) => self.dispatch_symbol_call(
-              symbol, call.args, call.arg_labels, call.meta,
-            )
-            Invisible(symbol) => raise SemanticError(
-              meta_diagnostic(
-                call.meta, SE_MEMBER_ERROR,
-                "包“" + qualifier + "”中的成员“" + member_expr.member_name +
-                "”对当前包不可见",
-              ),
-            )
-            NotAType(symbol) => self.dispatch_symbol_call(
-              symbol, call.args, call.arg_labels, call.meta,
-            )
-            NotFound => match resolve_builtin_scalar_type(member_expr.member_name) {
-              Some(scalar_ty) if scalar_constructor_package_matches(
-                target, member_expr.member_name,
-              ) => self.check_scalar_constructor_call(
-                scalar_ty, call, call.meta,
+      match self.table.resolve_type(self.current_pkg, qualifier, None) {
+        Found(type_symbol) => {
+          let impl_key = type_symbol.pkg + "::" + type_symbol.name + "::" +
+            member_expr.member_name
+          match self.impl_methods.get(impl_key) {
+            Some(impl_info) => {
+              let result = self.check_function_call(
+                impl_info.func_type, call.args, call.arg_labels,
+                Some(impl_info.param_specs), [], call.meta,
               )
-              _ => raise SemanticError(
-                meta_diagnostic(
-                  call.meta, SE_UNDEFINED_NAME,
-                  "包“" + qualifier + "”中未定义函数或构造子“" +
-                  member_expr.member_name + "”",
-                ),
-              )
+              self.record_call_resolution({
+                callee_symbol_key: impl_info.symbol_key,
+                callee_display_name: member_expr.member_name,
+                is_builtin: false,
+                type_arguments: impl_info.trait_arguments,
+                trait_dispatch: impl_info.trait_id is Some(_),
+                trait_id: impl_info.trait_id,
+                trait_method_name: Some(member_expr.member_name),
+                impl_target: Some(impl_info.symbol_key),
+              })
+              return result
             }
+            None => ()
           }
-        }
-        None => match self.table.resolve_type(self.current_pkg, qualifier, None) {
-          Found(type_symbol) => {
-            let impl_key = type_symbol.pkg + "::" + type_symbol.name + "::" +
-              member_expr.member_name
-            match self.impl_methods.get(impl_key) {
-              Some(impl_info) => {
-                let result = self.check_function_call(
-                  impl_info.func_type, call.args, call.arg_labels,
-                  Some(impl_info.param_specs), [], call.meta,
-                )
-                self.record_call_resolution({
-                  callee_symbol_key: impl_info.symbol_key,
-                  callee_display_name: member_expr.member_name,
-                  is_builtin: false,
-                  type_arguments: impl_info.trait_arguments,
-                  trait_dispatch: impl_info.trait_id is Some(_),
-                  trait_id: impl_info.trait_id,
-                  trait_method_name: Some(member_expr.member_name),
-                  impl_target: Some(impl_info.symbol_key),
-                })
-                return result
-              }
-              None => ()
-            }
-            match type_symbol.kind {
+          match type_symbol.kind {
             TraitType => self.check_trait_qualified_method_call(
               type_symbol, member_expr.member_name, call, call.meta,
             )
@@ -323,104 +288,103 @@ fn Checker::check_call_member(
               call.arg_labels, call.meta, expected,
             )
           }
-          }
-          Invisible(symbol) => raise SemanticError(
-            meta_diagnostic(
-              call.meta, SE_MEMBER_ERROR,
-              "类型“" + symbol.display_name + "”在当前包不可见",
-            ),
-          )
-          NotFound => match resolve_builtin_function(
-            qualifier + "::" + member_expr.member_name,
-          ) {
-            Some(func) => {
-              let callee_key = match lookup_builtin_type_rule(
-                qualifier + "::" + member_expr.member_name,
-              ) {
-                Some(_) => qualifier + "::" + member_expr.member_name
-                None => builtin_function_rule_name(func)
-              }
-              self.check_builtin_call(
-                func, callee_key, call.args, call.meta, expected,
-              )
-            }
-            None => {
-              let mut builtin_receiver_key = ""
-              match resolve_builtin_scalar_type(qualifier) {
-                Some(ty) => builtin_receiver_key = type_identity_key(ty)
-                None => match resolve_builtin_generic(qualifier) {
-                  Some(kind) => {
-                    let fresh : Array[Type] = []
-                    for _ in 0..<builtin_generic_arity(kind) {
-                      fresh.push(self.fresh_var())
-                    }
-                    let builtin_ty : Type = match kind {
-                      ArrayKind => Array(fresh[0])
-                      FixedArrayKind => FixedArray(fresh[0])
-                      ArrayViewKind => ArrayView(fresh[0])
-                      ArrayViewMutKind => ArrayViewMut(fresh[0])
-                      MapKind => Map(fresh[0], fresh[1])
-                      OptionKind => Option(fresh[0])
-                      ResultKind => Result(fresh[0], fresh[1])
-                      RefKind => Ref(fresh[0])
-                    }
-                    builtin_receiver_key = type_identity_key(builtin_ty)
-                  }
-                  None => ()
-                }
-              }
-              // 静态内建函数（如 `Array::unsafe_make_uninit`）优先按目录解析。
-              match resolve_builtin_function(
-                qualifier + "::" + member_expr.member_name,
-              ) {
-                Some(func) if builtin_receiver_key.length() > 0 => {
-                  let callee_key = match lookup_builtin_type_rule(
-                    qualifier + "::" + member_expr.member_name,
-                  ) {
-                    Some(_) => qualifier + "::" + member_expr.member_name
-                    None => builtin_function_rule_name(func)
-                  }
-                  return self.check_builtin_call(
-                    func, callee_key, call.args, call.meta, expected,
-                  )
-                }
-                _ => ()
-              }
-              if builtin_receiver_key.length() > 0 {
-                match self.impl_methods.get(
-                  builtin_receiver_key + "::" + member_expr.member_name,
-                ) {
-                  Some(impl_info) => {
-                    let result = self.check_function_call(
-                      impl_info.func_type, call.args, call.arg_labels,
-                      Some(impl_info.param_specs), [], call.meta,
-                    )
-                    self.record_call_resolution({
-                      callee_symbol_key: impl_info.symbol_key,
-                      callee_display_name: member_expr.member_name,
-                      is_builtin: false,
-                      type_arguments: impl_info.trait_arguments,
-                      trait_dispatch: false,
-                      trait_id: None,
-                      trait_method_name: Some(member_expr.member_name),
-                      impl_target: Some(impl_info.symbol_key),
-                    })
-                    return result
-                  }
-                  None => ()
-                }
-              }
-              self.check_method_call(
-                member_expr.object, member_expr.member_name, call.args,
-                call.arg_labels, call.meta, expected,
-              )
-            }
-          }
-          _ => self.check_method_call(
-            member_expr.object, member_expr.member_name, call.args,
-            call.arg_labels, call.meta, expected,
-          )
         }
+        Invisible(symbol) => raise SemanticError(
+          meta_diagnostic(
+            call.meta, SE_MEMBER_ERROR,
+            "类型“" + symbol.display_name + "”在当前包不可见",
+          ),
+        )
+        NotFound => match resolve_builtin_function(
+          qualifier + "::" + member_expr.member_name,
+        ) {
+          Some(func) => {
+            let callee_key = match lookup_builtin_type_rule(
+              qualifier + "::" + member_expr.member_name,
+            ) {
+              Some(_) => qualifier + "::" + member_expr.member_name
+              None => builtin_function_rule_name(func)
+            }
+            self.check_builtin_call(
+              func, callee_key, call.args, call.meta, expected,
+            )
+          }
+          None => {
+            let mut builtin_receiver_key = ""
+            match resolve_builtin_scalar_type(qualifier) {
+              Some(ty) => builtin_receiver_key = type_identity_key(ty)
+              None => match resolve_builtin_generic(qualifier) {
+                Some(kind) => {
+                  let fresh : Array[Type] = []
+                  for _ in 0..<builtin_generic_arity(kind) {
+                    fresh.push(self.fresh_var())
+                  }
+                  let builtin_ty : Type = match kind {
+                    ArrayKind => Array(fresh[0])
+                    FixedArrayKind => FixedArray(fresh[0])
+                    ArrayViewKind => ArrayView(fresh[0])
+                    ArrayViewMutKind => ArrayViewMut(fresh[0])
+                    MapKind => Map(fresh[0], fresh[1])
+                    OptionKind => Option(fresh[0])
+                    ResultKind => Result(fresh[0], fresh[1])
+                    RefKind => Ref(fresh[0])
+                  }
+                  builtin_receiver_key = type_identity_key(builtin_ty)
+                }
+                None => ()
+              }
+            }
+            // 静态内建函数（如 `Array::unsafe_make_uninit`）优先按目录解析。
+            match resolve_builtin_function(
+              qualifier + "::" + member_expr.member_name,
+            ) {
+              Some(func) if builtin_receiver_key.length() > 0 => {
+                let callee_key = match lookup_builtin_type_rule(
+                  qualifier + "::" + member_expr.member_name,
+                ) {
+                  Some(_) => qualifier + "::" + member_expr.member_name
+                  None => builtin_function_rule_name(func)
+                }
+                return self.check_builtin_call(
+                  func, callee_key, call.args, call.meta, expected,
+                )
+              }
+              _ => ()
+            }
+            if builtin_receiver_key.length() > 0 {
+              match self.impl_methods.get(
+                builtin_receiver_key + "::" + member_expr.member_name,
+              ) {
+                Some(impl_info) => {
+                  let result = self.check_function_call(
+                    impl_info.func_type, call.args, call.arg_labels,
+                    Some(impl_info.param_specs), [], call.meta,
+                  )
+                  self.record_call_resolution({
+                    callee_symbol_key: impl_info.symbol_key,
+                    callee_display_name: member_expr.member_name,
+                    is_builtin: false,
+                    type_arguments: impl_info.trait_arguments,
+                    trait_dispatch: false,
+                    trait_id: None,
+                    trait_method_name: Some(member_expr.member_name),
+                    impl_target: Some(impl_info.symbol_key),
+                  })
+                  return result
+                }
+                None => ()
+              }
+            }
+            self.check_method_call(
+              member_expr.object, member_expr.member_name, call.args,
+              call.arg_labels, call.meta, expected,
+            )
+          }
+        }
+        _ => self.check_method_call(
+          member_expr.object, member_expr.member_name, call.args,
+          call.arg_labels, call.meta, expected,
+        )
       }
     } else {
       self.check_method_call(

@@ -454,34 +454,6 @@ fn LowerCtx::lower_member(
       }
     _ => ()
   }
-  match member.object.kind {
-    @sem.ExprKind::Var(qualifier) =>
-      if find_lower_var(env, qualifier) is None &&
-        self.package_aliases.get(qualifier) is Some(_) &&
-        self.struct_ids.get(qualifier) is None &&
-        self.enum_ids.get(qualifier) is None &&
-        self.aliases.get(qualifier) is None {
-        let func_ty : Ty? = match expected {
-          Some(@ir.TFunc(_, _, _) as found) => Some(found)
-          _ => match self.checked_type_of(meta) {
-            Some(@ir.TFunc(_, _, _) as found) => Some(found)
-            _ => None
-          }
-        }
-        match func_ty {
-          Some(found_ty) => match self.resolve_package_function_value_target(
-            qualifier, member.member_name, found_ty, meta,
-          ) {
-            Some(found_target) => return self.lower_function_value_target(
-              b, found_target, found_ty, meta,
-            )
-            None => ()
-          }
-          None => ()
-        }
-      }
-    _ => ()
-  }
   let (obj, obj_ty) = self.lower_expr(b, env, member.object, None)
   let name = member.member_name
   if name == "length" || name == "长度" {

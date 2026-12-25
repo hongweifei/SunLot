@@ -37,9 +37,13 @@ from .工程 import (
     write_library_project,
 )
 from .断言 import Reporter, emit_result, fail_and_exit, parse_result
+from .并行 import 并发执行, 检查收集器, 用例并发度
 
 __all__ = [
     "Reporter",
+    "检查收集器",
+    "并发执行",
+    "用例并发度",
     "WorkDir",
     "build_project",
     "decode",

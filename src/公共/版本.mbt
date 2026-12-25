@@ -10,7 +10,7 @@ pub const COMPILER_VERSION : String = "0.1.0"
 /// 格式为 `sunlot/<版本>+<开发|发布>.<已提交源码树摘要>`。标识保存在函数体中，
 /// 公共签名保持稳定，生成的接口文件与构建标识保持独立。
 pub fn compiler_build_id() -> String {
-  "sunlot/0.1.0+开发.9941a20153e0"
+  "sunlot/0.1.0+开发.e33730819c60"
 }
 
 ///|

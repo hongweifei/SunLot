@@ -49,6 +49,8 @@ pub fn fetch_registry_release(String, String, Bool) -> Result[RegistryRelease, @
 
 pub fn find_entry(ManifestSection, String) -> ManifestEntry?
 
+pub fn find_moon_workspace_for_module(String, String) -> String?
+
 pub fn find_registry_release(Array[RegistryRelease], String) -> RegistryRelease?
 
 pub fn find_section(ManifestDocument, String, String?) -> ManifestSection?

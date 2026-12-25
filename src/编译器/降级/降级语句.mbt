@@ -21,8 +21,7 @@ fn LowerCtx::emit_error_escape(
     b.emit(instr_return_error(res))
   } else {
     let msg = self.runtime_call(b, "运行库_错误转文本", [err_val], @ir.TText, meta)
-    let _ = self.runtime_call(b, "运行库_中止", [msg], @ir.TUnit, meta)
-    b.emit(instr_unreachable())
+    self.emit_runtime_error_text(b, meta, 2, "R2001", msg)
   }
 }
 

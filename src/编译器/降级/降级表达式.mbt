@@ -582,8 +582,7 @@ fn LowerCtx::lower_semantic_builtin(
         b.emit(instr_const_text(empty, empty_index))
         empty
       }
-      let _ = self.runtime_call(b, "运行库_中止", [text], @ir.TUnit, meta)
-      b.emit(instr_unreachable())
+      self.emit_runtime_error_text(b, meta, 2, "R2001", text)
       (-1, @ir.TUnit)
     }
     @builtin.BuiltinFunction::Println | @builtin.BuiltinFunction::Eprintln => {

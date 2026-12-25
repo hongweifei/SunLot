@@ -50,6 +50,26 @@ fn LowerCtx::emit_runtime_error(
   b.emit(instr_unreachable())
 }
 
+/// 以已求值的文本作为说明报告运行错误，并记录源位置。
+fn LowerCtx::emit_runtime_error_text(
+  self : LowerCtx,
+  b : FuncBuilder,
+  meta : @sem.NodeMeta,
+  exit_code : Int,
+  code : String,
+  message_text : @ir.ValueId,
+) -> Unit {
+  self.emit_position(b, meta)
+  let code_text = self.text_constant(b, code)
+  let exit_value = self.int_const(b, ty_i32(), exit_code.to_int64())
+  let _ = self.runtime_call(
+    b, "运行库_运行错误于",
+    [exit_value, code_text, message_text],
+    @ir.TUnit, meta,
+  )
+  b.emit(instr_unreachable())
+}
+
 /// 生成一次“条件成立即运行错误”的判断，返回条件不成立时的继续块。
 fn LowerCtx::guard_runtime_error(
   self : LowerCtx,

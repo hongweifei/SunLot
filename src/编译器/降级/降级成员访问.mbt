@@ -239,7 +239,13 @@ fn LowerCtx::enum_variant_names(self : LowerCtx, id : @ir.TypeId) -> Array[Strin
   let enum_name = self.enum_name_of(id)
   match self.enum_variants.get(enum_name) {
     Some(names) => names
-    None => []
+    None => match self.enum_variants.get(self.layout_type_name(id)) {
+      Some(names) => names
+      None => match self.enum_variants.get(last_type_name_segment(enum_name)) {
+        Some(names) => names
+        None => []
+      }
+    }
   }
 }
 

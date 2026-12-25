@@ -603,6 +603,10 @@ fn LowerCtx::ensure_imported_layout(
         self.enum_ids[short_name] = id
         self.error_ids[short_name] = id
       }
+      // 导入枚举的命名变体无需按短名覆盖全局构造子表，仅在布局名与短名处登记变体以便模式解析。
+      if self.enum_variants.get(short_name) is None {
+        self.enum_variants[short_name] = variant_names
+      }
       id
     }
     _ => 0

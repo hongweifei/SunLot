@@ -87,7 +87,7 @@ fn LowerCtx::make_repr_enum_node(
 }
 
 ///|
-/// 对错误载荷值调用 Debug 特质生成 Repr，缺少实现时返回文本字面量。
+/// 对错误载荷值调用 Debug 特质生成 Repr；缺少实现时报告精确诊断并中止降级。
 fn LowerCtx::debug_repr_of_payload(
   self : LowerCtx,
   b : FuncBuilder,
@@ -103,8 +103,11 @@ fn LowerCtx::debug_repr_of_payload(
   match result {
     Some((repr_val, _)) => repr_val
     None => {
-      let text = self.repr_text_constant(b, "<错误载荷>")
-      self.make_repr_literal(b, text, repr_ty, repr_id)
+      self.report(
+        meta,
+        "错误载荷类型“" + ty_name(value_ty) + "”缺少 Debug 实现，无法生成 Repr。",
+      )
+      lower_default_value(self, b, repr_ty, meta)
     }
   }
 }

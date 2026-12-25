@@ -68,7 +68,7 @@ SunLot/
 
 ## 构建与测试
 
-构建 SunLot 编译器需要 MoonBit 安装目录包含 `moon`、`moonc` 与匹配的 `moonrun`；工具由 `MOON_HOME` 或 `PATH` 解析。产品 `sun` 运行时只依赖自身产物，不调用 `moon` 或 `moonc`。在仓库根目录执行：
+构建 SunLot 编译器需要 MoonBit 安装目录包含 `moon`、`moonc` 与匹配的 `moonrun`；工具由 `MOON_HOME`、`MOON_TOOLCHAIN_ROOT` 或 `PATH` 解析，未显式配置时回退到用户主目录下的 `.moon`。产品 `sun` 运行时只依赖自身产物，不调用 `moon`、`moonc` 或系统下载/解压工具，核心库与注册表缓存直接读取 `MOON_HOME`（默认 `~/.moon`）布局。在仓库根目录执行：
 
 ```bash
 moon check
@@ -164,7 +164,7 @@ sun build --profile release --target bare-metal-x86_64
 
 ### 工程工作流
 
-`sun` 内置工程创建、构建、运行、测试、格式化与清理，全部命令由单一可执行文件在进程内完成：
+`sun` 内置工程创建、构建、运行、测试、格式化、清理与包管理，全部命令由单一可执行文件在进程内完成：
 
 ```bash
 sun new 示例应用
@@ -180,6 +180,8 @@ sun lock --locked
 sun clean
 ```
 
+包管理命令包括 `sun add`、`sun remove`、`sun fetch`、`sun update`、`sun lock` 与 `sun tree`：在线模式在进程内访问 MoonBit 注册表元数据与归档接口（跟随 HTTP 重定向），校验 SHA-256 后原子安装到 `.mooncakes` 并刷新 `sun.lock`；`--offline` 与 `--frozen` 禁止网络并严格校验本地依赖、缓存归档与锁文件。`sun` 不调用外部 `moon` 命令或系统下载/解压工具。
+
 工程与工作区使用统一区块 DSL 清单：
 
 - `sun.mod` 位于模块根，包含 `[模块]` 与 `[依赖.<名称>]`；依赖目录自动识别 SunLot 模块（`sun.mod`）或只读 MoonBit 生态包（`moon.mod` 与 `moon.pkg`）。
@@ -188,7 +190,7 @@ sun clean
 - `sun.lock` 位于工程或工作区根，由构建自动生成或更新，记录确定性排序的模块、依赖、必需包与源码摘要；`sun lock` 与 `--locked` 控制生成和一致性校验。
 - `[配置.<名称>]` 定义配置档，默认包含 `debug` 与 `release`，支持 `继承` 合并；命令行选项与清单字段见 [`docs/工具链.md`](docs/工具链.md)。
 
-依赖使用 `sun.mod` 的本地路径声明，MoonBit 生态包以本地目录方式提供 `moon.mod`、`moon.pkg`、接口摘要与按需 `.mbt` 源码。构建产物位于 `_build/<目标>/<配置档>/bin/<完整包路径><扩展名>`，对象文件与缓存位于 `_build/<目标>/<配置档>/obj/<完整包路径>/`。
+SunLot 模块依赖使用 `sun.mod` 的本地路径声明，MoonBit 模块依赖使用 `moon.mod` 的 `import { "owner/module@版本" }` 声明；`moon.work` 登记的成员模块参与工作区解析，`.mooncakes/<所有者>/<模块>` 是注册表依赖的唯一安装布局。MoonBit 安装目录由 `MOON_HOME` 或默认 `~/.moon` 统一解析，核心库位于 `$MOON_HOME/lib/core`，注册表索引与归档缓存位于 `$MOON_HOME/registry`。`moon.mod` 校验和与注册表缓存不一致时立即失败，不降级到陈旧缓存；`sun tree` 输出确定排序的依赖树并标注直接/传递依赖、版本、来源与缺失状态。构建产物位于 `_build/<目标>/<配置档>/bin/<完整包路径><扩展名>`，对象文件与缓存位于 `_build/<目标>/<配置档>/obj/<完整包路径>/`。
 
 ## 示例与文档
 

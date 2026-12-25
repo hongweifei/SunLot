@@ -300,6 +300,7 @@ fn LowerCtx::semantic_ty_to_ir(self : LowerCtx, ty : @sem.Type) -> Ty {
       @ir.TArrayView(self.semantic_ty_to_ir(elem), @ir.ViewMutable)
     @sem.Type::BytesView => @ir.TBytesView
     @sem.Type::StringView => @ir.TStringView
+    @sem.Type::Regex => @ir.TText
     @sem.Type::V128 => @ir.TVector(@ir.V128Bits)
     @sem.Type::BigInt => @ir.TRawPtr
     @sem.Type::FixedArray(elem) => @ir.TFixedArray(self.semantic_ty_to_ir(elem), 0)

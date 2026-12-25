@@ -40,6 +40,29 @@ def moon_executable() -> Path:
     return _moon_binary(moon_home())
 
 
+def isolated_home() -> Path:
+    """测试专用 HOME/USERPROFILE：落在仓库 `.tmp/测试主目录` 下，不读写宿主主目录。"""
+    home = repo_root() / ".tmp" / "测试主目录"
+    home.mkdir(parents=True, exist_ok=True)
+    return home
+
+
+def isolated_moon_env(extra: dict[str, str] | None = None) -> dict[str, str]:
+    """隔离 MoonBit 子进程环境：固定 MOON_HOME，并把 HOME/USERPROFILE 指向仓库内目录。"""
+    home = isolated_home()
+    env = {
+        "MOON_HOME": str(moon_home()),
+        "HOME": str(home),
+        "USERPROFILE": str(home),
+        "XDG_CACHE_HOME": str(home / "缓存"),
+        "XDG_CONFIG_HOME": str(home / "配置"),
+        "XDG_DATA_HOME": str(home / "数据"),
+    }
+    if extra:
+        env.update(extra)
+    return env
+
+
 def sun_candidates() -> list[Path]:
     root = repo_root()
     exe = "sun.exe" if os.name == "nt" else "sun"

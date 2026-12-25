@@ -14,8 +14,8 @@ from 辅助 import (
     diagnostic_codes,
     install_vendored_packages,
     make_project,
+    isolated_moon_env,
     moon_executable,
-    moon_home,
     resolve_sun,
     run_cmd,
 )
@@ -80,7 +80,7 @@ def _compare(reporter: Reporter, sun: Path, work: Path, label: str, fixture: str
     ran = run_cmd([artifacts[0]], timeout=60)
     actual = decode(ran.stdout).replace("\r\n", "\n")
     moon_project = _moon_project(work, label, source, imports)
-    completed = run_cmd([moon_executable(), "run", "main", "--target", "native"], cwd=moon_project, timeout=300, env={"MOON_HOME": str(moon_home())})
+    completed = run_cmd([moon_executable(), "run", "main", "--target", "native"], cwd=moon_project, timeout=300, env=isolated_moon_env())
     if completed.returncode != 0:
         reporter.fail(f"{label} moonc 对照", f"moonc 运行失败：{detail_of(completed)}")
         return

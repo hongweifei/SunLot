@@ -21,8 +21,8 @@ from 辅助 import (
     detail_of,
     diagnostic_codes,
     make_project,
+    isolated_moon_env,
     moon_executable,
-    moon_home,
     parse_diagnostics,
     resolve_sun,
     run_cmd,
@@ -127,7 +127,7 @@ def _moonc_compare(reporter: Reporter, sun: Path, work: Path, label: str, source
         'options(\n  "is-main": true,\n)\n', encoding="utf-8"
     )
     (project / "src" / "main.mbt").write_text(source, encoding="utf-8")
-    env = {"MOON_HOME": str(moon_home())}
+    env = isolated_moon_env()
     completed = run_cmd(
         [moon, "run", "src", "--target", "native"],
         cwd=project,
@@ -187,7 +187,7 @@ def _compare_source_result(reporter: Reporter, sun: Path, work: Path) -> None:
         [moon_executable(), "run", "src", "--target", "native"],
         cwd=moon_project,
         timeout=300,
-        env={"MOON_HOME": str(moon_home())},
+        env=isolated_moon_env(),
     )
     if completed.returncode != 0:
         reporter.fail("源码结果 moonc 对照", f"moonc 运行失败：{detail_of(completed)}")
@@ -236,7 +236,7 @@ def _compare_cross_package_error(reporter: Reporter, sun: Path, work: Path) -> N
         [moon_executable(), "run", "main", "--target", "native"],
         cwd=moon_project,
         timeout=300,
-        env={"MOON_HOME": str(moon_home())},
+        env=isolated_moon_env(),
     )
     if completed.returncode != 0:
         reporter.fail("跨包错误 moonc 对照", f"moonc 运行失败：{detail_of(completed)}")
@@ -316,7 +316,7 @@ def _compare_source_call(reporter: Reporter, sun: Path, work: Path) -> None:
         [moon_executable(), "run", "src", "--target", "native"],
         cwd=moon_project,
         timeout=300,
-        env={"MOON_HOME": str(moon_home())},
+        env=isolated_moon_env(),
     )
     if completed.returncode != 0:
         reporter.fail("源码调用 moonc 对照", f"moonc 运行失败：{detail_of(completed)}")
@@ -389,7 +389,7 @@ def _compare_core(reporter: Reporter, sun: Path, work: Path) -> None:
         [moon_executable(), "run", "src", "--target", "native"],
         cwd=moon_project,
         timeout=300,
-        env={"MOON_HOME": str(moon_home())},
+        env=isolated_moon_env(),
     )
     if completed.returncode != 0:
         reporter.fail("核心调用 moonc 对照", f"moonc 运行失败：{detail_of(completed)}")
@@ -437,7 +437,7 @@ def _compare_cmp_source_case(
         [moon_executable(), "run", "src", "--target", "native"],
         cwd=moon_project,
         timeout=300,
-        env={"MOON_HOME": str(moon_home())},
+        env=isolated_moon_env(),
     )
     if completed.returncode != 0:
         reporter.fail(label, f"moonc 运行失败：{detail_of(completed)}")

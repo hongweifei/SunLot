@@ -20,8 +20,8 @@ from 辅助 import (
     detail_of,
     diagnostic_codes,
     parse_diagnostics,
+    isolated_moon_env,
     moon_executable,
-    moon_home,
     resolve_sun,
     run_cmd,
     write_file,
@@ -144,7 +144,7 @@ def _check_case(
             [moon_executable(), "run", "src", "--target", "native"],
             cwd=moon_project,
             timeout=300,
-            env={"MOON_HOME": str(moon_home())},
+            env=isolated_moon_env(),
         )
         if moon_ran.returncode != 0:
             reporter.fail(f"{name} moonc 对照", f"moonc 运行失败：{detail_of(moon_ran)}")
@@ -179,14 +179,22 @@ def _check_debug_source_blocker(reporter: Reporter, sun: Path, work: Path) -> No
         cwd=REPO_ROOT,
         timeout=300,
     )
-    codes = set(diagnostic_codes(completed))
     diagnostics = parse_diagnostics(completed)
-    first_file = diagnostics[0].get("file", "") if diagnostics else ""
+    first = diagnostics[0] if diagnostics else {}
+    first_file = str(first.get("file", "")).replace("\\", "/")
+    first_message = str(first.get("message", ""))
+    # 当前首因是 core/debug 传递拉入的 core/json 源码函数降级诊断；
+    # 固定码值与首条消息，避免阻塞漂移被“只断言失败”静默放过。
     reporter.check(
-        completed.returncode != 0 and bool(codes) and first_file != "",
+        completed.returncode != 0
+        and first.get("code") == "SI1002"
+        and first_file.endswith("/json/from_json.mbt")
+        and "函数“#impl:JsonDecodeError::to_json”" in first_message
+        and "无法把“数组[元组[枚举#4,文本]]”转换为“数组[原始指针]”" in first_message,
         "core/debug 源码阻塞定位",
-        f"期望失败并给出带文件定位的诊断；实际退出码={completed.returncode} "
-        f"诊断码={sorted(codes)} 首个文件={first_file!r}",
+        f"期望 SI1002 且首条为 core/json/from_json.mbt 的 JsonDecodeError::to_json "
+        f"数组[元组]→数组[原始指针] 诊断；实际退出码={completed.returncode} "
+        f"码={first.get('code')!r} 文件={first_file!r} 消息={first_message!r}",
     )
 
 

@@ -15,7 +15,7 @@ TEST_ROOT = Path(__file__).resolve().parent
 REPO_ROOT = TEST_ROOT.parent
 sys.path.insert(0, str(TEST_ROOT))
 
-from 辅助 import moon_executable, moon_home, parse_result, resolve_sun  # noqa: E402
+from 辅助 import isolated_moon_env, moon_executable, moon_home, parse_result, resolve_sun  # noqa: E402
 
 INTEGRATION_ROOT = TEST_ROOT / "集成"
 UNIT_ROOT = TEST_ROOT / "单元"
@@ -109,7 +109,7 @@ def _inner_jobs(concurrency: int) -> int:
 
 def _env(sun: Path | None, inner_jobs: int) -> dict[str, str]:
     env = dict(os.environ)
-    env["MOON_HOME"] = str(moon_home())
+    env.update(isolated_moon_env())
     env["PYTHONPATH"] = str(TEST_ROOT) + os.pathsep + env.get("PYTHONPATH", "")
     env[INNER_JOBS_ENV] = str(inner_jobs)
     if sun is not None:

@@ -1,6 +1,8 @@
 """测试公共辅助包。"""
 
 from .环境 import (
+    isolated_home,
+    isolated_moon_env,
     moon_executable,
     moon_home,
     repo_root,
@@ -52,6 +54,8 @@ __all__ = [
     "emit_result",
     "expected_artifact_path",
     "install_vendored_packages",
+    "isolated_home",
+    "isolated_moon_env",
     "fail_and_exit",
     "has_error_diagnostic",
     "make_project",

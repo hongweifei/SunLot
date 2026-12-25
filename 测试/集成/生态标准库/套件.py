@@ -14,9 +14,9 @@ from 辅助 import (
     build_project,
     decode,
     detail_of,
+    isolated_moon_env,
     moon_executable,
     install_vendored_packages,
-    moon_home,
     resolve_sun,
     run_cmd,
     write_executable_project,
@@ -61,7 +61,7 @@ def _moonc_compare(reporter: Reporter, work: Path, label: str, source: Path) -> 
         [moon, "run", "src", "--target", "native"],
         cwd=project,
         timeout=300,
-        env={"MOON_HOME": str(moon_home())},
+        env=isolated_moon_env(),
     )
     if completed.returncode != 0:
         reporter.fail(f"{label} moonc 对照", f"moonc 执行失败：{detail_of(completed)}")
@@ -127,7 +127,7 @@ def _run_case(
             [moon_executable(), "run", "src", "--target", "native"],
             cwd=moon_project,
             timeout=300,
-            env={"MOON_HOME": str(moon_home())},
+            env=isolated_moon_env(),
         )
         if moon_ran.returncode != 0:
             reporter.fail(f"{name} moonc 对照", f"moonc 失败：{detail_of(moon_ran)}")

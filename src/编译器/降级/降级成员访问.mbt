@@ -255,21 +255,17 @@ fn LowerCtx::enum_payload_field(
   field : String,
 ) -> (Int, Ty) {
   for variant in self.enum_variant_names(id) {
-    match self.ctor_fields.get(variant) {
-      Some(fields) => {
-        for i in 0..<fields.length() {
-          if fields[i] == field {
-            let payload_types = self.enum_payload_types_for(id, variant)
-            let ty = if i < payload_types.length() {
-              payload_types[i]
-            } else {
-              @ir.TRawPtr
-            }
-            return (i, ty)
-          }
+    let fields = self.variant_fields_for(id, variant)
+    for i in 0..<fields.length() {
+      if fields[i] == field {
+        let payload_types = self.enum_payload_types_for(id, variant)
+        let ty = if i < payload_types.length() {
+          payload_types[i]
+        } else {
+          @ir.TRawPtr
         }
+        return (i, ty)
       }
-      None => ()
     }
   }
   (-1, @ir.TRawPtr)

@@ -554,7 +554,7 @@ fn LowerCtx::lower_list_comprehension(
   )
   let result = lower_coerce(self, b, raw, @ir.TRawPtr, @ir.TArray(body_ty), meta)
   match expected {
-    Some(@ir.TEnum(id)) if self.enum_name_of(id) == "moonbitlang/core/json::Json" => {
+    Some(@ir.TEnum(id)) if lower_type_is_package_enum(self.enum_name_of(id), "moonbitlang/core/json", "Json") => {
       let json_ty = @ir.TEnum(id)
       let array = lower_coerce(
         self, b, result, @ir.TArray(body_ty), @ir.TArray(json_ty), meta,

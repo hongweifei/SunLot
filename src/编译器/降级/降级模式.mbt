@@ -365,7 +365,7 @@ fn LowerCtx::lower_array_element_conditions(
 /// 判断中间表示类型是否为 core/json 的 Json 枚举。
 fn LowerCtx::is_json_enum_ty(self : LowerCtx, ty : Ty) -> Bool {
   match ty {
-    @ir.TEnum(id) => self.enum_name_of(id) == "moonbitlang/core/json::Json"
+    @ir.TEnum(id) => lower_type_is_package_enum(self.enum_name_of(id), "moonbitlang/core/json", "Json")
     _ => false
   }
 }

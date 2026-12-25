@@ -182,6 +182,15 @@ fn LowerCtx::struct_field_ty(self : LowerCtx, id : @ir.TypeId, index : Int) -> T
       }
     }
   }
+  let layout_name = self.layout_type_name(id)
+  if layout_name.length() > 0 {
+    match self.struct_field_types.get(layout_name) {
+      Some(tys) => if index >= 0 && index < tys.length() {
+        return tys[index]
+      }
+      None => ()
+    }
+  }
   @ir.TRawPtr
 }
 
@@ -191,7 +200,7 @@ fn LowerCtx::struct_name_of(self : LowerCtx, id : @ir.TypeId) -> String {
       return name
     }
   }
-  ""
+  self.layout_type_name(id)
 }
 
 fn LowerCtx::enum_name_of(self : LowerCtx, id : @ir.TypeId) -> String {
@@ -200,7 +209,7 @@ fn LowerCtx::enum_name_of(self : LowerCtx, id : @ir.TypeId) -> String {
       return name
     }
   }
-  ""
+  self.layout_type_name(id)
 }
 
 ///|

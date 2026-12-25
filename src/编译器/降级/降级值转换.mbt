@@ -85,7 +85,15 @@ fn lower_coerce(
   }
   match (from_ty, to_ty) {
     (@ir.TErrorResult(ok_ty, error_ids), @ir.TErrorResult(to_ok, to_errors)) =>
-      ctx.lower_error_result_coerce(b, value, ok_ty, to_ok, to_errors, meta)
+      if ty_equal(ok_ty, @ir.TRawPtr) && !ty_equal(to_ok, @ir.TRawPtr) {
+        let ok = ctx.implicit_unwrap_error(b, value, to_ok, meta)
+        let zero_err = lower_default_value(ctx, b, @ir.TError(None), meta)
+        let out = b.new_value(to_ty)
+        b.emit(instr_new_error_result(out, ok, zero_err))
+        out
+      } else {
+        ctx.lower_error_result_coerce(b, value, ok_ty, to_ok, to_errors, meta)
+      }
     (@ir.TErrorResult(ok_ty, _), @ir.TOption(_)) =>
       ctx.lower_error_result_to_option(b, value, ok_ty, to_ty, meta)
     (@ir.TErrorResult(@ir.TRawPtr, _), _) =>
@@ -97,6 +105,10 @@ fn lower_coerce(
     (@ir.TArray(from_elem), @ir.TArray(to_elem)) =>
       ctx.lower_array_elem_coerce(b, value, from_elem, to_elem, to_ty, meta)
     (@ir.TMap(from_key, from_value), @ir.TMap(to_key, to_value)) if lower_ty_equal(from_key, to_key) && lower_ty_equal(from_value, to_value) => {
+      let raw = lower_coerce(ctx, b, value, from_ty, @ir.TRawPtr, meta)
+      lower_coerce(ctx, b, raw, @ir.TRawPtr, to_ty, meta)
+    }
+    (@ir.TMap(@ir.TAny, @ir.TAny), @ir.TMap(_, _)) => {
       let raw = lower_coerce(ctx, b, value, from_ty, @ir.TRawPtr, meta)
       lower_coerce(ctx, b, raw, @ir.TRawPtr, to_ty, meta)
     }
@@ -457,6 +469,81 @@ fn LowerCtx::lower_option_elem_coerce(
 }
 
 ///|
+/// 通过 Show::output 默认实现构造文本：创建 StringBuilder 记录器并调用类型的 output 实现。
+fn LowerCtx::lower_show_output_to_string(
+  self : LowerCtx,
+  b : FuncBuilder,
+  value : @ir.ValueId,
+  value_ty : Ty,
+  meta : @sem.NodeMeta,
+) -> @ir.ValueId? {
+  let type_key = self.lower_value_type_key(value_ty)
+  let symbol = match self.impl_methods.get(type_key + "::output") {
+    Some(found) => found
+    None => return None
+  }
+  let layout_id = self.ensure_string_builder_layout()
+  let logger_ty = @ir.TStruct(layout_id)
+  let empty_idx = self.module.add_constant(@ir.CText(""))
+  let empty = b.new_value(@ir.TText)
+  b.emit(instr_const_text(empty, empty_idx))
+  let logger = b.new_value(logger_ty)
+  b.emit(instr_struct_new(logger, layout_id, [empty]))
+  let self_name = self.fresh("显示接收者")
+  let self_slot = b.add_slot(self_name, value_ty, true, false)
+  b.emit(instr_slot_write(self_slot, value))
+  let logger_name = self.fresh("显示记录器")
+  let logger_slot = b.add_slot(logger_name, logger_ty, true, false)
+  b.emit(instr_slot_write(logger_slot, logger))
+  let synthetic_env : Array[LowerVar] = []
+  synthetic_env.push({
+    name: self_name,
+    slot: self_slot,
+    ty: value_ty,
+    mutable: true,
+  })
+  synthetic_env.push({
+    name: logger_name,
+    slot: logger_slot,
+    ty: logger_ty,
+    mutable: true,
+  })
+  let synthetic_args : Array[@sem.Expr] = [
+    { kind: @sem.ExprKind::Var(self_name), meta },
+    { kind: @sem.ExprKind::Var(logger_name), meta },
+  ]
+  let synthetic_call : @sem.CallExpr = {
+    callee: { kind: @sem.ExprKind::Var(symbol), meta },
+    args: synthetic_args,
+    arg_labels: [None, None],
+    arg_optionals: [false, false],
+    style: @sem.CallStyle::Direct,
+    type_args: [],
+    meta,
+  }
+  match self.trait_function_decls.get(symbol) {
+    Some(decl) => {
+      ignore(self.lower_trait_object_function_call(
+        b, synthetic_env, synthetic_call, decl, meta, Some(@ir.TUnit),
+      ))
+    }
+    None => match self.find_sig(symbol) {
+      Some(sig) => {
+        let (vals, tys) = self.lower_call_sig_arguments(
+          b, synthetic_env, sig, synthetic_args, [None, None], [false, false],
+          None, meta,
+        )
+        ignore(self.call_named(b, sig.name, vals, tys, meta, Some(@ir.TUnit)))
+      }
+      None => return None
+    }
+  }
+  let text = b.new_value(@ir.TText)
+  b.emit(instr_struct_get(text, logger, 0))
+  Some(text)
+}
+
+///|
 /// 通过链接签名调用导入类型的 to_string。
 fn LowerCtx::lower_linked_to_string(
   self : LowerCtx,
@@ -567,12 +654,15 @@ fn LowerCtx::to_text(
         }
         None => match self.lower_linked_to_string(b, value, ty, meta) {
           Some(out) => out
-          None => {
-            self.report(meta, "输出暂不支持类型“" + ty_name(ty) + "”。")
-            let idx = self.module.add_constant(@ir.CText(""))
-            let empty = b.new_value(@ir.TText)
-            b.emit(instr_const_text(empty, idx))
-            empty
+          None => match self.lower_show_output_to_string(b, value, ty, meta) {
+            Some(out) => out
+            None => {
+              self.report(meta, "输出暂不支持类型“" + ty_name(ty) + "”。")
+              let idx = self.module.add_constant(@ir.CText(""))
+              let empty = b.new_value(@ir.TText)
+              b.emit(instr_const_text(empty, idx))
+              empty
+            }
           }
         }
       }
@@ -598,12 +688,15 @@ fn LowerCtx::to_text(
         }
         None => match self.lower_linked_to_string(b, value, ty, meta) {
           Some(out) => out
-          None => {
-            self.report(meta, "输出暂不支持类型“" + ty_name(ty) + "”。")
-            let idx = self.module.add_constant(@ir.CText(""))
-            let empty = b.new_value(@ir.TText)
-            b.emit(instr_const_text(empty, idx))
-            empty
+          None => match self.lower_show_output_to_string(b, value, ty, meta) {
+            Some(out) => out
+            None => {
+              self.report(meta, "输出暂不支持类型“" + ty_name(ty) + "”。")
+              let idx = self.module.add_constant(@ir.CText(""))
+              let empty = b.new_value(@ir.TText)
+              b.emit(instr_const_text(empty, idx))
+              empty
+            }
           }
         }
       }

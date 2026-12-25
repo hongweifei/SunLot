@@ -285,6 +285,21 @@ fn LowerCtx::text_constant(
   value
 }
 
+///|
+/// 按包与类型名判断中间表示类型是否指向指定枚举（兼容本包短名与跨包全名）。
+fn lower_type_is_package_enum(name : String, pkg : String, short : String) -> Bool {
+  if name == pkg + "::" + short || name == short {
+    return true
+  }
+  if @pub.text_ends_with(name, pkg + "::" + short) {
+    return true
+  }
+  if @pub.text_ends_with(name, last_type_name_segment(pkg) + "::" + short) {
+    return true
+  }
+  false
+}
+
 fn lower_ty_equal(a : Ty, b : Ty) -> Bool {
   ty_equal(a, b)
 }

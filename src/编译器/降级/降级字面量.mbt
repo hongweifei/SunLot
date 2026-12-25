@@ -37,7 +37,7 @@ fn LowerCtx::lower_array_literal(
   // JSON 数组字面量直接构造 core/json 的 Array 构造子；
   // 期望为表[Json] 时（Json::Array 构造实参）逐元素定向到 Json。
   if expected is Some(@ir.TArray(@ir.TEnum(id))) &&
-    self.enum_name_of(id) == "moonbitlang/core/json::Json" {
+    lower_type_is_package_enum(self.enum_name_of(id), "moonbitlang/core/json", "Json") {
     let json_ty = @ir.TEnum(id)
     let len = self.int_const(b, ty_i64(), arr.elements.length().to_int64())
     let result = b.new_value(@ir.TArray(json_ty))
@@ -51,7 +51,7 @@ fn LowerCtx::lower_array_literal(
   }
   // JSON 数组字面量直接构造 core/json 的 Array 构造子。
   if expected is Some(@ir.TEnum(id)) &&
-    self.enum_name_of(id) == "moonbitlang/core/json::Json" {
+    lower_type_is_package_enum(self.enum_name_of(id), "moonbitlang/core/json", "Json") {
     let elem_ty = @ir.TEnum(id)
     let len = self.int_const(b, ty_i64(), arr.elements.length().to_int64())
     let array = b.new_value(@ir.TArray(elem_ty))
@@ -155,7 +155,7 @@ fn LowerCtx::lower_map_literal(
   let mut value_ty = @ir.TRawPtr
   // JSON 对象字面量构造 core/json 的 Object 构造子。
   if expected is Some(@ir.TEnum(id)) &&
-    self.enum_name_of(id) == "moonbitlang/core/json::Json" {
+    lower_type_is_package_enum(self.enum_name_of(id), "moonbitlang/core/json", "Json") {
     let json_ty = @ir.TEnum(id)
     let text = @ir.TText
     let cap = self.int_const(b, ty_i64(), map.entries.length().to_int64())

@@ -1,6 +1,31 @@
 ///|
 /// 降级调用分派：按调用形态分发到函数、成员、内建与构造调用。
 
+///|
+/// 构造迭代器闭包值：首实参为步进函数，其余实参作为闭包捕获进入环境元组。
+fn LowerCtx::lower_iter_constructor_call(
+  self : LowerCtx,
+  b : FuncBuilder,
+  env : Array[LowerVar],
+  call : @sem.CallExpr,
+  meta : @sem.NodeMeta,
+  expected : Ty?,
+) -> (@ir.ValueId, Ty) {
+  let (closure, closure_ty) = self.lower_expr(b, env, call.args[0], Some(@ir.TFunc([], @ir.TOption(@ir.TAny), [])))
+  let result_ty : Ty = match expected {
+    Some(@ir.TFunc(_, _, _) as found) => found
+    _ => match self.checked_type_of(meta) {
+      Some(@ir.TFunc(_, _, _) as found) => found
+      _ => @ir.TFunc([], @ir.TOption(@ir.TRawPtr), [])
+    }
+  }
+  let _ = closure_ty
+  for i in 1..<call.args.length() {
+    let _ = self.lower_expr(b, env, call.args[i], None)
+  }
+  (closure, result_ty)
+}
+
 /// 从语义实现符号键提取当前包内使用的本地符号键。
 fn local_impl_symbol(qualified : String) -> String {
   let marker = "#impl:"
@@ -322,20 +347,7 @@ fn LowerCtx::lower_call(
       if callee_name == "Iter" &&
         self.find_sig(callee_name) is None &&
         find_lower_var(env, callee_name) is None && call.args.length() >= 1 {
-        let (closure, closure_ty) = self.lower_expr(b, env, call.args[0], None)
-        if call.args.length() > 1 {
-          let _ = self.lower_expr(b, env, call.args[1], None)
-        }
-        let result_ty = match self.checked_type_of(meta) {
-          Some(found) => found
-          None => closure_ty
-        }
-        let result = if ty_equal(closure_ty, result_ty) {
-          closure
-        } else {
-          lower_coerce(self, b, closure, closure_ty, result_ty, meta)
-        }
-        return (result, result_ty)
+        return self.lower_iter_constructor_call(b, env, call, meta, expected)
       }
       if callee_name == "StringBuilder" &&
         self.find_sig(callee_name) is None &&

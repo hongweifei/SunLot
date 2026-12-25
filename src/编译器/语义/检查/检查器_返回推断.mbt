@@ -57,7 +57,7 @@ fn Checker::expr_references_unresolved(
       let mut found = false
       for part in interp.parts {
         match part {
-          @ast.StringPart::Expr(inner) =>
+          @ast.StringPart::Expr(inner) | @ast.StringPart::Callback(inner) =>
             if !found && self.expr_references_unresolved(inner) {
               found = true
             }
@@ -506,6 +506,7 @@ fn Checker::make_probe_checker(self : Checker) -> Checker {
     current_type_params: Map([]),
     current_self_type: None,
     pending_type_args: None,
+    pending_arg_optionals: None,
     loop_depth: 0,
     loop_result_types: [],
     break_value_flags: [],

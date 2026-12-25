@@ -84,6 +84,7 @@ fn LowerCtx::unbox_any(
   target_ty : Ty,
   meta : @sem.NodeMeta,
 ) -> @ir.ValueId {
+  self.emit_position(b, meta)
   if ty_equal(target_ty, @ir.TAny) {
     return value
   }
@@ -128,6 +129,8 @@ fn LowerCtx::lower_any_binary(
   let (right, right_ty) = self.lower_expr(b, env, bin.right, None)
   let left_any = self.any_raw(b, self.box_any(b, left, left_ty, meta))
   let right_any = self.any_raw(b, self.box_any(b, right, right_ty, meta))
+  // 动态运算可能报告 R1001，先记录本次运算的源位置供诊断使用。
+  self.emit_position(b, meta)
   let runtime_name = match bin.op {
     @sem.BinaryOp::Add => "运行库_动态加法"
     @sem.BinaryOp::Sub => "运行库_动态减法"
@@ -213,6 +216,7 @@ fn LowerCtx::lower_any_unary(
 ) -> (@ir.ValueId, Ty) {
   let (operand, operand_ty) = self.lower_expr(b, env, unary.operand, None)
   let boxed = self.any_raw(b, self.box_any(b, operand, operand_ty, meta))
+  self.emit_position(b, meta)
   let target = match expected {
     Some(ty) => ty
     None => @ir.TAny
@@ -341,6 +345,7 @@ fn LowerCtx::lower_any_member(
   meta : @sem.NodeMeta,
 ) -> (@ir.ValueId, Ty) {
   let raw = self.any_raw(b, value)
+  self.emit_position(b, meta)
   let tag = self.runtime_call(b, "运行库_动态标签", [raw], ty_i32(), meta)
   let type_id = self.runtime_call(
     b, "运行库_动态类型标识", [raw], ty_i64(), meta,
@@ -513,6 +518,7 @@ fn LowerCtx::lower_any_member_store(
   meta : @sem.NodeMeta,
 ) -> Unit {
   let raw = self.any_raw(b, obj)
+  self.emit_position(b, meta)
   let tag = self.runtime_call(b, "运行库_动态标签", [raw], ty_i32(), meta)
   let type_id = self.runtime_call(b, "运行库_动态类型标识", [raw], ty_i64(), meta)
   let payload = self.runtime_call(b, "运行库_动态载荷", [raw], ty_i64(), meta)
@@ -584,6 +590,7 @@ fn LowerCtx::lower_any_member_store(
   }
   b.emit(instr_jump(fail_block, []))
   b.set_block(fail_block)
+  self.emit_position(b, meta)
   let action = self.module.add_constant(@ir.CText("置字段“" + name + "”"))
   let action_text = b.new_value(@ir.TText)
   b.emit(instr_const_text(action_text, action))

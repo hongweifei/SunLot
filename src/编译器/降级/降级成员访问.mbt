@@ -492,6 +492,7 @@ fn LowerCtx::lower_member(
         return (r, ty_i32())
       }
       @ir.TAny => {
+        self.emit_position(b, meta)
         let r = self.runtime_call(
           b, "运行库_动态长度", [self.any_raw(b, obj)], ty_i32(), meta,
         )
@@ -770,6 +771,7 @@ fn LowerCtx::lower_index(
       (r, field_ty)
     }
     @ir.TAny => {
+      self.emit_position(b, meta)
       let index = lower_coerce(self, b, idx, idx_ty, ty_i32(), meta)
       let raw = self.runtime_call(
         b,

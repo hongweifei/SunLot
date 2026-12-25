@@ -305,6 +305,7 @@ fn LowerCtx::lower_stmts_inner(
           }
           @ir.TAny => {
             // 任意值追加：运行时按种类分派到动态表，非表或非任意元素时报 R1001。
+            self.emit_position(b, meta)
             let (value, value_ty) = self.lower_expr(b, env, app.value, None)
             let element = self.box_any(b, value, value_ty, meta)
             let element_ptr = self.any_raw(b, element)

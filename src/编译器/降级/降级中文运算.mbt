@@ -174,8 +174,10 @@ fn LowerCtx::lower_sun_length(
       self.runtime_call(b, "运行库_数组视图长度", [value], ty_i32(), meta)
     @ir.TMap(_, _) =>
       self.runtime_call(b, "运行库_映射长度", [value], ty_i32(), meta)
-    @ir.TAny =>
+    @ir.TAny => {
+      self.emit_position(b, meta)
       self.runtime_call(b, "运行库_动态长度", [self.any_raw(b, value)], ty_i32(), meta)
+    }
     _ => {
       self.report(meta, "类型“" + ty_name(value_ty) + "”没有长度。")
       self.int_const(b, ty_i32(), 0L)
@@ -213,6 +215,7 @@ fn LowerCtx::lower_sun_item_get(
     }
   }
   if ty_equal(table_ty, @ir.TAny) {
+    self.emit_position(b, meta)
     let raw = self.runtime_call(
       b, "运行库_动态元素读取", [
         self.any_raw(b, table), zero_based,

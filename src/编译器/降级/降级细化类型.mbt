@@ -33,6 +33,8 @@ fn LowerCtx::emit_refined_violation(
   display_name : String,
   meta : @sem.NodeMeta,
 ) -> Unit {
+  // 只在违反路径上设置位置：诊断携带违规绑定处的源位置。
+  self.emit_position(b, meta)
   let index = self.module.add_constant(@ir.CText(display_name))
   let text = b.new_value(@ir.TText)
   b.emit(instr_const_text(text, index))

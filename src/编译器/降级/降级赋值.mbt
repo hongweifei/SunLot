@@ -129,6 +129,7 @@ fn LowerCtx::lower_assign(
         }
         @ir.TAny => {
           // 任意表按运行时种类分派；下标已按中间表示零基约定归约。
+          self.emit_position(b, meta)
           let i = lower_coerce(self, b, idx, idx_ty, ty_i32(), meta)
           let (v, vt) = self.lower_assign_value(b, env, assign, binop, @ir.TAny, meta)
           let element = self.box_any(b, v, vt, meta)

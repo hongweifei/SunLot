@@ -535,6 +535,7 @@ fn LowerCtx::lower_call(
       if name == "length" || name == "长度" {
         let rv_ty = b.value_ty(rv)
         if ty_equal(rv_ty, @ir.TAny) {
+          self.emit_position(b, meta)
           let result = self.runtime_call(
             b, "运行库_动态长度", [self.any_raw(b, rv)], ty_i32(), meta,
           )

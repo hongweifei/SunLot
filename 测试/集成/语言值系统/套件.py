@@ -413,6 +413,26 @@ TYPED_TABLE_STRICT = """数列（表（整数））为表：一、二。
 """
 
 
+# 运行错误统一协议：退出码 2、诊断写入标准错误，形如
+# `运行错误[R代号]（文件：第 行第 列）：说明`；细化链报告首个失败层名。
+RUNTIME_ERROR_STDERR = {
+    "细化运行时拒绝": ["值不符合细化类型「素数」"],
+    "细化运行时链拒绝": ["值不符合细化类型「偶」"],
+    "任意动态错误": ["动态运算「减」不适用于类型「文本」"],
+    "任意取项错误": ["动态运算「读取元素」不适用于类型「整数」"],
+    "细化记录拒绝运行": ["值不符合细化类型「正点」"],
+    "细化表拒绝运行": ["值不符合细化类型「首位二表」"],
+    "细化映射拒绝运行": ["值不符合细化类型「含数学」"],
+    "细化赋值运行时拒绝": ["值不符合细化类型「正数」"],
+    "细化参数运行时拒绝": ["值不符合细化类型「正数」"],
+    "细化返回运行时拒绝": ["值不符合细化类型「正数」"],
+    "细化链内层名称": ["值不符合细化类型「正数」"],
+    "细化返回内层名称": ["值不符合细化类型「正数」"],
+    "任意追加错误": ["动态运算「添加元素」不适用于类型「整数」"],
+    "任意置项错误": ["动态运算「置元素」不适用于类型「文本」"],
+    "任意长度错误": ["动态运算「长度」不适用于类型「整数」"],
+}
+
 def check_source(sun, work: Path, name: str, text: str, expect_diagnostics: bool):
     source = work / f"{name}.sun"
     source.write_text("#语言 中文\n" + text, encoding="utf-8")
@@ -489,30 +509,30 @@ def main() -> int:
         for name, text, expected_code, expected_stdout in (
             ("细化编译时求值", COMPILE_TIME_OK, 0, "17\n"),
             ("细化运行时通过", RUNTIME_OK, 0, "17\n"),
-            ("细化运行时拒绝", RUNTIME_VIOLATION, 1, None),
+            ("细化运行时拒绝", RUNTIME_VIOLATION, 2, None),
             ("细化运行时链通过", RUNTIME_CHAIN_OK, 0, "2\n"),
-            ("细化运行时链拒绝", RUNTIME_CHAIN_VIOLATION, 1, None),
+            ("细化运行时链拒绝", RUNTIME_CHAIN_VIOLATION, 2, None),
             ("是判定", IS_JUDGMENT, 0, "四是偶数\n三不是偶数\n"),
             ("前向推断运行", FORWARD_INFER, 0, "25.000000\n"),
             ("省略参数运行", OMITTED_PARAMS, 0, "4\n"),
             ("任意输出运行", ANY_OUTPUT, 0, "3\n"),
-            ("任意动态错误", ANY_ARITHMETIC, 1, None),
+            ("任意动态错误", ANY_ARITHMETIC, 2, None),
             ("未标注表运行", UNTYPED_TABLE, 0, "表：1、2、文\n"),
             ("前向链运行", FORWARD_CHAIN, 0, "6.000000\n"),
             ("基准前向推断运行", FORWARD_SEEDED, 0, "5\n"),
             ("基准互递归运行", MUTUAL_RECURSION, 0, "真\n"),
             ("任意真伪运行", ANY_BOOLEAN, 0, "真\n真\n"),
             ("任意表取项运行", ANY_INDEX, 0, "7\n"),
-            ("任意取项错误", ANY_INDEX_INVALID, 1, None),
+            ("任意取项错误", ANY_INDEX_INVALID, 2, None),
             ("任意记录字段运行", ANY_RECORD_FIELD, 0, "3.000000\n4.000000\n"),
             ("任意类型键运行", ANY_TYPE_KEY, 0, "真\n假\n"),
             ("任意长度运行", ANY_LENGTH, 0, "2\n"),
             ("细化记录通过运行", RUNTIME_RECORD_REFINEMENT, 0, "通过\n"),
-            ("细化记录拒绝运行", RUNTIME_RECORD_VIOLATION, 1, None),
+            ("细化记录拒绝运行", RUNTIME_RECORD_VIOLATION, 2, None),
             ("细化表通过运行", RUNTIME_TABLE_REFINEMENT, 0, "通过\n"),
-            ("细化表拒绝运行", RUNTIME_TABLE_VIOLATION, 1, None),
+            ("细化表拒绝运行", RUNTIME_TABLE_VIOLATION, 2, None),
             ("细化映射通过运行", RUNTIME_MAP_REFINEMENT, 0, "通过\n"),
-            ("细化映射拒绝运行", RUNTIME_MAP_VIOLATION, 1, None),
+            ("细化映射拒绝运行", RUNTIME_MAP_VIOLATION, 2, None),
             ("细化枚举运行", ENUM_REFINEMENT, 0, "圆形\n"),
             ("细化文本运行", TEXT_REFINEMENT, 0, "雅言是一门用中文写程序的语言，讲究语序与标点。\n"),
             ("细化表长度运行", REFINED_TABLE_LENGTH, 0, "2\n"),
@@ -524,16 +544,16 @@ def main() -> int:
             ("编译期语句组运行", PURE_STATEMENT_GROUP, 0, "17\n"),
             ("任意值细化判断运行", ANY_REFINED_TEST, 0, "真\n假\n真\n"),
             ("任意容器种类判断运行", CONTAINER_TYPE_TESTS, 0, "真\n假\n真\n真\n"),
-            ("细化赋值运行时拒绝", REFINED_ASSIGN_RUNTIME, 1, None),
-            ("细化参数运行时拒绝", REFINED_PARAM_RUNTIME, 1, None),
-            ("细化返回运行时拒绝", REFINED_RETURN_RUNTIME, 1, None),
-            ("细化链内层名称", REFINED_CHAIN_INNER_NAME, 1, None),
+            ("细化赋值运行时拒绝", REFINED_ASSIGN_RUNTIME, 2, None),
+            ("细化参数运行时拒绝", REFINED_PARAM_RUNTIME, 2, None),
+            ("细化返回运行时拒绝", REFINED_RETURN_RUNTIME, 2, None),
+            ("细化链内层名称", REFINED_CHAIN_INNER_NAME, 2, None),
             ("任意追加运行", ANY_APPEND, 0, "表：1、2、文、真\n"),
-            ("任意追加错误", ANY_APPEND_INVALID, 1, None),
+            ("任意追加错误", ANY_APPEND_INVALID, 2, None),
             ("任意置项运行", ANY_ITEM_STORE, 0, "表：1、5\n"),
-            ("任意置项错误", ANY_ITEM_STORE_INVALID, 1, None),
-            ("任意长度错误", ANY_DYNAMIC_LENGTH_ERROR, 1, None),
-            ("细化返回内层名称", REFINED_CHAIN_RETURN, 1, None),
+            ("任意置项错误", ANY_ITEM_STORE_INVALID, 2, None),
+            ("任意长度错误", ANY_DYNAMIC_LENGTH_ERROR, 2, None),
+            ("细化返回内层名称", REFINED_CHAIN_RETURN, 2, None),
         ):
             outcome, failure = build_and_run(sun, work, name, text)
             if outcome is None:
@@ -542,8 +562,12 @@ def main() -> int:
             code, stdout, stderr = outcome
             if expected_stdout is None:
                 detail = (stdout + stderr)[-200:]
+                fragments = ["运行错误[R1001]", "（main.sun：第 "]
+                fragments.extend(RUNTIME_ERROR_STDERR[name])
                 reporter.check(
-                    code == expected_code and "R1001" in (stdout + stderr),
+                    code == expected_code and
+                    stdout == "" and
+                    all(fragment in stderr for fragment in fragments),
                     f"{name} 运行",
                     f"退出码={code} 输出={detail!r}",
                 )

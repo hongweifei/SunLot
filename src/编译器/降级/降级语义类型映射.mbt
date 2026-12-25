@@ -254,6 +254,17 @@ fn LowerCtx::semantic_ty_to_ir(self : LowerCtx, ty : @sem.Type) -> Ty {
     @sem.Type::Byte => @ir.TInt(@ir.I8, @ir.Unsigned)
     @sem.Type::Bytes => @ir.TBytes
     @sem.Type::Address => @ir.TRawPtr
+    @sem.Type::Json => {
+      match self.enum_ids.get("Json") {
+        Some(id) => @ir.TEnum(id)
+        None => match self.imported_types.get("moonbitlang/core/json::Json") {
+          Some(_) => @ir.TEnum(
+            self.ensure_imported_layout("moonbitlang/core/json::Json", []),
+          )
+          None => @ir.TRawPtr
+        }
+      }
+    }
     @sem.Type::ErrorType => @ir.TError(None)
     @sem.Type::NamedError(id) => {
       @ir.TError(Some(self.semantic_error_type_id(ty)))

@@ -89,10 +89,10 @@ fn Checker::check_package_type_method_call(
     @ast.ExprKind::PackageRef(alias) => alias
     _ => return None
   }
-  let target = match self.table.resolve_package_alias(
+  match self.table.resolve_package_alias(
     self.current_pkg, surface_alias,
   ) {
-    Some(found) => found
+    Some(_) => ()
     None => raise SemanticError(
       meta_diagnostic(
         call.meta, SE_UNDEFINED_NAME,
@@ -100,7 +100,15 @@ fn Checker::check_package_type_method_call(
       ),
     )
   }
-  let _ = target
+  match self.table.resolve_type(
+    self.current_pkg, inner_member.member_name, Some(surface_alias),
+  ) {
+    Found(trait_symbol) if trait_symbol.kind == TraitType =>
+      return Some(self.check_trait_qualified_method_call(
+        trait_symbol, member_expr.member_name, call, call.meta,
+      ))
+    _ => ()
+  }
   let receiver_type = self.resolve_type_expr(
     @ast.TypeExpr::{
       kind: @ast.TypeKind::Named(

@@ -679,3 +679,140 @@ fn output_has_function(summary : InterfaceSummary, name : String) -> Bool {
   }
   found
 }
+
+test "包限定特质方法调用按特质静态派发" {
+  let meta = sun_meta(1)
+  let call_expr = @ast.expr(
+    @ast.ExprKind::Call(@ast.CallExpr::{
+      callee: expr_member(
+        expr_member(expr_package_ref("库", meta), "可读特质", meta),
+        "读取",
+        meta,
+      ),
+      args: [expr_int(1, meta)],
+      arg_labels: [None],
+      arg_optionals: [],
+      style: @ast.CallStyle::Direct,
+      type_args: [],
+      meta: meta,
+    }),
+    meta,
+  )
+  let reader = fn_decl_node(
+    "调用读取",
+    [],
+    [],
+    Some(type_named("整数", meta)),
+    Some(block([stmt_return(Some(call_expr), meta)], meta)),
+    None,
+    meta,
+  )
+  let read_fn = @ast.FunctionDecl::{
+    name: "读取",
+    kind: @ast.FunctionKind::Normal,
+    type_params: [],
+    params: [
+      @ast.Param::{
+        name: "自身",
+        pattern: None,
+        type_expr: Some(type_self(meta)),
+        is_mut: false,
+        kind: @ast.ParamKind::Positional,
+        label: None,
+        default_value: None,
+        meta: meta,
+      },
+    ],
+    return_type: Some(type_named("整数", meta)),
+    body: Some(block([stmt_return(Some(expr_int(2, meta)), meta)], meta)),
+    visibility: @ast.Visibility::Public,
+    is_async: false,
+    effect: None,
+    extern_platform: None,
+    extern_name: None,
+    meta: meta,
+  }
+  let impl_read = api_impl_decl(
+    "可读特质", [], type_named("整数", meta), [read_fn], meta,
+  )
+  let trait_decl = api_trait_decl(
+    "可读特质",
+    [
+      @ast.MethodSig::{
+        name: "读取",
+        type_params: [],
+        params: [
+          @ast.Param::{
+            name: "自身",
+            pattern: None,
+            type_expr: Some(type_self(meta)),
+            is_mut: false,
+            kind: @ast.ParamKind::Positional,
+            label: None,
+            default_value: None,
+            meta: meta,
+          },
+        ],
+        return_type: Some(type_named("整数", meta)),
+        effect: None,
+        meta: meta,
+      },
+    ],
+    @ast.Visibility::Public,
+    meta,
+  )
+  let library = api_package_node("库", [trait_decl, impl_read], meta)
+  let dependency = api_module_node("依赖", [library], meta)
+  let current = api_package_node(
+    "使用",
+    [
+      @ast.TopItem::{
+        kind: @ast.TopItemKind::Import(@ast.ImportDecl::{
+          path: "依赖/库",
+          package_alias: Some("库"),
+          member_aliases: [],
+          kind: @ast.ImportKind::Normal,
+          meta: meta,
+        }),
+        meta: meta,
+      },
+      reader,
+    ],
+    meta,
+  )
+  let output = match analyze_package_parts(
+    current, "主包", "使用", [dependency], builtin_type_rules(),
+  ) {
+    Ok(found) => found
+    Err(diagnostics) => abort(
+      "包限定特质方法调用检查失败：" + diagnostics[0].code + " " +
+      diagnostics[0].message,
+    )
+  }
+  match output.checked_declarations.function_body("调用读取") {
+    Some(fn_body) => {
+      let mut resolved_trait = false
+      for id in fn_body.node_ids {
+        match output.checked_declarations.find_node(id) {
+          Some(node) => match node.call_resolution() {
+            Some(resolution) => if resolution.trait_dispatch &&
+              resolution.trait_method_name == Some("读取") &&
+              @pub.text_starts_with(resolution.callee_symbol_key, "依赖/库::") &&
+              resolution.trait_id.map(id => id.pkg) == Some("依赖/库") &&
+              resolution.trait_id.map(id => id.name) == Some("T可读特质") {
+              resolved_trait = true
+            }
+            None => ()
+          }
+          None => abort("包限定特质调用节点缺失")
+        }
+      }
+      assert_eq(resolved_trait, true)
+    }
+    None => abort("缺少包限定特质调用函数体")
+  }
+}
+
+fn expr_package_ref(alias : String, meta : @ast.NodeMeta) -> @ast.Expr {
+  @ast.expr(@ast.ExprKind::PackageRef(alias), meta)
+}

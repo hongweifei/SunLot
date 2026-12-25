@@ -10,7 +10,14 @@ pub fn handle_lock(options : @driver.Options) -> CommandOutcome {
     Ok(value) => value
     Err(diag) => return finalize_outcome(failure_outcome(diag), Map([]))
   }
-  match @proj.lock_project(project, options.locked) {
+  if options.frozen || options.offline {
+    match @proj.verify_frozen_dependencies(project) {
+      Err(diag) => return finalize_outcome(failure_outcome(diag), Map([]))
+      Ok(_) => ()
+    }
+  }
+  let explicit_verify = options.locked || options.frozen || options.offline
+  match @proj.lock_project(project, explicit_verify) {
     Ok(path) => success_outcome(path + "\n")
     Err(diag) => finalize_outcome(failure_outcome(diag), Map([]))
   }
@@ -25,6 +32,16 @@ pub fn handle_tree(options : @driver.Options) -> CommandOutcome {
     Ok(value) => value
     Err(diag) => return finalize_outcome(failure_outcome(diag), Map([]))
   }
+  if options.frozen {
+    match @proj.verify_frozen_dependencies(project) {
+      Err(diag) => return finalize_outcome(failure_outcome(diag), Map([]))
+      Ok(_) => ()
+    }
+  }
+  let graph = match @proj.build_dependency_graph(project) {
+    Ok(value) => value
+    Err(diag) => return finalize_outcome(failure_outcome(diag), Map([]))
+  }
   if options.json_output {
     success_outcome(@proj.build_tree_json(project) + "\n")
   } else {
@@ -34,23 +51,9 @@ pub fn handle_tree(options : @driver.Options) -> CommandOutcome {
         module.manifest.name + " " + module.manifest.version + " [本地模块] " +
         module.root + "\n",
       )
-      for dep in module.dependencies {
-        builder.write_string(
-          "  - " + dep.declared_name + " [" + dep.kind + "] " +
-          dep.module_version + " " + dep.directory + "\n",
-        )
-      }
-      // MoonBit 注册表依赖来自 moon.mod 的 import 区块；已安装时附上实际目录。
-      for dep in module.moon_dependencies {
-        let installed = match project.package_roots.resolve_package_path(dep.module_name) {
-          Some(root) => " 已安装 " + root.directory
-          None => " 未安装"
-        }
-        builder.write_string(
-          "  ~ " + dep.module_name + "@" + dep.version +
-          " [注册表依赖]" + installed + "\n",
-        )
-      }
+      // 按解析后的依赖图展示直接与传递依赖树：缩进层级、版本、来源与状态。
+      let root_name = module.manifest.name
+      render_dependency_subtree(builder, graph, root_name, 0, [])
       for pkg in module.packages {
         if pkg.external {
           continue
@@ -69,6 +72,78 @@ pub fn handle_tree(options : @driver.Options) -> CommandOutcome {
     }
     success_outcome(builder.to_string())
   }
+}
+
+///|
+/// 递归渲染依赖树的子节点，遇到已展开节点标注共享，遇到循环路径截断。
+fn render_dependency_subtree(
+  builder : StringBuilder,
+  graph : @proj.DependencyGraph,
+  parent : String,
+  depth : Int,
+  path : Array[String],
+) -> Unit {
+  let parent_node = find_graph_node(graph, parent)
+  let children = match parent_node {
+    Some(node) => node.dependencies
+    None => []
+  }
+  for child in children {
+    let child_node = find_graph_node(graph, child)
+    let indent = dependency_tree_indent(depth + 1)
+    let branch = if depth == 0 { "  - " } else { "    - " }
+    match child_node {
+      Some(node) => {
+        builder.write_string(
+          indent + branch + node.module_name + "@" + node.version +
+          " [" + node.kind + "，来源：" + node.source + "，" + node.status + "]",
+        )
+        if !node.installed && node.kind == "注册表依赖" {
+          builder.write_string("（缺失）")
+        }
+        if path.contains(child) {
+          builder.write_string(" (* 循环)")
+          continue
+        }
+        builder.write_string("\n")
+        for note in node.notes {
+          builder.write_string(
+            dependency_tree_indent(depth + 2) + "注：" + note + "\n",
+          )
+        }
+        let next_path = path.copy()
+        next_path.push(child)
+        render_dependency_subtree(builder, graph, child, depth + 1, next_path)
+      }
+      None => {
+        builder.write_string(
+          indent + branch + child + " [未解析，缺失]\n",
+        )
+      }
+    }
+  }
+}
+
+///|
+fn dependency_tree_indent(depth : Int) -> String {
+  let builder = StringBuilder()
+  for _ in 0..<depth {
+    builder.write_string("  ")
+  }
+  builder.to_string()
+}
+
+///|
+fn find_graph_node(
+  graph : @proj.DependencyGraph,
+  name : String,
+) -> @proj.DependencyNode? {
+  for node in graph.nodes {
+    if node.module_name == name {
+      return Some(node)
+    }
+  }
+  None
 }
 
 ///|
@@ -117,7 +192,6 @@ pub fn handle_metadata(options : @driver.Options) -> CommandOutcome {
     success_outcome(builder.to_string())
   }
 }
-
 
 ///|
 /// 清单变更后同步锁文件。

@@ -3,6 +3,7 @@ package "sunlot/驱动/工程"
 
 import {
   "moonbitlang/core/debug",
+  "moonbitlang/core/json",
   "sunlot/公共",
   "sunlot/驱动",
 }
@@ -14,6 +15,8 @@ pub fn archive_mismatch_diagnostic(String, String, String, String) -> @公共.Di
 
 pub fn backend_target_supported(@公共.Target) -> Bool
 
+pub fn build_dependency_graph(SunProject) -> Result[DependencyGraph, @公共.Diagnostic]
+
 pub fn build_lock_text(SunProject) -> Result[String, @公共.Diagnostic]
 
 pub fn build_metadata_json(SunProject, ModuleProject, @驱动.Options, ResolvedProfile) -> Result[String, @公共.Diagnostic]
@@ -22,9 +25,15 @@ pub fn build_tree_json(SunProject) -> String
 
 pub fn check_registry_archive(String, String) -> Result[ArchiveCheck, @公共.Diagnostic]
 
+pub fn check_registry_archive_with_checksum(String, String, String) -> Result[ArchiveCheck, @公共.Diagnostic]
+
 pub fn choose_main_package(Array[PackageSpec], String) -> String
 
+pub fn collect_dependency_cycles(Map[String, Array[String]], Array[String]) -> Array[Array[String]]
+
 pub fn compare_semver(String, String) -> Int32
+
+pub fn compare_version_text(String, String) -> Int32
 
 pub fn discover_module_packages(String, String, String, String, Bool, PackageType) -> Result[Array[PackageSpec], @公共.Diagnostic]
 
@@ -32,7 +41,11 @@ pub fn empty_package_roots(String) -> PackageRoots
 
 pub fn empty_project_roots(String) -> PackageRoots
 
+pub fn ensure_registry_archive(String, String, String, Bool) -> Result[String, @公共.Diagnostic]
+
 pub fn expand_local_dependency_packages(Array[PackageSpec], Array[LocalDependency], String) -> Result[Unit, @公共.Diagnostic]
+
+pub fn fetch_registry_release(String, String, Bool) -> Result[RegistryRelease, @公共.Diagnostic]
 
 pub fn find_entry(ManifestSection, String) -> ManifestEntry?
 
@@ -42,7 +55,17 @@ pub fn find_section(ManifestDocument, String, String?) -> ManifestSection?
 
 pub fn find_sections_named(ManifestDocument, String) -> Array[ManifestSection]
 
+pub fn graph_join(Array[String], String) -> String
+
+pub fn graph_pick_version(Array[String]) -> (String, String?)
+
+pub fn graph_sorted_unique(Array[String]) -> Array[String]
+
 pub fn insert_moon_import(String, String, String) -> Result[String, String]
+
+pub fn install_registry_module(String, String, String, String) -> Result[String, @公共.Diagnostic]
+
+pub fn install_registry_plan(String, Array[PlannedRegistryDependency], Bool) -> Result[Array[String], @公共.Diagnostic]
 
 pub fn is_absolute_path(String) -> Bool
 
@@ -71,6 +94,8 @@ pub fn load_sun_project(String) -> Result[SunProject, @公共.Diagnostic]
 pub fn load_workspace_manifest(String) -> Result[WorkspaceManifest, @公共.Diagnostic]
 
 pub fn load_workspace_project(String, String) -> Result[SunProject, @公共.Diagnostic]
+
+pub fn local_registry_release_record(String, String) -> Result[RegistryRelease?, @公共.Diagnostic]
 
 pub fn lock_project(SunProject, Bool) -> Result[String, @公共.Diagnostic]
 
@@ -122,29 +147,45 @@ pub fn parse_package_manifest_text(String, String) -> Result[PackageManifest, @�
 
 pub fn parse_package_type(String) -> PackageType?
 
+pub fn project_moon_dependencies(SunProject) -> Array[(String, String)]
+
+pub fn query_latest_registry_release(String, Bool) -> Result[RegistryRelease, @公共.Diagnostic]
+
 pub fn read_manifest_field(String, String) -> String?
 
 pub fn read_registry_releases(String) -> Result[Array[RegistryRelease], @公共.Diagnostic]
+
+pub fn refresh_registry_release(String, String) -> Result[RegistryRelease, @公共.Diagnostic]
 
 pub fn registry_archive_path(String, String) -> String?
 
 pub fn registry_cache_root() -> String?
 
+pub fn registry_config() -> Result[RegistryConfig, @公共.Diagnostic]
+
 pub fn registry_index_file(String) -> String?
 
 pub fn registry_index_user_root() -> String?
 
+pub fn registry_install_directory(String, String) -> String
+
+pub fn registry_metadata_cache_path(String, String) -> Result[String, @公共.Diagnostic]
+
+pub fn registry_release_from_metadata(String, String, @json.Json, String) -> Result[RegistryRelease, @公共.Diagnostic]
+
 pub fn remove_dependency_block(String, String) -> String
+
+pub fn remove_installed_module(String, String) -> Result[Unit, @公共.Diagnostic]
 
 pub fn remove_moon_import(String, String) -> Result[String, String]
 
 pub fn resolve_moon_core_root() -> String?
 
-pub fn resolve_moon_executable() -> String?
-
 pub fn resolve_project_location(String) -> Result[ProjectLocation, @公共.Diagnostic]
 
 pub fn resolve_project_profile(SunProject, ModuleProject, @驱动.Options) -> Result[ResolvedProfile, @公共.Diagnostic]
+
+pub fn resolve_registry_plan(Array[(String, String)], Bool, Bool) -> Result[Array[PlannedRegistryDependency], @公共.Diagnostic]
 
 pub fn resolve_runtime_root() -> Result[String, @公共.Diagnostic]
 
@@ -172,11 +213,15 @@ pub fn validate_moon_module_name(String) -> String?
 
 pub fn validate_moon_version(String) -> String?
 
+pub fn verify_frozen_dependencies(SunProject) -> Result[Unit, @公共.Diagnostic]
+
 pub fn verify_lock_file(SunProject) -> Result[Unit, @公共.Diagnostic]
 
 pub fn verify_manifest_archives(MoonModuleManifest) -> Result[Unit, Array[@公共.Diagnostic]]
 
 pub fn write_lock_file(SunProject) -> Result[String, @公共.Diagnostic]
+
+pub fn write_text_file_atomic(String, String) -> Result[Unit, @公共.Diagnostic]
 
 // Errors
 
@@ -189,12 +234,35 @@ pub(all) enum ArchiveCheck {
   Unverifiable
 }
 
+pub(all) struct DependencyGraph {
+  root_modules : Array[String]
+  nodes : Array[DependencyNode]
+  cycles : Array[Array[String]]
+}
+
 pub(all) struct DependencyManifest {
   name : String
   path : String
   features : Array[String]
   line : Int32
   column : Int32
+}
+
+pub(all) struct DependencyNode {
+  module_name : String
+  version : String
+  kind : String
+  source : String
+  directory : String
+  checksum : String
+  direct : Bool
+  installed : Bool
+  status : String
+  notes : Array[String]
+  dependencies : Array[String]
+  required_by : Array[String]
+  requirement_versions : Array[String]
+  installed_archive : Bool
 }
 
 pub(all) struct EcosystemModuleRoot {
@@ -351,6 +419,13 @@ pub(all) enum PackageType {
   ForeignLibrary
 }
 
+pub(all) struct PlannedRegistryDependency {
+  module_name : String
+  version : String
+  checksum : String
+  dependencies : Array[(String, String)]
+}
+
 pub(all) struct ProfileDefinition {
   name : String
   inherit : String?
@@ -374,6 +449,13 @@ pub(all) struct ProjectLocation {
   explicit_file : String?
   moon_module_manifest : String?
   moon_workspace_manifest : String?
+}
+
+pub(all) struct RegistryConfig {
+  api : String
+  index : String
+  download : String
+  legacy_asset_urls : Bool
 }
 
 pub(all) struct RegistryRelease {
@@ -418,14 +500,6 @@ pub(all) struct SunProject {
   moon_modules : Array[MoonModuleManifest]
   moon_workspace : MoonWorkspaceManifest?
 }
-
-#derive(Eq, @debug.Debug)
-pub(all) enum SyncMode {
-  Online
-  Offline
-  Frozen
-}
-pub fn SyncMode::moon_arguments(Self) -> Array[String]
 
 pub(all) struct WorkspaceManifest {
   file : String

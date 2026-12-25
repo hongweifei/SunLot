@@ -279,7 +279,7 @@ def _registry_home(work: Path, module: str, version: str, archive: bytes) -> Pat
                 "name": module,
                 "version": version,
                 "checksum": checksum,
-                "deps": {"moonbitlang/demo": "0.1.0"},
+                "deps": {},
             },
             ensure_ascii=False,
         )

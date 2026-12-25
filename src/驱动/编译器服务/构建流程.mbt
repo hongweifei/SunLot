@@ -664,7 +664,8 @@ fn effective_options(
 }
 
 ///|
-/// 锁文件同步作用于包含 sun.mod 的模块工程。
+/// 锁文件同步与冻结依赖校验：`--frozen` 禁止网络并要求本地依赖与缓存归档完全一致；
+/// `--locked` 要求锁文件与当前解析结果一致；其余情况刷新锁文件。
 fn sync_lock(
   project : @proj.SunProject,
   options : @driver.Options,
@@ -672,16 +673,25 @@ fn sync_lock(
   if project.modules.length() == 0 {
     return Ok(())
   }
-  if !@fs.path_exists(project.modules[0].manifest.file) {
+  if options.frozen {
+    match @proj.verify_frozen_dependencies(project) {
+      Err(diag) => return Err(diag)
+      Ok(_) => ()
+    }
+  }
+  let has_manifest = @fs.path_exists(project.modules[0].manifest.file)
+  if options.locked || options.frozen {
+    if !@fs.path_exists(project.lock_path) || !has_manifest {
+      return @proj.verify_lock_file(project)
+    }
+    return @proj.verify_lock_file(project)
+  }
+  if !has_manifest {
     return Ok(())
   }
-  if options.locked {
-    @proj.verify_lock_file(project)
-  } else {
-    match @proj.write_lock_file(project) {
-      Ok(_) => Ok(())
-      Err(diag) => Err(diag)
-    }
+  match @proj.write_lock_file(project) {
+    Ok(_) => Ok(())
+    Err(diag) => Err(diag)
   }
 }
 

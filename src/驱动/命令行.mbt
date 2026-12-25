@@ -240,27 +240,29 @@ pub fn parse_command_line(args : Array[String]) -> CommandLineOutcome {
     }
     if raw == "--offline" || raw == "--离线" {
       match subcommand {
-        Subcommand::Fetch | Subcommand::Update | Subcommand::Add | Subcommand::Tree => {
+        Subcommand::Fetch | Subcommand::Update | Subcommand::Add | Subcommand::Tree |
+        Subcommand::Lock => {
           offline = true
           index = index + 1
           continue
         }
         _ =>
           return command_line_failure(
-            error_format, "选项「--offline」仅用于 fetch、update、add 或 tree 子命令。",
+            error_format, "选项「--offline」仅用于 fetch、update、add、tree 或 lock 子命令。",
           )
       }
     }
     if raw == "--frozen" || raw == "--冻结" {
       match subcommand {
-        Subcommand::Fetch | Subcommand::Tree | Subcommand::Check | Subcommand::Build => {
+        Subcommand::Fetch | Subcommand::Tree | Subcommand::Check | Subcommand::Build |
+        Subcommand::Lock => {
           frozen = true
           index = index + 1
           continue
         }
         _ =>
           return command_line_failure(
-            error_format, "选项「--frozen」仅用于 fetch、tree、check 或 build 子命令。",
+            error_format, "选项「--frozen」仅用于 fetch、tree、check、build 或 lock 子命令。",
           )
       }
     }

@@ -3,12 +3,17 @@ import {
   "sunlot/公共" @pub,
   "moonbitlang/core/debug" @debug,
   "moonbitlang/core/env" @env,
+  "moonbitlang/core/async" @async,
+  "moonbitlang/core/async/fs" @afs,
+  "moonbitlang/core/async/http" @http,
+  "moonbitlang/core/archive/zip" @zip,
+  "moonbitlang/core/ref" @ref,
+  "moonbitlang/core/random" @random,
+  "moonbitlang/core/encoding/utf8" @utf8,
   "moonbitlang/x/fs" @fs,
   "moonbitlang/core/json" @json,
 }
 
-import {
-  "moonbitlang/core/random" @random,
-} for "test"
+options("allow-experimental-packages": ["moonbitlang/core/archive/zip"])
 
 warnings = "-test_unqualified_package"

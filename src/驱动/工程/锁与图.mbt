@@ -167,10 +167,17 @@ fn dependency_json(
 }
 
 ///|
+/// 依赖图不可解析时供锁写出使用的空图（保留清单声明信息）。
+fn empty_dependency_graph_for_lock() -> DependencyGraph {
+  { root_modules: [], nodes: [], cycles: [] }
+}
+
+///|
 fn module_json(
-  project_root : String,
+  project : SunProject,
   module : ModuleProject,
 ) -> Result[String, @pub.Diagnostic] {
+  let project_root = project.root
   let sources = match sources_json(module_source_entries(project_root, module)) {
     Ok(value) => value
     Err(diag) => return Err(diag)
@@ -194,16 +201,47 @@ fn module_json(
     }
     dep_builder.write_string(item)
   }
-  // SunLot 本地依赖之后追加 moon.mod 声明的注册表依赖，名称与版本来自清单。
+  // SunLot 本地依赖之后追加 moon.mod 声明的注册表依赖，附带本地解析状态与校验和。
+  let graph = match build_dependency_graph(project) {
+    Ok(value) => value
+    Err(_) => empty_dependency_graph_for_lock()
+  }
   for index, dep in module.moon_dependencies {
     if dependencies.length() > 0 || index > 0 {
       dep_builder.write_string(",")
     }
+    let mut resolved_version = dep.version
+    let mut checksum = ""
+    let mut source = "注册表"
+    let mut status = "缺失"
+    let mut directory = ""
+    let mut installed = false
+    for node in graph.nodes {
+      if node.kind == "注册表依赖" && node.module_name == dep.module_name {
+        resolved_version = node.version
+        checksum = node.checksum
+        source = node.source
+        status = node.status
+        directory = node.directory
+        installed = node.installed
+        break
+      }
+    }
+    let dir_json = if directory.length() == 0 {
+      "\"\""
+    } else {
+      json_string(file_relative(project_root, directory))
+    }
     dep_builder.write_string(
       "{\"name\":" + json_string(dep.module_name) +
       ",\"kind\":" + json_string("注册表依赖") +
-      ",\"path\":\"\"" +
+      ",\"path\":" + dir_json +
+      ",\"source\":" + json_string(source) +
       ",\"moduleVersion\":" + json_string(dep.version) +
+      ",\"resolvedVersion\":" + json_string(resolved_version) +
+      ",\"checksum\":" + json_string(checksum) +
+      ",\"installed\":" + json_bool(installed) +
+      ",\"status\":" + json_string(status) +
       ",\"features\":[],\"requiredPackages\":[],\"sources\":{}}",
     )
   }
@@ -249,14 +287,20 @@ pub fn build_lock_text(project : SunProject) -> Result[String, @pub.Diagnostic] 
     if index > 0 {
       builder.write_string(",")
     }
-    let text = match module_json(project.root, module) {
+    let text = match module_json(project, module) {
       Ok(value) => value
       Err(diag) => return Err(diag)
     }
     builder.write_string(text)
   }
-  builder.write_string("]}\n")
-  Ok(builder.to_string())
+  builder.write_string("],")
+  let modules_text = builder.to_string()
+  let digest = @driver.sha256_text(modules_text)
+  let builder2 = StringBuilder()
+  builder2.write_string(modules_text)
+  builder2.write_string("\"digest\":" + json_string("sha256:" + digest))
+  builder2.write_string("}\n")
+  Ok(builder2.to_string())
 }
 
 ///|
@@ -266,7 +310,7 @@ pub fn write_lock_file(project : SunProject) -> Result[String, @pub.Diagnostic] 
     Ok(value) => value
     Err(diag) => return Err(diag)
   }
-  match @driver.write_text_file(project.lock_path, text) {
+  match write_text_file_atomic(project.lock_path, text) {
     Ok(_) => Ok(text)
     Err(diag) => Err(diag)
   }
@@ -287,9 +331,157 @@ pub fn verify_lock_file(project : SunProject) -> Result[Unit, @pub.Diagnostic] {
     Err(diag) => return Err(diag)
   }
   if existing != expected {
-    return Err(lock_error("锁文件与当前模块、依赖或源文件摘要不一致。"))
+    return Err(lock_mismatch_diagnostic(project, existing, expected))
   }
   Ok(())
+}
+
+///|
+/// 比较锁文件与当前解析结果，给出最具体的不一致原因。
+fn lock_mismatch_diagnostic(
+  project : SunProject,
+  existing : String,
+  expected : String,
+) -> @pub.Diagnostic {
+  let parsed_existing : @json.Json? = try {
+    Some(@json.parse(existing))
+  } catch {
+    _ => None
+  }
+  match parsed_existing {
+    None =>
+      return lock_error(
+        "锁文件「" + project.lock_path + "」不是合法 JSON；请运行 `sun lock` 重新生成。",
+      )
+    Some(value) => ()
+  }
+  let existing_obj = match parsed_existing {
+    Some(@json.Json::Object(fields)) => fields
+    _ => return lock_error("锁文件应为 JSON 对象；请运行 `sun lock` 重新生成。")
+  }
+  let existing_modules = match existing_obj.get("modules") {
+    Some(@json.Json::Array(items)) => items
+    _ => return lock_error("锁文件缺少 modules 数组；请运行 `sun lock` 重新生成。")
+  }
+  // 用重新解析的期望 JSON 对比模块清单与依赖声明。
+  let expected_json = try {
+    @json.parse(expected)
+  } catch {
+    _ => return lock_error("锁文件与当前模块、依赖或源文件摘要不一致。")
+  }
+  let expected_modules = match expected_json {
+    @json.Json::Object(fields) =>
+      match fields.get("modules") {
+        Some(@json.Json::Array(items)) => items
+        _ => []
+      }
+    _ => []
+  }
+  let module_count = existing_modules.length()
+  let existing_names : Array[String] = []
+  for item in existing_modules {
+    match item {
+      @json.Json::Object(fields) =>
+        match fields.get("name") {
+          Some(@json.Json::String(name)) => existing_names.push(name)
+          _ => ()
+        }
+      _ => ()
+    }
+  }
+  let expected_names : Array[String] = []
+  for item in expected_modules {
+    match item {
+      @json.Json::Object(fields) =>
+        match fields.get("name") {
+          Some(@json.Json::String(name)) => expected_names.push(name)
+          _ => ()
+        }
+      _ => ()
+    }
+  }
+  existing_names.mut_view().stable_sort_by(@pub.lexical_compare_text)
+  expected_names.mut_view().stable_sort_by(@pub.lexical_compare_text)
+  if module_count != expected_modules.length() ||
+    existing_names != expected_names {
+    return lock_error(
+      "锁文件与当前模块清单不一致：锁文件模块为 [" +
+      join_lock_names(existing_names) + "]，当前模块为 [" +
+      join_lock_names(expected_names) + "]；请运行 `sun lock` 更新。",
+    )
+  }
+  // 对比每个模块的版本与依赖声明，定位清单变化。
+  let mut manifest_changed = false
+  for index in 0..<existing_modules.length() {
+    let existing_item = existing_modules[index]
+    let (existing_version, existing_deps) = lock_module_signature(existing_item)
+    if index >= expected_modules.length() {
+      manifest_changed = true
+      break
+    }
+    let (expected_version, expected_deps) = lock_module_signature(expected_modules[index])
+    if existing_version != expected_version || existing_deps != expected_deps {
+      manifest_changed = true
+      break
+    }
+  }
+  if manifest_changed {
+    return lock_error(
+      "锁文件与当前模块清单、版本或依赖声明不一致；请运行 `sun lock` 更新。",
+    )
+  }
+  lock_error(
+    "锁文件与当前源文件摘要不一致：源文件内容在锁生成后发生变化；请运行 `sun lock` 更新。",
+  )
+}
+
+///|
+/// 以中文顿号拼接模块名列表。
+fn join_lock_names(names : Array[String]) -> String {
+  let builder = StringBuilder()
+  for index, name in names {
+    if index > 0 {
+      builder.write_string("、")
+    }
+    builder.write_string(name)
+  }
+  builder.to_string()
+}
+
+///|
+/// 提取锁模块的版本与依赖声明签名。
+fn lock_module_signature(item : @json.Json) -> (String, Array[String]) {
+  let fields = match item {
+    @json.Json::Object(fields) => fields
+    _ => return ("", [])
+  }
+  let version = match fields.get("version") {
+    Some(@json.Json::String(value)) => value
+    _ => ""
+  }
+  let deps : Array[String] = []
+  match fields.get("dependencies") {
+    Some(@json.Json::Array(items)) =>
+      for dep in items {
+        match dep {
+          @json.Json::Object(dep_fields) => {
+            let name = match dep_fields.get("name") {
+              Some(@json.Json::String(value)) => value
+              _ => ""
+            }
+            let dep_version = match dep_fields.get("moduleVersion") {
+              Some(@json.Json::String(value)) => value
+              _ => ""
+            }
+            deps.push(name + "@" + dep_version)
+          }
+          _ => ()
+        }
+      }
+    _ => ()
+  }
+  deps.mut_view().stable_sort_by(@pub.lexical_compare_text)
+  (version, deps)
 }
 
 ///|
@@ -415,7 +607,69 @@ pub fn build_tree_json(project : SunProject) -> String {
     builder.write_string(",\"to\":" + json_string(edge.1))
     builder.write_string(",\"kind\":" + json_string(edge.2) + "}")
   }
-  builder.write_string("]}")
+  builder.write_string("]")
+  // 解析后的依赖图：含传递依赖、版本、来源、安装状态、冲突与循环。
+  let graph = match build_dependency_graph(project) {
+    Ok(value) => Some(value)
+    Err(_) => None
+  }
+  builder.write_string(",\"resolved\":")
+  match graph {
+    Some(value) => {
+      builder.write_string("{\"rootModules\":[")
+      for index, name in value.root_modules {
+        if index > 0 { builder.write_string(",") }
+        builder.write_string(json_string(name))
+      }
+      builder.write_string("],\"modules\":[")
+      for index, node in value.nodes {
+        if index > 0 { builder.write_string(",") }
+        builder.write_string("{\"name\":" + json_string(node.module_name))
+        builder.write_string(",\"version\":" + json_string(node.version))
+        builder.write_string(",\"kind\":" + json_string(node.kind))
+        builder.write_string(",\"source\":" + json_string(node.source))
+        builder.write_string(",\"path\":" + json_string(file_relative(project.root, node.directory)))
+        builder.write_string(",\"checksum\":" + json_string(node.checksum))
+        builder.write_string(",\"direct\":" + json_bool(node.direct))
+        builder.write_string(",\"installed\":" + json_bool(node.installed))
+        builder.write_string(",\"status\":" + json_string(node.status))
+        builder.write_string(",\"requirements\":[")
+        for req_index, version in node.requirement_versions {
+          if req_index > 0 { builder.write_string(",") }
+          builder.write_string(json_string(version))
+        }
+        builder.write_string("],\"requiredBy\":[")
+        for req_index, name in node.required_by {
+          if req_index > 0 { builder.write_string(",") }
+          builder.write_string(json_string(name))
+        }
+        builder.write_string("],\"dependencies\":[")
+        for dep_index, name in node.dependencies {
+          if dep_index > 0 { builder.write_string(",") }
+          builder.write_string(json_string(name))
+        }
+        builder.write_string("],\"notes\":[")
+        for note_index, note in node.notes {
+          if note_index > 0 { builder.write_string(",") }
+          builder.write_string(json_string(note))
+        }
+        builder.write_string("]}")
+      }
+      builder.write_string("],\"cycles\":[")
+      for index, cycle in value.cycles {
+        if index > 0 { builder.write_string(",") }
+        builder.write_string("[")
+        for cycle_index, name in cycle {
+          if cycle_index > 0 { builder.write_string(",") }
+          builder.write_string(json_string(name))
+        }
+        builder.write_string("]")
+      }
+      builder.write_string("]}")
+    }
+    None => builder.write_string("null")
+  }
+  builder.write_string("}")
   builder.to_string()
 }
 

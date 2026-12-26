@@ -81,7 +81,7 @@ pub(all) struct AnalyzedPackage {
 }
 
 ///|
-/// 加载单个生态包导入绑定：优先接口摘要；仅在缺少接口时从本地源码生成绑定。
+/// 加载单个生态包导入绑定：优先接口摘要；仅在缺少接口或接口无公开符号时从本地源码生成绑定。
 fn load_ecosystem_import_binding(
   roots : @proj.PackageRoots,
   path : String,
@@ -91,9 +91,13 @@ fn load_ecosystem_import_binding(
     Ok(value) => value
     Err(diagnostics) => return Err(diagnostics)
   }
+  let binding_usable = match info.binding {
+    Some(binding) => interface_binding_has_symbols(binding) || !info.has_source()
+    None => false
+  }
   match info.binding {
-    Some(binding) => Ok(binding)
-    None => {
+    Some(binding) if binding_usable => Ok(binding)
+    _ => {
       if !info.has_source() {
         return Err([
           @driver.config_error(

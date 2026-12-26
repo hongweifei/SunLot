@@ -183,7 +183,7 @@ pub fn build_project(options : @driver.Options) -> ServiceReport {
 }
 
 ///|
-/// 构建工程首个选中模块并执行其产物，透传程序参数与退出码。
+/// 构建工程首个选中模块并执行其产物，原样传递程序参数与退出码。
 pub fn run_project(
   options : @driver.Options,
   project_path : String,

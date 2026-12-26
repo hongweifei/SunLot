@@ -1,5 +1,5 @@
 ///|
-/// `sun build`、`sun check` 与 `sun run` 命令处理器：仅做选项映射、输出与退出码收口。
+/// `sun build`、`sun check` 与 `sun run` 命令处理器：仅做选项映射、输出与退出码处理。
 
 ///|
 fn outcome_from_report(report : @service.ServiceReport) -> CommandOutcome {

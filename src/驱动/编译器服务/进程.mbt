@@ -139,7 +139,7 @@ pub fn run_host_command(command : String, is_windows : Bool) -> Int {
 }
 
 ///|
-/// 执行目标产物并透传程序参数、标准流与退出码。
+/// 执行目标产物并原样传递程序参数、标准流与退出码。
 pub fn run_host_process(
   executable : String,
   args : Array[String],

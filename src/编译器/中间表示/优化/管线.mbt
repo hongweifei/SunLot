@@ -1,7 +1,7 @@
 /// 优化管线与遍管理器。
 ///
 /// 管线顺序固定，按配置执行若干轮直至无变化或达到安全迭代上界；
-/// 每轮前后执行校验门禁，每遍后按效应声明失效分析缓存。
+/// 每轮前后执行校验检查，每遍后按效应声明失效分析缓存。
 
 /// 执行单个优化遍；不负责结果校验与缓存失效。
 pub fn execute_optimization_pass(
@@ -45,7 +45,7 @@ fn verification_error_text(module : Module, stage : String) -> String? {
   }
 }
 
-/// 运行完整优化管线并返回确定性报告；任何校验门禁失败返回错误文本。
+/// 运行完整优化管线并返回确定性报告；任何校验检查失败返回错误文本。
 pub fn run_optimization_pipeline(
   module : Module,
   config : OptimizationConfig,

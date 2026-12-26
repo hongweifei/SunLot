@@ -11,13 +11,16 @@ fn api_summary_type_expr(
     id : NamedTypeId,
     args : Array[@ast.TypeExpr],
   ) -> @ast.TypeExpr {
-    let alias = if id.pkg.length() == 0 || id.pkg == current_pkg {
+    let local = id.pkg.length() == 0 || id.pkg == current_pkg
+    // 本包类型按登记名引用，外部类型按原始名称配合包别名引用。
+    let type_name = if local { id.name } else { id.display_name }
+    let alias = if local {
       None
     } else {
       Some(default_package_alias(id.pkg))
     }
     @ast.TypeExpr::{
-      kind: @ast.TypeKind::Named(id.display_name, alias, args),
+      kind: @ast.TypeKind::Named(type_name, alias, args),
       meta: meta,
     }
   }

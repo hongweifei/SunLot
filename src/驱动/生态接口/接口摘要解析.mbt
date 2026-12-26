@@ -170,7 +170,7 @@ fn MbtiCtx::opaque_type(
       let id : @sem.NamedTypeId = {
         pkg: self.package_path,
         name: local_name,
-        display_name: local_name,
+        display_name: name,
       }
       let params : Array[String] = []
       for i in 0..<arity {
@@ -212,7 +212,7 @@ fn MbtiCtx::opaque_trait(
       let id : @sem.NamedTypeId = {
         pkg: self.package_path,
         name: local_name,
-        display_name: local_name,
+        display_name: name,
       }
       self.opaque_trait_ids[key] = id
       self.opaque_traits.push({

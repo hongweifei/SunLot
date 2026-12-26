@@ -210,6 +210,41 @@ test "mbti 解析 raise 中的本包不透明错误类型" {
 }
 
 ///|
+test "外部嵌套类型保留原始显示名与规范接收者基名" {
+  let text =
+    "package \"moonbitlang/core/debug\"\n" +
+    "import {\n  \"moonbitlang/core/builtin\",\n  \"moonbitlang/core/json\",\n}\n" +
+    "pub impl Debug for @json.JsonDecodeError\n" +
+    "type Repro\n" +
+    "pub impl Debug for Repro\n"
+  let (parsed, reports) = @mbti_parser.parse_string(text, name="debug.mbti")
+  assert_eq(reports.length(), 0)
+  let summary = try mbti_to_summary("moonbitlang/core/debug", parsed) catch {
+    _ => abort("接口摘要解析失败")
+  }
+  let mut debug_json_target = false
+  for implementation in summary.impls {
+    if implementation.trait_name == Some("Debug") &&
+      @sem.impl_receiver_base(implementation.for_type) == "JsonDecodeError" {
+      match implementation.for_type {
+        @sem.Type::Enum(id) =>
+          if id.display_name == "JsonDecodeError" {
+            debug_json_target = true
+          }
+        _ => ()
+      }
+    }
+  }
+  assert_true(debug_json_target)
+  let mut opaque_single_arity = 0
+  for item in summary.types {
+    if item.kind == "不透明类型" && item.name.contains("Repro") {
+      opaque_single_arity = opaque_single_arity + 1
+    }
+  }
+  assert_eq(opaque_single_arity, 1)
+}
+
 test "mbti 类型再导出登记为类型别名并保留内建容器形状" {
   let text =
     "package \"moonbitlang/core/sample\"\n" +

@@ -376,26 +376,28 @@ fn LowerCtx::lower_linked_call(
       values_by_param[index] = none
       tys_by_param[index] = param_ty
     } else if kind == "default" {
-      let default_expr = if index < decl.param_default_exprs.length() {
-        decl.param_default_exprs[index]
-      } else {
-        None
-      }
+      // 已折叠的常量默认值优先，避免依赖包常量在调用方环境不可见；
+      // 只有在摘要未携带常量结果时才回退到调用方默认表达式。
       let default_value = if index < decl.param_defaults.length() {
         decl.param_defaults[index]
       } else {
         None
       }
-      match default_expr {
-        Some(expr) => {
-          let (raw, raw_ty) = self.lower_expr(b, env, expr, Some(param_ty))
-          values_by_param[index] = lower_coerce(self, b, raw, raw_ty, param_ty, meta)
+      let default_expr = if index < decl.param_default_exprs.length() {
+        decl.param_default_exprs[index]
+      } else {
+        None
+      }
+      match default_value {
+        Some(value) => {
+          let lowered = self.lower_linked_default(b, value, param_ty, meta)
+          values_by_param[index] = lowered
           tys_by_param[index] = param_ty
         }
-        None => match default_value {
-          Some(value) => {
-            let lowered = self.lower_linked_default(b, value, param_ty, meta)
-            values_by_param[index] = lowered
+        None => match default_expr {
+          Some(expr) => {
+            let (raw, raw_ty) = self.lower_expr(b, env, expr, Some(param_ty))
+            values_by_param[index] = lower_coerce(self, b, raw, raw_ty, param_ty, meta)
             tys_by_param[index] = param_ty
           }
           None => {

@@ -108,6 +108,58 @@ fn normalize_text_method_name(name : String) -> String {
 }
 
 ///|
+/// 读取位置实参（不存在时回退到最后一个实参，便于安全报错）。
+fn LowerCtx::find_labeled_arg(
+  self : LowerCtx,
+  call : @sem.CallExpr,
+  index : Int,
+) -> @sem.Expr {
+  let _ = self
+  if index >= 0 && index < call.args.length() {
+    call.args[index]
+  } else if call.args.length() > 0 {
+    call.args[call.args.length() - 1]
+  } else {
+    { kind: @sem.ExprKind::Literal(@sem.Literal::Unit), meta: call.meta }
+  }
+}
+
+///|
+/// 读取标签实参，缺失时返回空。
+fn LowerCtx::find_named_arg(
+  self : LowerCtx,
+  call : @sem.CallExpr,
+  label_name : String,
+) -> @sem.Expr? {
+  let _ = self
+  for i in 0..<call.args.length() {
+    if i < call.arg_labels.length() {
+      match call.arg_labels[i] {
+        Some(label) => if label == label_name {
+          return Some(call.args[i])
+        }
+        None => ()
+      }
+    }
+  }
+  None
+}
+
+///|
+/// 浮点取负保持宽度。
+fn LowerCtx::lower_float_neg_float(
+  self : LowerCtx,
+  b : FuncBuilder,
+  value : @ir.ValueId,
+  ty : Ty,
+) -> @ir.ValueId {
+  let _ = self
+  let out = b.new_value(ty)
+  b.emit(instr_float_neg(out, value))
+  out
+}
+
+///|
 /// 按浮点宽度统一处理浮点接收者方法：绝对值、取负、取整与数值判定。
 fn LowerCtx::lower_float_receiver_method(
   self : LowerCtx,
@@ -154,6 +206,243 @@ fn LowerCtx::lower_float_receiver_method(
       b.emit(instr_float_neg(out, receiver))
       return Some((out, rv_ty))
     }
+    "signum" => {
+      // 符号函数：正数 1、负数 -1，其余保持原值（含 ±0 与 NaN）。
+      let zero = self.float_const(b, rv_ty, 0.0, meta)
+      let less = b.new_value(@ir.TBool)
+      b.emit(instr_float_cmp(@ir.PLess, less, receiver, zero))
+      let greater = b.new_value(@ir.TBool)
+      b.emit(instr_float_cmp(@ir.PGreater, greater, receiver, zero))
+      let neg_one = self.float_const(b, rv_ty, -1.0, meta)
+      let pos_one = self.float_const(b, rv_ty, 1.0, meta)
+      let after_pos = self.lower_choose_value(b, greater, pos_one, receiver, rv_ty, meta)
+      let out = self.lower_choose_value(b, less, neg_one, after_pos, rv_ty, meta)
+      return Some((out, rv_ty))
+    }
+    "is_pos_inf" => {
+      let out = self.lower_float_is_sign_inf(b, receiver, is_f32, false)
+      return Some((out, @ir.TBool))
+    }
+    "is_neg_inf" => {
+      let out = self.lower_float_is_sign_inf(b, receiver, is_f32, true)
+      return Some((out, @ir.TBool))
+    }
+    "add" | "sub" | "mul" | "div" | "mod" => {
+      // 运算方法统一在双精度上执行并按接收者宽度转换，保证 F32 语义。
+      let rhs_expr = self.find_labeled_arg(call, 0)
+      let rhs_raw_ty = self.lower_expr(b, env, rhs_expr, Some(rv_ty))
+      let rhs = lower_coerce(self, b, rhs_raw_ty.0, rhs_raw_ty.1, rv_ty, meta)
+      let wide_l = self.widen_float_value(b, receiver, rv_ty)
+      let wide_r = self.widen_float_value(b, rhs, rv_ty)
+      if name == "mod" {
+        let out = self.runtime_call(b, "运行库_数值取余", [wide_l, wide_r], ty_f64(), meta)
+        return Some((self.lower_float_narrow(b, out, rv_ty), rv_ty))
+      }
+      let op = match name {
+        "add" => @ir.FloatAdd
+        "sub" => @ir.FloatSub
+        "mul" => @ir.FloatMul
+        _ => @ir.FloatDiv
+      }
+      let wide_out = b.new_value(ty_f64())
+      b.emit(instr_float_bin(op, wide_out, wide_l, wide_r))
+      return Some((self.lower_float_narrow(b, wide_out, rv_ty), rv_ty))
+    }
+    "clamp" => {
+      let min_arg = match self.find_named_arg(call, "min") {
+        Some(found) => found
+        None => self.find_labeled_arg(call, 0)
+      }
+      let max_arg = match self.find_named_arg(call, "max") {
+        Some(found) => found
+        None => self.find_labeled_arg(call, 1)
+      }
+      let (low_raw, low_ty) = self.lower_expr(b, env, min_arg, Some(rv_ty))
+      let (high_raw, high_ty) = self.lower_expr(b, env, max_arg, Some(rv_ty))
+      let low = lower_coerce(self, b, low_raw, low_ty, rv_ty, meta)
+      let high = lower_coerce(self, b, high_raw, high_ty, rv_ty, meta)
+      let bad_order = b.new_value(@ir.TBool)
+      b.emit(instr_float_cmp(
+        @ir.PGreater, bad_order, self.widen_float_value(b, low, rv_ty),
+        self.widen_float_value(b, high, rv_ty),
+      ))
+      ignore(self.guard_runtime_error(
+        b, meta, bad_order, 2, "R3001", "clamp 要求 min <= max",
+      ))
+      let above_low = b.new_value(@ir.TBool)
+      b.emit(instr_float_cmp(@ir.PLess, above_low, wide, self.widen_float_value(b, low, rv_ty)))
+      let after_low = self.lower_choose_value(b, above_low, low, receiver, rv_ty, meta)
+      let above_high = b.new_value(@ir.TBool)
+      b.emit(instr_float_cmp(@ir.PGreater, above_high, wide, self.widen_float_value(b, high, rv_ty)))
+      let out = self.lower_choose_value(b, above_high, high, after_low, rv_ty, meta)
+      return Some((out, rv_ty))
+    }
+    "lerp" => {
+      let target_arg = match self.find_named_arg(call, "target") {
+        Some(found) => found
+        None => self.find_labeled_arg(call, 0)
+      }
+      let t_arg = match self.find_named_arg(call, "t") {
+        Some(found) => found
+        None => self.find_labeled_arg(call, 1)
+      }
+      let (target_raw, target_ty) = self.lower_expr(b, env, target_arg, Some(rv_ty))
+      let (t_raw, t_ty) = self.lower_expr(b, env, t_arg, Some(rv_ty))
+      let target = lower_coerce(self, b, target_raw, target_ty, rv_ty, meta)
+      let t = lower_coerce(self, b, t_raw, t_ty, rv_ty, meta)
+      let delta = b.new_value(ty_f64())
+      b.emit(instr_float_bin(@ir.FloatSub, delta, self.widen_float_value(b, target, rv_ty), wide))
+      let scaled = b.new_value(ty_f64())
+      b.emit(instr_float_bin(@ir.FloatMul, scaled, delta, self.widen_float_value(b, t, rv_ty)))
+      let out = b.new_value(ty_f64())
+      b.emit(instr_float_bin(@ir.FloatAdd, out, wide, scaled))
+      return Some((self.lower_float_narrow(b, out, rv_ty), rv_ty))
+    }
+    "is_close" => {
+      let other_arg = match self.find_named_arg(call, "other") {
+        Some(found) => found
+        None => self.find_labeled_arg(call, 0)
+      }
+      let (other_raw, other_ty) = self.lower_expr(b, env, other_arg, Some(rv_ty))
+      let other = lower_coerce(self, b, other_raw, other_ty, rv_ty, meta)
+      let rel_default = self.float_const(b, rv_ty, 1.0e-9, meta)
+      let abs_default = self.float_const(b, rv_ty, 0.0, meta)
+      let rel = match self.find_named_arg(call, "relative_tolerance") {
+        Some(arg) => {
+          let (raw, raw_ty) = self.lower_expr(b, env, arg, Some(rv_ty))
+          lower_coerce(self, b, raw, raw_ty, rv_ty, meta)
+        }
+        None => rel_default
+      }
+      let abs_tol = match self.find_named_arg(call, "absolute_tolerance") {
+        Some(arg) => {
+          let (raw, raw_ty) = self.lower_expr(b, env, arg, Some(rv_ty))
+          lower_coerce(self, b, raw, raw_ty, rv_ty, meta)
+        }
+        None => abs_default
+      }
+      let zero = self.float_const(b, ty_f64(), 0.0, meta)
+      let wide_rel = self.widen_float_value(b, rel, rv_ty)
+      let wide_abs = self.widen_float_value(b, abs_tol, rv_ty)
+      let neg_rel = b.new_value(@ir.TBool)
+      b.emit(instr_float_cmp(@ir.PLess, neg_rel, wide_rel, zero))
+      let neg_abs = b.new_value(@ir.TBool)
+      b.emit(instr_float_cmp(@ir.PLess, neg_abs, wide_abs, zero))
+      let bad_tol = b.new_value(@ir.TBool)
+      b.emit(instr_bool_bin(@ir.BoolOr, bad_tol, neg_rel, neg_abs))
+      ignore(self.guard_runtime_error(
+        b, meta, bad_tol, 2, "R3001", "Tolerances must be non-negative",
+      ))
+      let equal = b.new_value(@ir.TBool)
+      b.emit(instr_float_cmp(@ir.PEqual, equal, receiver, other))
+      let wide_other = self.widen_float_value(b, other, rv_ty)
+      let diff = b.new_value(ty_f64())
+      b.emit(instr_float_bin(@ir.FloatSub, diff, wide_other, wide))
+      let abs_diff = self.lower_float_abs(b, diff, ty_f64())
+      let scaled_other = b.new_value(ty_f64())
+      b.emit(instr_float_bin(@ir.FloatMul, scaled_other, wide_rel, wide_other))
+      let bound_other = self.lower_float_abs(b, scaled_other, ty_f64())
+      let scaled_self = b.new_value(ty_f64())
+      b.emit(instr_float_bin(@ir.FloatMul, scaled_self, wide_rel, wide))
+      let bound_self = self.lower_float_abs(b, scaled_self, ty_f64())
+      let tol_other = b.new_value(@ir.TBool)
+      b.emit(instr_float_cmp(@ir.PLessEqual, tol_other, abs_diff, bound_other))
+      let tol_self = b.new_value(@ir.TBool)
+      b.emit(instr_float_cmp(@ir.PLessEqual, tol_self, abs_diff, bound_self))
+      let tol_abs = b.new_value(@ir.TBool)
+      b.emit(instr_float_cmp(@ir.PLessEqual, tol_abs, abs_diff, wide_abs))
+      let rel_hit = b.new_value(@ir.TBool)
+      b.emit(instr_bool_bin(@ir.BoolOr, rel_hit, tol_other, tol_self))
+      let any_hit = b.new_value(@ir.TBool)
+      b.emit(instr_bool_bin(@ir.BoolOr, any_hit, rel_hit, tol_abs))
+      // 非相等时任一操作数为无穷立即判不接近。
+      let self_inf = self.lower_float_is_inf_any(b, receiver, is_f32)
+      let other_inf = self.lower_float_is_inf_any(b, other, is_f32)
+      let any_inf = b.new_value(@ir.TBool)
+      b.emit(instr_bool_bin(@ir.BoolOr, any_inf, self_inf, other_inf))
+      let finite = b.new_value(@ir.TBool)
+      b.emit(instr_bool_not(finite, any_inf))
+      let finite_hit = b.new_value(@ir.TBool)
+      b.emit(instr_bool_bin(@ir.BoolAnd, finite_hit, any_hit, finite))
+      let out = b.new_value(@ir.TBool)
+      b.emit(instr_bool_bin(@ir.BoolOr, out, equal, finite_hit))
+      return Some((out, @ir.TBool))
+    }
+    "total_compare" => {
+      let other_arg = match self.find_named_arg(call, "other") {
+        Some(found) => found
+        None => self.find_labeled_arg(call, 0)
+      }
+      let (other_raw, other_ty) = self.lower_expr(b, env, other_arg, Some(rv_ty))
+      let other = lower_coerce(self, b, other_raw, other_ty, rv_ty, meta)
+      let gt = b.new_value(@ir.TBool)
+      b.emit(instr_float_cmp(@ir.PGreater, gt, receiver, other))
+      let lt = b.new_value(@ir.TBool)
+      b.emit(instr_float_cmp(@ir.PLess, lt, receiver, other))
+      let other_nan = b.new_value(@ir.TBool)
+      b.emit(instr_float_cmp(@ir.PNotEqual, other_nan, other, other))
+      let self_nan = b.new_value(@ir.TBool)
+      b.emit(instr_float_cmp(@ir.PNotEqual, self_nan, receiver, receiver))
+      let gt_i = self.lower_bool_int(b, gt)
+      let lt_i = self.lower_bool_int(b, lt)
+      let diff_i = b.new_value(ty_i32())
+      b.emit(instr_int_bin(@ir.IntSub, diff_i, gt_i, lt_i))
+      let on_i = self.lower_bool_int(b, other_nan)
+      let sn_i = self.lower_bool_int(b, self_nan)
+      let nan_diff = b.new_value(ty_i32())
+      b.emit(instr_int_bin(@ir.IntSub, nan_diff, on_i, sn_i))
+      let out = b.new_value(ty_i32())
+      b.emit(instr_int_bin(@ir.IntAdd, out, diff_i, nan_diff))
+      return Some((out, ty_i32()))
+    }
+    "round" => {
+      // 兼容 core 语义：|x| 足够大、零与 NaN 直接返回；
+      // 正半轴 <0.5 得 0，负半轴 >=-0.5 得 -0；其余 floor(x + 0.5)。
+      let zero = self.float_const(b, rv_ty, 0.0, meta)
+      let half = self.float_const(b, rv_ty, 0.5, meta)
+      let neg_half = self.float_const(b, rv_ty, -0.5, meta)
+      let is_zero = b.new_value(@ir.TBool)
+      b.emit(instr_float_cmp(@ir.PEqual, is_zero, receiver, zero))
+      let is_nan = b.new_value(@ir.TBool)
+      b.emit(instr_float_cmp(@ir.PNotEqual, is_nan, receiver, receiver))
+      let abs_val = self.lower_float_abs(b, receiver, rv_ty)
+      let limit_val = if is_f32 { 8388608.0 } else { 4503599627370496.0 }
+      let limit = self.float_const(b, rv_ty, limit_val, meta)
+      let large = b.new_value(@ir.TBool)
+      b.emit(instr_float_cmp(@ir.PGreaterEqual, large, abs_val, limit))
+      let keep_hit = b.new_value(@ir.TBool)
+      b.emit(instr_bool_bin(@ir.BoolOr, keep_hit, is_zero, is_nan))
+      let keep = b.new_value(@ir.TBool)
+      b.emit(instr_bool_bin(@ir.BoolOr, keep, keep_hit, large))
+      let is_pos = b.new_value(@ir.TBool)
+      b.emit(instr_float_cmp(@ir.PGreater, is_pos, receiver, zero))
+      let lt_half = b.new_value(@ir.TBool)
+      b.emit(instr_float_cmp(@ir.PLess, lt_half, receiver, half))
+      let ge_neg_half = b.new_value(@ir.TBool)
+      b.emit(instr_float_cmp(@ir.PGreaterEqual, ge_neg_half, receiver, neg_half))
+      let shifted_wide = self.widen_float_value(b, receiver, rv_ty)
+      let half_wide = self.float_const(b, ty_f64(), 0.5, meta)
+      let shifted = b.new_value(ty_f64())
+      b.emit(instr_float_bin(@ir.FloatAdd, shifted, shifted_wide, half_wide))
+      let floored = self.runtime_call(b, "运行库_数值向下取整", [shifted], ty_f64(), meta)
+      let rounded = self.lower_float_narrow(b, floored, rv_ty)
+      let neg_zero = self.lower_float_neg_float(b, zero, rv_ty)
+      // 负数在 [-0.5, 0) 返回 -0，正数在 (0, 0.5) 返回 0。
+      let small_pos = b.new_value(@ir.TBool)
+      b.emit(instr_bool_bin(@ir.BoolAnd, small_pos, is_pos, lt_half))
+      let small_neg = b.new_value(@ir.TBool)
+      b.emit(instr_float_cmp(@ir.PGreaterEqual, small_neg, receiver, neg_half))
+      let neg_not_pos = b.new_value(@ir.TBool)
+      b.emit(instr_bool_not(neg_not_pos, is_pos))
+      let small_neg_hit = b.new_value(@ir.TBool)
+      b.emit(instr_bool_bin(@ir.BoolAnd, small_neg_hit, small_neg, neg_not_pos))
+      let small_value = self.lower_choose_value(b, neg_not_pos, zero, neg_zero, rv_ty, meta)
+      let small_hit = b.new_value(@ir.TBool)
+      b.emit(instr_bool_bin(@ir.BoolOr, small_hit, small_pos, small_neg_hit))
+      let rounded_or_small = self.lower_choose_value(b, small_hit, small_value, rounded, rv_ty, meta)
+      let out = self.lower_choose_value(b, keep, receiver, rounded_or_small, rv_ty, meta)
+      return Some((out, rv_ty))
+    }
     "sqrt" => {
       let root = self.runtime_call(b, "运行库_数值平方根", [wide], ty_f64(), meta)
       return Some((self.lower_float_narrow(b, root, rv_ty), rv_ty))
@@ -176,28 +465,7 @@ fn LowerCtx::lower_float_receiver_method(
       return Some((out, @ir.TBool))
     }
     "is_inf" | "is_infinite" => {
-      let bits = if is_f32 {
-        let raw = b.new_value(ty_i32())
-        b.emit(instr_convert(@ir.Bitcast, raw, receiver))
-        let mask = self.int_const(b, ty_i32(), 2147483647L)
-        let masked = b.new_value(ty_i32())
-        b.emit(instr_int_bin(@ir.IntAnd, masked, raw, mask))
-        masked
-      } else {
-        let raw = b.new_value(ty_i64())
-        b.emit(instr_convert(@ir.Bitcast, raw, receiver))
-        let mask = self.int_const(b, ty_i64(), 9223372036854775807L)
-        let masked = b.new_value(ty_i64())
-        b.emit(instr_int_bin(@ir.IntAnd, masked, raw, mask))
-        masked
-      }
-      let inf = if is_f32 {
-        self.int_const(b, ty_i32(), 2139095040L)
-      } else {
-        self.int_const(b, ty_i64(), 9218868437227405312L)
-      }
-      let out = b.new_value(@ir.TBool)
-      b.emit(instr_int_cmp(@ir.PEqual, out, bits, inf))
+      let out = self.lower_float_is_inf_any(b, receiver, is_f32)
       return Some((out, @ir.TBool))
     }
     "is_finite" => {
@@ -231,6 +499,161 @@ fn LowerCtx::lower_float_receiver_method(
     }
   }
   None
+}
+
+///|
+/// 构造浮点常量并转换到指定浮点宽度。
+fn LowerCtx::float_const(
+  self : LowerCtx,
+  b : FuncBuilder,
+  ty : Ty,
+  value : Double,
+  meta : @sem.NodeMeta,
+) -> @ir.ValueId {
+  let _ = meta
+  match ty {
+    @ir.TFloat(@ir.F32) => {
+      let wide = b.new_value(ty_f64())
+      b.emit(instr_const_float(wide, value))
+      let narrow = b.new_value(@ir.TFloat(@ir.F32))
+      b.emit(instr_convert(@ir.FloatCast, narrow, wide))
+      narrow
+    }
+    _ => {
+      let out = b.new_value(ty)
+      b.emit(instr_const_float(out, value))
+      out
+    }
+  }
+}
+
+///|
+/// 将目标浮点值拓宽为双精度。
+fn LowerCtx::widen_float_value(
+  self : LowerCtx,
+  b : FuncBuilder,
+  value : @ir.ValueId,
+  ty : Ty,
+) -> @ir.ValueId {
+  match ty {
+    @ir.TFloat(@ir.F32) => {
+      let wide = b.new_value(ty_f64())
+      b.emit(instr_convert(@ir.FloatCast, wide, value))
+      wide
+    }
+    _ => value
+  }
+}
+
+///|
+/// 浮点绝对值保持原宽度。
+fn LowerCtx::lower_float_abs(
+  self : LowerCtx,
+  b : FuncBuilder,
+  value : @ir.ValueId,
+  ty : Ty,
+) -> @ir.ValueId {
+  match ty {
+    @ir.TFloat(@ir.F32) => {
+      let bits = b.new_value(ty_i32())
+      b.emit(instr_convert(@ir.Bitcast, bits, value))
+      let mask = self.int_const(b, ty_i32(), 2147483647L)
+      let masked = b.new_value(ty_i32())
+      b.emit(instr_int_bin(@ir.IntAnd, masked, bits, mask))
+      let out = b.new_value(ty)
+      b.emit(instr_convert(@ir.Bitcast, out, masked))
+      out
+    }
+    _ => {
+      let bits = b.new_value(ty_i64())
+      b.emit(instr_convert(@ir.Bitcast, bits, value))
+      let mask = self.int_const(b, ty_i64(), 9223372036854775807L)
+      let masked = b.new_value(ty_i64())
+      b.emit(instr_int_bin(@ir.IntAnd, masked, bits, mask))
+      let out = b.new_value(ty)
+      b.emit(instr_convert(@ir.Bitcast, out, masked))
+      out
+    }
+  }
+}
+
+///|
+/// 判断正/负无穷。
+fn LowerCtx::lower_float_is_sign_inf(
+  self : LowerCtx,
+  b : FuncBuilder,
+  receiver : @ir.ValueId,
+  is_f32 : Bool,
+  negative : Bool,
+) -> @ir.ValueId {
+  if is_f32 {
+    let raw = b.new_value(ty_i32())
+    b.emit(instr_convert(@ir.Bitcast, raw, receiver))
+    let mask = self.int_const(b, ty_i32(), 2147483647L)
+    let magnitude = b.new_value(ty_i32())
+    b.emit(instr_int_bin(@ir.IntAnd, magnitude, raw, mask))
+    let inf = self.int_const(b, ty_i32(), 2139095040L)
+    let out = b.new_value(@ir.TBool)
+    b.emit(instr_int_cmp(@ir.PEqual, out, magnitude, inf))
+    let sign = self.int_const(b, ty_i32(), if negative { -2147483648L } else { 0L })
+    let signed = b.new_value(ty_i32())
+    b.emit(instr_int_bin(@ir.IntAnd, signed, raw, sign))
+    let expected = self.int_const(b, ty_i32(), if negative { -2147483648L } else { 0L })
+    let sign_ok = b.new_value(@ir.TBool)
+    b.emit(instr_int_cmp(@ir.PEqual, sign_ok, signed, expected))
+    let result = b.new_value(@ir.TBool)
+    b.emit(instr_bool_bin(@ir.BoolAnd, result, out, sign_ok))
+    result
+  } else {
+    let raw = b.new_value(ty_i64())
+    b.emit(instr_convert(@ir.Bitcast, raw, receiver))
+    let mask = self.int_const(b, ty_i64(), 9223372036854775807L)
+    let magnitude = b.new_value(ty_i64())
+    b.emit(instr_int_bin(@ir.IntAnd, magnitude, raw, mask))
+    let inf = self.int_const(b, ty_i64(), 9218868437227405312L)
+    let out = b.new_value(@ir.TBool)
+    b.emit(instr_int_cmp(@ir.PEqual, out, magnitude, inf))
+    let sign = self.int_const(b, ty_i64(), -9223372036854775808L)
+    let signed = b.new_value(ty_i64())
+    b.emit(instr_int_bin(@ir.IntAnd, signed, raw, sign))
+    let expected = self.int_const(b, ty_i64(), if negative { -9223372036854775808L } else { 0L })
+    let sign_ok = b.new_value(@ir.TBool)
+    b.emit(instr_int_cmp(@ir.PEqual, sign_ok, signed, expected))
+    let result = b.new_value(@ir.TBool)
+    b.emit(instr_bool_bin(@ir.BoolAnd, result, out, sign_ok))
+    result
+  }
+}
+
+///|
+/// 判断浮点值是否为任意符号的无穷。
+fn LowerCtx::lower_float_is_inf_any(
+  self : LowerCtx,
+  b : FuncBuilder,
+  value : @ir.ValueId,
+  is_f32 : Bool,
+) -> @ir.ValueId {
+  if is_f32 {
+    let raw = b.new_value(ty_i32())
+    b.emit(instr_convert(@ir.Bitcast, raw, value))
+    let mask = self.int_const(b, ty_i32(), 2147483647L)
+    let magnitude = b.new_value(ty_i32())
+    b.emit(instr_int_bin(@ir.IntAnd, magnitude, raw, mask))
+    let inf = self.int_const(b, ty_i32(), 2139095040L)
+    let out = b.new_value(@ir.TBool)
+    b.emit(instr_int_cmp(@ir.PEqual, out, magnitude, inf))
+    out
+  } else {
+    let raw = b.new_value(ty_i64())
+    b.emit(instr_convert(@ir.Bitcast, raw, value))
+    let mask = self.int_const(b, ty_i64(), 9223372036854775807L)
+    let magnitude = b.new_value(ty_i64())
+    b.emit(instr_int_bin(@ir.IntAnd, magnitude, raw, mask))
+    let inf = self.int_const(b, ty_i64(), 9218868437227405312L)
+    let out = b.new_value(@ir.TBool)
+    b.emit(instr_int_cmp(@ir.PEqual, out, magnitude, inf))
+    out
+  }
 }
 
 ///|

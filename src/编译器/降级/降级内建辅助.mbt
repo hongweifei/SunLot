@@ -477,3 +477,313 @@ fn LowerCtx::lower_array_makei_call(
   b.set_block(exit_block)
   (out, result_ty)
 }
+
+///|
+/// 构造以零为初始索引的序列迭代闭包：按需取下一项并推进索引。
+fn LowerCtx::make_indexed_iterator_closure(
+  self : LowerCtx,
+  b : FuncBuilder,
+  coll : @ir.ValueId,
+  coll_ty : Ty,
+  elem_ty : Ty,
+  meta : @sem.NodeMeta,
+) -> (@ir.ValueId, Ty) {
+  let option_ty = @ir.TOption(elem_ty)
+  let iter_ty = @ir.TFunc([], option_ty, [])
+  let box_ty = @ir.TArray(ty_i64())
+  let env_ty = @ir.TTuple([coll_ty, box_ty])
+  let name = self.fresh("序列迭代")
+  let cb = new_func_builder(name, "sunlot_" + name, @ir.CInternal)
+  cb.set_return_type(option_ty)
+  let env_slot = cb.add_param("环境", @ir.TRawPtr)
+  let env_raw = cb.new_value(@ir.TRawPtr)
+  cb.emit(instr_slot_read(env_raw, env_slot))
+  let env_tuple = lower_coerce(self, cb, env_raw, @ir.TRawPtr, env_ty, meta)
+  let coll_env = cb.new_value(coll_ty)
+  cb.emit(instr_tuple_get(coll_env, env_tuple, 0))
+  let box_env = cb.new_value(box_ty)
+  cb.emit(instr_tuple_get(box_env, env_tuple, 1))
+  let zero64 = self.int_const(cb, ty_i64(), 0L)
+  let idx = cb.new_value(ty_i64())
+  cb.emit(instr_array_get(idx, box_env, zero64))
+  let len64 = self.collection_len_i64(cb, coll_env, coll_ty, meta)
+  let cond = cb.new_value(@ir.TBool)
+  cb.emit(instr_int_cmp(@ir.PLess, cond, idx, len64))
+  let some_block = cb.add_block(cb.fresh_label("序列有"))
+  let none_block = cb.add_block(cb.fresh_label("序列无"))
+  let merge = cb.add_block(cb.fresh_label("序列合"))
+  let slot = cb.add_slot(self.fresh("序列项"), option_ty, true, false)
+  cb.emit(instr_cond_jump(cond, some_block, [], none_block, []))
+  cb.set_block(some_block)
+  let item = self.collection_item_at(cb, coll_env, coll_ty, idx, elem_ty, meta)
+  let some = self.lower_option_some(cb, item, option_ty, meta)
+  cb.emit(instr_slot_write(slot, some))
+  let one64 = self.int_const(cb, ty_i64(), 1L)
+  let next = cb.new_value(ty_i64())
+  cb.emit(instr_int_bin(@ir.IntAdd, next, idx, one64))
+  cb.emit(instr_array_set(box_env, zero64, next))
+  cb.emit(instr_jump(merge, []))
+  cb.set_block(none_block)
+  let none = self.lower_option_none(cb, option_ty, meta)
+  cb.emit(instr_slot_write(slot, none))
+  cb.emit(instr_jump(merge, []))
+  cb.set_block(merge)
+  let out = cb.new_value(option_ty)
+  cb.emit(instr_slot_read(out, slot))
+  cb.emit(instr_return(out))
+  let func_index = self.module.add_function(cb.finish())
+  let box = b.new_value(box_ty)
+  let one64 = self.int_const(b, ty_i64(), 1L)
+  b.emit(instr_array_new(box, one64))
+  let zero64 = self.int_const(b, ty_i64(), 0L)
+  b.emit(instr_array_set(box, zero64, zero64))
+  let env_tuple = b.new_value(env_ty)
+  b.emit(instr_tuple_new(env_tuple, [coll, box]))
+  let env_ptr = lower_coerce(self, b, env_tuple, env_ty, @ir.TRawPtr, meta)
+  let result = b.new_value(iter_ty)
+  b.emit(instr_closure_new(result, func_index, env_ptr))
+  (result, iter_ty)
+}
+
+///|
+/// 取序列元素类型（与集合遍历/模式保持一致）。
+fn LowerCtx::iterator_elem_type(self : LowerCtx, ty : Ty) -> Ty {
+  let _ = self
+  match ty {
+    @ir.TArray(e) | @ir.TFixedArray(e, _) | @ir.TArrayView(e, _) => e
+    @ir.TText => @ir.TChar
+    @ir.TBytes => @ir.TInt(@ir.I8, @ir.Unsigned)
+    @ir.TStringView => @ir.TInt(@ir.I16, @ir.Unsigned)
+    @ir.TBytesView => @ir.TInt(@ir.I8, @ir.Unsigned)
+    _ => @ir.TRawPtr
+  }
+}
+
+///|
+/// 顺序比较两值是否相等（数字按数值，文本按内容，其余按引用字比较）。
+fn LowerCtx::lower_scalar_equal(
+  self : LowerCtx,
+  b : FuncBuilder,
+  left : @ir.ValueId,
+  right : @ir.ValueId,
+  ty : Ty,
+  meta : @sem.NodeMeta,
+) -> @ir.ValueId {
+  match ty {
+    @ir.TText => self.runtime_call(b, "运行库_文本相等", [left, right], @ir.TBool, meta)
+    @ir.TStringView => self.runtime_call(b, "运行库_文本视图相等", [left, right], @ir.TBool, meta)
+    @ir.TBytes => self.runtime_call(b, "运行库_字节串相等", [left, right], @ir.TBool, meta)
+    @ir.TBytesView => self.runtime_call(b, "运行库_字节视图相等", [left, right], @ir.TBool, meta)
+    @ir.TFloat(_) => {
+      let out = b.new_value(@ir.TBool)
+      b.emit(instr_float_cmp(@ir.PEqual, out, left, right))
+      out
+    }
+    @ir.TBool => {
+      let both_true = b.new_value(@ir.TBool)
+      b.emit(instr_bool_bin(@ir.BoolAnd, both_true, left, right))
+      let nl = b.new_value(@ir.TBool)
+      b.emit(instr_bool_not(nl, left))
+      let nr = b.new_value(@ir.TBool)
+      b.emit(instr_bool_not(nr, right))
+      let both_false = b.new_value(@ir.TBool)
+      b.emit(instr_bool_bin(@ir.BoolAnd, both_false, nl, nr))
+      let out = b.new_value(@ir.TBool)
+      b.emit(instr_bool_bin(@ir.BoolOr, out, both_true, both_false))
+      out
+    }
+    _ => {
+      match ty {
+        @ir.TInt(_, _) | @ir.TChar => {
+          let out = b.new_value(@ir.TBool)
+          b.emit(instr_int_cmp(@ir.PEqual, out, left, right))
+          out
+        }
+        _ => {
+          let lp = lower_coerce(self, b, left, ty, @ir.TRawPtr, meta)
+          let rp = lower_coerce(self, b, right, ty, @ir.TRawPtr, meta)
+          let li = lower_coerce(self, b, lp, @ir.TRawPtr, ty_i64(), meta)
+          let ri = lower_coerce(self, b, rp, @ir.TRawPtr, ty_i64(), meta)
+          let out = b.new_value(@ir.TBool)
+          b.emit(instr_int_cmp(@ir.PEqual, out, li, ri))
+          out
+        }
+      }
+    }
+  }
+}
+
+///|
+/// 降低序列包含判定：逐个比较元素，命中即真。
+fn LowerCtx::lower_sequence_contains(
+  self : LowerCtx,
+  b : FuncBuilder,
+  env : Array[LowerVar],
+  receiver : @ir.ValueId,
+  rv_ty : Ty,
+  call : @sem.CallExpr,
+  meta : @sem.NodeMeta,
+  expected : Ty?,
+) -> (@ir.ValueId, Ty)? {
+  let elem_ty = self.iterator_elem_type(rv_ty)
+  if call.args.length() < 1 {
+    self.report(meta, "包含方法需要一个目标实参。")
+    return Some((self.bool_const(b, false), @ir.TBool))
+  }
+  let (rhs, rhs_ty) = self.lower_expr(b, env, call.args[0], Some(elem_ty))
+  let target = lower_coerce(self, b, rhs, rhs_ty, elem_ty, meta)
+  let len64 = self.collection_len_i64(b, receiver, rv_ty, meta)
+  let idx_slot = b.add_slot(self.fresh("包含索引"), ty_i64(), true, false)
+  let result_slot = b.add_slot(self.fresh("包含结果"), @ir.TBool, true, false)
+  let zero64 = self.int_const(b, ty_i64(), 0L)
+  b.emit(instr_slot_write(idx_slot, zero64))
+  b.emit(instr_slot_write(result_slot, self.bool_const(b, false)))
+  let cond_block = b.add_block(b.fresh_label("包含条件"))
+  let body_block = b.add_block(b.fresh_label("包含体"))
+  let hit_block = b.add_block(b.fresh_label("包含命中"))
+  let step_block = b.add_block(b.fresh_label("包含步"))
+  let exit_block = b.add_block(b.fresh_label("包含出"))
+  b.emit(instr_jump(cond_block, []))
+  b.set_block(cond_block)
+  let idx = b.new_value(ty_i64())
+  b.emit(instr_slot_read(idx, idx_slot))
+  let cond = b.new_value(@ir.TBool)
+  b.emit(instr_int_cmp(@ir.PLess, cond, idx, len64))
+  b.emit(instr_cond_jump(cond, body_block, [], exit_block, []))
+  b.set_block(body_block)
+  let item = self.collection_item_at(b, receiver, rv_ty, idx, elem_ty, meta)
+  let eq = self.lower_scalar_equal(b, item, target, elem_ty, meta)
+  b.emit(instr_cond_jump(eq, hit_block, [], step_block, []))
+  b.set_block(hit_block)
+  b.emit(instr_slot_write(result_slot, self.bool_const(b, true)))
+  b.emit(instr_jump(exit_block, []))
+  b.set_block(step_block)
+  let one64 = self.int_const(b, ty_i64(), 1L)
+  let next = b.new_value(ty_i64())
+  b.emit(instr_int_bin(@ir.IntAdd, next, idx, one64))
+  b.emit(instr_slot_write(idx_slot, next))
+  b.emit(instr_jump(cond_block, []))
+  b.set_block(exit_block)
+  let out = b.new_value(@ir.TBool)
+  b.emit(instr_slot_read(out, result_slot))
+  let _ = expected
+  Some((out, @ir.TBool))
+}
+
+///|
+/// 构造映射按插入顺序迭代的闭包（键值元组）。
+fn LowerCtx::lower_map_iter(
+  self : LowerCtx,
+  b : FuncBuilder,
+  receiver : @ir.ValueId,
+  key_ty : Ty,
+  value_ty : Ty,
+  meta : @sem.NodeMeta,
+) -> (@ir.ValueId, Ty) {
+  let pair_ty = @ir.TTuple([key_ty, value_ty])
+  let option_ty = @ir.TOption(pair_ty)
+  let iter_ty = @ir.TFunc([], option_ty, [])
+  let box_ty = @ir.TArray(ty_i64())
+  let env_ty = @ir.TTuple([@ir.TMap(key_ty, value_ty), box_ty])
+  let name = self.fresh("映射迭代")
+  let cb = new_func_builder(name, "sunlot_" + name, @ir.CInternal)
+  cb.set_return_type(option_ty)
+  let env_slot = cb.add_param("环境", @ir.TRawPtr)
+  let env_raw = cb.new_value(@ir.TRawPtr)
+  cb.emit(instr_slot_read(env_raw, env_slot))
+  let env_tuple = lower_coerce(self, cb, env_raw, @ir.TRawPtr, env_ty, meta)
+  let map_env = cb.new_value(@ir.TMap(key_ty, value_ty))
+  cb.emit(instr_tuple_get(map_env, env_tuple, 0))
+  let box_env = cb.new_value(box_ty)
+  cb.emit(instr_tuple_get(box_env, env_tuple, 1))
+  let zero64 = self.int_const(cb, ty_i64(), 0L)
+  let idx = cb.new_value(ty_i64())
+  cb.emit(instr_array_get(idx, box_env, zero64))
+  let len32 = self.runtime_call(cb, "运行库_映射长度", [map_env], ty_i32(), meta)
+  let len64 = lower_coerce(self, cb, len32, ty_i32(), ty_i64(), meta)
+  let cond = cb.new_value(@ir.TBool)
+  cb.emit(instr_int_cmp(@ir.PLess, cond, idx, len64))
+  let some_block = cb.add_block(cb.fresh_label("映射有"))
+  let none_block = cb.add_block(cb.fresh_label("映射无"))
+  let merge = cb.add_block(cb.fresh_label("映射合"))
+  let slot = cb.add_slot(self.fresh("映射项"), option_ty, true, false)
+  cb.emit(instr_cond_jump(cond, some_block, [], none_block, []))
+  cb.set_block(some_block)
+  let key_bits = self.runtime_call(cb, "运行库_映射据索引键", [map_env, idx], ty_i64(), meta)
+  let val_bits = self.runtime_call(cb, "运行库_映射据索引值", [map_env, idx], ty_i64(), meta)
+  let key_val = self.ty_from_i64_bits(cb, key_bits, key_ty, meta)
+  let val_val = self.ty_from_i64_bits(cb, val_bits, value_ty, meta)
+  let pair = cb.new_value(pair_ty)
+  cb.emit(instr_tuple_new(pair, [key_val, val_val]))
+  let some = self.lower_option_some(cb, pair, option_ty, meta)
+  cb.emit(instr_slot_write(slot, some))
+  let one64 = self.int_const(cb, ty_i64(), 1L)
+  let next = cb.new_value(ty_i64())
+  cb.emit(instr_int_bin(@ir.IntAdd, next, idx, one64))
+  cb.emit(instr_array_set(box_env, zero64, next))
+  cb.emit(instr_jump(merge, []))
+  cb.set_block(none_block)
+  let none = self.lower_option_none(cb, option_ty, meta)
+  cb.emit(instr_slot_write(slot, none))
+  cb.emit(instr_jump(merge, []))
+  cb.set_block(merge)
+  let out = cb.new_value(option_ty)
+  cb.emit(instr_slot_read(out, slot))
+  cb.emit(instr_return(out))
+  let func_index = self.module.add_function(cb.finish())
+  let box = b.new_value(box_ty)
+  let one64 = self.int_const(b, ty_i64(), 1L)
+  b.emit(instr_array_new(box, one64))
+  let zero64 = self.int_const(b, ty_i64(), 0L)
+  b.emit(instr_array_set(box, zero64, zero64))
+  let env_tuple = b.new_value(env_ty)
+  b.emit(instr_tuple_new(env_tuple, [receiver, box]))
+  let env_ptr = lower_coerce(self, b, env_tuple, env_ty, @ir.TRawPtr, meta)
+  let result = b.new_value(iter_ty)
+  b.emit(instr_closure_new(result, func_index, env_ptr))
+  (result, iter_ty)
+}
+
+///|
+/// 降低迭代器物化：`Iter::to_array` / `collect`。
+fn LowerCtx::lower_iter_collect(
+  self : LowerCtx,
+  b : FuncBuilder,
+  receiver : @ir.ValueId,
+  rv_ty : Ty,
+  meta : @sem.NodeMeta,
+  expected : Ty?,
+) -> (@ir.ValueId, Ty)? {
+  let elem_ty = match rv_ty {
+    @ir.TFunc([], @ir.TOption(elem), _) => elem
+    _ => return None
+  }
+  let result_elem = match self.method_result_elem_type(meta, expected) {
+    Some(found) => found
+    None => elem_ty
+  }
+  let out_ty = @ir.TArray(result_elem)
+  let out = b.new_value(out_ty)
+  let zero64 = self.int_const(b, ty_i64(), 0L)
+  b.emit(instr_array_new(out, zero64))
+  let cond_block = b.add_block(b.fresh_label("迭代条件"))
+  let body_block = b.add_block(b.fresh_label("迭代体"))
+  let exit_block = b.add_block(b.fresh_label("迭代出"))
+  b.emit(instr_jump(cond_block, []))
+  b.set_block(cond_block)
+  let (opt_val, _) = self.call_closure_value(b, receiver, rv_ty, [], meta)
+  let option_ty = @ir.TOption(elem_ty)
+  b.emit(instr_branch_error(opt_val, body_block, exit_block))
+  b.set_block(body_block)
+  let item = b.new_value(elem_ty)
+  b.emit(instr_unwrap_normal(item, opt_val))
+  let coerced = lower_coerce(self, b, item, elem_ty, result_elem, meta)
+  let word = self.value_to_word(b, coerced, result_elem, meta)
+  let _ = self.runtime_call(
+    b, "运行库_数组压入", [out, word], @ir.TRawPtr, meta,
+  )
+  b.emit(instr_jump(cond_block, []))
+  b.set_block(exit_block)
+  let _ = option_ty
+  Some((out, out_ty))
+}

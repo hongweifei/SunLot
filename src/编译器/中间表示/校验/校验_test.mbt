@@ -536,6 +536,49 @@ test "校验：向量构造、广播与取半的形状和标量类型被严格�
   assert_invalid(negative_module(b3), "向量取半操作数必须为 128 位向量")
 }
 
+test "校验：向量广播支持全部形状并拒绝错误通道标量" {
+  let cases : Array[(VecShape, Ty)] = [
+    (V128Bits, TInt(I64, Signed)),
+    (I8x16, TInt(I8, Signed)),
+    (I16x8, TInt(I16, Signed)),
+    (I32x4, TInt(I32, Signed)),
+    (I64x2, TInt(I64, Signed)),
+    (F32x4, TFloat(F32)),
+    (F64x2, TFloat(F64)),
+  ]
+  for entry in cases {
+    let shape = entry.0
+    let lane_ty = entry.1
+    let b = new_func_builder("广播正例", "sunlot_广播正例", CInternal)
+    b.set_return_type(TVector(shape))
+    let scalar = b.new_value(lane_ty)
+    match lane_ty {
+      TFloat(_) => b.emit(instr_const_float(scalar, 1.5))
+      _ => b.emit(instr_const_int(scalar, 3L))
+    }
+    let vec = b.new_value(TVector(shape))
+    b.emit(instr_vector_splat(vec, scalar, shape))
+    b.emit(instr_return(vec))
+    assert_true(validate_module(negative_module(b)).通过)
+  }
+  let wrong = new_func_builder("广播负例", "sunlot_广播负例", CInternal)
+  wrong.set_return_type(TVector(I16x8))
+  let scalar = wrong.new_value(TInt(I32, Signed))
+  wrong.emit(instr_const_int(scalar, 3L))
+  let vec = wrong.new_value(TVector(I16x8))
+  wrong.emit(instr_vector_splat(vec, scalar, I16x8))
+  wrong.emit(instr_return(vec))
+  assert_invalid(negative_module(wrong), "向量[i16x8]广播标量必须为")
+  let wrong_float = new_func_builder("广播浮点负例", "sunlot_广播浮点负例", CInternal)
+  wrong_float.set_return_type(TVector(F32x4))
+  let f32 = wrong_float.new_value(TFloat(F64))
+  wrong_float.emit(instr_const_float(f32, 1.5))
+  let vec_f = wrong_float.new_value(TVector(F32x4))
+  wrong_float.emit(instr_vector_splat(vec_f, f32, F32x4))
+  wrong_float.emit(instr_return(vec_f))
+  assert_invalid(negative_module(wrong_float), "向量[f32x4]广播标量必须为")
+}
+
 test "校验：安全点表与指令不一致及根栈不平衡被拒绝" {
   let b = new_func_builder("非安全点条目", "sunlot_非安全点条目", CInternal)
   b.set_return_type(ty_i32())

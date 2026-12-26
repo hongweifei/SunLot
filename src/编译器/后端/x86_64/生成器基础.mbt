@@ -245,6 +245,24 @@ fn store_slot_half(
   asm.mov_mem_rbp_reg(offsets[slot.to_int()] + high * 8, reg)
 }
 
+/// 在 rax 中生成向量形状的广播位模式：整数通道按通道宽度重复低位，
+/// 浮点通道按通道宽度重复位模式。调用方负责写入结果栈单元两半。
+fn splat_bits_x86_64(asm : Assembler, shape : @ir.VecShape) -> Unit {
+  if @gen.splat_needs_pack(shape) {
+    match shape {
+      @ir.I8x16 => asm.movzx_rax_al()
+      @ir.I16x8 => asm.movzx_rax_ax()
+      @ir.I32x4 | @ir.F32x4 => {
+        asm.mov_reg_imm64(RDX, 0xFFFFFFFFUL)
+        asm.and_reg_reg(RAX, RDX)
+      }
+      _ => ()
+    }
+    asm.mov_reg_imm64(RCX, @gen.splat_multiplier(shape))
+    asm.imul_reg_reg(RAX, RCX)
+  }
+}
+
 fn is_float_ty(ty : @ir.Ty) -> Bool {
   match ty {
     @ir.TFloat(_) => true

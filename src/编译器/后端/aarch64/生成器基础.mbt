@@ -72,6 +72,21 @@ fn value_offset(cell : Int) -> Int {
   -(cell + 1) * 8
 }
 
+/// 在 x9 中生成向量形状的广播位模式：整数通道按通道宽度重复低位，
+/// 浮点通道按通道宽度重复位模式。调用方负责写入结果栈单元两半。
+fn splat_bits_aarch64(asm : Assembler, shape : @ir.VecShape) -> Unit {
+  if @gen.splat_needs_pack(shape) {
+    match shape {
+      @ir.I8x16 => asm.uxtb(9, 9)
+      @ir.I16x8 => asm.uxth(9, 9)
+      @ir.I32x4 | @ir.F32x4 => asm.mov_reg32(9, 9)
+      _ => ()
+    }
+    asm.mov_imm64(10, @gen.splat_multiplier(shape))
+    asm.mul_reg(9, 9, 10)
+  }
+}
+
 fn is_float_ty(ty : @ir.Ty) -> Bool {
   match ty {
     @ir.TFloat(_) => true

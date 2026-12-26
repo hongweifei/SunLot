@@ -167,3 +167,40 @@ test "AArch64 向量：调用返回两半写入结果槽" {
   let compiled = compile_module(module)
   assert_true(compiled.code.length() > 0)
 }
+
+
+test "AArch64 向量：广播覆盖整数与浮点通道形状" {
+  let cases : Array[(@ir.VecShape, @ir.Ty)] = [
+    (@ir.V128Bits, @ir.ty_i64()),
+    (@ir.I8x16, @ir.TInt(@ir.I8, @ir.Signed)),
+    (@ir.I16x8, @ir.TInt(@ir.I16, @ir.Signed)),
+    (@ir.I32x4, @ir.ty_i32()),
+    (@ir.I64x2, @ir.ty_i64()),
+    (@ir.F32x4, @ir.TFloat(@ir.F32)),
+    (@ir.F64x2, @ir.ty_f64()),
+  ]
+  for entry in cases {
+    let shape = entry.0
+    let lane_ty = entry.1
+    let b = @ir.new_func_builder("向量广播", "sunlot_向量广播", @ir.CInternal)
+    b.set_return_type(@ir.TVector(shape))
+    let scalar = b.new_value(lane_ty)
+    if lane_ty is @ir.TFloat(_) {
+      b.emit(@ir.instr_const_float(scalar, 2.5))
+    } else {
+      b.emit(@ir.instr_const_int(scalar, 0x1234L))
+    }
+    let vec = b.new_value(@ir.TVector(shape))
+    b.emit(@ir.instr_vector_splat(vec, scalar, shape))
+    b.emit(@ir.instr_return(vec))
+    let m = @ir.new_module("向量广播测试")
+    ignore(m.add_function(b.finish()))
+    let module = m.with_entry(0)
+    let vr = @verify.validate_module(module)
+    if !vr.通过 {
+      abort(vr.诊断列表[0].message)
+    }
+    let compiled = compile_module(module)
+    assert_true(compiled.code.length() > 0)
+  }
+}

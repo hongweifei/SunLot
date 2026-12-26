@@ -21,6 +21,24 @@ pub(all) struct ArgumentPlacement {
   stack_offset : Int
 }
 
+/// 判断向量广播是否需要把通道位模式从低通道复制到 64 位全部通道。
+pub fn splat_needs_pack(shape : @ir.VecShape) -> Bool {
+  match shape {
+    @ir.V128Bits | @ir.I64x2 | @ir.F64x2 => false
+    @ir.I8x16 | @ir.I16x8 | @ir.I32x4 | @ir.F32x4 => true
+  }
+}
+
+/// 返回向量广播时重复倍率，将单个通道位模式复制到 64 位全部通道。
+pub fn splat_multiplier(shape : @ir.VecShape) -> UInt64 {
+  match shape {
+    @ir.V128Bits | @ir.I64x2 | @ir.F64x2 => 1UL
+    @ir.I8x16 => 0x0101010101010101UL
+    @ir.I16x8 => 0x0001000100010001UL
+    @ir.I32x4 | @ir.F32x4 => 0x0000000100000001UL
+  }
+}
+
 /// 返回函数声明的实参类型列表。
 pub fn param_types(params : Array[@ir.Param]) -> Array[@ir.Ty] {
   let types : Array[@ir.Ty] = []

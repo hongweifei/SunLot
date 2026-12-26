@@ -338,15 +338,8 @@ fn emit_instruction(
       store_vector_half(asm, value_offsets, result, 9, 1)
     }
     @ir.VectorSplat(result~, value~, shape~) => {
-      match shape {
-        @ir.V128Bits => ()
-        _ =>
-          abort(
-            "AArch64 后端：暂不支持向量形状 " + @ir.vec_shape_name(shape) +
-            " 的广播机器码。",
-          )
-      }
       load_value(asm, value_offsets, value, 9)
+      splat_bits_aarch64(asm, shape)
       store_vector_half(asm, value_offsets, result, 9, 0)
       store_vector_half(asm, value_offsets, result, 9, 1)
     }

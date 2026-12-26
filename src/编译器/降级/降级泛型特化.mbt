@@ -71,12 +71,14 @@ fn LowerCtx::specialize_generic_function(
   let saved_spec = self.specialization_types
   let saved_generic = self.generic_params
   let saved_current = self.current_function_name
+  let saved_context = self.type_context_package
   let next_spec : Map[String, Ty] = Map([])
   for i in 0..<decl.type_params.length() {
     next_spec[decl.type_params[i].name] = resolved_args[i]
   }
   self.specialization_types = next_spec
   self.generic_params = Map([])
+  self.type_context_package = canonical_package_of(key)
   let (ret, params) = self.resolve_decl_type(decl)
   let (fallible, errors) = self.decl_effect_info_with_key(decl, key)
   let ir_ret = if fallible { @ir.TErrorResult(ret, errors) } else { ret }
@@ -108,6 +110,7 @@ fn LowerCtx::specialize_generic_function(
   self.specialization_types = saved_spec
   self.generic_params = saved_generic
   self.current_function_name = saved_current
+  self.type_context_package = saved_context
   Some(sig)
 }
 

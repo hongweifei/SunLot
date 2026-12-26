@@ -618,6 +618,19 @@ fn LowerCtx::lower_call(
     }
     _ => ()
   }
+  // 单态化源码函数体忽略调用点元数据：无接收者调用按所属源码包上下文
+  // 解析同包自由函数（含私有函数）链接签名。
+  if receiver is None && self.ignore_checked_metadata && name.length() > 0 &&
+    self.find_sig(name) is None && self.type_context_package.length() > 0 {
+    let context_key = self.type_context_package + "::" + name
+    match self.linked_signatures.get(context_key) {
+      Some(decl) =>
+        return self.lower_linked_call(
+          b, env, context_key, decl, call, meta,
+        )
+      None => ()
+    }
+  }
   if name.length() == 0 {
     self.report(meta, "无法解析调用目标。")
     let ty = match expected { Some(t) => t; None => @ir.TRawPtr }

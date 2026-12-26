@@ -546,11 +546,36 @@ fn LowerCtx::lower_show_output_to_string(
   let local_symbol = self.lower_find_impl_method(value_ty, "output")
   let mut linked_key = ""
   if local_symbol is None {
+    let candidates = lower_impl_key_candidates(value_ty)
     let type_key = self.lower_value_type_key(value_ty)
-    let suffix = "::#impl:" + type_key + "::output"
-    for key in self.linked_signatures.keys() {
-      if linked_key.length() == 0 && @pub.text_ends_with(key, suffix) {
-        linked_key = key
+    if !candidates.contains(type_key) {
+      candidates.push(type_key)
+    }
+    let short_key = last_type_name_segment(type_key)
+    if !candidates.contains(short_key) {
+      candidates.push(short_key)
+    }
+    match value_ty {
+      @ir.TEnum(id) | @ir.TStruct(id) => {
+        let layout = self.layout_type_name(id)
+        if layout.length() > 0 {
+          let layout_short = last_type_name_segment(layout)
+          if !candidates.contains(layout_short) {
+            candidates.push(layout_short)
+          }
+        }
+      }
+      _ => ()
+    }
+    for candidate in candidates {
+      if linked_key.length() > 0 {
+        break
+      }
+      let suffix = "::#impl:" + candidate + "::output"
+      for key in self.linked_signatures.keys() {
+        if linked_key.length() == 0 && @pub.text_ends_with(key, suffix) {
+          linked_key = key
+        }
       }
     }
     if linked_key.length() == 0 {

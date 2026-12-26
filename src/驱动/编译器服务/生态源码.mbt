@@ -378,8 +378,9 @@ pub fn lower_ecosystem_source(
   linked_values : Map[String, @sem.LinkedValueSignature],
   generic_sources : Map[String, @ast.TopItem],
   imported_types : Map[String, @ast.TopItem],
+  required_link_symbols : Map[String, Bool],
 ) -> Result[@ir.Module, Array[@pub.Diagnostic]] {
-  let lowered = match lower_semantic_with_runtime_links_values_generic(
+  let lowered = match lower_semantic_with_required_links(
     item.semantic,
     runtime_declarations,
     target_params,
@@ -387,6 +388,7 @@ pub fn lower_ecosystem_source(
     linked_values,
     generic_sources,
     imported_types,
+    required_link_symbols,
     lower_options,
   ) {
     Ok(value) => value
@@ -593,12 +595,16 @@ fn checked_source_signature(
 ) -> @sem.LinkedFunctionSignature? {
   let signature = match type_name {
     Some(base) => {
-      let suffix = base + "::" + decl.name
-      let impl_suffix = "#impl:" + base + "::" + decl.name
+      let suffix = "::" + base + "::" + decl.name
+      let impl_suffix = "::#impl:" + base + "::" + decl.name
+      let plain_impl_suffix = "#impl:" + base + "::" + decl.name
+      let plain_suffix = base + "::" + decl.name
       let mut found : @sem.FuncType? = None
       for body in semantic.checked_declarations.functions {
-        if @pub.text_ends_with(body.symbol_name, suffix) ||
-          @pub.text_ends_with(body.symbol_name, impl_suffix) {
+        let name = body.symbol_name
+        if @pub.text_ends_with(name, suffix) ||
+          @pub.text_ends_with(name, impl_suffix) ||
+          name == plain_suffix || name == plain_impl_suffix {
           found = Some(body.signature)
         }
       }

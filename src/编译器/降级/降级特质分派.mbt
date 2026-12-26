@@ -187,6 +187,74 @@ fn LowerCtx::lower_trait_dispatch_core(
       None => ()
     }
   }
+  // 单态调用点缺 checked_calls 时，按具体接收者类型候选键查找当前源码包或
+  // 跨包链接签名中的非泛型 impl 实现（如 Debug::to_repr 的 #impl:Int32::to_repr）。
+  if self.checked_calls.get(checked_meta_key(meta)) is None {
+    for key in candidates {
+      if self.find_generic_method_key(key, method_name) is Some(_) {
+        continue
+      }
+      let mut linked_key = ""
+      if self.type_context_package.length() > 0 {
+        let preferred = self.type_context_package + "::#impl:" + key +
+          "::" + method_name
+        if self.linked_signatures.get(preferred) is Some(_) {
+          linked_key = preferred
+        }
+      }
+      if linked_key.length() == 0 {
+        let suffix = "::#impl:" + key + "::" + method_name
+        for candidate in self.linked_signatures.keys() {
+          if linked_key.length() == 0 &&
+            @pub.text_ends_with(candidate, suffix) {
+            linked_key = candidate
+          }
+        }
+      }
+      match self.linked_signatures.get(linked_key) {
+        Some(decl) if linked_key.length() > 0 => {
+          let temp_name = self.fresh("特质接收者")
+          let temp_slot = b.add_slot(temp_name, receiver_ty, true, false)
+          b.emit(instr_slot_write(temp_slot, receiver))
+          let synthetic_args : Array[@sem.Expr] = [{
+            kind: @sem.ExprKind::Var(temp_name),
+            meta,
+          }]
+          for item in rest_args {
+            synthetic_args.push(item)
+          }
+          let synthetic_labels : Array[String?] = [None]
+          for item in rest_labels {
+            synthetic_labels.push(item)
+          }
+          let synthetic_optionals : Array[Bool] = [false]
+          for item in rest_optionals {
+            synthetic_optionals.push(item)
+          }
+          let synthetic_call : @sem.CallExpr = {
+            callee: { kind: @sem.ExprKind::Var(temp_name), meta },
+            args: synthetic_args,
+            arg_labels: synthetic_labels,
+            arg_optionals: synthetic_optionals,
+            style: @sem.CallStyle::Direct,
+            type_args: [],
+            meta,
+          }
+          let temp_env = env.copy()
+          temp_env.push({
+            name: temp_name,
+            slot: temp_slot,
+            ty: receiver_ty,
+            mutable: true,
+          })
+          return Some(self.lower_linked_call(
+            b, temp_env, linked_key, decl, synthetic_call, meta,
+          ))
+        }
+        _ => ()
+      }
+    }
+  }
   let generic_attempts : Array[(String, Array[Ty])] = []
   match receiver_ty {
     @ir.TArray(elem) => generic_attempts.push(("Array", [elem]))
@@ -327,6 +395,15 @@ fn semantic_type_is_trait_object(ty : @sem.Type) -> Bool {
   }
 }
 
+fn semantic_type_trait_name(ty : @sem.Type) -> String? {
+  match ty {
+    @sem.Type::TraitObject(id) => Some(id.name)
+    @sem.Type::TraitObjectInst(id, _) => Some(id.name)
+    @sem.Type::Ref(inner) => semantic_type_trait_name(inner)
+    _ => None
+  }
+}
+
 fn LowerCtx::type_expr_is_trait_object(self : LowerCtx, te : @sem.TypeExpr) -> Bool {
   match te.kind {
     @sem.TypeKind::Named(name, _, _) =>
@@ -358,7 +435,15 @@ fn LowerCtx::param_trait_name(self : LowerCtx, decl : @sem.FunctionDecl, index :
       }
       _ => None
     }
-    None => None
+    None => match self.checked_function_types.get(checked_meta_key(decl.meta)) {
+      Some(sig) =>
+        if index < sig.params.length() {
+          semantic_type_trait_name(sig.params[index])
+        } else {
+          None
+        }
+      None => None
+    }
   }
 }
 
@@ -436,6 +521,28 @@ fn LowerCtx::function_has_trait_object_param(
     }
   }
   false
+}
+
+///|
+/// 判断函数是否只含 Logger 特质对象参数：Logger 在中间表示中按
+/// StringBuilder 记录器布局具体化，可直接生成源码符号供跨包链接。
+fn LowerCtx::function_trait_params_all_logger(
+  self : LowerCtx,
+  decl : @sem.FunctionDecl,
+) -> Bool {
+  let mut found = false
+  for i in 0..<decl.params.length() {
+    if self.param_is_trait_object(decl, i) {
+      found = true
+      match self.param_trait_name(decl, i) {
+        Some(name) => if name != "Logger" {
+          return false
+        }
+        None => return false
+      }
+    }
+  }
+  found
 }
 
 fn LowerCtx::lower_trait_object_function_call(

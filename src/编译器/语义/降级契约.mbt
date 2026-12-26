@@ -114,6 +114,8 @@ pub(all) struct LoweringInput {
   linked_values : Map[String, LinkedValueSignature]
   generic_sources : Map[String, @ast.TopItem]
   imported_types : Map[String, @ast.TopItem]
+  /// 当前编译阶段外部函数链接项实际需要的源码符号全名集合。
+  required_link_symbols : Map[String, Bool]
 }
 
 ///|
@@ -127,6 +129,7 @@ pub fn lowering_input(semantic : SemanticOutput) -> LoweringInput {
     linked_values: Map([]),
     generic_sources: Map([]),
     imported_types: Map([]),
+    required_link_symbols: Map([]),
   }
 }
 
@@ -182,6 +185,16 @@ pub fn LoweringInput::with_imported_types(
   types : Map[String, @ast.TopItem],
 ) -> LoweringInput {
   { ..self, imported_types: types }
+}
+
+///|
+/// 附加上下文实际请求链接的源码符号集合，用于按需将可具体化源码方法
+/// 生成到源码符号名下供跨包链接。
+pub fn LoweringInput::with_required_link_symbols(
+  self : LoweringInput,
+  symbols : Map[String, Bool],
+) -> LoweringInput {
+  { ..self, required_link_symbols: symbols }
 }
 
 ///|

@@ -350,7 +350,11 @@ fn LowerCtx::collect_functions(
       continue
     }
     let is_trait_object_function = self.function_has_trait_object_param(decl)
-    if is_trait_object_function {
+    let required_as_symbol = self.required_link_symbols.get(
+      self.current_package_path + "::" + decl.name,
+    ) is Some(_)
+    if is_trait_object_function &&
+      !(required_as_symbol && self.function_trait_params_all_logger(decl)) {
       self.trait_function_decls[decl.name] = decl
       continue
     }

@@ -548,11 +548,13 @@ pub(all) struct LoweringInput {
   linked_values : Map[String, LinkedValueSignature]
   generic_sources : Map[String, @语法树.TopItem]
   imported_types : Map[String, @语法树.TopItem]
+  required_link_symbols : Map[String, Bool]
 }
 pub fn LoweringInput::with_generic_sources(Self, Map[String, @语法树.TopItem]) -> Self
 pub fn LoweringInput::with_imported_types(Self, Map[String, @语法树.TopItem]) -> Self
 pub fn LoweringInput::with_linked_signatures(Self, Map[String, LinkedFunctionSignature]) -> Self
 pub fn LoweringInput::with_linked_values(Self, Map[String, LinkedValueSignature]) -> Self
+pub fn LoweringInput::with_required_link_symbols(Self, Map[String, Bool]) -> Self
 pub fn LoweringInput::with_runtime_declarations(Self, Array[@语法树.TopItem]) -> Self
 pub fn LoweringInput::with_selected_test(Self, String) -> Self
 

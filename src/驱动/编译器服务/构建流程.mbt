@@ -190,6 +190,44 @@ fn analyzed_for_module(
 }
 
 ///|
+/// 收集需要在降级前完成源码分析与签名登记的包集合：
+/// 源码编译包的传递依赖即使接口可消费，其源码 impl 方法签名（如 Show::output）
+/// 仍可能被依赖包降级时引用，因此需要先分析源码并登记 link_signatures。
+fn source_signature_registration_set(
+  ordered_nodes : Array[EcosystemDependencyNode],
+  compile_sources : Map[String, Bool],
+) -> Map[String, Bool] {
+  let by_path : Map[String, EcosystemDependencyNode] = Map([])
+  for node in ordered_nodes {
+    by_path[node.path] = node
+  }
+  let selected : Map[String, Bool] = Map([])
+  let queue : Array[String] = []
+  for path in compile_sources.keys() {
+    if compile_sources.get(path) is Some(_) {
+      selected[path] = true
+      queue.push(path)
+    }
+  }
+  let mut index = 0
+  while index < queue.length() {
+    let path = queue[index]
+    index = index + 1
+    match by_path.get(path) {
+      Some(node) =>
+        for dependency in node.info.dependencies {
+          if selected.get(dependency) is None {
+            selected[dependency] = true
+            queue.push(dependency)
+          }
+        }
+      None => ()
+    }
+  }
+  selected
+}
+
+///|
 /// 执行降级、合并、外部链接、优化并收集请求阶段的转储；返回送入后端的最终模块。
 fn run_ir_pipeline(
   project : @proj.SunProject,
@@ -234,6 +272,9 @@ fn run_ir_pipeline(
     nodes, seeds, project_packages, direct_packages,
   )
   let ordered_nodes = order_ecosystem_dependency_nodes(nodes)
+  let signature_registration = source_signature_registration_set(
+    ordered_nodes, compile_sources,
+  )
   let known_bindings : Map[String, @iface.LoadedModuleBinding] = Map([])
   for item in analyzed {
     match @iface.load_interface_summary(item.semantic.interface_summary) {
@@ -273,7 +314,10 @@ fn run_ir_pipeline(
     }
     let selected_for_compile = compile_sources.get(node.path) is Some(_)
     let needs_symbol_analysis = node_requires_symbol_analysis(node)
-    if !selected_for_compile && !needs_symbol_analysis {
+    let needs_signature_registration =
+      signature_registration.get(node.path) is Some(_)
+    if !selected_for_compile && !needs_symbol_analysis &&
+      !needs_signature_registration {
       continue
     }
     let analysis = analyze_and_register_ecosystem_source(
@@ -317,6 +361,7 @@ fn run_ir_pipeline(
       link_values,
       generic_sources,
       imported_types,
+      Map([]),
     ) {
       Ok(value) => value
       Err(diagnostics) => return Err(diagnostics)
@@ -394,6 +439,13 @@ fn run_ir_pipeline(
           analyzed_source
         }
       }
+      let required_link_symbols : Map[String, Bool] = Map([])
+      let prefix = path + "::"
+      for symbol in @lower.缺失链接符号(merged) {
+        if @pub.text_starts_with(symbol, prefix) {
+          required_link_symbols[symbol] = true
+        }
+      }
       let source_ir = match lower_ecosystem_source(
         source_item,
         runtime_declarations,
@@ -404,6 +456,7 @@ fn run_ir_pipeline(
         link_values,
         generic_sources,
         imported_types,
+        required_link_symbols,
       ) {
         Ok(value) => value
         Err(diagnostics) => return Err(diagnostics)

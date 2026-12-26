@@ -710,6 +710,16 @@ fn LowerCtx::lower_call(
         Some(result) => return result
         None => ()
       }
+      if self.ignore_checked_metadata && name.length() > 0 &&
+        self.find_sig(name) is None {
+        match self.lower_trait_dispatch_core(
+          b, env, rv, b.value_ty(rv), name, call.args, call.arg_labels,
+          call.arg_optionals, meta, expected,
+        ) {
+          Some(result) => return result
+          None => ()
+        }
+      }
       match @builtin.resolve_builtin_function(name) {
         Some(func) =>
           return self.lower_semantic_builtin(b, env, func, call.args, meta, expected)

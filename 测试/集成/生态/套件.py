@@ -252,15 +252,7 @@ def _compare_cross_package_error(reporter: Reporter, sun: Path, work: Path) -> N
 
 
 def _source_blocker_checks(reporter: Reporter, sun: Path, work: Path, root: Path) -> None:
-    cases = [
-        (
-            "debug",
-            "moonbitlang/core/debug",
-            "package_debug",
-            "fn main { println(@core.to_string(1)) }\n",
-            {"SI1002"},
-        ),
-    ]
+    cases: list[tuple[str, str, str, str, set[str]]] = []
     for name, package, project_name, source, expected_codes in cases:
         project = _write_core_project(work, project_name, package)
         (project / "src" / "main.mbt").write_text(source, encoding="utf-8")

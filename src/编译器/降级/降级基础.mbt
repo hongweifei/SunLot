@@ -188,6 +188,7 @@ struct LowerCtx {
   checked_struct_constructs : Map[String, @sem.StructConstructResolution]
   generic_sources : Map[String, @sem.TopItem]
   imported_types : Map[String, @sem.TopItem]
+  required_link_symbols : Map[String, Bool]
   mut type_context_package : String
   mut specialization_types : Map[String, Ty]
   specialized_functions : Map[String, String]

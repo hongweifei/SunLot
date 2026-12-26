@@ -22,6 +22,8 @@ pub fn 生成测试清单(@语义.SemanticOutput, String, String, Array[String],
 
 pub fn 缺失链接包(@中间表示.Module) -> Array[String]
 
+pub fn 缺失链接符号(@中间表示.Module) -> Array[String]
+
 pub fn 链接外部调用(@中间表示.Module) -> Result[@中间表示.Module, Array[@公共.Diagnostic]]
 
 pub fn 降级(@语义.LoweringInput, TargetParams, LowerOptions) -> Result[@中间表示.Module, Array[@公共.Diagnostic]]

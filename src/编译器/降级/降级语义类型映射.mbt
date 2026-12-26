@@ -162,7 +162,7 @@ fn LowerCtx::ensure_string_builder_layout(self : LowerCtx) -> @ir.TypeId {
   let desc = struct_type_desc(
     self.module.layout,
     id,
-    "StringBuilder",
+    "moonbitlang/core/builtin::StringBuilder",
     [{ name: "文本", ty: @ir.TText, mutable: true }],
     "",
   )
@@ -435,7 +435,11 @@ fn LowerCtx::semantic_ty_to_ir(self : LowerCtx, ty : @sem.Type) -> Ty {
     }
     @sem.Type::Any => @ir.TAny
     @sem.Type::TraitObject(id) | @sem.Type::TraitObjectInst(id, _) => {
-      // 特质对象在中间表示中以闭包/函数值承载：调用方按实例化现场特化。
+      // Logger 在中间表示中按 StringBuilder 记录器布局承载，可生成可链接源码函数。
+      if id.name == "Logger" || id.display_name == "Logger" {
+        return @ir.TStruct(self.ensure_string_builder_layout())
+      }
+      // 其他特质对象以闭包/函数值承载：调用方按实例化现场特化。
       let _ = id
       @ir.TRawPtr
     }

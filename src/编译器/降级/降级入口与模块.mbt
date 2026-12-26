@@ -371,6 +371,11 @@ fn lower_semantic_output(
       ctx.imported_types[key] = value
     }
   }
+  for key in input.required_link_symbols.keys() {
+    if input.required_link_symbols.get(key) is Some(value) {
+      ctx.required_link_symbols[key] = value
+    }
+  }
   let items = lowering_package_items(input)
   ctx.populate_trait_names(semantic_output)
   ctx.collect_types(items)
@@ -584,7 +589,27 @@ fn link_key_package(key : String) -> String {
 }
 
 ///|
-/// 列出缺少实现且仍需源码编译的包路径。
+/// 列出外部函数链接项实际请求且当前模块尚未提供的源码符号名。
+pub fn 缺失链接符号(module : Module) -> Array[String] {
+  let symbols : Array[String] = []
+  let seen : Map[String, Bool] = Map([])
+  let prefix = "__外部链接:"
+  for func in module.functions {
+    if @pub.text_starts_with(func.name, prefix) {
+      let chars = func.name.to_array()
+      let instance_key = String::from_array(chars[prefix.length():chars.length()])
+      let key = link_stub_target_key(instance_key)
+      if module.find_function(key) < 0 && seen.get(key) is None {
+        seen[key] = true
+        symbols.push(key)
+      }
+    }
+  }
+  symbols
+}
+
+///|
+/// 把缺失链接符号列表转换为按当前包筛选所需源码符号的集合，供降级按需生成。
 pub fn 缺失链接包(module : Module) -> Array[String] {
   let packages : Array[String] = []
   let seen : Map[String, Bool] = Map([])

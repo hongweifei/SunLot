@@ -200,7 +200,7 @@ fn LowerCtx::resolve_type(self : LowerCtx, te : @sem.TypeExpr) -> Ty {
         if name == "Debug" {
           return @ir.TRawPtr
         }
-        if name == "StringBuilder" {
+        if name == "StringBuilder" || name == "Logger" {
           return @ir.TStruct(self.ensure_string_builder_layout())
         }
         if name == "Hasher" {
@@ -332,7 +332,7 @@ fn LowerCtx::resolve_type(self : LowerCtx, te : @sem.TypeExpr) -> Ty {
         Some(id) => return @ir.TEnum(id)
         None => ()
       }
-      if name == "StringBuilder" {
+      if name == "StringBuilder" || name == "Logger" {
         return @ir.TStruct(self.ensure_string_builder_layout())
       }
       if name == "Hasher" {

@@ -273,9 +273,15 @@ fn LowerCtx::lower_linked_call(
     None => ()
   }
   let ret_ir = self.semantic_ty_to_ir(decl.ret)
-  let base_ret = match self.checked_type_of(meta) {
-    Some(found) => found
-    None => ret_ir
+  // 内部桥接调用可能复用外层表达式元数据；声明为 Unit 的链接函数不应被
+  // 外层 checked 类型覆盖为文本等非 Unit 返回类型。
+  let base_ret = if ty_equal(ret_ir, @ir.TUnit) {
+    ret_ir
+  } else {
+    match self.checked_type_of(meta) {
+      Some(found) => found
+      None => ret_ir
+    }
   }
   let error_ids = self.semantic_error_type_ids(decl.errors)
   let mut error_polymorphic_only = decl.errors.length() > 0

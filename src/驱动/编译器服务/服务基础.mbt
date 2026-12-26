@@ -474,12 +474,39 @@ pub fn lower_semantic_with_runtime_links_values_generic(
   imported_types : Map[String, @ast.TopItem],
   lower_options : @lower.LowerOptions,
 ) -> Result[@ir.Module, Array[@pub.Diagnostic]] {
+  lower_semantic_with_required_links(
+    semantic_output,
+    runtime_declarations,
+    target_params,
+    linked_signatures,
+    linked_values,
+    generic_sources,
+    imported_types,
+    Map([]),
+    lower_options,
+  )
+}
+
+///|
+/// 降级语义输出并携带当前阶段实际请求链接的源码符号集合。
+pub fn lower_semantic_with_required_links(
+  semantic_output : @sem.SemanticOutput,
+  runtime_declarations : Array[@ast.TopItem],
+  target_params : @lower.TargetParams,
+  linked_signatures : Map[String, @sem.LinkedFunctionSignature],
+  linked_values : Map[String, @sem.LinkedValueSignature],
+  generic_sources : Map[String, @ast.TopItem],
+  imported_types : Map[String, @ast.TopItem],
+  required_link_symbols : Map[String, Bool],
+  lower_options : @lower.LowerOptions,
+) -> Result[@ir.Module, Array[@pub.Diagnostic]] {
   @lower.降级(
     lowering_input_with_runtime(semantic_output, runtime_declarations)
     .with_linked_signatures(linked_signatures)
     .with_linked_values(linked_values)
     .with_generic_sources(generic_sources)
-    .with_imported_types(imported_types),
+    .with_imported_types(imported_types)
+    .with_required_link_symbols(required_link_symbols),
     target_params,
     lower_options,
   )

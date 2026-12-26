@@ -501,6 +501,9 @@ fn LowerCtx::lower_find_impl_method(
   if short != key {
     candidates.push(short)
   }
+  for alias in lower_impl_key_candidates(ty) {
+    candidates.push(alias)
+  }
   match ty {
     @ir.TEnum(id) | @ir.TStruct(id) => {
       let layout = self.layout_type_name(id)
@@ -667,6 +670,12 @@ fn LowerCtx::to_text(
       self.runtime_call(b, "运行库_长整数转文本", [i64], @ir.TText, meta)
     }
     @ir.TBool => self.runtime_call(b, "运行库_布尔转文本", [value], @ir.TText, meta)
+    @ir.TUnit => {
+      let idx = self.module.add_constant(@ir.CText("()"))
+      let out = b.new_value(@ir.TText)
+      b.emit(instr_const_text(out, idx))
+      out
+    }
     @ir.TChar =>
       self.runtime_call(b, "运行库_字符转文本", [value], @ir.TText, meta)
     @ir.TFloat(@ir.F64) => self.runtime_call(b, "运行库_浮点转文本", [value], @ir.TText, meta)

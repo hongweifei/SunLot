@@ -554,8 +554,7 @@ fn LowerCtx::lower_call(
             } else {
               let (rv, rv_ty) = self.lower_expr(b, env, member.object, None)
               receiver = Some(rv)
-              let type_key = self.lower_value_type_key(rv_ty)
-              match self.impl_methods.get(type_key + "::" + member.member_name) {
+              match self.lower_find_impl_method(rv_ty, member.member_name) {
                 Some(symbol) => name = symbol
                 None => ()
               }
@@ -564,8 +563,7 @@ fn LowerCtx::lower_call(
           _ => if !package_type_qualified {
             let (rv, rv_ty) = self.lower_expr(b, env, member.object, None)
             receiver = Some(rv)
-            let type_key = self.lower_value_type_key(rv_ty)
-            match self.impl_methods.get(type_key + "::" + member.member_name) {
+            match self.lower_find_impl_method(rv_ty, member.member_name) {
               Some(symbol) => name = symbol
               None => ()
             }

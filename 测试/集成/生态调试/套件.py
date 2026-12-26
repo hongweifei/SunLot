@@ -188,10 +188,11 @@ def _check_debug_source_blocker(reporter: Reporter, sun: Path, work: Path) -> No
     reporter.check(
         completed.returncode != 0
         and first.get("code") == "SI1002"
-        and first_file.endswith("/src/main.mbt")
-        and "输出暂不支持类型" in first_message,
+        and first_file.endswith("/debug/pretty_print.mbt")
+        and "__单态:1" in first_message
+        and "render" in first_message,
         "core/debug 源码阻塞定位",
-        f"期望 SI1002 且首条来自 debug_source/src/main.mbt 的“输出暂不支持类型”；"
+        f"期望 SI1002 且首条来自 core/debug/pretty_print.mbt 的 __单态:1 未定义 render；"
         f"实际退出码={completed.returncode} "
         f"码={first.get('code')!r} 文件={first_file!r} 消息={first_message!r}",
     )

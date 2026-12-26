@@ -99,9 +99,16 @@ pub fn build_data(module : @ir.Module) -> DataLayout {
   pad_to(data, ptr_align)
   for i in 0..<module.globals.length() {
     let global = module.globals[i]
-    pad_to(data, ptr_align)
+    if @ir.is_vector(global.ty) {
+      pad_to(data, layout.vector_align())
+    } else {
+      pad_to(data, ptr_align)
+    }
     global_offsets[i] = data.length()
     push_word(data, global.init_int.reinterpret_as_uint64(), layout)
+    if @ir.is_vector(global.ty) {
+      push_word(data, 0UL, layout)
+    }
     pad_to(data, ptr_align)
   }
   { data, const_offsets, global_offsets, readonly_end }

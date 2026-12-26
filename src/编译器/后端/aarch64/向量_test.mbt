@@ -108,6 +108,7 @@ test "AArch64 向量：全局变量读写十六字节" {
   assert_true(@verify.validate_module(module).通过)
   let data = @backend.build_data(module)
   assert_true(data.global_offsets[0] >= data.readonly_end)
+  assert_true(data.global_offsets[0] % 16 == 0)
   assert_true(data.data.length() >= data.global_offsets[0] + 16)
   let compiled = compile_module(module)
   assert_true(compiled.code.length() > 0)

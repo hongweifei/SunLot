@@ -68,6 +68,48 @@ test "复合类型显示" {
   assert_eq(type_text(Type::Bottom), "底部类型")
 }
 
+test "实现方法接收者基名采用规范名称" {
+  assert_eq(impl_receiver_base(t_int(IntSignedness::Signed, IntWidth::Bits8)), "Int8")
+  assert_eq(impl_receiver_base(t_int(IntSignedness::Signed, IntWidth::Bits16)), "Int16")
+  assert_eq(impl_receiver_base(t_int(IntSignedness::Signed, IntWidth::Bits32)), "Int32")
+  assert_eq(impl_receiver_base(t_int(IntSignedness::Signed, IntWidth::Bits64)), "Int64")
+  assert_eq(impl_receiver_base(t_int(IntSignedness::Unsigned, IntWidth::Bits8)), "Byte")
+  assert_eq(impl_receiver_base(t_int(IntSignedness::Unsigned, IntWidth::Bits16)), "UInt16")
+  assert_eq(impl_receiver_base(t_int(IntSignedness::Unsigned, IntWidth::Bits32)), "UInt32")
+  assert_eq(impl_receiver_base(t_int(IntSignedness::Unsigned, IntWidth::Bits64)), "UInt64")
+  assert_eq(impl_receiver_base(Type::Float(FloatWidth::Single)), "Float")
+  assert_eq(impl_receiver_base(Type::Float(FloatWidth::Double)), "Double")
+  assert_eq(impl_receiver_base(Type::Text), "String")
+  assert_eq(impl_receiver_base(Type::ArrayView(Type::Text)), "ArrayView")
+  assert_eq(impl_receiver_base(Type::ArrayViewMut(Type::Text)), "MutArrayView")
+  assert_eq(impl_receiver_base(Type::Array(Type::Text)), "Array")
+  assert_eq(impl_receiver_base(Type::FixedArray(Type::Text)), "FixedArray")
+  assert_eq(impl_receiver_base(Type::Map(Type::Text, t_int(IntSignedness::Signed, IntWidth::Bits64))), "Map")
+  assert_eq(impl_receiver_base(Type::Option(Type::Text)), "Option")
+  assert_eq(impl_receiver_base(Type::Result(Type::Text, Type::ErrorType)), "Result")
+  assert_eq(impl_receiver_base(Type::Ref(Type::Text)), "Ref")
+  assert_eq(
+    impl_receiver_base(
+      Type::Tuple([
+        Type::Text,
+        t_int(IntSignedness::Signed, IntWidth::Bits32),
+      ]),
+    ),
+    "Tuple2",
+  )
+  let id : NamedTypeId = {
+    pkg: "示例/几何",
+    name: "T盒",
+    display_name: "盒",
+  }
+  assert_eq(impl_receiver_base(Type::Struct(id)), "盒")
+  assert_eq(impl_receiver_base(Type::StructInst(id, [Type::Text])), "盒")
+  assert_eq(impl_receiver_base(Type::Enum(id)), "盒")
+  assert_eq(impl_receiver_base(Type::NamedError(id)), "盒")
+  assert_eq(impl_receiver_base(Type::TraitObject(id)), "盒")
+  assert_eq(impl_receiver_base(Type::Refined(id, Type::Text)), "盒")
+}
+
 test "视图与128位向量类型显示和统一" {
   assert_eq(type_text(Type::ArrayView(Type::Text)), "表视图[文本]")
   assert_eq(type_text(Type::ArrayViewMut(Type::Text)), "可变表视图[文本]")

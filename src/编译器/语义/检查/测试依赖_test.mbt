@@ -102,6 +102,7 @@ using @sem {
   default_package_alias,
   empty_node_semantic_metadata,
   find_variant,
+  impl_receiver_base,
   int_type_contains,
   int_type_text,
   int_width_text,

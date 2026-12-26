@@ -133,6 +133,112 @@ test "接口摘要构造链接签名保留参数标签、方法元数据与方�
 }
 
 ///|
+test "链接签名按规范接收者基名生成实现方法键" {
+  let id : @sem.NamedTypeId = {
+    pkg: "示例/库",
+    name: "T盒",
+    display_name: "盒",
+  }
+  let summary : @sem.InterfaceSummary = {
+    module_name: "示例",
+    package_name: "库",
+    package_path: "示例/库",
+    interface_version: "2",
+    dependencies: [],
+    functions: [],
+    values: [],
+    types: [],
+    error_types: [],
+    traits: [],
+    impls: [
+      {
+        trait_name: None,
+        trait_package: None,
+        type_params: [],
+        trait_arguments: [],
+        for_type: @sem.Type::Int(@sem.IntType::{
+          signedness: @sem.IntSignedness::Signed,
+          width: @sem.IntWidth::Bits32,
+        }),
+        methods: [{
+          name: "绝对值",
+          type_params: [],
+          param_types: [],
+          param_labels: [],
+          param_kinds: [],
+          return_type: @sem.Type::Unit,
+          error_effects: [],
+          signature: "绝对值",
+        }],
+        signature: "固有实现",
+      },
+      {
+        trait_name: None,
+        trait_package: None,
+        type_params: [],
+        trait_arguments: [],
+        for_type: @sem.Type::ArrayViewMut(@sem.Type::Text),
+        methods: [{
+          name: "置",
+          type_params: [],
+          param_types: [],
+          param_labels: [],
+          param_kinds: [],
+          return_type: @sem.Type::Unit,
+          error_effects: [],
+          signature: "置",
+        }],
+        signature: "固有实现",
+      },
+      {
+        trait_name: None,
+        trait_package: None,
+        type_params: [],
+        trait_arguments: [],
+        for_type: @sem.Type::Struct(id),
+        methods: [{
+          name: "读取",
+          type_params: [],
+          param_types: [],
+          param_labels: [],
+          param_kinds: [],
+          return_type: @sem.Type::Unit,
+          error_effects: [],
+          signature: "读取",
+        }],
+        signature: "固有实现",
+      },
+      {
+        trait_name: None,
+        trait_package: None,
+        type_params: [],
+        trait_arguments: [],
+        for_type: @sem.Type::Tuple([@sem.Type::Text, @sem.Type::Unit]),
+        methods: [{
+          name: "比较",
+          type_params: [],
+          param_types: [],
+          param_labels: [],
+          param_kinds: [],
+          return_type: @sem.Type::Unit,
+          error_effects: [],
+          signature: "比较",
+        }],
+        signature: "固有实现",
+      },
+    ],
+    digest: "fnv1a64-0",
+  }
+  let signatures = match link_signatures_from_summary(summary) {
+    Ok(value) => value
+    Err(diagnostics) => abort("链接签名构造失败：" + diagnostics[0].message)
+  }
+  assert_true(signatures.get("示例/库::#impl:Int32::绝对值") is Some(_))
+  assert_true(signatures.get("示例/库::#impl:MutArrayView::置") is Some(_))
+  assert_true(signatures.get("示例/库::#impl:盒::读取") is Some(_))
+  assert_true(signatures.get("示例/库::#impl:Tuple2::比较") is Some(_))
+}
+
 test "非法源码生成接口摘要返回语义诊断" {
   let result = interface_text_from_source(
     "错误.sun",

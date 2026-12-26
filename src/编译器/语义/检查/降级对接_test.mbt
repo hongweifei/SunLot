@@ -488,7 +488,7 @@ test "降级对接：特质方法分派与具体实现目标" {
       match resolution.impl_target {
         Some(target) => {
           assert_eq(target, resolution.callee_symbol_key)
-          assert_eq(target.contains("示例/主包::#impl:示例/主包::T盒::读取"), true)
+          assert_eq(target, "示例/主包::#impl:盒::读取")
         }
         None => abort("trait 分派缺少具体实现方法目标")
       }
@@ -505,7 +505,7 @@ test "降级对接：特质方法分派与具体实现目标" {
       }
       match resolution.method_target {
         Some(target) => assert_eq(
-          target.contains("#impl:示例/主包::T盒::读取"), true,
+          target, "示例/主包::#impl:盒::读取",
         )
         None => abort("方法调用缺少方法目标")
       }

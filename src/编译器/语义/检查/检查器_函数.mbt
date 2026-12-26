@@ -256,12 +256,12 @@ fn Checker::check_function_bodies(
         let saved_self = self.current_self_type
         let _ = self.enter_type_params(decl.type_params)
         let self_type = self.resolve_type_expr(decl.for_type, false)
-        let impl_key_base = type_identity_key(self_type)
+        let impl_symbol_base = impl_receiver_base(self_type)
         for method in decl.methods {
           if method.kind == @ast.FunctionKind::Extern || method.body is None {
             continue
           }
-          let synthetic_name = "#impl:" + impl_key_base + "::" + method.name
+          let synthetic_name = "#impl:" + impl_symbol_base + "::" + method.name
           let info = match self.functions.get(full_key(pkg, synthetic_name)) {
             Some(found) => found
             None => abort("内部错误：实现方法签名缺失")

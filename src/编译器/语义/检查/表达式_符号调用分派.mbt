@@ -79,14 +79,9 @@ fn Checker::check_call_var(
             _ => match resolve_builtin_scalar_type(type_name) {
               Some(builtin_ty) => type_identity_key(builtin_ty)
               None => match resolve_builtin_generic(type_name) {
-                Some(ArrayKind) => "moonbitlang/core/builtin::Array"
-                Some(FixedArrayKind) => "moonbitlang/core/builtin::FixedArray"
-                Some(ArrayViewKind) => "moonbitlang/core/builtin::ArrayView"
-                Some(ArrayViewMutKind) => "moonbitlang/core/builtin::ArrayViewMut"
-                Some(MapKind) => "moonbitlang/core/builtin::Map"
-                Some(OptionKind) => "moonbitlang/core/builtin::Option"
-                Some(ResultKind) => "moonbitlang/core/builtin::Result"
-                Some(RefKind) => "moonbitlang/core/builtin::Ref"
+                Some(kind) => type_identity_key(
+                  make_builtin_generic_type(kind, []),
+                )
                 None => ""
               }
             }
@@ -522,7 +517,8 @@ fn Checker::dispatch_symbol_call(
         }
         _ => ()
       }
-      let method_key = symbol.pkg + "::" + symbol.name + "::" + symbol.name
+      let method_key = symbol.pkg + "::" + symbol.name + "::" +
+        symbol.display_name
       match self.impl_methods.get(method_key) {
         Some(impl_info) => {
           let mut func_type = impl_info.func_type

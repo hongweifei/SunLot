@@ -371,16 +371,19 @@ fn Checker::check_builtin_generic_constructor_call(
   if !prefer {
     return None
   }
-  let method_key = "moonbitlang/core/builtin::" + type_name + "::" +
-    type_name
-  let impl_info = match self.impl_methods.get(method_key) {
+  let lookup_key = type_name + "::" + type_name
+  let fallback_symbol = full_key(
+    "moonbitlang/core/builtin",
+    "#impl:" + lookup_key,
+  )
+  let impl_info = match self.impl_methods.get(lookup_key) {
     Some(found) => found
     None => if type_name == "Array" {
       let elem = self.fresh_var()
       {
         trait_id: None,
         trait_arguments: [],
-        symbol_key: method_key,
+        symbol_key: fallback_symbol,
         func_type: FuncType::{
           params: [signed_int(Bits32)],
           ret: Array(elem),
@@ -399,7 +402,7 @@ fn Checker::check_builtin_generic_constructor_call(
       {
         trait_id: None,
         trait_arguments: [],
-        symbol_key: method_key,
+        symbol_key: fallback_symbol,
         func_type: FuncType::{
           params: [ArrayView(Tuple([key, value])), signed_int(Bits32)],
           ret: Map(key, value),

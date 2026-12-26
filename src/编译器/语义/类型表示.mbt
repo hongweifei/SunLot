@@ -156,6 +156,62 @@ pub fn named_type_parts(ty : Type) -> (NamedTypeId, Array[Type])? {
 }
 
 ///|
+/// 取实现方法符号与链接签名使用的规范接收者基名。
+/// 内建类型采用核心规范名称，命名类型保留源码显示名称。
+pub fn impl_receiver_base(ty : Type) -> String {
+  match ty {
+    Unit => "Unit"
+    Bool => "Bool"
+    Int(int_type) => match (int_type.signedness, int_type.width) {
+      (Signed, Bits8) => "Int8"
+      (Signed, Bits16) => "Int16"
+      (Signed, Bits32) => "Int32"
+      (Signed, Bits64) => "Int64"
+      (Unsigned, Bits8) => "Byte"
+      (Unsigned, Bits16) => "UInt16"
+      (Unsigned, Bits32) => "UInt32"
+      (Unsigned, Bits64) => "UInt64"
+    }
+    Float(width) => match width {
+      Single => "Float"
+      Double => "Double"
+    }
+    Char => "Char"
+    Text => "String"
+    Byte => "Byte"
+    Bytes => "Bytes"
+    BigInt => "BigInt"
+    V128 => "V128"
+    Address => "Address"
+    Any => "Any"
+    Json => "Json"
+    Regex => "Regex"
+    ErrorType => "Error"
+    NamedError(id) | NamedErrorInst(id, _) => id.display_name
+    Ref(_) => "Ref"
+    Array(_) => "Array"
+    FixedArray(_) => "FixedArray"
+    ArrayView(_) => "ArrayView"
+    ArrayViewMut(_) => "MutArrayView"
+    BytesView => "BytesView"
+    StringView => "StringView"
+    Map(_, _) => "Map"
+    Option(_) => "Option"
+    Result(_, _) => "Result"
+    Tuple(items) => "Tuple" + items.length().to_string()
+    Func(_) => "Function"
+    Struct(id) | StructInst(id, _) => id.display_name
+    Enum(id) | EnumInst(id, _) => id.display_name
+    TraitObject(id) | TraitObjectInst(id, _) => id.display_name
+    Refined(id, _) => id.display_name
+    TypeVar(_) => "TypeVar"
+    GenericParam(name) => name
+    Bottom => "Bottom"
+    Range(_) => "Range"
+  }
+}
+
+///|
 /// 构造有符号整数类型。
 pub fn signed_int(width : IntWidth) -> Type {
   Int({ signedness: Signed, width: width })

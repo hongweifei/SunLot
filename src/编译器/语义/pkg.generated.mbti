@@ -70,6 +70,8 @@ pub fn empty_node_semantic_metadata() -> NodeSemanticMetadata
 
 pub fn find_variant(EnumInfo, String) -> VariantInfo?
 
+pub fn impl_receiver_base(Type) -> String
+
 pub fn int_type_contains(IntType, Int64) -> Bool
 
 pub fn int_type_text(IntType) -> String

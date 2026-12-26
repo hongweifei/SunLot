@@ -18,6 +18,20 @@ fn last_double_colon_index(text : String) -> Int {
 }
 
 ///|
+/// 把类型名规范化为链接方法键使用的接收者基名。
+fn impl_named_base_name(name : String) -> String {
+  match @sem.resolve_builtin_scalar_type(name) {
+    Some(ty) => @sem.impl_receiver_base(ty)
+    None => match @sem.resolve_builtin_generic(name) {
+      Some(kind) => @sem.impl_receiver_base(
+        @sem.make_builtin_generic_type(kind, []),
+      )
+      None => name
+    }
+  }
+}
+
+///|
 /// 由函数名推导链接方法键；不含双冒号时返回空。
 fn summary_function_method_key(
   package_path : String,
@@ -33,59 +47,9 @@ fn summary_function_method_key(
   if base.length() == 0 || method.length() == 0 {
     return None
   }
-  Some(package_path + "::#impl:" + base + "::" + method)
-}
-
-///|
-/// 把语义类型映射为链接方法键使用的接收者基名。
-fn summary_receiver_base(ty : @sem.Type) -> String {
-  match ty {
-    @sem.Type::Struct(id) | @sem.Type::StructInst(id, _) |
-    @sem.Type::Enum(id) | @sem.Type::EnumInst(id, _) |
-    @sem.Type::NamedError(id) | @sem.Type::NamedErrorInst(id, _) |
-    @sem.Type::TraitObject(id) | @sem.Type::TraitObjectInst(id, _) |
-    @sem.Type::Refined(id, _) => id.display_name
-    @sem.Type::Unit => "Unit"
-    @sem.Type::Bool => "Bool"
-    @sem.Type::Int(int_ty) =>
-      match (int_ty.signedness, int_ty.width) {
-        (@sem.IntSignedness::Signed, @sem.IntWidth::Bits8) => "Int8"
-        (@sem.IntSignedness::Signed, @sem.IntWidth::Bits16) => "Int16"
-        (@sem.IntSignedness::Signed, @sem.IntWidth::Bits32) => "Int"
-        (@sem.IntSignedness::Signed, @sem.IntWidth::Bits64) => "Int64"
-        (@sem.IntSignedness::Unsigned, @sem.IntWidth::Bits8) => "Byte"
-        (@sem.IntSignedness::Unsigned, @sem.IntWidth::Bits16) => "UInt16"
-        (@sem.IntSignedness::Unsigned, @sem.IntWidth::Bits32) => "UInt"
-        (@sem.IntSignedness::Unsigned, @sem.IntWidth::Bits64) => "UInt64"
-      }
-    @sem.Type::Float(width) =>
-      match width {
-        @sem.FloatWidth::Single => "Float"
-        @sem.FloatWidth::Double => "Double"
-      }
-    @sem.Type::Char => "Char"
-    @sem.Type::Text => "String"
-    @sem.Type::Byte => "Byte"
-    @sem.Type::Bytes => "Bytes"
-    @sem.Type::StringView => "StringView"
-    @sem.Type::BytesView => "BytesView"
-    @sem.Type::Array(_) => "Array"
-    @sem.Type::FixedArray(_) => "FixedArray"
-    @sem.Type::ArrayView(_) => "ArrayView"
-    @sem.Type::ArrayViewMut(_) => "ArrayViewMut"
-    @sem.Type::Map(_, _) => "Map"
-    @sem.Type::Option(_) => "Option"
-    @sem.Type::Result(_, _) => "Result"
-    @sem.Type::Ref(_) => "Ref"
-    @sem.Type::V128 => "V128"
-    @sem.Type::BigInt => "BigInt"
-    @sem.Type::ErrorType => "Error"
-    @sem.Type::Func(_) => "Function"
-    @sem.Type::Tuple(_) => "Tuple"
-    @sem.Type::Range(_) => "Range"
-    @sem.Type::GenericParam(name) => name
-    _ => ""
-  }
+  Some(
+    package_path + "::#impl:" + impl_named_base_name(base) + "::" + method,
+  )
 }
 
 ///|
@@ -158,7 +122,7 @@ pub fn link_signatures_from_summary(
     }
   }
   for impl_summary in summary.impls {
-    let type_base = summary_receiver_base(impl_summary.for_type)
+    let type_base = @sem.impl_receiver_base(impl_summary.for_type)
     if type_base.length() == 0 {
       continue
     }
@@ -305,12 +269,7 @@ fn impl_summary_matches_base(
   summary : @sem.InterfaceImplSummary,
   base : String,
 ) -> Bool {
-  match summary.for_type {
-    @sem.Type::Struct(id) | @sem.Type::StructInst(id, _) |
-    @sem.Type::Enum(id) | @sem.Type::EnumInst(id, _) =>
-      id.display_name == base || id.name == base
-    _ => false
-  }
+  @sem.impl_receiver_base(summary.for_type) == base
 }
 
 ///|
@@ -336,18 +295,7 @@ pub fn collect_generic_sources(
         if !has_generic {
           continue
         }
-        let base = match impl_decl.for_type.kind {
-          @ast.TypeKind::Named(name, _, _) => name
-          @ast.TypeKind::Array(_) => "Array"
-          @ast.TypeKind::FixedArray(_) => "FixedArray"
-          @ast.TypeKind::Map(_, _) => "Map"
-          @ast.TypeKind::Option(_) => "Option"
-          @ast.TypeKind::Result(_, _) => "Result"
-          @ast.TypeKind::Ref(_) => "Ref"
-          @ast.TypeKind::Function(_, _, _) => "Function"
-          @ast.TypeKind::Tuple(items) => "Tuple" + items.length().to_string()
-          _ => ""
-        }
+        let base = impl_type_base_name(impl_decl.for_type)
         if base.length() > 0 {
           let updated_methods : Array[@ast.FunctionDecl] = []
           for method in impl_decl.methods {
@@ -690,7 +638,7 @@ fn checked_source_signature(
 /// 取实现声明目标类型在方法键中的基名。
 fn impl_type_base_name(type_expr : @ast.TypeExpr) -> String {
   match type_expr.kind {
-    @ast.TypeKind::Named(name, _, _) => name
+    @ast.TypeKind::Named(name, _, _) => impl_named_base_name(name)
     @ast.TypeKind::Array(_) => "Array"
     @ast.TypeKind::FixedArray(_) => "FixedArray"
     @ast.TypeKind::Map(_, _) => "Map"
@@ -698,6 +646,8 @@ fn impl_type_base_name(type_expr : @ast.TypeExpr) -> String {
     @ast.TypeKind::Result(_, _) => "Result"
     @ast.TypeKind::Tuple(items) => "Tuple" + items.length().to_string()
     @ast.TypeKind::Ref(_) => "Ref"
+    @ast.TypeKind::Function(_, _, _) => "Function"
+    @ast.TypeKind::Unit => "Unit"
     _ => ""
   }
 }

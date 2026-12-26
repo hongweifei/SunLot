@@ -426,15 +426,7 @@ fn type_identity_key(ty : Type) -> String {
     NamedError(id) | NamedErrorInst(id, _) => id.key()
     TraitObject(id) | TraitObjectInst(id, _) => id.key()
     Refined(id, _) => id.key()
-    Array(_) => "moonbitlang/core/builtin::Array"
-    FixedArray(_) => "moonbitlang/core/builtin::FixedArray"
-    ArrayView(_) => "moonbitlang/core/builtin::ArrayView"
-    ArrayViewMut(_) => "moonbitlang/core/builtin::ArrayViewMut"
-    Map(_, _) => "moonbitlang/core/builtin::Map"
-    Option(_) => "moonbitlang/core/builtin::Option"
-    Result(_, _) => "moonbitlang/core/builtin::Result"
-    Ref(_) => "moonbitlang/core/builtin::Ref"
-    _ => type_text(ty)
+    _ => impl_receiver_base(ty)
   }
 }
 
@@ -656,7 +648,8 @@ fn Checker::register_impl_decl(
       )
     }
   }
-  let impl_key_base = type_identity_key(self_type)
+  let impl_lookup_key = type_identity_key(self_type)
+  let impl_symbol_base = impl_receiver_base(self_type)
   let impl_constraints : Map[String, Array[NamedTypeId]] = Map([])
   for type_param in decl.type_params {
     let mapped_param = map_type_param_name(type_param.name)
@@ -685,7 +678,7 @@ fn Checker::register_impl_decl(
   let impl_method_infos : Array[TraitMethodInfo] = []
   match trait_info {
     Some(info) => {
-      self.trait_impls[info.id.key() + "::" + impl_key_base] = true
+      self.trait_impls[info.id.key() + "::" + impl_lookup_key] = true
     }
     None => ()
   }
@@ -839,8 +832,8 @@ fn Checker::register_impl_decl(
       }
       None => ()
     }
-    let synthetic_name = "#impl:" + impl_key_base + "::" + method.name
-    self.impl_methods[impl_key_base + "::" + method.name] = {
+    let synthetic_name = "#impl:" + impl_symbol_base + "::" + method.name
+    self.impl_methods[impl_lookup_key + "::" + method.name] = {
       trait_id: match trait_info {
         Some(info) => Some(info.id)
         None => None

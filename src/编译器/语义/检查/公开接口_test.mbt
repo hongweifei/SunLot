@@ -816,3 +816,218 @@ test "包限定特质方法调用按特质静态派发" {
 fn expr_package_ref(alias : String, meta : @ast.NodeMeta) -> @ast.Expr {
   @ast.expr(@ast.ExprKind::PackageRef(alias), meta)
 }
+
+test "接口摘要跨包实现方法采用规范符号键并记录派发元数据" {
+  let meta = sun_meta(1)
+  let point_struct = struct_top(
+    "点",
+    [
+      field_decl("横", "整数", false, meta),
+      field_decl("纵", "整数", false, meta),
+    ],
+    @ast.Visibility::PublicAll,
+    meta,
+  )
+  let impl_method = @ast.FunctionDecl::{
+    name: "取横",
+    kind: @ast.FunctionKind::Normal,
+    type_params: [],
+    params: [
+      @ast.Param::{
+        name: "自身",
+        pattern: None,
+        type_expr: Some(type_named("点", meta)),
+        is_mut: false,
+        kind: @ast.ParamKind::Positional,
+        label: None,
+        default_value: None,
+        meta: meta,
+      },
+    ],
+    return_type: Some(type_named("整数", meta)),
+    body: Some(block(
+      [stmt_return(Some(expr_member(expr_var("自身", meta), "横", meta)), meta)],
+      meta,
+    )),
+    visibility: @ast.Visibility::Public,
+    is_async: false,
+    effect: None,
+    extern_platform: None,
+    extern_name: None,
+    meta: meta,
+  }
+  let inherent_impl = @ast.TopItem::{
+    kind: @ast.TopItemKind::Impl(@ast.ImplDecl::{
+      type_params: [],
+      trait_type: None,
+      for_type: type_named("点", meta),
+      methods: [impl_method],
+      meta: meta,
+    }),
+    meta: meta,
+  }
+  let library = api_package_node("库", [point_struct, inherent_impl], meta)
+  let first_output = match analyze_package_parts(
+    library, "依赖", "库", [], builtin_type_rules(),
+  ) {
+    Ok(found) => found
+    Err(diagnostics) => abort(
+      "依赖包分析失败：" + diagnostics[0].code + " " + diagnostics[0].message,
+    )
+  }
+  let binding = match load_interface_summary(first_output.interface_summary) {
+    Ok(loaded) => loaded
+    Err(diagnostics) => abort(
+      "接口摘要模块加载失败：" + diagnostics[0].code + " " + diagnostics[0].message,
+    )
+  }
+  let loaded_modules = loaded_modules_from_interfaces([binding])
+  let point_type = api_qualified_type("点", "库", meta)
+  let method_call_expr = @ast.expr(
+    @ast.ExprKind::Call(@ast.CallExpr::{
+      callee: expr_member(expr_var("点值", meta), "取横", meta),
+      args: [],
+      arg_labels: [],
+      arg_optionals: [],
+      style: @ast.CallStyle::Direct,
+      type_args: [],
+      meta: meta,
+    }),
+    meta,
+  )
+  let static_call_expr = @ast.expr(
+    @ast.ExprKind::Call(@ast.CallExpr::{
+      callee: expr_member(
+        expr_member(expr_package_ref("库", meta), "点", meta),
+        "取横",
+        meta,
+      ),
+      args: [expr_var("点值", meta)],
+      arg_labels: [None],
+      arg_optionals: [],
+      style: @ast.CallStyle::Direct,
+      type_args: [],
+      meta: meta,
+    }),
+    meta,
+  )
+  let method_caller = fn_decl_node(
+    "调用取横",
+    [],
+    [
+      @ast.Param::{
+        name: "点值",
+        pattern: None,
+        type_expr: Some(point_type),
+        is_mut: false,
+        kind: @ast.ParamKind::Positional,
+        label: None,
+        default_value: None,
+        meta: meta,
+      },
+    ],
+    Some(type_named("整数", meta)),
+    Some(block([stmt_return(Some(method_call_expr), meta)], meta)),
+    None,
+    meta,
+  )
+  let static_caller = fn_decl_node(
+    "静态调用取横",
+    [],
+    [
+      @ast.Param::{
+        name: "点值",
+        pattern: None,
+        type_expr: Some(point_type),
+        is_mut: false,
+        kind: @ast.ParamKind::Positional,
+        label: None,
+        default_value: None,
+        meta: meta,
+      },
+    ],
+    Some(type_named("整数", meta)),
+    Some(block([stmt_return(Some(static_call_expr), meta)], meta)),
+    None,
+    meta,
+  )
+  let current = api_package_node(
+    "使用",
+    [
+      api_import_item("依赖/库", Some("库"), meta),
+      method_caller,
+      static_caller,
+    ],
+    meta,
+  )
+  let output = match analyze_package_parts(
+    current, "主包", "使用", loaded_modules, builtin_type_rules(),
+  ) {
+    Ok(found) => found
+    Err(diagnostics) => abort(
+      "跨包实现方法检查失败：" + diagnostics[0].code + " " +
+      diagnostics[0].message,
+    )
+  }
+  let expected_key = "依赖/库::#impl:点::取横"
+  let mut checked_method = false
+  for id in match output.checked_declarations.function_body("调用取横") {
+    Some(body) => body.node_ids
+    None => abort("缺少调用取横函数体")
+  } {
+    match output.checked_declarations.find_node(id) {
+      Some(node) => match node.call_resolution() {
+        Some(resolution) => {
+          assert_eq(resolution.callee_symbol_key, expected_key)
+          assert_eq(resolution.impl_target, Some(expected_key))
+          assert_eq(resolution.trait_dispatch, false)
+          assert_eq(resolution.trait_method_name, Some("取横"))
+          checked_method = true
+        }
+        None => ()
+      }
+      None => abort("调用取横节点缺失")
+    }
+  }
+  assert_true(checked_method)
+  let mut checked_method_target = false
+  for id in match output.checked_declarations.function_body("调用取横") {
+    Some(body) => body.node_ids
+    None => abort("缺少调用取横函数体")
+  } {
+    match output.checked_declarations.find_node(id) {
+      Some(node) => match node.field_resolution() {
+        Some(resolution) if resolution.owner_kind == FieldOwnerMethod &&
+          resolution.field_name == "取横" &&
+          resolution.method_target == Some(expected_key) =>
+          match resolution.owner_type_id {
+            Some(owner) => if owner.display_name == "点" {
+              checked_method_target = true
+            }
+            None => ()
+          }
+        _ => ()
+      }
+      None => ()
+    }
+  }
+  assert_true(checked_method_target)
+  let mut checked_static = false
+  for id in match output.checked_declarations.function_body("静态调用取横") {
+    Some(body) => body.node_ids
+    None => abort("缺少静态调用取横函数体")
+  } {
+    match output.checked_declarations.find_node(id) {
+      Some(node) => match node.call_resolution() {
+        Some(resolution) if resolution.impl_target == Some(expected_key) &&
+          resolution.callee_symbol_key == expected_key &&
+          resolution.trait_dispatch == false &&
+          resolution.trait_method_name == Some("取横") =>
+          checked_static = true
+        _ => ()
+      }
+      None => ()
+    }
+  }
+  assert_true(checked_static)
+}

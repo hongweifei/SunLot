@@ -11,7 +11,9 @@ pub fn Instr::result_id(self : Instr) -> ValueId {
     | Convert(result~, ..) | BoolNot(result~, ..) | BoolBin(result~, ..)
     | FloatBin(result~, ..) | FloatNeg(result~, ..) | FloatCmp(result~, ..)
     | VectorMake(result~, ..) | VectorSplat(result~, ..)
-    | VectorHalfExtract(result~, ..)
+    | VectorHalfExtract(result~, ..) | VectorBinary(result~, ..)
+    | VectorUnary(result~, ..) | VectorShift(result~, ..)
+    | VectorCompare(result~, ..) | VectorReduce(result~, ..)
     | RefCellNew(result~, ..) | RefCellGet(result~, ..)
     | RefIsNull(result~, ..) | RefNonNull(result~, ..) | PtrOffset(result~, ..)
     | MemLoad(result~, ..) | AddrOf(result~, ..) | Deref(result~, ..)
@@ -73,6 +75,12 @@ pub fn Instr::uses(self : Instr) -> Array[ValueId] {
       push(high)
     }
     VectorHalfExtract(vector~, ..) => push(vector)
+    VectorBinary(lhs~, rhs~, ..) | VectorCompare(lhs~, rhs~, ..) => {
+      push(lhs)
+      push(rhs)
+    }
+    VectorUnary(src~, ..) | VectorShift(src~, ..) | VectorReduce(src~, ..) =>
+      push(src)
     RefCellGet(cell~, ..) => push(cell)
     PortRead(port~, ..) => push(port)
     PortWrite(port~, value~, ..) => {

@@ -112,6 +112,72 @@ pub(all) enum VectorHalf {
   HighHalf
 }
 
+/// 128 位向量二元运算族。
+///
+/// 掩码与位运算对任意向量形状按 128 位位模式执行；
+/// 整数算术与极值仅在对应整数形状上合法；
+/// 浮点算术仅在对应浮点形状上合法，不含需要特殊 NaN/负零规则的极值运算。
+#derive(Eq)
+pub(all) enum VectorBinaryOp {
+  VecAdd
+  VecSub
+  VecMul
+  VecDiv
+  VecAnd
+  VecOr
+  VecXor
+  VecAndNot
+  VecMinS
+  VecMinU
+  VecMaxS
+  VecMaxU
+}
+
+/// 128 位向量一元运算族。
+/// `VecNeg`/`VecAbs` 在整数形状为按通道位宽取负/绝对值，在浮点形状为清除符号位/翻转符号位。
+#derive(Eq)
+pub(all) enum VectorUnaryOp {
+  VecNeg
+  VecAbs
+  VecNot
+}
+
+/// 128 位向量按通道立即数移位运算族。
+#derive(Eq)
+pub(all) enum VectorShiftOp {
+  VecShl
+  VecShrS
+  VecShrU
+}
+
+/// 128 位向量比较运算族，整数形状区分有符号/无符号，浮点形状按 IEEE-754 谓词语义返回通道全一/全零掩码。
+#derive(Eq)
+pub(all) enum VectorCompareOp {
+  VecEq
+  VecNe
+  VecLtS
+  VecLeS
+  VecGtS
+  VecGeS
+  VecLtU
+  VecLeU
+  VecGtU
+  VecGeU
+  VecLt
+  VecLe
+  VecGt
+  VecGe
+}
+
+/// 128 位向量规约运算族。
+/// `VecAnyTrue`/`VecAllTrue` 结果为布尔；`VecBitmask` 结果为有符号整数32。
+#derive(Eq)
+pub(all) enum VectorReduceOp {
+  VecAnyTrue
+  VecAllTrue
+  VecBitmask
+}
+
 /// 构造控制流目标。
 pub fn branch_target(block : BlockId, args : Array[ValueId]) -> BranchTarget {
   { block, args }
@@ -158,6 +224,39 @@ pub(all) enum InstrKind {
   VectorMake(result~ : ValueId, low~ : ValueId, high~ : ValueId)
   VectorSplat(result~ : ValueId, value~ : ValueId, shape~ : VecShape)
   VectorHalfExtract(result~ : ValueId, vector~ : ValueId, half~ : VectorHalf)
+  VectorBinary(
+    op~ : VectorBinaryOp,
+    result~ : ValueId,
+    lhs~ : ValueId,
+    rhs~ : ValueId,
+    shape~ : VecShape,
+  )
+  VectorUnary(
+    op~ : VectorUnaryOp,
+    result~ : ValueId,
+    src~ : ValueId,
+    shape~ : VecShape,
+  )
+  VectorShift(
+    op~ : VectorShiftOp,
+    result~ : ValueId,
+    src~ : ValueId,
+    amount~ : Int,
+    shape~ : VecShape,
+  )
+  VectorCompare(
+    op~ : VectorCompareOp,
+    result~ : ValueId,
+    lhs~ : ValueId,
+    rhs~ : ValueId,
+    shape~ : VecShape,
+  )
+  VectorReduce(
+    op~ : VectorReduceOp,
+    result~ : ValueId,
+    src~ : ValueId,
+    shape~ : VecShape,
+  )
   RefIsNull(result~ : ValueId, value~ : ValueId)
   RefNonNull(result~ : ValueId, value~ : ValueId)
   PtrOffset(result~ : ValueId, ptr~ : ValueId, offset~ : ValueId)

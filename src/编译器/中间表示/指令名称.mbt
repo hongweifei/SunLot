@@ -17,7 +17,9 @@ pub fn has_side_effect(instr : Instr) -> Bool {
     | SlotAddr(..) | FuncAddr(..) | GlobalAddr(..) | IntNeg(..)
     | IntCmp(..) | BoolNot(..) | BoolBin(..) | FloatBin(..)
     | FloatNeg(..) | FloatCmp(..) | Convert(..) | VectorMake(..)
-    | VectorSplat(..) | VectorHalfExtract(..) | RefCellGet(..)
+    | VectorSplat(..) | VectorHalfExtract(..) | VectorBinary(..)
+    | VectorUnary(..) | VectorShift(..) | VectorCompare(..)
+    | VectorReduce(..) | RefCellGet(..)
     | RefIsNull(..) | RefNonNull(..) | PtrOffset(..) | StructGet(..)
     | ArrayLen(..) | FixedArrayLen(..) | TextLen(..)
     | TextCodeUnitAt(..) | BytesLen(..) | BytesByteAt(..)
@@ -40,7 +42,9 @@ pub fn is_pure_deletable(instr : Instr) -> Bool {
     | SlotAddr(..) | FuncAddr(..) | GlobalAddr(..) | IntNeg(..)
     | IntCmp(..) | BoolNot(..) | BoolBin(..) | FloatBin(..)
     | FloatNeg(..) | FloatCmp(..) | VectorMake(..) | VectorSplat(..)
-    | VectorHalfExtract(..) | RefCellGet(..) | RefIsNull(..)
+    | VectorHalfExtract(..) | VectorBinary(..) | VectorUnary(..)
+    | VectorShift(..) | VectorCompare(..) | VectorReduce(..)
+    | RefCellGet(..) | RefIsNull(..)
     | RefNonNull(..) | PtrOffset(..) | StructGet(..) | ArrayLen(..)
     | FixedArrayLen(..) | TextLen(..) | TextCodeUnitAt(..)
     | BytesLen(..) | BytesByteAt(..) | TupleLen(..) | EnumTag(..)
@@ -75,7 +79,7 @@ pub fn touches_memory(instr : Instr) -> Bool {
 /// 判断指令是否属于比较类指令。
 pub fn is_compare(instr : Instr) -> Bool {
   match instr.kind {
-    IntCmp(..) | FloatCmp(..) => true
+    IntCmp(..) | FloatCmp(..) | VectorCompare(..) => true
     _ => false
   }
 }
@@ -192,6 +196,11 @@ pub fn kind_name(kind : InstrKind) -> String {
     VectorMake(..) => "向量构造"
     VectorSplat(..) => "向量广播"
     VectorHalfExtract(..) => "向量取半"
+    VectorBinary(op~, ..) => vector_binary_name(op)
+    VectorUnary(op~, ..) => vector_unary_name(op)
+    VectorShift(op~, ..) => vector_shift_name(op)
+    VectorCompare(op~, ..) => vector_compare_name(op)
+    VectorReduce(op~, ..) => vector_reduce_name(op)
     RefIsNull(..) => "引用为空"
     RefNonNull(..) => "引用非空"
     PtrOffset(..) => "原始指针偏移"

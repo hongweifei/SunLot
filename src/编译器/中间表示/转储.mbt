@@ -271,6 +271,17 @@ pub fn dump_instr(instr : Instr) -> String {
       out = out + dump_def(result, [value]) + " 形状" + vec_shape_name(shape)
     VectorHalfExtract(result~, vector~, half~) =>
       out = out + dump_def(result, [vector]) + " 半" + vector_half_name(half)
+    VectorBinary(result~, lhs~, rhs~, shape~, ..) =>
+      out = out + dump_def(result, [lhs, rhs]) + " 形状" + vec_shape_name(shape)
+    VectorUnary(result~, src~, shape~, ..) =>
+      out = out + dump_def(result, [src]) + " 形状" + vec_shape_name(shape)
+    VectorShift(result~, src~, amount~, shape~, ..) =>
+      out = out + dump_def(result, [src]) + " 立即" + amount.to_string() +
+        " 形状" + vec_shape_name(shape)
+    VectorCompare(result~, lhs~, rhs~, shape~, ..) =>
+      out = out + dump_def(result, [lhs, rhs]) + " 形状" + vec_shape_name(shape)
+    VectorReduce(result~, src~, shape~, ..) =>
+      out = out + dump_def(result, [src]) + " 形状" + vec_shape_name(shape)
     RefIsNull(result~, value~) => out = out + dump_def(result, [value])
     RefNonNull(result~, value~) => out = out + dump_def(result, [value])
     PtrOffset(result~, ptr~, offset~) =>

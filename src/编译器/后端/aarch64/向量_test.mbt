@@ -204,3 +204,125 @@ test "AArch64 向量：广播覆盖整数与浮点通道形状" {
     assert_true(compiled.code.length() > 0)
   }
 }
+
+/// 从编译结果中扫描小端 32 位指令字是否出现。
+fn a64_has_word(code : Array[Byte], word : Int) -> Bool {
+  if code.length() < 4 {
+    return false
+  }
+  for i in 0..=(code.length() - 4) {
+    if code[i].to_int() == (word & 0xFF) &&
+      code[i + 1].to_int() == ((word >> 8) & 0xFF) &&
+      code[i + 2].to_int() == ((word >> 16) & 0xFF) &&
+      code[i + 3].to_int() == ((word >> 24) & 0xFF) {
+      return true
+    }
+  }
+  false
+}
+
+fn a64_vector_binary_module(
+  op : @ir.VectorBinaryOp,
+  shape : @ir.VecShape,
+) -> @ir.Module raise {
+  let lane_ty = match shape {
+    @ir.I8x16 => @ir.TInt(@ir.I8, @ir.Signed)
+    @ir.I16x8 => @ir.TInt(@ir.I16, @ir.Signed)
+    @ir.I32x4 => @ir.ty_i32()
+    @ir.I64x2 => @ir.ty_i64()
+    @ir.F32x4 => @ir.TFloat(@ir.F32)
+    @ir.F64x2 => @ir.ty_f64()
+    @ir.V128Bits => @ir.ty_i64()
+  }
+  let b = @ir.new_func_builder("向量二元", "sunlot_向量二元", @ir.CInternal)
+  b.set_return_type(@ir.TVector(shape))
+  let p0 = b.add_param("甲", @ir.TVector(shape))
+  let p1 = b.add_param("乙", @ir.TVector(shape))
+  let a = b.new_value(@ir.TVector(shape))
+  b.emit(@ir.instr_slot_read(a, p0))
+  let c = b.new_value(@ir.TVector(shape))
+  b.emit(@ir.instr_slot_read(c, p1))
+  let r = b.new_value(@ir.TVector(shape))
+  b.emit(@ir.instr_vector_binary(op, r, a, c, shape))
+  b.emit(@ir.instr_return(r))
+  let m = @ir.new_module("向量二元")
+  ignore(m.add_function(b.finish()))
+  m.with_entry(0)
+}
+
+test "AArch64 向量：二元运算族覆盖各形状并生成目标指令" {
+  let cases : Array[(@ir.VectorBinaryOp, @ir.VecShape, Int)] = [
+    (@ir.VecAnd, @ir.V128Bits, 0x4E211C02),
+    (@ir.VecOr, @ir.I32x4, 0x4EA11C02),
+    (@ir.VecXor, @ir.F64x2, 0x6E211C02),
+    (@ir.VecAndNot, @ir.I8x16, 0x4E611C02),
+    (@ir.VecAdd, @ir.I8x16, 0x4E218402),
+    (@ir.VecSub, @ir.F32x4, 0x4EA1D402),
+    (@ir.VecMul, @ir.I16x8, 0x4E619C02),
+    (@ir.VecDiv, @ir.F64x2, 0x6E61FC02),
+    (@ir.VecMinS, @ir.I32x4, 0x4EA16C02),
+    (@ir.VecMaxU, @ir.I16x8, 0x6E616402),
+  ]
+  for entry in cases {
+    let m = a64_vector_binary_module(entry.0, entry.1)
+    let vr = @verify.validate_module(m)
+    if !vr.通过 {
+      abort(vr.诊断列表[0].message)
+    }
+    let compiled = compile_module(m)
+    assert_true(a64_has_word(compiled.code, entry.2))
+  }
+}
+
+test "AArch64 向量：一元、移位、比较与规约生成目标指令" {
+  let b = @ir.new_func_builder("向量运算", "sunlot_向量运算", @ir.CInternal)
+  let p = b.add_param("甲", @ir.TVector(@ir.I32x4))
+  let pb = b.add_param("乙", @ir.TVector(@ir.I32x4))
+  let a = b.new_value(@ir.TVector(@ir.I32x4))
+  b.emit(@ir.instr_slot_read(a, p))
+  let c = b.new_value(@ir.TVector(@ir.I32x4))
+  b.emit(@ir.instr_slot_read(c, pb))
+  let neg = b.new_value(@ir.TVector(@ir.I32x4))
+  b.emit(@ir.instr_vector_unary(@ir.VecNeg, neg, a, @ir.I32x4))
+  let abs = b.new_value(@ir.TVector(@ir.I32x4))
+  b.emit(@ir.instr_vector_unary(@ir.VecAbs, abs, a, @ir.I32x4))
+  let inv = b.new_value(@ir.TVector(@ir.I32x4))
+  b.emit(@ir.instr_vector_unary(@ir.VecNot, inv, a, @ir.I32x4))
+  let shl0 = b.new_value(@ir.TVector(@ir.I32x4))
+  b.emit(@ir.instr_vector_shift(@ir.VecShl, shl0, a, 0, @ir.I32x4))
+  let shl = b.new_value(@ir.TVector(@ir.I32x4))
+  b.emit(@ir.instr_vector_shift(@ir.VecShl, shl, a, 7, @ir.I32x4))
+  let shru = b.new_value(@ir.TVector(@ir.I32x4))
+  b.emit(@ir.instr_vector_shift(@ir.VecShrU, shru, a, 31, @ir.I32x4))
+  let cmpq = b.new_value(@ir.TVector(@ir.I32x4))
+  b.emit(@ir.instr_vector_compare(@ir.VecGtS, cmpq, a, c, @ir.I32x4))
+  let cmpeq = b.new_value(@ir.TVector(@ir.I32x4))
+  b.emit(@ir.instr_vector_compare(@ir.VecEq, cmpeq, a, c, @ir.I32x4))
+  let any = b.new_value(@ir.TBool)
+  b.emit(@ir.instr_vector_reduce(@ir.VecAnyTrue, any, a, @ir.I32x4))
+  let all = b.new_value(@ir.TBool)
+  b.emit(@ir.instr_vector_reduce(@ir.VecAllTrue, all, a, @ir.I32x4))
+  let mask = b.new_value(@ir.ty_i32())
+  b.emit(@ir.instr_vector_reduce(@ir.VecBitmask, mask, a, @ir.I32x4))
+  let comb = b.new_value(@ir.TBool)
+  b.emit(@ir.instr_bool_bin(@ir.BoolAnd, comb, any, all))
+  b.set_return_type(@ir.ty_i32())
+  b.emit(@ir.instr_return(mask))
+  let m = @ir.new_module("向量运算")
+  ignore(m.add_function(b.finish()))
+  let module = m.with_entry(0)
+  let vr = @verify.validate_module(module)
+  if !vr.通过 {
+    abort(vr.诊断列表[0].message)
+  }
+  let compiled = compile_module(module)
+  // neg 4s、abs 4s、mvn、shl #7、ushr #31、cmgt 4s、cmeq 4s、umov 4s[3] 与 lsl。
+  assert_true(a64_has_word(compiled.code, 0x6EA0B802))
+  assert_true(a64_has_word(compiled.code, 0x4EA0B802))
+  assert_true(a64_has_word(compiled.code, 0x6E205802))
+  assert_true(a64_has_word(compiled.code, 0x6F210402))
+  assert_true(a64_has_word(compiled.code, 0x4EA13402))
+  assert_true(a64_has_word(compiled.code, 0x6EA18C02))
+  assert_true(a64_has_word(compiled.code, 0x0E1C3C0A))
+  assert_true(compiled.code.length() > 0)
+}

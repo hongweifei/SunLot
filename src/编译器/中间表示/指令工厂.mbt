@@ -106,6 +106,49 @@ pub fn instr_vector_splat(result : ValueId, value : ValueId, shape : VecShape) -
 pub fn instr_vector_half_extract(result : ValueId, vector : ValueId, half : VectorHalf) -> Instr {
   instr_of(InstrKind::VectorHalfExtract(result~, vector~, half~))
 }
+pub fn instr_vector_binary(
+  op : VectorBinaryOp,
+  result : ValueId,
+  lhs : ValueId,
+  rhs : ValueId,
+  shape : VecShape,
+) -> Instr {
+  instr_of(InstrKind::VectorBinary(op~, result~, lhs~, rhs~, shape~))
+}
+pub fn instr_vector_unary(
+  op : VectorUnaryOp,
+  result : ValueId,
+  src : ValueId,
+  shape : VecShape,
+) -> Instr {
+  instr_of(InstrKind::VectorUnary(op~, result~, src~, shape~))
+}
+pub fn instr_vector_shift(
+  op : VectorShiftOp,
+  result : ValueId,
+  src : ValueId,
+  amount : Int,
+  shape : VecShape,
+) -> Instr {
+  instr_of(InstrKind::VectorShift(op~, result~, src~, amount~, shape~))
+}
+pub fn instr_vector_compare(
+  op : VectorCompareOp,
+  result : ValueId,
+  lhs : ValueId,
+  rhs : ValueId,
+  shape : VecShape,
+) -> Instr {
+  instr_of(InstrKind::VectorCompare(op~, result~, lhs~, rhs~, shape~))
+}
+pub fn instr_vector_reduce(
+  op : VectorReduceOp,
+  result : ValueId,
+  src : ValueId,
+  shape : VecShape,
+) -> Instr {
+  instr_of(InstrKind::VectorReduce(op~, result~, src~, shape~))
+}
 pub fn instr_ref_cell_new(result : ValueId, value : ValueId) -> Instr {
   instr_of(InstrKind::RefCellNew(result~, value~))
 }

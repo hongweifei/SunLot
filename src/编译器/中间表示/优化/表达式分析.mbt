@@ -204,6 +204,56 @@ pub fn expression_key(
         "vechalf|" + operand_token(vector, func, const_tokens, canonical) + "|" +
         (if half is @ir.LowHalf { "lo" } else { "hi" }) + suffix,
       )
+    VectorBinary(op~, lhs~, rhs~, shape~, ..) => {
+      let a = operand_token(lhs, func, const_tokens, canonical)
+      let b = operand_token(rhs, func, const_tokens, canonical)
+      let (x, y) = if @ir.vector_binary_is_int_commutative(op, shape) {
+        sorted_pair(a, b)
+      } else {
+        (a, b)
+      }
+      Some(
+        "vecbin|" + @ir.vector_binary_name(op) + "|" + @ir.vec_shape_name(shape) +
+        "|" + x + "|" + y + suffix,
+      )
+    }
+    VectorUnary(op~, src~, shape~, ..) =>
+      Some(
+        "vecun|" + @ir.vector_unary_name(op) + "|" +
+        @ir.vec_shape_name(shape) + "|" +
+        operand_token(src, func, const_tokens, canonical) + suffix,
+      )
+    VectorShift(op~, src~, amount~, shape~, ..) =>
+      Some(
+        "vecshift|" + @ir.vector_shift_name(op) + "|" +
+        @ir.vec_shape_name(shape) + "|" + amount.to_string() + "|" +
+        operand_token(src, func, const_tokens, canonical) + suffix,
+      )
+    VectorCompare(op~, lhs~, rhs~, shape~, ..) => {
+      let a = operand_token(lhs, func, const_tokens, canonical)
+      let b = operand_token(rhs, func, const_tokens, canonical)
+      let (x, y) = match op {
+        @ir.VecEq | @ir.VecNe => sorted_pair(a, b)
+        _ =>
+          if @ir.vector_compare_is_signed_order(op) ||
+            @ir.vector_compare_is_unsigned_order(op) ||
+            @ir.vector_compare_is_float_order(op) {
+            (a, b)
+          } else {
+            (a, b)
+          }
+      }
+      Some(
+        "veccmp|" + @ir.vector_compare_name(op) + "|" +
+        @ir.vec_shape_name(shape) + "|" + x + "|" + y + suffix,
+      )
+    }
+    VectorReduce(op~, src~, shape~, ..) =>
+      Some(
+        "vecred|" + @ir.vector_reduce_name(op) + "|" +
+        @ir.vec_shape_name(shape) + "|" +
+        operand_token(src, func, const_tokens, canonical) + suffix,
+      )
     RefIsNull(value~, ..) =>
       Some(
         "refnull|" + operand_token(value, func, const_tokens, canonical) + suffix,

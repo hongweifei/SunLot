@@ -15,6 +15,8 @@ pub fn compile_module(@中间表示.Module, target? : String) -> @后端.Compile
 
 pub fn cond_code(Cond) -> Int32
 
+pub fn neon_size_for_bits(Int32) -> UInt32
+
 pub fn new_assembler() -> Assembler
 
 // Errors
@@ -71,10 +73,13 @@ pub fn Assembler::fsub(Self, Int32, Int32, Int32) -> Unit
 pub fn Assembler::fsub_s(Self, Int32, Int32, Int32) -> Unit
 pub fn Assembler::ldp_post_sp(Self, Int32, Int32, Int32) -> Unit
 pub fn Assembler::ldr_fp(Self, Int32, Int32) -> Unit
+pub fn Assembler::ldr_q(Self, Int32) -> Unit
 pub fn Assembler::ldr_u64(Self, Int32, Int32) -> Unit
 pub fn Assembler::load_mem(Self, Int32, Int32, @中间表示.MemWidth, Bool) -> Unit
 pub fn Assembler::lsl_reg(Self, Int32, Int32, Int32) -> Unit
+pub fn Assembler::lsl_x_imm(Self, Int32, Int32, Int32) -> Unit
 pub fn Assembler::lsr_reg(Self, Int32, Int32, Int32) -> Unit
+pub fn Assembler::lsr_x_imm(Self, Int32, Int32, Int32) -> Unit
 pub fn Assembler::mov_abs_placeholder(Self, Int32, @后端.FixupKind, @后端.FixupTarget, Int32) -> Int32
 pub fn Assembler::mov_imm64(Self, Int32, UInt64) -> Unit
 pub fn Assembler::mov_reg(Self, Int32, Int32) -> Unit
@@ -84,6 +89,8 @@ pub fn Assembler::movz(Self, Int32, Int32, Int32) -> Unit
 pub fn Assembler::msub_reg(Self, Int32, Int32, Int32, Int32) -> Unit
 pub fn Assembler::mul_reg(Self, Int32, Int32, Int32) -> Unit
 pub fn Assembler::neg_reg(Self, Int32, Int32) -> Unit
+pub fn Assembler::neon_bin(Self, UInt32, UInt32, Int32, Int32, Int32) -> Unit
+pub fn Assembler::neon_un(Self, UInt32, UInt32, Int32, Int32) -> Unit
 pub fn Assembler::not_reg(Self, Int32, Int32) -> Unit
 pub fn Assembler::orr_reg(Self, Int32, Int32, Int32) -> Unit
 pub fn Assembler::pos(Self) -> Int32
@@ -95,6 +102,7 @@ pub fn Assembler::sdiv_reg(Self, Int32, Int32, Int32) -> Unit
 pub fn Assembler::store_mem(Self, Int32, Int32, @中间表示.MemWidth) -> Unit
 pub fn Assembler::stp_pre_sp(Self, Int32, Int32, Int32) -> Unit
 pub fn Assembler::str_fp(Self, Int32, Int32) -> Unit
+pub fn Assembler::str_q(Self, Int32) -> Unit
 pub fn Assembler::str_u64(Self, Int32, Int32) -> Unit
 pub fn Assembler::sub_imm(Self, Int32, Int32, Int32) -> Unit
 pub fn Assembler::sub_reg(Self, Int32, Int32, Int32) -> Unit
@@ -109,6 +117,40 @@ pub fn Assembler::ucvtf_s(Self, Int32, Int32) -> Unit
 pub fn Assembler::udiv_reg(Self, Int32, Int32, Int32) -> Unit
 pub fn Assembler::uxtb(Self, Int32, Int32) -> Unit
 pub fn Assembler::uxth(Self, Int32, Int32) -> Unit
+pub fn Assembler::vec2(Self, UInt32, Int32, Int32) -> Unit
+pub fn Assembler::vec3(Self, UInt32, Int32, Int32, Int32) -> Unit
+pub fn Assembler::vec_abs_bits(Self, Int32, Int32, Int32) -> Unit
+pub fn Assembler::vec_add_bits(Self, Int32, Int32, Int32, Int32) -> Unit
+pub fn Assembler::vec_and(Self, Int32, Int32, Int32) -> Unit
+pub fn Assembler::vec_bic(Self, Int32, Int32, Int32) -> Unit
+pub fn Assembler::vec_cmeq_bits(Self, Int32, Int32, Int32, Int32) -> Unit
+pub fn Assembler::vec_cmge_bits(Self, Int32, Int32, Int32, Int32) -> Unit
+pub fn Assembler::vec_cmgt_bits(Self, Int32, Int32, Int32, Int32) -> Unit
+pub fn Assembler::vec_cmhi_bits(Self, Int32, Int32, Int32, Int32) -> Unit
+pub fn Assembler::vec_cmhs_bits(Self, Int32, Int32, Int32, Int32) -> Unit
+pub fn Assembler::vec_eor(Self, Int32, Int32, Int32) -> Unit
+pub fn Assembler::vec_fabs(Self, Bool, Int32, Int32) -> Unit
+pub fn Assembler::vec_fadd(Self, Bool, Int32, Int32, Int32) -> Unit
+pub fn Assembler::vec_fcmeq(Self, Bool, Int32, Int32, Int32) -> Unit
+pub fn Assembler::vec_fcmge(Self, Bool, Int32, Int32, Int32) -> Unit
+pub fn Assembler::vec_fcmgt(Self, Bool, Int32, Int32, Int32) -> Unit
+pub fn Assembler::vec_fdiv(Self, Bool, Int32, Int32, Int32) -> Unit
+pub fn Assembler::vec_fmul(Self, Bool, Int32, Int32, Int32) -> Unit
+pub fn Assembler::vec_fneg(Self, Bool, Int32, Int32) -> Unit
+pub fn Assembler::vec_fsub(Self, Bool, Int32, Int32, Int32) -> Unit
+pub fn Assembler::vec_mul_bits(Self, Int32, Int32, Int32, Int32) -> Unit
+pub fn Assembler::vec_mvn(Self, Int32, Int32) -> Unit
+pub fn Assembler::vec_neg_bits(Self, Int32, Int32, Int32) -> Unit
+pub fn Assembler::vec_orr(Self, Int32, Int32, Int32) -> Unit
+pub fn Assembler::vec_shl_imm(Self, Int32, Int32, Int32, Int32) -> Unit
+pub fn Assembler::vec_smax_bits(Self, Int32, Int32, Int32, Int32) -> Unit
+pub fn Assembler::vec_smin_bits(Self, Int32, Int32, Int32, Int32) -> Unit
+pub fn Assembler::vec_sshr_imm(Self, Int32, Int32, Int32, Int32) -> Unit
+pub fn Assembler::vec_sub_bits(Self, Int32, Int32, Int32, Int32) -> Unit
+pub fn Assembler::vec_umax_bits(Self, Int32, Int32, Int32, Int32) -> Unit
+pub fn Assembler::vec_umin_bits(Self, Int32, Int32, Int32, Int32) -> Unit
+pub fn Assembler::vec_umov(Self, Int32, Int32, Int32, Int32) -> Unit
+pub fn Assembler::vec_ushr_imm(Self, Int32, Int32, Int32, Int32) -> Unit
 
 pub(all) enum Cond {
   CEq

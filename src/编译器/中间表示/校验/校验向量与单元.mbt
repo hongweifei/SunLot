@@ -130,3 +130,144 @@ fn check_ref_cell_set(
   }
   check_operand_compatible(func, value, inner, msg)
 }
+
+fn check_vector_shape_operand(
+  func : Function,
+  value : Int,
+  shape : VecShape,
+  role : String,
+  msg : String,
+) -> Unit raise ValidationError {
+  let actual = value_type(func, value, msg)
+  check(
+    ty_equal(actual, TVector(shape)),
+    msg + "：" + role + "操作数类型必须为向量[" + vec_shape_name(shape) +
+    "]，实际为 " + ty_name(actual) + "。",
+  )
+}
+
+fn check_vector_binary(
+  func : Function,
+  op : VectorBinaryOp,
+  result : Int,
+  lhs : Int,
+  rhs : Int,
+  shape : VecShape,
+  msg : String,
+) -> Unit raise ValidationError {
+  check(
+    vector_binary_supported(op, shape),
+    msg + "：向量二元运算“" + vector_binary_name(op) + "”不支持形状[" +
+    vec_shape_name(shape) + "]。",
+  )
+  let result_ty = value_type(func, result, msg)
+  check(
+    ty_equal(result_ty, TVector(shape)),
+    msg + "：向量二元运算结果类型必须为向量[" + vec_shape_name(shape) +
+    "]，实际为 " + ty_name(result_ty) + "。",
+  )
+  check_vector_shape_operand(func, lhs, shape, "左", msg)
+  check_vector_shape_operand(func, rhs, shape, "右", msg)
+}
+
+fn check_vector_unary(
+  func : Function,
+  op : VectorUnaryOp,
+  result : Int,
+  src : Int,
+  shape : VecShape,
+  msg : String,
+) -> Unit raise ValidationError {
+  check(
+    vector_unary_supported(op, shape),
+    msg + "：向量一元运算“" + vector_unary_name(op) + "”不支持形状[" +
+    vec_shape_name(shape) + "]。",
+  )
+  let result_ty = value_type(func, result, msg)
+  check(
+    ty_equal(result_ty, TVector(shape)),
+    msg + "：向量一元运算结果类型必须为向量[" + vec_shape_name(shape) +
+    "]，实际为 " + ty_name(result_ty) + "。",
+  )
+  check_vector_shape_operand(func, src, shape, "源", msg)
+}
+
+fn check_vector_shift(
+  func : Function,
+  op : VectorShiftOp,
+  result : Int,
+  src : Int,
+  amount : Int,
+  shape : VecShape,
+  msg : String,
+) -> Unit raise ValidationError {
+  check(
+    vector_shift_supported(op, shape),
+    msg + "：向量移位运算“" + vector_shift_name(op) + "”不支持形状[" +
+    vec_shape_name(shape) + "]。",
+  )
+  let limit = vector_shift_limit(shape)
+  check(
+    amount >= 0 && amount <= limit,
+    msg + "：向量[" + vec_shape_name(shape) + "]移位立即数必须在 0 到 " +
+    limit.to_string() + " 之间，实际为 " + amount.to_string() + "。",
+  )
+  let result_ty = value_type(func, result, msg)
+  check(
+    ty_equal(result_ty, TVector(shape)),
+    msg + "：向量移位结果类型必须为向量[" + vec_shape_name(shape) +
+    "]，实际为 " + ty_name(result_ty) + "。",
+  )
+  check_vector_shape_operand(func, src, shape, "源", msg)
+}
+
+fn check_vector_compare(
+  func : Function,
+  op : VectorCompareOp,
+  result : Int,
+  lhs : Int,
+  rhs : Int,
+  shape : VecShape,
+  msg : String,
+) -> Unit raise ValidationError {
+  check(
+    vector_compare_supported(op, shape),
+    msg + "：向量比较“" + vector_compare_name(op) + "”不支持形状[" +
+    vec_shape_name(shape) + "]。",
+  )
+  let result_ty = value_type(func, result, msg)
+  check(
+    ty_equal(result_ty, TVector(shape)),
+    msg + "：向量比较结果类型必须为向量[" + vec_shape_name(shape) +
+    "]，实际为 " + ty_name(result_ty) + "。",
+  )
+  check_vector_shape_operand(func, lhs, shape, "左", msg)
+  check_vector_shape_operand(func, rhs, shape, "右", msg)
+}
+
+fn check_vector_reduce(
+  func : Function,
+  op : VectorReduceOp,
+  result : Int,
+  src : Int,
+  shape : VecShape,
+  msg : String,
+) -> Unit raise ValidationError {
+  check(
+    vector_reduce_supported(op, shape),
+    msg + "：向量规约“" + vector_reduce_name(op) + "”不支持形状[" +
+    vec_shape_name(shape) + "]。",
+  )
+  let expected = if vector_reduce_result_is_bool(op) {
+    @ir.TBool
+  } else {
+    @ir.TInt(@ir.I32, @ir.Signed)
+  }
+  let result_ty = value_type(func, result, msg)
+  check(
+    ty_equal(result_ty, expected),
+    msg + "：向量规约“" + vector_reduce_name(op) + "”结果类型必须为 " +
+    ty_name(expected) + "，实际为 " + ty_name(result_ty) + "。",
+  )
+  check_vector_shape_operand(func, src, shape, "源", msg)
+}

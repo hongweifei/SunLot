@@ -79,6 +79,22 @@ fn check_instr(
       check_vector_splat(func, result.to_int(), value.to_int(), shape, msg)
     VectorHalfExtract(result~, vector~, half~) =>
       check_vector_half_extract(func, result.to_int(), vector.to_int(), half, msg)
+    VectorBinary(op~, result~, lhs~, rhs~, shape~) =>
+      check_vector_binary(
+        func, op, result.to_int(), lhs.to_int(), rhs.to_int(), shape, msg,
+      )
+    VectorUnary(op~, result~, src~, shape~) =>
+      check_vector_unary(func, op, result.to_int(), src.to_int(), shape, msg)
+    VectorShift(op~, result~, src~, amount~, shape~) =>
+      check_vector_shift(
+        func, op, result.to_int(), src.to_int(), amount, shape, msg,
+      )
+    VectorCompare(op~, result~, lhs~, rhs~, shape~) =>
+      check_vector_compare(
+        func, op, result.to_int(), lhs.to_int(), rhs.to_int(), shape, msg,
+      )
+    VectorReduce(op~, result~, src~, shape~) =>
+      check_vector_reduce(func, op, result.to_int(), src.to_int(), shape, msg)
     RefCellNew(result~, value~) =>
       check_ref_cell_new(func, result.to_int(), value.to_int(), msg)
     RefCellGet(result~, cell~) =>

@@ -85,3 +85,55 @@ test "编码器：浮点比较与零扩展字节编码" {
   assert_true(asm.code[19].to_int() == 0x9A)
   assert_true(asm.code[20].to_int() == 0xC0)
 }
+
+test "编码器：向量指令编码" {
+  let asm = new_assembler()
+  asm.movdqu_xmm_mem_rbp(0, -32)
+  asm.pshufd_reg_imm(2, 0, 0x4E)
+  asm.padd_b(0, 1)
+  asm.pmulld_reg_reg(0, 1)
+  asm.pslld_imm(0, 3)
+  asm.pcmpeqq_reg_reg(0, 1)
+  assert_eq(asm.code.length(), 8 + 5 + 4 + 5 + 5 + 5)
+  // movdqu xmm0, [rbp-32] = f3 0f 6f 85 e0 ff ff ff
+  assert_true(asm.code[0].to_int() == 0xF3 && asm.code[1].to_int() == 0x0F)
+  assert_true(asm.code[2].to_int() == 0x6F && asm.code[3].to_int() == 0x85)
+  assert_true(asm.code[4].to_int() == 0xE0 && asm.code[7].to_int() == 0xFF)
+  // pshufd xmm2, xmm0, 0x4e = 66 0f 70 d0 4e
+  assert_true(asm.code[8].to_int() == 0x66 && asm.code[9].to_int() == 0x0F)
+  assert_true(asm.code[10].to_int() == 0x70 && asm.code[11].to_int() == 0xD0)
+  assert_true(asm.code[12].to_int() == 0x4E)
+  // paddb xmm0, xmm1 = 66 0f fc c1
+  assert_true(asm.code[13].to_int() == 0x66 && asm.code[14].to_int() == 0x0F)
+  assert_true(asm.code[15].to_int() == 0xFC && asm.code[16].to_int() == 0xC1)
+  // pmulld xmm0, xmm1 = 66 0f 38 40 c1
+  assert_true(asm.code[17].to_int() == 0x66 && asm.code[18].to_int() == 0x0F)
+  assert_true(asm.code[19].to_int() == 0x38 && asm.code[20].to_int() == 0x40 && asm.code[21].to_int() == 0xC1)
+  // pslld xmm0, 3 = 66 0f 72 f0 03
+  assert_true(asm.code[22].to_int() == 0x66 && asm.code[23].to_int() == 0x0F)
+  assert_true(asm.code[24].to_int() == 0x72 && asm.code[25].to_int() == 0xF0 && asm.code[26].to_int() == 0x03)
+  // pcmpeqq xmm0, xmm1 = 66 0f 38 29 c1
+  assert_true(asm.code[27].to_int() == 0x66 && asm.code[29].to_int() == 0x38)
+  assert_true(asm.code[30].to_int() == 0x29 && asm.code[31].to_int() == 0xC1)
+  let asm2 = new_assembler()
+  asm2.vec_cmp_ps(0, 1, 0)
+  asm2.pcmpgtq_reg_reg(0, 0)
+  asm2.movmskps_eax_xmm(0)
+  asm2.packsswb_reg_reg(0, 0)
+  asm2.vec_xor_pd(0, 2)
+  asm2.and_eax_imm32(0xFF)
+  assert_true(asm2.code.length() == 4 + 5 + 3 + 4 + 4 + 5)
+  // cmpps xmm0, xmm1, 0 = 0f c2 c1 00
+  assert_true(asm2.code[0].to_int() == 0x0F && asm2.code[1].to_int() == 0xC2)
+  assert_true(asm2.code[2].to_int() == 0xC1 && asm2.code[3].to_int() == 0x00)
+  // pcmpgtq xmm0, xmm0 = 66 0f 38 37 c0
+  assert_true(asm2.code[4].to_int() == 0x66 && asm2.code[7].to_int() == 0x37 && asm2.code[8].to_int() == 0xC0)
+  // movmskps eax, xmm0 = 0f 50 c0
+  assert_true(asm2.code[9].to_int() == 0x0F && asm2.code[10].to_int() == 0x50 && asm2.code[11].to_int() == 0xC0)
+  // packsswb xmm0, xmm0 = 66 0f 63 c0
+  assert_true(asm2.code[12].to_int() == 0x66 && asm2.code[13].to_int() == 0x0F && asm2.code[14].to_int() == 0x63 && asm2.code[15].to_int() == 0xC0)
+  // xorpd xmm0, xmm2 = 66 0f 57 c2
+  assert_true(asm2.code[16].to_int() == 0x66 && asm2.code[17].to_int() == 0x0F && asm2.code[18].to_int() == 0x57 && asm2.code[19].to_int() == 0xC2)
+  // and eax, imm32 = 25 ff 00 00 00
+  assert_true(asm2.code[20].to_int() == 0x25 && asm2.code[21].to_int() == 0xFF && asm2.code[24].to_int() == 0x00)
+}

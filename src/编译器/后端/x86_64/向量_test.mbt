@@ -234,3 +234,199 @@ test "x86_64 向量：广播覆盖整数与浮点通道形状" {
     assert_true(compiled.code.length() > 0)
   }
 }
+
+fn x86_has_bytes(code : Array[Byte], pattern : Array[Int]) -> Bool {
+  if pattern.length() == 0 || pattern.length() > code.length() {
+    return false
+  }
+  for i in 0..=(code.length() - pattern.length()) {
+    let mut same = true
+    for j in 0..<pattern.length() {
+      if code[i + j].to_int() != pattern[j] {
+        same = false
+        break
+      }
+    }
+    if same {
+      return true
+    }
+  }
+  false
+}
+
+fn x86_vector_binary_module(
+  op : @ir.VectorBinaryOp,
+  shape : @ir.VecShape,
+) -> @ir.Module raise {
+  let b = @ir.new_func_builder("向量二元", "sunlot_向量二元", @ir.CInternal)
+  b.set_return_type(@ir.TVector(shape))
+  let p0 = b.add_param("甲", @ir.TVector(shape))
+  let p1 = b.add_param("乙", @ir.TVector(shape))
+  let a = b.new_value(@ir.TVector(shape))
+  b.emit(@ir.instr_slot_read(a, p0))
+  let c = b.new_value(@ir.TVector(shape))
+  b.emit(@ir.instr_slot_read(c, p1))
+  let r = b.new_value(@ir.TVector(shape))
+  b.emit(@ir.instr_vector_binary(op, r, a, c, shape))
+  b.emit(@ir.instr_return(r))
+  let m = @ir.new_module("向量二元")
+  ignore(m.add_function(b.finish()))
+  m.with_entry(0)
+}
+
+test "x86_64 向量：二元运算族覆盖各形状并生成目标指令" {
+  let cases : Array[(@ir.VectorBinaryOp, @ir.VecShape, Array[Int])] = [
+    (@ir.VecAnd, @ir.V128Bits, [0x66, 0x0F, 0xDB, 0xC1]),
+    (@ir.VecOr, @ir.I16x8, [0x66, 0x0F, 0xEB, 0xC1]),
+    (@ir.VecXor, @ir.F64x2, [0x66, 0x0F, 0xEF, 0xC1]),
+    (@ir.VecAndNot, @ir.I8x16, [0x66, 0x0F, 0xDF, 0xC8]),
+    (@ir.VecAdd, @ir.I8x16, [0x66, 0x0F, 0xFC, 0xC1]),
+    (@ir.VecAdd, @ir.F32x4, [0x0F, 0x58, 0xC1]),
+    (@ir.VecSub, @ir.I64x2, [0x66, 0x0F, 0xFB, 0xC1]),
+    (@ir.VecSub, @ir.F64x2, [0x66, 0x0F, 0x5C, 0xC1]),
+    (@ir.VecMul, @ir.I16x8, [0x66, 0x0F, 0xD5, 0xC1]),
+    (@ir.VecMul, @ir.I32x4, [0x66, 0x0F, 0x38, 0x40, 0xC1]),
+    (@ir.VecMul, @ir.F64x2, [0x66, 0x0F, 0x59, 0xC1]),
+    (@ir.VecDiv, @ir.F32x4, [0x0F, 0x5E, 0xC1]),
+    (@ir.VecMinS, @ir.I8x16, [0x66, 0x0F, 0x38, 0x38, 0xC1]),
+    (@ir.VecMaxS, @ir.I32x4, [0x66, 0x0F, 0x38, 0x3D, 0xC1]),
+    (@ir.VecMinU, @ir.I16x8, [0x66, 0x0F, 0x38, 0x3A, 0xC1]),
+    (@ir.VecMaxU, @ir.I32x4, [0x66, 0x0F, 0x38, 0x3F, 0xC1]),
+  ]
+  for entry in cases {
+    let m = x86_vector_binary_module(entry.0, entry.1)
+    let vr = @verify.validate_module(m)
+    if !vr.通过 {
+      abort(vr.诊断列表[0].message)
+    }
+    let compiled = compile_module(m)
+    assert_true(x86_has_bytes(compiled.code, entry.2))
+  }
+}
+
+test "x86_64 向量：一元、移位、比较与规约生成目标指令" {
+  let b = @ir.new_func_builder("向量运算", "sunlot_向量运算", @ir.CInternal)
+  let p = b.add_param("甲", @ir.TVector(@ir.I32x4))
+  let pb = b.add_param("乙", @ir.TVector(@ir.I32x4))
+  let a = b.new_value(@ir.TVector(@ir.I32x4))
+  b.emit(@ir.instr_slot_read(a, p))
+  let c = b.new_value(@ir.TVector(@ir.I32x4))
+  b.emit(@ir.instr_slot_read(c, pb))
+  let neg = b.new_value(@ir.TVector(@ir.I32x4))
+  b.emit(@ir.instr_vector_unary(@ir.VecNeg, neg, a, @ir.I32x4))
+  let abs = b.new_value(@ir.TVector(@ir.I32x4))
+  b.emit(@ir.instr_vector_unary(@ir.VecAbs, abs, a, @ir.I32x4))
+  let inv = b.new_value(@ir.TVector(@ir.I32x4))
+  b.emit(@ir.instr_vector_unary(@ir.VecNot, inv, a, @ir.I32x4))
+  let shl0 = b.new_value(@ir.TVector(@ir.I32x4))
+  b.emit(@ir.instr_vector_shift(@ir.VecShl, shl0, a, 0, @ir.I32x4))
+  let shl = b.new_value(@ir.TVector(@ir.I32x4))
+  b.emit(@ir.instr_vector_shift(@ir.VecShl, shl, a, 7, @ir.I32x4))
+  let shru = b.new_value(@ir.TVector(@ir.I32x4))
+  b.emit(@ir.instr_vector_shift(@ir.VecShrU, shru, a, 31, @ir.I32x4))
+  let cmpq = b.new_value(@ir.TVector(@ir.I32x4))
+  b.emit(@ir.instr_vector_compare(@ir.VecGtS, cmpq, a, c, @ir.I32x4))
+  let cmpeq = b.new_value(@ir.TVector(@ir.I32x4))
+  b.emit(@ir.instr_vector_compare(@ir.VecEq, cmpeq, a, c, @ir.I32x4))
+  let any = b.new_value(@ir.TBool)
+  b.emit(@ir.instr_vector_reduce(@ir.VecAnyTrue, any, a, @ir.I32x4))
+  let all = b.new_value(@ir.TBool)
+  b.emit(@ir.instr_vector_reduce(@ir.VecAllTrue, all, a, @ir.I32x4))
+  let mask = b.new_value(@ir.ty_i32())
+  b.emit(@ir.instr_vector_reduce(@ir.VecBitmask, mask, a, @ir.I32x4))
+  let comb = b.new_value(@ir.TBool)
+  b.emit(@ir.instr_bool_bin(@ir.BoolAnd, comb, any, all))
+  b.set_return_type(@ir.ty_i32())
+  b.emit(@ir.instr_return(mask))
+  let m = @ir.new_module("向量运算")
+  ignore(m.add_function(b.finish()))
+  let module = m.with_entry(0)
+  let vr = @verify.validate_module(module)
+  if !vr.通过 {
+    abort(vr.诊断列表[0].message)
+  }
+  let compiled = compile_module(module)
+  // pabsd、pslld #7、psrld #31、pcmpgtd、pcmpeqd、movmskps。
+  assert_true(x86_has_bytes(compiled.code, [0x66, 0x0F, 0x38, 0x1E, 0xC0]))
+  assert_true(x86_has_bytes(compiled.code, [0x66, 0x0F, 0x72, 0xF0, 0x07]))
+  assert_true(x86_has_bytes(compiled.code, [0x66, 0x0F, 0x72, 0xD0, 0x1F]))
+  assert_true(x86_has_bytes(compiled.code, [0x66, 0x0F, 0x66, 0xC1]))
+  assert_true(x86_has_bytes(compiled.code, [0x66, 0x0F, 0x76, 0xC1]))
+  assert_true(x86_has_bytes(compiled.code, [0x0F, 0x50, 0xC0]))
+  assert_true(compiled.code.length() > 0)
+
+  let fb = @ir.new_func_builder("浮点向量比较", "sunlot_浮点向量比较", @ir.CInternal)
+  let pf = fb.add_param("甲", @ir.TVector(@ir.F64x2))
+  let pg = fb.add_param("乙", @ir.TVector(@ir.F64x2))
+  let fa = fb.new_value(@ir.TVector(@ir.F64x2))
+  fb.emit(@ir.instr_slot_read(fa, pf))
+  let fc = fb.new_value(@ir.TVector(@ir.F64x2))
+  fb.emit(@ir.instr_slot_read(fc, pg))
+  let feq = fb.new_value(@ir.TVector(@ir.F64x2))
+  fb.emit(@ir.instr_vector_compare(@ir.VecEq, feq, fa, fc, @ir.F64x2))
+  let fne = fb.new_value(@ir.TVector(@ir.F64x2))
+  fb.emit(@ir.instr_vector_compare(@ir.VecNe, fne, fa, fc, @ir.F64x2))
+  let fle = fb.new_value(@ir.TVector(@ir.F64x2))
+  fb.emit(@ir.instr_vector_compare(@ir.VecLe, fle, fa, fc, @ir.F64x2))
+  fb.set_return_type(@ir.TVector(@ir.F64x2))
+  fb.emit(@ir.instr_return(fle))
+  let fm = @ir.new_module("浮点向量比较")
+  ignore(fm.add_function(fb.finish()))
+  let fmodule = fm.with_entry(0)
+  let fvr = @verify.validate_module(fmodule)
+  if !fvr.通过 {
+    abort(fvr.诊断列表[0].message)
+  }
+  let fcompiled = compile_module(fmodule)
+  // cmppd xmm0, xmm1：谓词 0 相等、4 无序不等、2 小于等于。
+  assert_true(x86_has_bytes(fcompiled.code, [0x66, 0x0F, 0xC2, 0xC1, 0x00]))
+  assert_true(x86_has_bytes(fcompiled.code, [0x66, 0x0F, 0xC2, 0xC1, 0x04]))
+  assert_true(x86_has_bytes(fcompiled.code, [0x66, 0x0F, 0xC2, 0xC1, 0x02]))
+}
+
+test "x86_64 向量：64 位整数乘、移位与规约及字节通道移位生成关键指令" {
+  let b = @ir.new_func_builder("64位向量运算", "sunlot_64位向量运算", @ir.CInternal)
+  let p = b.add_param("甲", @ir.TVector(@ir.I64x2))
+  let q = b.add_param("乙", @ir.TVector(@ir.I64x2))
+  let a = b.new_value(@ir.TVector(@ir.I64x2))
+  b.emit(@ir.instr_slot_read(a, p))
+  let c = b.new_value(@ir.TVector(@ir.I64x2))
+  b.emit(@ir.instr_slot_read(c, q))
+  let mul = b.new_value(@ir.TVector(@ir.I64x2))
+  b.emit(@ir.instr_vector_binary(@ir.VecMul, mul, a, c, @ir.I64x2))
+  let shrs = b.new_value(@ir.TVector(@ir.I64x2))
+  b.emit(@ir.instr_vector_shift(@ir.VecShrS, shrs, mul, 5, @ir.I64x2))
+  let shl = b.new_value(@ir.TVector(@ir.I64x2))
+  b.emit(@ir.instr_vector_shift(@ir.VecShl, shl, mul, 9, @ir.I64x2))
+  let mask = b.new_value(@ir.ty_i32())
+  b.emit(@ir.instr_vector_reduce(@ir.VecBitmask, mask, shl, @ir.I64x2))
+  let any = b.new_value(@ir.TBool)
+  b.emit(@ir.instr_vector_reduce(@ir.VecAnyTrue, any, shrs, @ir.I64x2))
+  b.set_return_type(@ir.ty_i32())
+  b.emit(@ir.instr_return(mask))
+  let m = @ir.new_module("64位向量运算")
+  ignore(m.add_function(b.finish()))
+  let module = m.with_entry(0)
+  let vr = @verify.validate_module(module)
+  if !vr.通过 {
+    abort(vr.诊断列表[0].message)
+  }
+  let compiled = compile_module(module)
+  // psllq #9 = 66 0f 73 f0 09；movmskpd eax,xmm0 = 66 0f 50 c0；sar rax,#5 = 48 c1 f8 05。
+  assert_true(x86_has_bytes(compiled.code, [0x66, 0x0F, 0x73, 0xF0, 0x09]))
+  assert_true(x86_has_bytes(compiled.code, [0x66, 0x0F, 0x50, 0xC0]))
+  assert_true(x86_has_bytes(compiled.code, [0x48, 0xC1, 0xF8, 0x05]))
+  let sb = @ir.new_func_builder("字节移位", "sunlot_字节移位", @ir.CInternal)
+  let sp = sb.add_param("甲", @ir.TVector(@ir.I8x16))
+  let sv = sb.new_value(@ir.TVector(@ir.I8x16))
+  sb.emit(@ir.instr_slot_read(sv, sp))
+  let sr = sb.new_value(@ir.TVector(@ir.I8x16))
+  sb.emit(@ir.instr_vector_shift(@ir.VecShrU, sr, sv, 3, @ir.I8x16))
+  sb.set_return_type(@ir.TVector(@ir.I8x16))
+  sb.emit(@ir.instr_return(sr))
+  let sm = @ir.new_module("字节移位")
+  ignore(sm.add_function(sb.finish()))
+  let scompiled = compile_module(sm.with_entry(0))
+  // shr rax,cl（字节通道循环中动态移位）= 48 d3 e8。
+  assert_true(x86_has_bytes(scompiled.code, [0x48, 0xD3, 0xE8]))
+}

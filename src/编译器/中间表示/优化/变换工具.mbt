@@ -147,6 +147,26 @@ pub fn map_instr(
       InstrKind::VectorHalfExtract(
         result=rm(result), vector=vm(vector), half~,
       )
+    VectorBinary(op~, result~, lhs~, rhs~, shape~) =>
+      InstrKind::VectorBinary(
+        op~, result=rm(result), lhs=vm(lhs), rhs=vm(rhs), shape~,
+      )
+    VectorUnary(op~, result~, src~, shape~) =>
+      InstrKind::VectorUnary(
+        op~, result=rm(result), src=vm(src), shape~,
+      )
+    VectorShift(op~, result~, src~, amount~, shape~) =>
+      InstrKind::VectorShift(
+        op~, result=rm(result), src=vm(src), amount~, shape~,
+      )
+    VectorCompare(op~, result~, lhs~, rhs~, shape~) =>
+      InstrKind::VectorCompare(
+        op~, result=rm(result), lhs=vm(lhs), rhs=vm(rhs), shape~,
+      )
+    VectorReduce(op~, result~, src~, shape~) =>
+      InstrKind::VectorReduce(
+        op~, result=rm(result), src=vm(src), shape~,
+      )
     RefCellNew(result~, value~) =>
       InstrKind::RefCellNew(result=rm(result), value=vm(value))
     RefCellGet(result~, cell~) =>

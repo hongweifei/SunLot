@@ -300,11 +300,21 @@ pub fn instr_unreachable() -> Instr
 
 pub fn instr_unwrap_normal(ValueId, ValueId) -> Instr
 
+pub fn instr_vector_binary(VectorBinaryOp, ValueId, ValueId, ValueId, VecShape) -> Instr
+
+pub fn instr_vector_compare(VectorCompareOp, ValueId, ValueId, ValueId, VecShape) -> Instr
+
 pub fn instr_vector_half_extract(ValueId, ValueId, VectorHalf) -> Instr
 
 pub fn instr_vector_make(ValueId, ValueId, ValueId) -> Instr
 
+pub fn instr_vector_reduce(VectorReduceOp, ValueId, ValueId, VecShape) -> Instr
+
+pub fn instr_vector_shift(VectorShiftOp, ValueId, ValueId, Int32, VecShape) -> Instr
+
 pub fn instr_vector_splat(ValueId, ValueId, VecShape) -> Instr
+
+pub fn instr_vector_unary(VectorUnaryOp, ValueId, ValueId, VecShape) -> Instr
 
 pub fn int_bin_name(IntBinOp) -> String
 
@@ -329,6 +339,10 @@ pub fn is_signed(Signedness) -> Bool
 pub fn is_terminator(Instr) -> Bool
 
 pub fn is_vector(Ty) -> Bool
+
+pub fn is_vector_float_shape(VecShape) -> Bool
+
+pub fn is_vector_int_shape(VecShape) -> Bool
 
 pub fn is_view(Ty) -> Bool
 
@@ -401,6 +415,44 @@ pub fn vec_shape_bits(VecShape) -> Int32
 pub fn vec_shape_lanes(VecShape) -> Int32
 
 pub fn vec_shape_name(VecShape) -> String
+
+pub fn vector_binary_is_commutative(VectorBinaryOp) -> Bool
+
+pub fn vector_binary_is_int_commutative(VectorBinaryOp, VecShape) -> Bool
+
+pub fn vector_binary_name(VectorBinaryOp) -> String
+
+pub fn vector_binary_supported(VectorBinaryOp, VecShape) -> Bool
+
+pub fn vector_compare_class(VectorCompareOp) -> Int32
+
+pub fn vector_compare_is_float_order(VectorCompareOp) -> Bool
+
+pub fn vector_compare_is_signed_order(VectorCompareOp) -> Bool
+
+pub fn vector_compare_is_unsigned_order(VectorCompareOp) -> Bool
+
+pub fn vector_compare_name(VectorCompareOp) -> String
+
+pub fn vector_compare_supported(VectorCompareOp, VecShape) -> Bool
+
+pub fn vector_int_lane_bits(VecShape) -> Int32
+
+pub fn vector_reduce_name(VectorReduceOp) -> String
+
+pub fn vector_reduce_result_is_bool(VectorReduceOp) -> Bool
+
+pub fn vector_reduce_supported(VectorReduceOp, VecShape) -> Bool
+
+pub fn vector_shift_limit(VecShape) -> Int32
+
+pub fn vector_shift_name(VectorShiftOp) -> String
+
+pub fn vector_shift_supported(VectorShiftOp, VecShape) -> Bool
+
+pub fn vector_unary_name(VectorUnaryOp) -> String
+
+pub fn vector_unary_supported(VectorUnaryOp, VecShape) -> Bool
 
 pub fn width_name(MemWidth) -> String
 
@@ -640,6 +692,11 @@ pub(all) enum InstrKind {
   VectorMake(result~ : ValueId, low~ : ValueId, high~ : ValueId)
   VectorSplat(result~ : ValueId, value~ : ValueId, shape~ : VecShape)
   VectorHalfExtract(result~ : ValueId, vector~ : ValueId, half~ : VectorHalf)
+  VectorBinary(op~ : VectorBinaryOp, result~ : ValueId, lhs~ : ValueId, rhs~ : ValueId, shape~ : VecShape)
+  VectorUnary(op~ : VectorUnaryOp, result~ : ValueId, src~ : ValueId, shape~ : VecShape)
+  VectorShift(op~ : VectorShiftOp, result~ : ValueId, src~ : ValueId, amount~ : Int32, shape~ : VecShape)
+  VectorCompare(op~ : VectorCompareOp, result~ : ValueId, lhs~ : ValueId, rhs~ : ValueId, shape~ : VecShape)
+  VectorReduce(op~ : VectorReduceOp, result~ : ValueId, src~ : ValueId, shape~ : VecShape)
   RefIsNull(result~ : ValueId, value~ : ValueId)
   RefNonNull(result~ : ValueId, value~ : ValueId)
   PtrOffset(result~ : ValueId, ptr~ : ValueId, offset~ : ValueId)
@@ -1064,9 +1121,64 @@ pub(all) enum VecShape {
 }
 
 #derive(Eq)
+pub(all) enum VectorBinaryOp {
+  VecAdd
+  VecSub
+  VecMul
+  VecDiv
+  VecAnd
+  VecOr
+  VecXor
+  VecAndNot
+  VecMinS
+  VecMinU
+  VecMaxS
+  VecMaxU
+}
+
+#derive(Eq)
+pub(all) enum VectorCompareOp {
+  VecEq
+  VecNe
+  VecLtS
+  VecLeS
+  VecGtS
+  VecGeS
+  VecLtU
+  VecLeU
+  VecGtU
+  VecGeU
+  VecLt
+  VecLe
+  VecGt
+  VecGe
+}
+
+#derive(Eq)
 pub(all) enum VectorHalf {
   LowHalf
   HighHalf
+}
+
+#derive(Eq)
+pub(all) enum VectorReduceOp {
+  VecAnyTrue
+  VecAllTrue
+  VecBitmask
+}
+
+#derive(Eq)
+pub(all) enum VectorShiftOp {
+  VecShl
+  VecShrS
+  VecShrU
+}
+
+#derive(Eq)
+pub(all) enum VectorUnaryOp {
+  VecNeg
+  VecAbs
+  VecNot
 }
 
 #derive(Eq)

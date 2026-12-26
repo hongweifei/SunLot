@@ -346,3 +346,38 @@ test "转储：单条指令携带合法字段与源位置" {
     "分支错误[%0] 目标[块1,块2]",
   )
 }
+
+test "转储：向量运算族指令名称与形状格式" {
+  assert_eq(
+    dump_instr(instr_vector_binary(VecAdd, 3, 1, 2, I16x8)),
+    "向量加 %3=[%1,%2] 形状i16x8",
+  )
+  assert_eq(
+    dump_instr(instr_vector_binary(VecAndNot, 4, 1, 2, V128Bits)),
+    "向量与非 %4=[%1,%2] 形状v128",
+  )
+  assert_eq(
+    dump_instr(instr_vector_unary(VecAbs, 5, 1, F32x4)),
+    "向量绝对值 %5=[%1] 形状f32x4",
+  )
+  assert_eq(
+    dump_instr(instr_vector_shift(VecShl, 6, 1, 4, I32x4)),
+    "向量左移 %6=[%1] 立即4 形状i32x4",
+  )
+  assert_eq(
+    dump_instr(instr_vector_shift(VecShrS, 7, 1, 7, I8x16)),
+    "向量算术右移 %7=[%1] 立即7 形状i8x16",
+  )
+  assert_eq(
+    dump_instr(instr_vector_compare(VecLtU, 8, 1, 2, I32x4)),
+    "向量无符号小于 %8=[%1,%2] 形状i32x4",
+  )
+  assert_eq(
+    dump_instr(instr_vector_reduce(VecBitmask, 9, 1, I64x2)),
+    "向量位掩码 %9=[%1] 形状i64x2",
+  )
+  assert_eq(
+    dump_instr(instr_vector_reduce(VecAllTrue, 10, 1, I8x16)),
+    "向量全真 %10=[%1] 形状i8x16",
+  )
+}

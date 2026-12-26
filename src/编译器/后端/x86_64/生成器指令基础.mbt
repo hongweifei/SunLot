@@ -324,6 +324,16 @@ fn emit_instruction(
       load_vector_half(asm, value_offsets, vector, RAX, high)
       store_value(asm, value_offsets, result, RAX)
     }
+    @ir.VectorBinary(op~, result~, lhs~, rhs~, shape~) =>
+      emit_vector_binary_x86(asm, value_offsets, op, result, lhs, rhs, shape)
+    @ir.VectorUnary(op~, result~, src~, shape~) =>
+      emit_vector_unary_x86(asm, value_offsets, op, result, src, shape)
+    @ir.VectorShift(op~, result~, src~, amount~, shape~) =>
+      emit_vector_shift_x86(asm, value_offsets, op, result, src, amount, shape)
+    @ir.VectorCompare(op~, result~, lhs~, rhs~, shape~) =>
+      emit_vector_compare_x86(asm, value_offsets, op, result, lhs, rhs, shape)
+    @ir.VectorReduce(op~, result~, src~, shape~) =>
+      emit_vector_reduce_x86(asm, value_offsets, op, result, src, shape)
     _ => emit_instruction_calls(
       asm,
       module,

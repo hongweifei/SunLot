@@ -279,3 +279,64 @@ test "遍协议：默认顺序、效应声明与确定性追踪" {
   assert_true(pipeline_descriptors(cfg1)[5].kind == ReferenceOptimization)
   assert_eq(pipeline_descriptors(optimization_config_for_level(0)).length(), 0)
 }
+
+test "向量表达式键：整数可交换运算排序而浮点保持操作数顺序" {
+  let b = @ir.new_func_builder("向量键", "sunlot_向量键", @ir.CInternal)
+  let p1 = b.add_param("甲", @ir.TVector(@ir.I16x8))
+  let p2 = b.add_param("乙", @ir.TVector(@ir.I16x8))
+  let x = b.new_value(@ir.TVector(@ir.I16x8))
+  b.emit(@ir.instr_slot_read(x, p1))
+  let y = b.new_value(@ir.TVector(@ir.I16x8))
+  b.emit(@ir.instr_slot_read(y, p2))
+  let r1 = b.new_value(@ir.TVector(@ir.I16x8))
+  let r2 = b.new_value(@ir.TVector(@ir.I16x8))
+  let r3 = b.new_value(@ir.TVector(@ir.I16x8))
+  b.emit(@ir.instr_vector_binary(@ir.VecAdd, r1, x, y, @ir.I16x8))
+  b.emit(@ir.instr_vector_binary(@ir.VecAdd, r2, y, x, @ir.I16x8))
+  b.emit(@ir.instr_vector_binary(@ir.VecSub, r3, x, y, @ir.I16x8))
+  let f1 = b.new_value(@ir.TVector(@ir.F32x4))
+  let f2 = b.new_value(@ir.TVector(@ir.F32x4))
+  let fa = b.new_value(@ir.TVector(@ir.F32x4))
+  let fb = b.new_value(@ir.TVector(@ir.F32x4))
+  b.emit(@ir.instr_vector_binary(@ir.VecAdd, fa, f1, f2, @ir.F32x4))
+  b.emit(@ir.instr_vector_binary(@ir.VecAdd, fb, f2, f1, @ir.F32x4))
+  let s1 = b.new_value(@ir.TVector(@ir.I16x8))
+  let s2 = b.new_value(@ir.TVector(@ir.I16x8))
+  b.emit(@ir.instr_vector_shift(@ir.VecShl, s1, r1, 3, @ir.I16x8))
+  b.emit(@ir.instr_vector_shift(@ir.VecShl, s2, r1, 4, @ir.I16x8))
+  let eq1 = b.new_value(@ir.TVector(@ir.I16x8))
+  let eq2 = b.new_value(@ir.TVector(@ir.I16x8))
+  b.emit(@ir.instr_vector_compare(@ir.VecEq, eq1, x, y, @ir.I16x8))
+  b.emit(@ir.instr_vector_compare(@ir.VecEq, eq2, y, x, @ir.I16x8))
+  b.set_return_type(@ir.TVector(@ir.I16x8))
+  b.emit(@ir.instr_return(r1))
+  let func = b.finish()
+  let tokens : Array[String?] = Array::make(func.values.length(), None)
+  let canon : Array[Int] = Array::make(func.values.length(), -1)
+  for i in 0..<func.values.length() {
+    canon[i] = i
+  }
+  let key_of = fn(instr : @ir.Instr) -> String {
+    match expression_key(instr, func, tokens, canon) {
+      Some(key) => key
+      None => ""
+    }
+  }
+  let instrs = func.blocks[0].instrs
+  let keys : Array[String] = []
+  for instr in instrs {
+    keys.push(key_of(instr))
+  }
+  // 指令位置：0 x 读槽、1 y 读槽、2 加、3 加、4 减、5/6 浮点加、7/8 移位、9/10 相等、11 返回。
+  assert_eq(keys.length(), 12)
+  assert_true(keys[2] == keys[3])
+  assert_true(keys[2].has_prefix("vecbin|") && keys[2].contains("|i16x8|"))
+  assert_true(keys[4] != keys[2])
+  assert_true(keys[5] != keys[6])
+  assert_true(keys[7] != keys[8])
+  assert_eq(keys[9], keys[10])
+  assert_true(is_dead_removable(instrs[2]))
+  assert_true(is_dead_removable(instrs[5]))
+  assert_true(is_dead_removable(instrs[7]))
+  assert_true(is_dead_removable(instrs[9]))
+}

@@ -420,19 +420,25 @@ fn LowerCtx::lower_lex_match(
   meta : @sem.NodeMeta,
   expected : Ty?,
 ) -> (@ir.ValueId, Ty) {
-  let (subject_value, subject_ty) = self.lower_expr(
-    b, env, lm.subject, Some(@ir.TText),
-  )
-  let subject = lower_coerce(self, b, subject_value, subject_ty, @ir.TText, meta)
+  let (subject_value, subject_ty) = if lm.streaming {
+    self.lower_expr(b, env, lm.subject, None)
+  } else {
+    let (raw, raw_ty) = self.lower_expr(b, env, lm.subject, Some(@ir.TText))
+    (lower_coerce(self, b, raw, raw_ty, @ir.TText, meta), @ir.TText)
+  }
+  let subject = subject_value
   let result_ty = match expected {
     Some(t) => t
-    None => if lm.cases.length() > 0 {
-      match self.infer_expr_type(env, lm.cases[0].body) {
-        Some(t) => t
-        None => @ir.TUnit
+    None => match self.checked_type_of(meta) {
+      Some(t) => t
+      None => if lm.cases.length() > 0 {
+        match self.infer_expr_type(env, lm.cases[0].body) {
+          Some(t) => t
+          None => @ir.TUnit
+        }
+      } else {
+        @ir.TUnit
       }
-    } else {
-      @ir.TUnit
     }
   }
   let unit_result = ty_equal(result_ty, @ir.TUnit)

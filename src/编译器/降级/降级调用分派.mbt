@@ -11,7 +11,6 @@ fn LowerCtx::lower_iter_constructor_call(
   meta : @sem.NodeMeta,
   expected : Ty?,
 ) -> (@ir.ValueId, Ty) {
-  let (closure, closure_ty) = self.lower_expr(b, env, call.args[0], Some(@ir.TFunc([], @ir.TOption(@ir.TAny), [])))
   let result_ty : Ty = match expected {
     Some(@ir.TFunc(_, _, _) as found) => found
     _ => match self.checked_type_of(meta) {
@@ -19,7 +18,15 @@ fn LowerCtx::lower_iter_constructor_call(
       _ => @ir.TFunc([], @ir.TOption(@ir.TRawPtr), [])
     }
   }
-  let _ = closure_ty
+  // 步进闭包返回 `Option[元素]`，元素类型来自调用点期望或已检查类型，
+  // 不能用 `任意` 占位，否则标量元素会被装箱为动态值。
+  let step_expected = match result_ty {
+    @ir.TFunc(_, ret, errors) => @ir.TFunc([], ret, errors)
+    _ => @ir.TFunc([], @ir.TOption(@ir.TRawPtr), [])
+  }
+  let (closure, closure_ty) = self.lower_expr(
+    b, env, call.args[0], Some(step_expected),
+  )
   for i in 1..<call.args.length() {
     let _ = self.lower_expr(b, env, call.args[i], None)
   }

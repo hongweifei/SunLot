@@ -274,15 +274,19 @@ fn LowerCtx::lower_fold_range_expr(
     cleanup_depth: 0,
     label: None,
   })
-  let inner_loops : Array[LowerLoop] = [{
+  let inner_loops = self.active_loops.copy()
+  inner_loops.push({
     break_block,
     continue_block: step_block,
-    cleanup_depth: 0,
+    cleanup_depth: self.active_cleanup_depth,
     result_slot,
     result_ty,
     label: None,
-  }]
-  let _ = self.lower_block_value(b, body_env, fold.body, None, inner_loops, 0)
+  })
+  let loop_depth = self.active_cleanup_depth
+  let _ = self.lower_block_value(
+    b, body_env, fold.body, None, inner_loops, loop_depth,
+  )
   ignore(self.fold_contexts.pop())
   if !b.current_terminated() { b.emit(instr_jump(step_block, [])) }
   b.set_block(step_block)
@@ -651,16 +655,18 @@ fn LowerCtx::lower_fold_loop_expr(
         cleanup_depth: 0,
         label: None,
       })
-      let inner_loops : Array[LowerLoop] = [{
+      let inner_loops = self.active_loops.copy()
+      inner_loops.push({
         break_block: exit_block,
         continue_block: step_block,
-        cleanup_depth: 0,
+        cleanup_depth: self.active_cleanup_depth,
         result_slot: -1,
         result_ty: @ir.TUnit,
         label: None,
-      }]
-      self.lower_stmts_inner(b, body_env, fold.body.stmts, inner_loops, 0)
-      self.lower_loop_tail(b, body_env, fold.body.tail, inner_loops, 0)
+      })
+      let loop_depth = self.active_cleanup_depth
+      self.lower_stmts_inner(b, body_env, fold.body.stmts, inner_loops, loop_depth)
+      self.lower_loop_tail(b, body_env, fold.body.tail, inner_loops, loop_depth)
       ignore(self.fold_contexts.pop())
       if !b.current_terminated() { b.emit(instr_jump(step_block, [])) }
       b.set_block(step_block)
@@ -790,15 +796,19 @@ fn LowerCtx::lower_fold_loop_expr(
     cleanup_depth: 0,
     label: None,
   })
-  let inner_loops : Array[LowerLoop] = [{
+  let inner_loops = self.active_loops.copy()
+  inner_loops.push({
     break_block: break_block,
     continue_block: step_block,
-    cleanup_depth: 0,
+    cleanup_depth: self.active_cleanup_depth,
     result_slot: result_slot,
     result_ty: result_ty,
     label: None,
-  }]
-  let _ = self.lower_block_value(b, body_env, fold.body, None, inner_loops, 0)
+  })
+  let loop_depth = self.active_cleanup_depth
+  let _ = self.lower_block_value(
+    b, body_env, fold.body, None, inner_loops, loop_depth,
+  )
   ignore(self.fold_contexts.pop())
   if !b.current_terminated() { b.emit(instr_jump(step_block, [])) }
   b.set_block(step_block)

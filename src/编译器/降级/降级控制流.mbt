@@ -16,12 +16,15 @@ fn LowerCtx::lower_if_expr(
   let cond_val = lower_coerce(self, b, cond, cond_ty, @ir.TBool, meta)
   let mut result_ty = match expected {
     Some(t) => t
-    None => match ifexpr.then_block.tail {
-      Some(e) => match self.infer_expr_type(env, e) {
-        Some(t) => t
+    None => match self.checked_type_of(meta) {
+      Some(t) => t
+      None => match ifexpr.then_block.tail {
+        Some(e) => match self.infer_expr_type(env, e) {
+          Some(t) => t
+          None => @ir.TUnit
+        }
         None => @ir.TUnit
       }
-      None => @ir.TUnit
     }
   }
   if ty_equal(result_ty, @ir.TUnit) && ifexpr.else_block is Some(eb) {
@@ -105,13 +108,16 @@ fn LowerCtx::lower_match_expr(
   let (scrut, scrut_ty) = self.lower_expr(b, env, match_expr.scrutinee, None)
   let result_ty = match expected {
     Some(t) => t
-    None => if match_expr.arms.length() > 0 {
-      match self.infer_expr_type(env, match_expr.arms[0].body) {
-        Some(t) => t
-        None => @ir.TUnit
+    None => match self.checked_type_of(meta) {
+      Some(t) => t
+      None => if match_expr.arms.length() > 0 {
+        match self.infer_expr_type(env, match_expr.arms[0].body) {
+          Some(t) => t
+          None => @ir.TUnit
+        }
+      } else {
+        @ir.TUnit
       }
-    } else {
-      @ir.TUnit
     }
   }
   if ty_equal(result_ty, @ir.TUnit) {

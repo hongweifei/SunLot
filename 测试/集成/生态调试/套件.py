@@ -188,12 +188,12 @@ def _check_debug_source_blocker(reporter: Reporter, sun: Path, work: Path) -> No
     reporter.check(
         completed.returncode != 0
         and first.get("code") == "SI1002"
-        and first_file.endswith("/json/from_json.mbt")
-        and "#impl:Bytes::from_json" in first_message
-        and "无法把“单元”转换为原始指针" in first_message,
+        and first_file.endswith("/json/lex_main.mbt")
+        and "#impl:ParseContext::lex_value" in first_message
+        and "词法扫描模式尚不支持：重复量词" in first_message,
         "core/debug 源码阻塞定位",
-        f"期望 SI1002 且首条为 core/json/from_json.mbt 的 "
-        f"#impl:Bytes::from_json 单元转原始指针诊断；"
+        f"期望 SI1002 且首条为 core/json/lex_main.mbt 的 "
+        f"#impl:ParseContext::lex_value 重复量词诊断；"
         f"实际退出码={completed.returncode} "
         f"码={first.get('code')!r} 文件={first_file!r} 消息={first_message!r}",
     )

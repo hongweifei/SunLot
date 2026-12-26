@@ -654,17 +654,19 @@ fn LowerCtx::lower_for_loop_expr(
     cleanup_depth: 0,
     label: state_loop.label,
   })
-  let inner_loops : Array[LowerLoop] = [{
+  let inner_loops = self.active_loops.copy()
+  inner_loops.push({
     break_block: exit_block,
     continue_block: step_block,
-    cleanup_depth: 0,
+    cleanup_depth: self.active_cleanup_depth,
     result_slot,
     result_ty,
     label: state_loop.label,
-  }]
+  })
+  let loop_depth = self.active_cleanup_depth
   let body_env = loop_env.copy()
-  self.lower_stmts_inner(b, body_env, state_loop.body.stmts, inner_loops, 0)
-  self.lower_loop_tail(b, body_env, state_loop.body.tail, inner_loops, 0)
+  self.lower_stmts_inner(b, body_env, state_loop.body.stmts, inner_loops, loop_depth)
+  self.lower_loop_tail(b, body_env, state_loop.body.tail, inner_loops, loop_depth)
   if !b.current_terminated() {
     b.emit(instr_jump(step_block, []))
   }

@@ -75,302 +75,6 @@ fn LowerCtx::lower_regex_match(
   (result, @ir.TBool)
 }
 
-struct LexPatternExpansion {
-  alternatives : Array[String]
-  anchored_end : Bool
-  ignore_case : Bool
-  error : String?
-}
-
-struct LexRegexParser {
-  chars : Array[Char]
-  mut pos : Int
-  mut error : String?
-}
-
-fn lex_regex_fail(parser : LexRegexParser, message : String) -> Unit {
-  match parser.error {
-    None => parser.error = Some(message)
-    Some(_) => ()
-  }
-}
-
-fn lex_regex_char_text(ch : Char) -> String {
-  let builder = StringBuilder::new()
-  builder.write_char(ch)
-  builder.to_string()
-}
-
-fn lex_regex_union(
-  left : Array[String],
-  right : Array[String],
-  parser : LexRegexParser,
-) -> Array[String] {
-  let result : Array[String] = []
-  for item in left {
-    result.push(item)
-  }
-  for item in right {
-    result.push(item)
-  }
-  if result.length() > 512 {
-    lex_regex_fail(parser, "分支展开超过上限")
-    return []
-  }
-  result
-}
-
-fn lex_regex_cross(
-  left : Array[String],
-  right : Array[String],
-  parser : LexRegexParser,
-) -> Array[String] {
-  if left.length() * right.length() > 512 {
-    lex_regex_fail(parser, "分支展开超过上限")
-    return []
-  }
-  let result : Array[String] = []
-  for prefix in left {
-    for suffix in right {
-      result.push(prefix + suffix)
-    }
-  }
-  result
-}
-
-fn lex_regex_parse_alt(
-  parser : LexRegexParser,
-  ignore_case : Bool,
-) -> Array[String] {
-  let mut result = lex_regex_parse_concat(parser, ignore_case)
-  while parser.error is None &&
-    parser.pos < parser.chars.length() &&
-    parser.chars[parser.pos] == '|' {
-    parser.pos = parser.pos + 1
-    let right = lex_regex_parse_concat(parser, ignore_case)
-    result = lex_regex_union(result, right, parser)
-  }
-  result
-}
-
-fn lex_regex_parse_concat(
-  parser : LexRegexParser,
-  ignore_case : Bool,
-) -> Array[String] {
-  let mut result : Array[String] = [""]
-  while parser.error is None && parser.pos < parser.chars.length() {
-    let ch = parser.chars[parser.pos]
-    if ch == '|' || ch == ')' {
-      break
-    }
-    let mut atom = lex_regex_parse_atom(parser, ignore_case)
-    if parser.error is Some(_) {
-      break
-    }
-    if parser.pos < parser.chars.length() && parser.chars[parser.pos] == '?' {
-      parser.pos = parser.pos + 1
-      let optional : Array[String] = []
-      for item in atom {
-        optional.push(item)
-      }
-      optional.push("")
-      atom = optional
-    } else if parser.pos < parser.chars.length() &&
-      (parser.chars[parser.pos] == '*' ||
-        parser.chars[parser.pos] == '+' ||
-        parser.chars[parser.pos] == '{') {
-      lex_regex_fail(parser, "重复量词")
-      break
-    }
-    result = lex_regex_cross(result, atom, parser)
-  }
-  result
-}
-
-fn lex_regex_parse_atom(
-  parser : LexRegexParser,
-  ignore_case : Bool,
-) -> Array[String] {
-  let chars = parser.chars
-  if parser.pos >= chars.length() {
-    lex_regex_fail(parser, "缺少正则原子")
-    return []
-  }
-  let ch = chars[parser.pos]
-  if ch == '(' {
-    parser.pos = parser.pos + 1
-    if parser.pos + 1 < chars.length() && chars[parser.pos] == '?' {
-      if chars[parser.pos + 1] == ':' {
-        parser.pos = parser.pos + 2
-      } else {
-        lex_regex_fail(parser, "大小写分组须覆盖整个模式")
-        return []
-      }
-    }
-    let inner = lex_regex_parse_alt(parser, ignore_case)
-    if parser.error is Some(_) {
-      return []
-    }
-    if parser.pos >= chars.length() || chars[parser.pos] != ')' {
-      lex_regex_fail(parser, "未闭合分组")
-      return []
-    }
-    parser.pos = parser.pos + 1
-    return inner
-  }
-  if ch == '[' {
-    parser.pos = parser.pos + 1
-    let options : Array[String] = []
-    if parser.pos < chars.length() && chars[parser.pos] == '^' {
-      lex_regex_fail(parser, "否定字符类")
-      return []
-    }
-    while parser.pos < chars.length() && chars[parser.pos] != ']' {
-      let low = chars[parser.pos]
-      parser.pos = parser.pos + 1
-      if parser.pos + 1 < chars.length() && chars[parser.pos] == '-' &&
-        chars[parser.pos + 1] != ']' {
-        parser.pos = parser.pos + 1
-        let high = chars[parser.pos]
-        parser.pos = parser.pos + 1
-        if high.to_int() < low.to_int() ||
-          high.to_int() - low.to_int() > 128 {
-          lex_regex_fail(parser, "字符范围")
-          return []
-        }
-        let mut code = low.to_int()
-        while code <= high.to_int() {
-          options.push(lex_regex_char_text(Char::from_int(code)))
-          code = code + 1
-        }
-      } else {
-        options.push(lex_regex_char_text(low))
-      }
-    }
-    if parser.pos >= chars.length() || chars[parser.pos] != ']' {
-      lex_regex_fail(parser, "未闭合字符类")
-      return []
-    }
-    parser.pos = parser.pos + 1
-    return options
-  }
-  if ch == '.' {
-    lex_regex_fail(parser, "任意字符通配")
-    return []
-  }
-  if ch == '^' || ch == '$' {
-    lex_regex_fail(parser, "锚点位置")
-    return []
-  }
-  if ch == '\\' {
-    if parser.pos + 1 >= chars.length() {
-      lex_regex_fail(parser, "转义不完整")
-      return []
-    }
-    parser.pos = parser.pos + 1
-    let escaped = chars[parser.pos]
-    parser.pos = parser.pos + 1
-    return [lex_regex_char_text(escaped)]
-  }
-  if ch == '?' || ch == '*' || ch == '+' || ch == '{' || ch == '}' {
-    lex_regex_fail(parser, "重复量词")
-    return []
-  }
-  parser.pos = parser.pos + 1
-  [lex_regex_char_text(ch)]
-}
-
-fn lex_regex_char_escaped(chars : Array[Char], index : Int) -> Bool {
-  let mut cursor = index
-  let mut count = 0
-  while cursor > 0 && chars[cursor - 1] == '\\' {
-    count = count + 1
-    cursor = cursor - 1
-  }
-  count % 2 == 1
-}
-
-fn regex_finite_expand(pattern : String) -> LexPatternExpansion {
-  let raw = pattern.to_array()
-  let mut start = 0
-  let mut finish = raw.length()
-  if start < finish && raw[start] == '^' {
-    start = start + 1
-  }
-  let mut anchored_end = false
-  if finish > start && raw[finish - 1] == '$' &&
-    !lex_regex_char_escaped(raw, finish - 1) {
-    anchored_end = true
-    finish = finish - 1
-  }
-  let mut cursor = start
-  while cursor < finish {
-    let ch = raw[cursor]
-    if (ch == '^' || ch == '$') && !lex_regex_char_escaped(raw, cursor) {
-      return {
-        alternatives: [],
-        anchored_end: anchored_end,
-        ignore_case: false,
-        error: Some("锚点只能位于模式两端"),
-      }
-    }
-    cursor = cursor + 1
-  }
-  let mut ignore_case = false
-  if finish - start >= 5 &&
-    raw[start] == '(' && raw[start + 1] == '?' &&
-    raw[start + 2] == 'i' && raw[start + 3] == ':' &&
-    raw[finish - 1] == ')' {
-    ignore_case = true
-    start = start + 4
-    finish = finish - 1
-  }
-  let inner : Array[Char] = []
-  cursor = start
-  while cursor < finish {
-    inner.push(raw[cursor])
-    cursor = cursor + 1
-  }
-  cursor = 0
-  while cursor + 3 < inner.length() {
-    if inner[cursor] == '(' && inner[cursor + 1] == '?' &&
-      inner[cursor + 2] == 'i' && inner[cursor + 3] == ':' {
-      return {
-        alternatives: [],
-        anchored_end: anchored_end,
-        ignore_case: ignore_case,
-        error: Some("大小写分组须覆盖整个模式"),
-      }
-    }
-    cursor = cursor + 1
-  }
-  let parser : LexRegexParser = {
-    chars: inner,
-    pos: 0,
-    error: None,
-  }
-  let alternatives = lex_regex_parse_alt(parser, ignore_case)
-  if parser.error is None && parser.pos < parser.chars.length() {
-    lex_regex_fail(parser, "无法解析的模式片段")
-  }
-  let success = parser.error is None
-  {
-    alternatives: if success { alternatives } else { [] },
-    anchored_end: anchored_end,
-    ignore_case: ignore_case,
-    error: parser.error,
-  }
-}
-
-struct LexCandidate {
-  literal : String
-  length : Int
-  anchored_end : Bool
-  ignore_case : Bool
-  case_index : Int
-  order : Int
-}
-
 fn LowerCtx::lower_lex_case_body(
   self : LowerCtx,
   b : FuncBuilder,
@@ -400,7 +104,28 @@ fn LowerCtx::lower_lex_case_body(
     }
     None => ()
   }
+  for capture in case.captures {
+    let matched_text = self.runtime_call(
+      b, "运行库_提取片段", [subject, self.int_const(b, ty_i32(), 0L), prefix_len], @ir.TText, meta,
+    )
+    let slot = b.add_slot(self.fresh(capture.name), @ir.TText, true, false)
+    b.emit(instr_slot_write(slot, matched_text))
+    body_env.push({
+      name: capture.name,
+      slot: slot,
+      ty: @ir.TText,
+      mutable: false,
+    })
+  }
   let (value, value_ty) = self.lower_expr(b, body_env, case.body, Some(result_ty))
+  // 泛型可失败分支体（如 unexpected_char）语义上已确定结果类型，可失败标记
+  // 由当前函数错误效应承担；无论正常载荷是目标类型还是未定泛型，都展开正常值。
+  let (value, value_ty) = match value_ty {
+    @ir.TErrorResult(inner_ok, _) if
+      ty_equal(result_ty, inner_ok) || ty_equal(inner_ok, @ir.TRawPtr) =>
+      (self.implicit_unwrap_error(b, value, inner_ok, meta), inner_ok)
+    _ => (value, value_ty)
+  }
   if !b.current_terminated() {
     if ty_equal(result_ty, @ir.TUnit) {
       b.emit(instr_jump(merge, []))
@@ -420,13 +145,103 @@ fn LowerCtx::lower_lex_match(
   meta : @sem.NodeMeta,
   expected : Ty?,
 ) -> (@ir.ValueId, Ty) {
-  let (subject_value, subject_ty) = if lm.streaming {
+  self.lower_lex_match_dynamic(b, env, lm, meta, expected, lm.streaming)
+}
+
+///|
+/// 构造无实参合成调用，供词法扫描通过 Scannable 特质协议读取输入与游标。
+fn make_empty_lex_call(meta : @sem.NodeMeta) -> @sem.CallExpr {
+  {
+    callee: { kind: @sem.ExprKind::Var(""), meta },
+    args: [],
+    arg_labels: [],
+    arg_optionals: [],
+    style: @sem.CallStyle::Direct,
+    type_args: [],
+    meta,
+  }
+}
+
+///|
+/// 通过特质协议调用 `scan_input`、`scan_cursor` 或 `set_scan_cursor`。
+fn LowerCtx::lower_scannable_protocol_call(
+  self : LowerCtx,
+  b : FuncBuilder,
+  env : Array[LowerVar],
+  receiver : @ir.ValueId,
+  receiver_ty : Ty,
+  method_name : String,
+  arg_exprs : Array[@sem.Expr],
+  labels : Array[String?],
+  meta : @sem.NodeMeta,
+) -> (@ir.ValueId, Ty)? {
+  let empty = make_empty_lex_call(meta)
+  let call : @sem.CallExpr = {
+    ..empty,
+    args: arg_exprs,
+    arg_labels: labels,
+  }
+  self.lower_trait_dispatch_core(
+    b, env, receiver, receiver_ty, method_name, arg_exprs, labels,
+    [], meta, None,
+  )
+}
+
+///|
+/// 流式词法扫描：按 Scannable 协议读取输入和游标，用运行库正则计算最长前缀，
+/// 选定分支后写回结束游标再执行分支主体；无匹配时回退游标并进入通配分支。
+fn LowerCtx::lower_lex_match_dynamic(
+  self : LowerCtx,
+  b : FuncBuilder,
+  env : Array[LowerVar],
+  lm : @sem.LexMatchExpr,
+  meta : @sem.NodeMeta,
+  expected : Ty?,
+  streaming : Bool,
+) -> (@ir.ValueId, Ty) {
+  let (receiver, receiver_ty) = if streaming {
     self.lower_expr(b, env, lm.subject, None)
   } else {
     let (raw, raw_ty) = self.lower_expr(b, env, lm.subject, Some(@ir.TText))
     (lower_coerce(self, b, raw, raw_ty, @ir.TText, meta), @ir.TText)
   }
-  let subject = subject_value
+  let (input_view, input_view_ty) = if receiver_ty is @ir.TStringView {
+    (receiver, @ir.TStringView)
+  } else if receiver_ty is @ir.TText {
+    let view = lower_coerce(self, b, receiver, @ir.TText, @ir.TStringView, meta)
+    (view, @ir.TStringView)
+  } else {
+    match self.lower_scannable_protocol_call(
+      b, env, receiver, receiver_ty, "scan_input", [], [], meta,
+    ) {
+      Some(found) => found
+      None => {
+        self.report(meta, "流式词法扫描目标必须实现 Scannable::scan_input。")
+        (lower_default_value(self, b, @ir.TStringView, meta), @ir.TStringView)
+      }
+    }
+  }
+  let (cursor_val, cursor_ty) = if receiver_ty is @ir.TStringView ||
+    receiver_ty is @ir.TText || !streaming {
+    (self.int_const(b, ty_i32(), 0L), ty_i32())
+  } else {
+    match self.lower_scannable_protocol_call(
+      b, env, receiver, receiver_ty, "scan_cursor", [], [], meta,
+    ) {
+      Some(found) => found
+      None => {
+        self.report(meta, "流式词法扫描目标必须实现 Scannable::scan_cursor。")
+        (self.int_const(b, ty_i32(), 0L), ty_i32())
+      }
+    }
+  }
+  let cursor = lower_coerce(self, b, cursor_val, cursor_ty, ty_i32(), meta)
+  let input_text = lower_coerce(
+    self, b, input_view, input_view_ty, @ir.TText, meta,
+  )
+  let rest_text = self.runtime_call(
+    b, "运行库_文本后缀", [input_text, cursor], @ir.TText, meta,
+  )
   let result_ty = match expected {
     Some(t) => t
     None => match self.checked_type_of(meta) {
@@ -450,90 +265,127 @@ fn LowerCtx::lower_lex_match(
     b.emit(instr_slot_write(slot, init))
     slot
   }
-  let candidates : Array[LexCandidate] = []
+  let best_len_slot = b.add_slot(self.fresh("词法最长"), ty_i32(), true, false)
+  let best_case_slot = b.add_slot(self.fresh("词法分支"), ty_i32(), true, false)
+  let neg_one = self.int_const(b, ty_i32(), -1L)
+  b.emit(instr_slot_write(best_len_slot, neg_one))
+  b.emit(instr_slot_write(best_case_slot, neg_one))
   let mut wildcard : Int? = None
-  let mut order = 0
   let mut case_index = 0
   for case in lm.cases {
     match case.pattern {
       None => if wildcard is None { wildcard = Some(case_index) }
       Some(pattern) => {
-        let expanded = regex_finite_expand(pattern)
-        match expanded.error {
-          Some(message) =>
-            self.report(case.meta, "词法扫描模式尚不支持：" + message + "。")
-          None =>
-            for literal in expanded.alternatives {
-              candidates.push({
-                literal: literal,
-                length: literal.length(),
-                anchored_end: expanded.anchored_end,
-                ignore_case: expanded.ignore_case,
-                case_index: case_index,
-                order: order,
-              })
-              order = order + 1
-            }
-        }
+        let pattern_val = self.lower_regex_literal(b, pattern, meta).0
+        let matched = self.runtime_call(
+          b, "运行库_正则前缀长度", [rest_text, pattern_val], ty_i32(), meta,
+        )
+        let current_best = b.new_value(ty_i32())
+        b.emit(instr_slot_read(current_best, best_len_slot))
+        let better = b.new_value(@ir.TBool)
+        b.emit(instr_int_cmp(@ir.PGreater, better, matched, current_best))
+        let update_block = b.add_block(b.fresh_label("词法更优"))
+        let skip_block = b.add_block(b.fresh_label("词法不优"))
+        let merged = b.add_block(b.fresh_label("词法评比合"))
+        b.emit(instr_cond_jump(better, update_block, [], skip_block, []))
+        b.set_block(update_block)
+        b.emit(instr_slot_write(best_len_slot, matched))
+        let idx_val = self.int_const(b, ty_i32(), case_index.to_int64())
+        b.emit(instr_slot_write(best_case_slot, idx_val))
+        b.emit(instr_jump(merged, []))
+        b.set_block(skip_block)
+        b.emit(instr_jump(merged, []))
+        b.set_block(merged)
       }
     }
     case_index = case_index + 1
   }
-  candidates.mut_view().stable_sort_by(fn(left : LexCandidate, right : LexCandidate) {
-    if left.length != right.length {
-      right.length - left.length
-    } else {
-      left.order - right.order
-    }
-  })
-  let merge = b.add_block(b.fresh_label("词法合"))
+  let selected_len = b.new_value(ty_i32())
+  b.emit(instr_slot_read(selected_len, best_len_slot))
+  let selected_case = b.new_value(ty_i32())
+  b.emit(instr_slot_read(selected_case, best_case_slot))
   let zero = self.int_const(b, ty_i32(), 0L)
-  for candidate in candidates {
-    let possible = b.add_block(b.fresh_label("词法可能"))
-    let next = b.add_block(b.fresh_label("词法下"))
-    let literal = self.lower_regex_literal(b, candidate.literal, meta).0
-    let prefix_name = if candidate.ignore_case {
-      "运行库_文本前缀长度忽略大小写"
-    } else {
-      "运行库_文本前缀长度"
-    }
-    let prefix_len = self.runtime_call(
-      b, prefix_name, [subject, literal], ty_i32(), meta,
-    )
-    let matched_prefix = b.new_value(@ir.TBool)
-    b.emit(instr_int_cmp(@ir.PGreaterEqual, matched_prefix, prefix_len, zero))
-    b.emit(instr_cond_jump(matched_prefix, possible, [], next, []))
-    b.set_block(possible)
-    let case = lm.cases[candidate.case_index]
-    if candidate.anchored_end {
-      let subject_len = self.runtime_call(
-        b, "运行库_文本长度", [subject], ty_i32(), meta,
-      )
-      let exact = b.new_value(@ir.TBool)
-      b.emit(instr_int_cmp(@ir.PEqual, exact, prefix_len, subject_len))
-      let body_block = b.add_block(b.fresh_label("词法体"))
-      b.emit(instr_cond_jump(exact, body_block, [], next, []))
-      b.set_block(body_block)
-      self.lower_lex_case_body(
-        b, env, subject, prefix_len, case, result_ty, result_slot, merge, meta,
-      )
-    } else {
-      self.lower_lex_case_body(
-        b, env, subject, prefix_len, case, result_ty, result_slot, merge, meta,
-      )
-    }
-    b.set_block(next)
+  let has_match = b.new_value(@ir.TBool)
+  b.emit(instr_int_cmp(@ir.PGreaterEqual, has_match, selected_len, zero))
+  let match_block = b.add_block(b.fresh_label("词法命中"))
+  let wildcard_block = b.add_block(b.fresh_label("词法通配"))
+  let merge = b.add_block(b.fresh_label("词法合"))
+  b.emit(instr_cond_jump(has_match, match_block, [], wildcard_block, []))
+  // 命中分支：写回 cursor + matched_len，再按分支序号执行对应主体。
+  b.set_block(match_block)
+  let end_cursor = b.new_value(ty_i32())
+  b.emit(instr_int_bin(@ir.IntAdd, end_cursor, cursor, selected_len))
+  let end_slot = b.add_slot(self.fresh("词法游标"), ty_i32(), true, false)
+  b.emit(instr_slot_write(end_slot, end_cursor))
+  let end_var = "词法游标_" + end_slot.to_int().to_string()
+  let end_env = env.copy()
+  end_env.push({
+    name: end_var,
+    slot: end_slot,
+    ty: ty_i32(),
+    mutable: true,
+  })
+  let end_expr : @sem.Expr = {
+    kind: @sem.ExprKind::Var(end_var),
+    meta,
   }
-  match wildcard {
-    Some(index) =>
+  if streaming && !(receiver_ty is @ir.TStringView || receiver_ty is @ir.TText) {
+    ignore(self.lower_scannable_protocol_call(
+      b, end_env, receiver, receiver_ty, "set_scan_cursor", [end_expr], [None], meta,
+    ))
+  }
+  let mut arm_index = 0
+  for case in lm.cases {
+    if case.pattern is Some(_) {
+      let idx_val = self.int_const(b, ty_i32(), arm_index.to_int64())
+      let is_this = b.new_value(@ir.TBool)
+      b.emit(instr_int_cmp(@ir.PEqual, is_this, selected_case, idx_val))
+      let this_block = b.add_block(b.fresh_label("词法臂"))
+      let next_block = b.add_block(b.fresh_label("词法下臂"))
+      b.emit(instr_cond_jump(is_this, this_block, [], next_block, []))
+      b.set_block(this_block)
       self.lower_lex_case_body(
-        b, env, subject, zero, lm.cases[index], result_ty, result_slot, merge, meta,
+        b, env, rest_text, selected_len, case, result_ty, result_slot, merge, meta,
       )
+      b.set_block(next_block)
+    }
+    arm_index = arm_index + 1
+  }
+  // 所有模式分支都未匹配时，当前块落到通配分支或诊断无匹配。
+  b.emit(instr_jump(wildcard_block, []))
+  // 通配分支：回退游标到起始位置后执行通配主体。
+  b.set_block(wildcard_block)
+  match wildcard {
+    Some(index) => {
+      let start_slot = b.add_slot(self.fresh("词法起点值"), ty_i32(), true, false)
+      b.emit(instr_slot_write(start_slot, cursor))
+      let start_var = "词法起点_" + start_slot.to_int().to_string()
+      let start_expr : @sem.Expr = {
+        kind: @sem.ExprKind::Var(start_var),
+        meta,
+      }
+      let start_env = env.copy()
+      start_env.push({
+        name: start_var,
+        slot: start_slot,
+        ty: ty_i32(),
+        mutable: true,
+      })
+      if streaming && !(receiver_ty is @ir.TStringView || receiver_ty is @ir.TText) {
+        ignore(self.lower_scannable_protocol_call(
+          b, start_env, receiver, receiver_ty, "set_scan_cursor",
+          [start_expr], [None], meta,
+        ))
+      }
+      self.lower_lex_case_body(
+        b, env, rest_text, zero, lm.cases[index], result_ty, result_slot,
+        merge, meta,
+      )
+    }
     None => {
       self.emit_runtime_error(b, meta, 2, "R2001", "词法扫描无匹配分支。")
     }
   }
-  if !b.current_terminated() { b.emit(instr_jump(merge, [])) }
   b.set_block(merge)
   if unit_result {
     (-1, @ir.TUnit)

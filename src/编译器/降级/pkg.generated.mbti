@@ -39,12 +39,6 @@ type FoldContext
 
 type FunctionValueTarget
 
-type LexCandidate
-
-type LexPatternExpansion
-
-type LexRegexParser
-
 type LowerCapture
 
 type LowerCtx

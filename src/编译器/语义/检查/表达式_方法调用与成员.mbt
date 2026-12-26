@@ -171,62 +171,158 @@ fn scalar_reinterpret_method_target(
 }
 
 ///|
+/// 标量方法的通用调用布局：显式参数类型、参数规格与返回类型。
+struct ScalarMethodSig {
+  params : Array[Type]
+  specs : Array[ParamSpec]
+  ret : Type
+}
+
+///|
+/// 构造位置参数规格。
+fn scalar_positional_spec() -> ParamSpec {
+  {
+    label: None,
+    kind: @ast.ParamKind::Positional,
+    default_value: None,
+  }
+}
+
+///|
+/// 构造全位置参数的标量方法签名。
+fn scalar_positional_sig(params : Array[Type], ret : Type) -> ScalarMethodSig {
+  let specs : Array[ParamSpec] = []
+  for _ in 0..<params.length() {
+    specs.push(scalar_positional_spec())
+  }
+  { params, specs, ret }
+}
+
+///|
+/// 构造无显式参数的标量方法签名。
+fn scalar_unary_sig(ret : Type) -> ScalarMethodSig {
+  let params : Array[Type] = []
+  scalar_positional_sig(params, ret)
+}
+
+///|
+/// 构造带必需标签参数的标量方法签名。
+fn scalar_labelled_sig(
+  params : Array[Type],
+  labels : Array[String],
+  ret : Type,
+) -> ScalarMethodSig {
+  let specs : Array[ParamSpec] = []
+  for label in labels {
+    specs.push({
+      label: Some(label),
+      kind: @ast.ParamKind::Labelled,
+      default_value: None,
+    })
+  }
+  { params, specs, ret }
+}
+
+///|
 /// 数值标量方法（含接收者方法）的通用签名：实参类型列表与返回类型。
 fn scalar_numeric_method_types(
   receiver_ty : Type,
   method_name : String,
-) -> (Array[Type], Type)? {
+) -> ScalarMethodSig? {
   match scalar_conversion_target(receiver_ty, method_name) {
-    Some(target) => {
-      let types : Array[Type] = []
-      return Some((types, target))
-    }
+    Some(target) => return Some(scalar_unary_sig(target))
     None => ()
   }
   match scalar_reinterpret_method_target(receiver_ty, method_name) {
-    Some(target) => {
-      let types : Array[Type] = []
-      return Some((types, target))
-    }
+    Some(target) => return Some(scalar_unary_sig(target))
     None => ()
   }
   match method_name {
     "lnot" => match receiver_ty {
-      Int(_) | Byte => Some(([], receiver_ty))
+      Int(_) | Byte => Some(scalar_unary_sig(receiver_ty))
       _ => None
     }
     "clz" | "ctz" | "popcnt" => match receiver_ty {
-      Int(_) | Byte => Some(([], signed_int(Bits32)))
+      Int(_) | Byte => Some(scalar_unary_sig(signed_int(Bits32)))
       _ => None
     }
     "abs" => match receiver_ty {
-      Float(_) => Some(([], receiver_ty))
+      Float(_) => Some(scalar_unary_sig(receiver_ty))
       Int(int_type) => if int_type.signedness is Signed &&
         int_type.width != Bits8 {
-        Some(([], receiver_ty))
+        Some(scalar_unary_sig(receiver_ty))
       } else {
         None
       }
       _ => None
     }
     "neg" => match receiver_ty {
-      Float(_) => Some(([], receiver_ty))
+      Float(_) => Some(scalar_unary_sig(receiver_ty))
       _ => None
     }
-    "floor" | "ceil" | "trunc" | "sqrt" => match receiver_ty {
-      Float(_) => Some(([], receiver_ty))
+    "floor" | "ceil" | "trunc" | "sqrt" | "round" | "signum" => match receiver_ty {
+      Float(_) => Some(scalar_unary_sig(receiver_ty))
       _ => None
     }
-    "is_nan" | "is_inf" | "is_finite" => match receiver_ty {
-      Float(_) => Some(([], Bool))
+    "is_nan" | "is_inf" | "is_finite" | "is_pos_inf" | "is_neg_inf" => match receiver_ty {
+      Float(_) => Some(scalar_unary_sig(Bool))
       _ => None
     }
     "pow" => match receiver_ty {
-      Float(_) => Some(([receiver_ty], receiver_ty))
+      Float(_) => Some(scalar_positional_sig([receiver_ty], receiver_ty))
       _ => None
     }
     "max" | "min" => match receiver_ty {
-      Float(_) | Int(_) | Byte => Some(([receiver_ty], receiver_ty))
+      Float(_) | Int(_) | Byte =>
+        Some(scalar_positional_sig([receiver_ty], receiver_ty))
+      _ => None
+    }
+    "mod" | "add" | "sub" | "mul" | "div" => match receiver_ty {
+      Float(_) => Some(scalar_positional_sig([receiver_ty], receiver_ty))
+      _ => None
+    }
+    "clamp" => match receiver_ty {
+      Float(_) => {
+        let params : Array[Type] = [receiver_ty, receiver_ty]
+        let labels : Array[String] = ["min", "max"]
+        Some(scalar_labelled_sig(params, labels, receiver_ty))
+      }
+      _ => None
+    }
+    "lerp" => match receiver_ty {
+      Float(_) => {
+        let params : Array[Type] = [receiver_ty, receiver_ty]
+        let labels : Array[String] = ["target", "t"]
+        Some(scalar_labelled_sig(params, labels, receiver_ty))
+      }
+      _ => None
+    }
+    "is_close" => match receiver_ty {
+      Float(_) => {
+        let params : Array[Type] = [receiver_ty, receiver_ty, receiver_ty]
+        let specs : Array[ParamSpec] = [
+          {
+            label: None,
+            kind: @ast.ParamKind::Positional,
+            default_value: None,
+          },
+          {
+            label: Some("relative_tolerance"),
+            kind: @ast.ParamKind::Default,
+            default_value: None,
+          },
+          {
+            label: Some("absolute_tolerance"),
+            kind: @ast.ParamKind::Default,
+            default_value: None,
+          }
+        ]
+        Some({ params, specs, ret: Bool })
+      }
+      _ => None
+    }
+    "total_compare" => match receiver_ty {
+      Float(_) => Some(scalar_positional_sig([receiver_ty], signed_int(Bits32)))
       _ => None
     }
     _ => None
@@ -445,57 +541,53 @@ fn Checker::check_method_call(
     }
     _ => ()
   }
-  let scalar_method : (String, Array[Type], Type)? = match receiver_ty {
+  let scalar_method : (String, ScalarMethodSig)? = match receiver_ty {
     Text | StringView | Bytes | BytesView | Char | Bool | Byte |
     Int(_) | Float(_) =>
       match method_name {
-        "to_string" => Some(("to_string", [], Text))
-        "hash" => Some(("hash", [], signed_int(Bits32)))
-        "equal" => Some(("equal", [receiver_ty], Bool))
-        "compare" => Some(("compare", [receiver_ty], signed_int(Bits32)))
+        "to_string" => Some(("to_string", scalar_unary_sig(Text)))
+        "hash" => Some(("hash", scalar_unary_sig(signed_int(Bits32))))
+        "equal" => Some(
+          ("equal", scalar_positional_sig([receiver_ty], Bool)),
+        )
+        "compare" => Some(
+          ("compare", scalar_positional_sig([receiver_ty], signed_int(Bits32))),
+        )
         "unsafe_to_char" => match receiver_ty {
-          Int(_) | Byte => Some(("unsafe_to_char", [], Char))
+          Int(_) | Byte => Some(("unsafe_to_char", scalar_unary_sig(Char)))
           _ => None
         }
         "to_char" => match receiver_ty {
-          Byte => Some(("to_char", [], Char))
+          Byte => Some(("to_char", scalar_unary_sig(Char)))
           _ => None
         }
         _ => match scalar_numeric_method_types(receiver_ty, method_name) {
-          Some((param_types, result_ty)) =>
-            Some((method_name, param_types, result_ty))
+          Some(sig) => Some((method_name, sig))
           None => None
         }
       }
     _ => None
   }
   match scalar_method {
-    Some((name, param_types, result_ty)) => {
+    Some((name, sig)) => {
       let mut effects = receiver_info.effects
-      if param_types.length() == 0 {
-        if args.length() != 0 {
-          raise SemanticError(
-            meta_diagnostic(
-              meta, SE_ARGUMENT_COUNT,
-              "标量方法“" + name + "”不接受实参",
-            ),
-          )
-        }
-      } else {
-        if args.length() != param_types.length() {
-          raise SemanticError(
-            meta_diagnostic(
-              meta, SE_ARGUMENT_COUNT,
-              "标量方法“" + name + "”需要且仅需要 " +
-              param_types.length().to_string() + " 个实参",
-            ),
-          )
-        }
-        for i in 0..<param_types.length() {
-          let arg_info = self.check_expr(args[i], Some(param_types[i]))
-          effects = merge_effects(effects, arg_info.effects)
-        }
+      if sig.params.length() == 0 && args.length() != 0 {
+        raise SemanticError(
+          meta_diagnostic(
+            meta, SE_ARGUMENT_COUNT,
+            "标量方法“" + name + "”不接受实参",
+          ),
+        )
       }
+      let call_type : FuncType = {
+        params: sig.params,
+        ret: sig.ret,
+        errors: [],
+      }
+      let call_info = self.check_function_call(
+        call_type, args, labels, Some(sig.specs), [], meta,
+      )
+      effects = merge_effects(effects, call_info.effects)
       self.record_call_resolution({
         callee_symbol_key: name,
         callee_display_name: name,
@@ -506,7 +598,7 @@ fn Checker::check_method_call(
         trait_method_name: Some(name),
         impl_target: None,
       })
-      return { ty: result_ty, effects }
+      return { ty: call_info.ty, effects }
     }
     None => ()
   }

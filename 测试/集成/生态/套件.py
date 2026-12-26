@@ -353,7 +353,10 @@ def _simd_interface_case(
     if compiled.returncode == 0 and artifacts:
         ran = run_cmd([artifacts[0]], timeout=60)
         out = decode(ran.stdout).replace("\r\n", "\n")
-        expected = "2\n1069547520\n4609434218613702656\n7\n3\n4\n"
+        expected = (
+            "2\n1069547520\n4609434218613702656\n"
+            "3217031168\n3217031168\n7\n3\n4\n"
+        )
         reporter.check(
             ran.returncode == 0 and out == expected,
             "向量接口 运行",
@@ -364,9 +367,8 @@ def _simd_interface_case(
     first = diagnostics[0] if diagnostics else {}
     first_code = str(first.get("code", ""))
     first_message = str(first.get("message", ""))
-    # 语义流程已可用；构建侧目前停在 despec 负责的 core/float 或 core/simd
-    # 源码降级/中间表示校验。允许阻塞随 despec 进展前移，但必须仍是
-    # 降级或 IR 校验诊断，不能退化为语义检查错误。
+    # 语义流程已可用；源码降级若再次受阻，允许阻塞随 despec 进展前移，
+    # 但必须仍是降级或 IR 校验诊断，不能退化为语义检查错误。
     reporter.check(
         first_code in ("SI1001", "SI1002")
         and "中间表示" in first_message,

@@ -159,41 +159,58 @@ def _check_case(
 
 
 def _check_debug_source_blocker(reporter: Reporter, sun: Path, work: Path) -> None:
-    """校验 core/debug 源码编译当前的首个降级阻塞；源码可编译执行后改为正向输出与 moonc 对照。"""
-    project = _write_sun_project(work / "debug_source", "视图码元", None)
-    write_file(
-        project / "src" / "sun.pkg",
-        _package_manifest({"moonbitlang/core/debug": "debug"}),
+    """校验 core/debug 源码流程：当前定位 pretty_print.mbt 的 render/to_repr 降级阻塞，修复后自动转为正向输出与 moonc 对照。"""
+    project = _write_sun_project(
+        work / "debug_source",
+        "调试输出",
+        {"moonbitlang/core/debug": "debug"},
     )
-    write_file(project / "src" / "main.mbt", "fn main {\n  println(@debug.debug(42))\n}\n")
-    completed = run_cmd(
-        [
-            sun,
-            "build",
-            "--backend",
-            "原生",
-            "--target",
-            "windows-x86_64",
-            str(project),
-        ],
-        cwd=REPO_ROOT,
-        timeout=300,
-    )
-    diagnostics = parse_diagnostics(completed)
+    compiled, artifacts = build_project(sun, project, "windows-x86_64", timeout=300)
+    if compiled.returncode == 0 and artifacts:
+        ran = run_cmd([artifacts[0]], timeout=60)
+        out = decode(ran.stdout).replace("\r\n", "\n")
+        expected = "42\n"
+        reporter.check(
+            ran.returncode == 0 and out == expected,
+            "调试输出 运行",
+            f"期望={expected!r}；实际={out!r} 退出码={ran.returncode}",
+        )
+        moon_project = _write_moon_project(
+            work / "moon_调试输出", "调试输出", [DEBUG_IMPORT]
+        )
+        moon_ran = run_cmd(
+            [moon_executable(), "run", "src", "--target", "native"],
+            cwd=moon_project,
+            timeout=300,
+            env=isolated_moon_env(),
+        )
+        if moon_ran.returncode != 0:
+            reporter.fail(
+                "调试输出 moonc 对照", f"moonc 运行失败：{detail_of(moon_ran)}"
+            )
+        else:
+            moon_out = decode(moon_ran.stdout).replace("\r\n", "\n")
+            reporter.check(
+                moon_out == out,
+                "调试输出 moonc 对照",
+                f"moonc={moon_out!r}；sun={out!r}",
+            )
+        return
+    diagnostics = parse_diagnostics(compiled)
     first = diagnostics[0] if diagnostics else {}
     first_file = str(first.get("file", "")).replace("\\", "/")
     first_message = str(first.get("message", ""))
-    # core/debug 的源码编译经传递依赖进入 core/json 的降级；当前阻塞已
-    # 前移到 @debug.debug(42) 的调用点，只检查首条诊断位置与消息关键片段。
+    # 裸调用 @debug.debug(42) 避免 println(Unit) 的首条包装噪声，使阻塞落在
+    # core/debug/pretty_print.mbt 的 render/to_repr 调用降级。
     reporter.check(
-        completed.returncode != 0
+        compiled.returncode != 0
         and first.get("code") == "SI1002"
-        and first_file.endswith("/debug/pretty_print.mbt")
-        and "__单态:1" in first_message
-        and "render" in first_message,
+        and first_file.endswith("/core/debug/pretty_print.mbt")
+        and ("render" in first_message or "to_repr" in first_message)
+        and "中间表示" in first_message,
         "core/debug 源码阻塞定位",
-        f"期望 SI1002 且首条来自 core/debug/pretty_print.mbt 的 __单态:1 未定义 render；"
-        f"实际退出码={completed.returncode} "
+        f"期望 SI1002 且首条来自 core/debug/pretty_print.mbt 的 render/to_repr 中间表示降级；"
+        f"实际退出码={compiled.returncode} "
         f"码={first.get('code')!r} 文件={first_file!r} 消息={first_message!r}",
     )
 

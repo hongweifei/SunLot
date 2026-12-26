@@ -31,6 +31,41 @@ fn it_static_call(
 }
 
 ///|
+/// 构造带参数标签的方法调用表达式。
+fn it_labelled_method_call(
+  receiver : @ast.Expr,
+  method_name : String,
+  args : Array[@ast.Expr],
+  labels : Array[String?],
+  meta : @ast.NodeMeta,
+) -> @ast.Expr {
+  let callee = @ast.expr(
+    @ast.ExprKind::Member(@ast.MemberExpr::{
+      object: receiver,
+      member_name: method_name,
+      meta: meta,
+    }),
+    meta,
+  )
+  let optionals : Array[Bool] = []
+  for _ in 0..<args.length() {
+    optionals.push(false)
+  }
+  @ast.expr(
+    @ast.ExprKind::Call(@ast.CallExpr::{
+      callee: callee,
+      args: args,
+      arg_labels: labels,
+      arg_optionals: optionals,
+      style: @ast.CallStyle::Method,
+      type_args: [],
+      meta: meta,
+    }),
+    meta,
+  )
+}
+
+///|
 /// 构造数组视图切片表达式。
 fn it_slice(
   object : @ast.Expr,
@@ -465,5 +500,157 @@ test "数值标量方法的通用类型规则" {
       fn_top("主程序", @ast.FunctionKind::Normal, [], Some(type_unit(meta)),
         Some(block(stmts, meta)), @ast.Visibility::Public, None, meta),
     ]), SE_UNSUPPORTED)
+  }
+}
+
+///|
+/// 标量方法测试的统一主函数包装与正负断言。
+fn it_scalar_check(
+  stmts : Array[@ast.Stmt],
+  expect_success : Bool,
+  code : String,
+  meta : @ast.NodeMeta,
+) -> Unit {
+  let modules = module_with([
+    fn_top("主程序", @ast.FunctionKind::Normal, [], Some(type_unit(meta)),
+      Some(block(stmts, meta)), @ast.Visibility::Public, None, meta),
+  ])
+  if expect_success {
+    expect_ok(modules)
+  } else {
+    expect_error(modules, code)
+  }
+}
+
+test "浮点标量方法允许与整数取负拒绝" {
+  let meta = sun_meta(1)
+  let unary_float : Array[(String, String, String)] = [
+    ("Float", "round", "Float"),
+    ("Double", "round", "Double"),
+    ("Float", "signum", "Float"),
+    ("Double", "signum", "Double"),
+    ("Float", "is_pos_inf", "Bool"),
+    ("Float", "is_neg_inf", "Bool"),
+    ("Double", "is_pos_inf", "Bool"),
+    ("Double", "is_neg_inf", "Bool"),
+  ]
+  for item in unary_float {
+    let ty = item.0
+    let lit = expr_lit(@ast.Literal::Float(1.5), meta)
+    let call = dc_method_call(expr_var("源", meta), item.1, [], meta)
+    it_scalar_check([
+      stmt_var("源", false, Some(type_named(ty, meta)), lit, meta),
+      stmt_var("结果", false, Some(type_named(item.2, meta)), call, meta),
+    ], true, "", meta)
+  }
+  let binary_float : Array[String] = [
+    "mod", "add", "sub", "mul", "div", "total_compare",
+  ]
+  for method in binary_float {
+    let lit = expr_lit(@ast.Literal::Float(1.5), meta)
+    let other = expr_lit(@ast.Literal::Float(2.5), meta)
+    let call = dc_method_call(expr_var("源", meta), method, [other], meta)
+    it_scalar_check([
+      stmt_var("源", false, Some(type_named("Double", meta)), lit, meta),
+      stmt_var("结果", false, None, call, meta),
+    ], true, "", meta)
+  }
+  // 标签参数：clamp(min~, max~)、lerp(target~, t~) 必须按标签传入。
+  let labelled_positive : Array[(String, String, Array[String?])] = [
+    ("clamp", "Float", [Some("min"), Some("max")]),
+    ("clamp", "Double", [Some("min"), Some("max")]),
+    ("lerp", "Float", [Some("target"), Some("t")]),
+    ("lerp", "Double", [Some("target"), Some("t")]),
+  ]
+  for item in labelled_positive {
+    let ty = item.1
+    let first = expr_lit(@ast.Literal::Float(0.0), meta)
+    let second = expr_lit(@ast.Literal::Float(2.0), meta)
+    let lit = expr_lit(@ast.Literal::Float(1.5), meta)
+    let call = it_labelled_method_call(
+      expr_var("源", meta), item.0, [first, second], item.2, meta,
+    )
+    it_scalar_check([
+      stmt_var("源", false, Some(type_named(ty, meta)), lit, meta),
+      stmt_var("结果", false, None, call, meta),
+    ], true, "", meta)
+  }
+  // is_close 支持 1 个位置实参并省略两个默认标签参数。
+  let is_close_ok = it_labelled_method_call(
+    expr_var("源", meta), "is_close",
+    [expr_lit(@ast.Literal::Float(1.5), meta)], [None], meta,
+  )
+  it_scalar_check([
+    stmt_var(
+      "源", false, Some(type_named("Float", meta)),
+      expr_lit(@ast.Literal::Float(1.5), meta), meta,
+    ),
+    stmt_var("结果", false, Some(type_named("Bool", meta)), is_close_ok, meta),
+  ], true, "", meta)
+  // 整数取负需等待整数接收者方法的降级支持，语义层不得提前允许。
+  // 负例。
+  let lit = expr_lit(@ast.Literal::Float(1.5), meta)
+  let positional_clamp = dc_method_call(
+    expr_var("源", meta), "clamp",
+    [expr_lit(@ast.Literal::Float(0.0), meta),
+     expr_lit(@ast.Literal::Float(2.0), meta)], meta,
+  )
+  it_scalar_check([
+    stmt_var("源", false, Some(type_named("Float", meta)), lit, meta),
+    stmt_var("结果", false, None, positional_clamp, meta),
+  ], false, SE_ARGUMENT_COUNT, meta)
+  let unknown_label = it_labelled_method_call(
+    expr_var("源", meta), "clamp",
+    [expr_lit(@ast.Literal::Float(0.0), meta),
+     expr_lit(@ast.Literal::Float(2.0), meta)],
+    [Some("min"), Some("high")], meta,
+  )
+  it_scalar_check([
+    stmt_var("源", false, Some(type_named("Double", meta)), lit, meta),
+    stmt_var("结果", false, None, unknown_label, meta),
+  ], false, SE_ARGUMENT_COUNT, meta)
+  let missing_label = it_labelled_method_call(
+    expr_var("源", meta), "clamp",
+    [expr_lit(@ast.Literal::Float(0.0), meta)], [Some("min")], meta,
+  )
+  it_scalar_check([
+    stmt_var("源", false, Some(type_named("Float", meta)), lit, meta),
+    stmt_var("结果", false, None, missing_label, meta),
+  ], false, SE_ARGUMENT_COUNT, meta)
+  let wrong_arg = dc_method_call(
+    expr_var("源", meta), "add",
+    [expr_text("x", meta)], meta,
+  )
+  it_scalar_check([
+    stmt_var("源", false, Some(type_named("Float", meta)), lit, meta),
+    stmt_var("结果", false, None, wrong_arg, meta),
+  ], false, SE_TYPE_MISMATCH, meta)
+  let round_with_arg = dc_method_call(
+    expr_var("源", meta), "round",
+    [expr_lit(@ast.Literal::Float(1.0), meta)], meta,
+  )
+  it_scalar_check([
+    stmt_var("源", false, Some(type_named("Float", meta)), lit, meta),
+    stmt_var("结果", false, None, round_with_arg, meta),
+  ], false, SE_ARGUMENT_COUNT, meta)
+  let unsupported : Array[(String, String, String)] = [
+    ("UInt32", "neg", "1U"),
+    ("Byte", "neg", "1"),
+    ("Int16", "neg", "1"),
+    ("Float", "unknown_method", "1.5"),
+  ]
+  for item in unsupported {
+    let source_expr = if item.0 == "UInt32" {
+      expr_lit(@ast.Literal::UInt(1), meta)
+    } else if item.0 == "Float" {
+      expr_lit(@ast.Literal::Float(1.5), meta)
+    } else {
+      expr_lit(@ast.Literal::Int(1), meta)
+    }
+    let call = dc_method_call(expr_var("源", meta), item.1, [], meta)
+    it_scalar_check([
+      stmt_var("源", false, Some(type_named(item.0, meta)), source_expr, meta),
+      stmt_var("结果", false, None, call, meta),
+    ], false, SE_UNSUPPORTED, meta)
   }
 }

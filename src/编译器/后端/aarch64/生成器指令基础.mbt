@@ -45,15 +45,31 @@ fn emit_instruction(
       ignore(
         asm.mov_abs_placeholder(9, @backend.FAbs64, @backend.FGlobal(global.to_int()), 0),
       )
-      asm.ldr_u64(9, 9)
-      store_value(asm, value_offsets, result, 9)
+      if @ir.is_vector(func.value_ty_at(result)) {
+        asm.ldr_u64(10, 9)
+        store_vector_half(asm, value_offsets, result, 10, 0)
+        asm.add_imm(9, 9, 8)
+        asm.ldr_u64(10, 9)
+        store_vector_half(asm, value_offsets, result, 10, 1)
+      } else {
+        asm.ldr_u64(9, 9)
+        store_value(asm, value_offsets, result, 9)
+      }
     }
     @ir.SetGlobal(global~, value~) => {
       ignore(
         asm.mov_abs_placeholder(10, @backend.FAbs64, @backend.FGlobal(global.to_int()), 0),
       )
-      load_value(asm, value_offsets, value, 9)
-      asm.str_u64(9, 10)
+      if @ir.is_vector(func.value_ty_at(value)) {
+        load_vector_half(asm, value_offsets, value, 9, 0)
+        asm.str_u64(9, 10)
+        load_vector_half(asm, value_offsets, value, 9, 1)
+        asm.add_imm(10, 10, 8)
+        asm.str_u64(9, 10)
+      } else {
+        load_value(asm, value_offsets, value, 9)
+        asm.str_u64(9, 10)
+      }
     }
     @ir.GlobalAddr(result~, global~) => {
       ignore(

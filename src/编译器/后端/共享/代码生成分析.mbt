@@ -8,6 +8,108 @@ pub fn is_safepoint(instr : @ir.Instr) -> Bool {
   instr.is_safepoint()
 }
 
+/// 内部调用约定中的实参传递位置。
+///
+/// 标量实参优先占用各自类别的寄存器，超出后按 8 字节栈单元传递；
+/// 128 位向量占用连续两个整数寄存器，寄存器不足时低半与高半依次占用
+/// 两个 8 字节栈单元。`stack_offset` 为相对首个栈实参的字节偏移。
+pub(all) struct ArgumentPlacement {
+  in_reg : Bool
+  is_vector : Bool
+  is_float : Bool
+  reg : Int
+  stack_offset : Int
+}
+
+/// 返回函数声明的实参类型列表。
+pub fn param_types(params : Array[@ir.Param]) -> Array[@ir.Ty] {
+  let types : Array[@ir.Ty] = []
+  for p in params {
+    types.push(p.ty)
+  }
+  types
+}
+
+/// 按内部调用约定规划实参的寄存器或栈位置。
+///
+/// `int_reg_limit` 与 `float_reg_limit` 为本架构可用实参寄存器数量；
+/// `initial_int`、`initial_float` 为已被隐式参数占用后的起始下标。
+/// 返回实参位置列表与未对齐的栈字节数。
+pub fn plan_arguments(
+  params : Array[@ir.Ty],
+  int_reg_limit : Int,
+  float_reg_limit : Int,
+  initial_int : Int,
+  initial_float : Int,
+) -> (Array[ArgumentPlacement], Int) {
+  let placements : Array[ArgumentPlacement] = []
+  let mut int_index = initial_int
+  let mut float_index = initial_float
+  let mut stack_offset = 0
+  for ty in params {
+    if @ir.is_vector(ty) {
+      if int_index + 2 <= int_reg_limit {
+        placements.push({
+          in_reg: true,
+          is_vector: true,
+          is_float: false,
+          reg: int_index,
+          stack_offset: 0,
+        })
+        int_index = int_index + 2
+      } else {
+        placements.push({
+          in_reg: false,
+          is_vector: true,
+          is_float: false,
+          reg: 0,
+          stack_offset,
+        })
+        stack_offset = stack_offset + 16
+      }
+    } else if @ir.is_float(ty) {
+      if float_index < float_reg_limit {
+        placements.push({
+          in_reg: true,
+          is_vector: false,
+          is_float: true,
+          reg: float_index,
+          stack_offset: 0,
+        })
+        float_index = float_index + 1
+      } else {
+        placements.push({
+          in_reg: false,
+          is_vector: false,
+          is_float: true,
+          reg: 0,
+          stack_offset,
+        })
+        stack_offset = stack_offset + 8
+      }
+    } else if int_index < int_reg_limit {
+      placements.push({
+        in_reg: true,
+        is_vector: false,
+        is_float: false,
+        reg: int_index,
+        stack_offset: 0,
+      })
+      int_index = int_index + 1
+    } else {
+      placements.push({
+        in_reg: false,
+        is_vector: false,
+        is_float: false,
+        reg: 0,
+        stack_offset,
+      })
+      stack_offset = stack_offset + 8
+    }
+  }
+  (placements, stack_offset)
+}
+
 fn instruction_use_def(
   instr : @ir.Instr,
   value_count : Int,

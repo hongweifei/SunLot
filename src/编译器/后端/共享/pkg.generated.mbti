@@ -10,9 +10,20 @@ pub fn compute_live_sets(@中间表示.Function, Array[Int32], Array[Int32]) -> 
 
 pub fn is_safepoint(@中间表示.Instr) -> Bool
 
+pub fn param_types(Array[@中间表示.Param]) -> Array[@中间表示.Ty]
+
+pub fn plan_arguments(Array[@中间表示.Ty], Int32, Int32, Int32, Int32) -> (Array[ArgumentPlacement], Int32)
+
 // Errors
 
 // Types and methods
+pub(all) struct ArgumentPlacement {
+  in_reg : Bool
+  is_vector : Bool
+  is_float : Bool
+  reg : Int32
+  stack_offset : Int32
+}
 
 // Type aliases
 

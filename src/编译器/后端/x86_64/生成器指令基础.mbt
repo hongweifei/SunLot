@@ -46,15 +46,29 @@ fn emit_instruction(
       let start = asm.pos()
       asm.mov_reg_imm64(RAX, 0UL)
       asm.add_fixup(start + 2, @backend.FAbs64, @backend.FGlobal(global.to_int()), 0)
-      asm.load_mem(RAX, RAX, 0, @ir.W64, true)
-      store_value(asm, value_offsets, result, RAX)
+      if @ir.is_vector(func.value_ty_at(result)) {
+        asm.load_mem(RDX, RAX, 0, @ir.W64, true)
+        store_vector_half(asm, value_offsets, result, RDX, 0)
+        asm.load_mem(RDX, RAX, 8, @ir.W64, true)
+        store_vector_half(asm, value_offsets, result, RDX, 1)
+      } else {
+        asm.load_mem(RAX, RAX, 0, @ir.W64, true)
+        store_value(asm, value_offsets, result, RAX)
+      }
     }
     @ir.SetGlobal(global~, value~) => {
       let start = asm.pos()
       asm.mov_reg_imm64(RDX, 0UL)
       asm.add_fixup(start + 2, @backend.FAbs64, @backend.FGlobal(global.to_int()), 0)
-      load_value(asm, value_offsets, value)
-      asm.store_mem(RDX, 0, RAX, @ir.W64)
+      if @ir.is_vector(func.value_ty_at(value)) {
+        load_vector_half(asm, value_offsets, value, RAX, 0)
+        asm.store_mem(RDX, 0, RAX, @ir.W64)
+        load_vector_half(asm, value_offsets, value, RAX, 1)
+        asm.store_mem(RDX, 8, RAX, @ir.W64)
+      } else {
+        load_value(asm, value_offsets, value)
+        asm.store_mem(RDX, 0, RAX, @ir.W64)
+      }
     }
     @ir.GlobalAddr(result~, global~) => {
       let start = asm.pos()

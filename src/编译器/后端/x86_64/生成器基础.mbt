@@ -13,11 +13,6 @@ pub fn compile_module(module : @ir.Module, target~ : String = "linux") -> @backe
   if !module.layout.is_supported_native() {
     abort("x86_64 后端：目标布局契约不受当前后端支持。")
   }
-  for global_item in module.globals {
-    if @ir.is_vector(global_item.ty) {
-      abort("x86_64 后端：暂不支持向量全局变量机器码存储。")
-    }
-  }
   if module.entry_func < 0 {
     abort("x86_64 后端：模块未设置入口函数。")
   }
@@ -286,14 +281,52 @@ fn pred_cond(pred : @ir.Pred, signed : Bool) -> Cond {
 
 fn copy_block_args(
   asm : Assembler,
+  func : @ir.Function,
   value_offsets : Array[Int],
   args : Array[@ir.ValueId],
   target_params : Array[@ir.ValueId],
 ) -> Unit {
-  for i in 0..<args.length() {
-    load_value(asm, value_offsets, args[i])
-    store_value(asm, value_offsets, target_params[i], RAX)
+  if args.length() == 0 {
+    return
   }
+  // 先暂存全部源值，再写入目标参数位置，保证交换参数时各值保持原样。
+  let mut cells = 0
+  for arg in args {
+    cells = cells +
+      (if @ir.is_vector(func.value_ty_at(arg)) { 2 } else { 1 })
+  }
+  let total = @ir.align_up(cells * 8, 16)
+  asm.sub_rsp_imm(total)
+  let mut cell = 0
+  for arg in args {
+    if @ir.is_vector(func.value_ty_at(arg)) {
+      load_vector_half(asm, value_offsets, arg, RAX, 0)
+      asm.store_mem(RSP, cell * 8, RAX, @ir.W64)
+      load_vector_half(asm, value_offsets, arg, RAX, 1)
+      asm.store_mem(RSP, (cell + 1) * 8, RAX, @ir.W64)
+      cell = cell + 2
+    } else {
+      load_value(asm, value_offsets, arg)
+      asm.store_mem(RSP, cell * 8, RAX, @ir.W64)
+      cell = cell + 1
+    }
+  }
+  cell = 0
+  for i in 0..<args.length() {
+    let target = target_params[i]
+    if @ir.is_vector(func.value_ty_at(target)) {
+      asm.load_mem(RAX, RSP, cell * 8, @ir.W64, false)
+      store_vector_half(asm, value_offsets, target, RAX, 0)
+      asm.load_mem(RAX, RSP, (cell + 1) * 8, @ir.W64, false)
+      store_vector_half(asm, value_offsets, target, RAX, 1)
+      cell = cell + 2
+    } else {
+      asm.load_mem(RAX, RSP, cell * 8, @ir.W64, false)
+      store_value(asm, value_offsets, target, RAX)
+      cell = cell + 1
+    }
+  }
+  asm.add_rsp_imm(total)
 }
 
 fn emit_call_args(
@@ -303,53 +336,7 @@ fn emit_call_args(
   callee : @ir.Function,
   args : Array[@ir.ValueId],
 ) -> Int {
-  let mut int_index = 0
-  let mut float_index = 0
-  let stack_args : Array[@ir.ValueId] = []
-  for i in 0..<args.length() {
-    let ty = callee.params[i].ty
-    if is_float_ty(ty) {
-      if float_index < 8 {
-        float_index = float_index + 1
-      } else {
-        stack_args.push(args[i])
-      }
-    } else {
-      if int_index < 6 {
-        int_index = int_index + 1
-      } else {
-        stack_args.push(args[i])
-      }
-    }
-  }
-  let stack_bytes = stack_args.length() * 8
-  let pad = if stack_bytes % 16 != 0 { 8 } else { 0 }
-  let total = stack_bytes + pad
-  if total > 0 {
-    asm.sub_rsp_imm(total)
-    for i in 0..<stack_args.length() {
-      load_value(asm, value_offsets, stack_args[i])
-      asm.store_mem(RSP, i * 8, RAX, @ir.W64)
-    }
-  }
-  let mut int_index2 = 0
-  let mut float_index2 = 0
-  for i in 0..<args.length() {
-    let ty = callee.params[i].ty
-    if is_float_ty(ty) {
-      if float_index2 < 8 {
-        load_float(asm, value_offsets, args[i], float_index2)
-        float_index2 = float_index2 + 1
-      }
-    } else {
-      if int_index2 < 6 {
-        load_value(asm, value_offsets, args[i])
-        asm.mov_reg_reg(int_arg_reg(int_index2), RAX)
-        int_index2 = int_index2 + 1
-      }
-    }
-  }
-  total
+  emit_external_args(asm, value_offsets, @gen.param_types(callee.params), args)
 }
 
 fn emit_external_args(
@@ -358,53 +345,61 @@ fn emit_external_args(
   params : Array[@ir.Ty],
   args : Array[@ir.ValueId],
 ) -> Int {
-  let mut int_index = 0
-  let mut float_index = 0
-  let stack_args : Array[@ir.ValueId] = []
-  for i in 0..<args.length() {
-    let ty = params[i]
-    if is_float_ty(ty) {
-      if float_index < 8 {
-        float_index = float_index + 1
-      } else {
-        stack_args.push(args[i])
-      }
-    } else {
-      if int_index < 6 {
-        int_index = int_index + 1
-      } else {
-        stack_args.push(args[i])
-      }
-    }
-  }
-  let stack_bytes = stack_args.length() * 8
-  let pad = if stack_bytes % 16 != 0 { 8 } else { 0 }
-  let total = stack_bytes + pad
+  let (placements, stack_bytes) = @gen.plan_arguments(params, 6, 8, 0, 0)
+  let total = @ir.align_up(stack_bytes, 16)
   if total > 0 {
     asm.sub_rsp_imm(total)
-    for i in 0..<stack_args.length() {
-      load_value(asm, value_offsets, stack_args[i])
-      asm.store_mem(RSP, i * 8, RAX, @ir.W64)
+    for i in 0..<args.length() {
+      let placement = placements[i]
+      if !placement.in_reg {
+        if placement.is_vector {
+          load_vector_half(asm, value_offsets, args[i], RAX, 0)
+          asm.store_mem(RSP, placement.stack_offset, RAX, @ir.W64)
+          load_vector_half(asm, value_offsets, args[i], RAX, 1)
+          asm.store_mem(RSP, placement.stack_offset + 8, RAX, @ir.W64)
+        } else {
+          load_value(asm, value_offsets, args[i])
+          asm.store_mem(RSP, placement.stack_offset, RAX, @ir.W64)
+        }
+      }
     }
   }
-  let mut int_index2 = 0
-  let mut float_index2 = 0
   for i in 0..<args.length() {
-    let ty = params[i]
-    if is_float_ty(ty) {
-      if float_index2 < 8 {
-        load_float(asm, value_offsets, args[i], float_index2)
-        float_index2 = float_index2 + 1
-      }
-    } else {
-      if int_index2 < 6 {
+    let placement = placements[i]
+    if placement.in_reg {
+      if placement.is_vector {
+        load_vector_half(asm, value_offsets, args[i], RAX, 0)
+        asm.mov_reg_reg(int_arg_reg(placement.reg), RAX)
+        load_vector_half(asm, value_offsets, args[i], RAX, 1)
+        asm.mov_reg_reg(int_arg_reg(placement.reg + 1), RAX)
+      } else if placement.is_float {
+        load_float(asm, value_offsets, args[i], placement.reg)
+      } else {
         load_value(asm, value_offsets, args[i])
-        asm.mov_reg_reg(int_arg_reg(int_index2), RAX)
-        int_index2 = int_index2 + 1
+        asm.mov_reg_reg(int_arg_reg(placement.reg), RAX)
       }
     }
   }
   total
+}
+
+fn store_call_result(
+  asm : Assembler,
+  func : @ir.Function,
+  value_offsets : Array[Int],
+  result : @ir.ValueId,
+  ret_ty : @ir.Ty,
+) -> Unit {
+  if @ir.is_vector(ret_ty) {
+    store_vector_half(asm, value_offsets, result, RAX, 0)
+    store_vector_half(asm, value_offsets, result, RDX, 1)
+  } else {
+    if is_float_ty(ret_ty) {
+      asm.movq_reg_xmm(RAX, 0)
+    }
+    canonicalize_ty(asm, func.value_ty_at(result))
+    store_value(asm, value_offsets, result, RAX)
+  }
 }
 
 fn emit_epilogue(asm : Assembler, epilogue_label : String) -> Unit {

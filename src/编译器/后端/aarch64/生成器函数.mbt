@@ -6,21 +6,6 @@ fn compile_function(
   start_offset : Int,
   target : String,
 ) -> (@backend.FunctionMeta, Array[@backend.StackMapEntry]) {
-  if @ir.is_vector(func.ret_ty) {
-    abort("AArch64 后端：暂不支持向量返回值机器码传递。")
-  }
-  for p in func.params {
-    if @ir.is_vector(p.ty) {
-      abort("AArch64 后端：暂不支持向量参数机器码传递。")
-    }
-  }
-  for block in func.blocks {
-    for param in block.params {
-      if @ir.is_vector(func.value_ty_at(param)) {
-        abort("AArch64 后端：暂不支持向量块参数机器码传递。")
-      }
-    }
-  }
   let layout = module.layout
   let word = layout.word_bytes()
   let value_offsets : Array[Int] = Array::make(func.values.length(), 0)
@@ -57,32 +42,38 @@ fn compile_function(
   asm.str_u64(17, 16)
   emit_addr_x29(asm, root_offset)
   asm.mov_reg(19, 16)
-  // 参数保存。
-  let mut int_index = 0
-  let mut float_index = 0
-  let mut stack_index = 0
+  // 参数保存；128 位向量占连续两个整数寄存器或两个 8 字节栈单元。
+  let types = @gen.param_types(func.params)
+  let (placements, _) = @gen.plan_arguments(types, 8, 8, 0, 0)
   for i in 0..<func.params.length() {
     let p = func.params[i]
-    if is_float_ty(p.ty) {
-      if float_index < 8 {
-        store_slot_float(asm, slot_offsets, p.slot, float_index)
-        float_index = float_index + 1
+    let placement = placements[i]
+    if placement.is_vector {
+      if placement.in_reg {
+        store_slot_half(asm, slot_offsets, p.slot, placement.reg, 0)
+        store_slot_half(asm, slot_offsets, p.slot, placement.reg + 1, 1)
       } else {
-        emit_addr_x29(asm, 16 + stack_index * 8)
+        emit_addr_x29(asm, 16 + placement.stack_offset)
+        asm.ldr_u64(17, 16)
+        store_slot_half(asm, slot_offsets, p.slot, 17, 0)
+        emit_addr_x29(asm, 16 + placement.stack_offset + 8)
+        asm.ldr_u64(17, 16)
+        store_slot_half(asm, slot_offsets, p.slot, 17, 1)
+      }
+    } else if placement.is_float {
+      if placement.in_reg {
+        store_slot_float(asm, slot_offsets, p.slot, placement.reg)
+      } else {
+        emit_addr_x29(asm, 16 + placement.stack_offset)
         asm.ldr_u64(17, 16)
         store_slot_value(asm, slot_offsets, p.slot, 17)
-        stack_index = stack_index + 1
       }
+    } else if placement.in_reg {
+      store_slot_value(asm, slot_offsets, p.slot, placement.reg)
     } else {
-      if int_index < 8 {
-        store_slot_value(asm, slot_offsets, p.slot, int_index)
-        int_index = int_index + 1
-      } else {
-        emit_addr_x29(asm, 16 + stack_index * 8)
-        asm.ldr_u64(17, 16)
-        store_slot_value(asm, slot_offsets, p.slot, 17)
-        stack_index = stack_index + 1
-      }
+      emit_addr_x29(asm, 16 + placement.stack_offset)
+      asm.ldr_u64(17, 16)
+      store_slot_value(asm, slot_offsets, p.slot, 17)
     }
   }
   let epilogue_label = func_label(func_index) + "尾声"

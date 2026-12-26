@@ -9,11 +9,6 @@ pub fn compile_module(module : @ir.Module, target~ : String = "linux") -> @backe
   if !module.layout.is_supported_native() {
     abort("AArch64 后端：目标布局契约不受当前后端支持。")
   }
-  for global_item in module.globals {
-    if @ir.is_vector(global_item.ty) {
-      abort("AArch64 后端：暂不支持向量全局变量机器码存储。")
-    }
-  }
   if module.entry_func < 0 {
     abort("AArch64 后端：模块未设置入口函数。")
   }
@@ -314,57 +309,16 @@ fn emit_call_args(
   callee : @ir.Function,
   args : Array[@ir.ValueId],
 ) -> Int {
-  let mut int_index = 0
-  let mut float_index = 0
-  let stack_args : Array[@ir.ValueId] = []
-  for i in 0..<args.length() {
-    let ty = callee.params[i].ty
-    if is_float_ty(ty) {
-      if float_index < 8 {
-        float_index = float_index + 1
-      } else {
-        stack_args.push(args[i])
-      }
-    } else {
-      if int_index < 8 {
-        int_index = int_index + 1
-      } else {
-        stack_args.push(args[i])
-      }
-    }
+  emit_external_args(asm, value_offsets, @gen.param_types(callee.params), args)
+}
+
+fn add_sp_offset(asm : Assembler, offset : Int) -> Unit {
+  if offset <= 4095 {
+    asm.add_imm(16, 31, offset)
+  } else {
+    asm.add_imm(16, 31, 4095)
+    asm.add_imm(16, 16, offset - 4095)
   }
-  let stack_bytes = stack_args.length() * 8
-  let total = @ir.align_up(stack_bytes, 16)
-  if total > 0 {
-    asm.sub_sp(total)
-    for i in 0..<stack_args.length() {
-      load_value(asm, value_offsets, stack_args[i], 9)
-      if i * 8 <= 4095 {
-        asm.add_imm(16, 31, i * 8)
-      } else {
-        asm.add_imm(16, 31, 4095)
-        asm.add_imm(16, 16, i * 8 - 4095)
-      }
-      asm.str_u64(9, 16)
-    }
-  }
-  let mut int_index2 = 0
-  let mut float_index2 = 0
-  for i in 0..<args.length() {
-    let ty = callee.params[i].ty
-    if is_float_ty(ty) {
-      if float_index2 < 8 {
-        load_float(asm, value_offsets, args[i], float_index2)
-        float_index2 = float_index2 + 1
-      }
-    } else {
-      if int_index2 < 8 {
-        load_value(asm, value_offsets, args[i], int_index2)
-        int_index2 = int_index2 + 1
-      }
-    }
-  }
-  total
 }
 
 fn emit_epilogue(asm : Assembler, epilogue_label : String) -> Unit {
@@ -418,47 +372,38 @@ fn emit_external_args(
   params : Array[@ir.Ty],
   args : Array[@ir.ValueId],
 ) -> Int {
-  let mut int_index = 0
-  let mut float_index = 0
-  let stack_args : Array[@ir.ValueId] = []
-  for i in 0..<args.length() {
-    let ty = params[i]
-    if is_float_ty(ty) {
-      if float_index < 8 {
-        float_index = float_index + 1
-      } else {
-        stack_args.push(args[i])
-      }
-    } else {
-      if int_index < 8 {
-        int_index = int_index + 1
-      } else {
-        stack_args.push(args[i])
-      }
-    }
-  }
-  let total = @ir.align_up(stack_args.length() * 8, 16)
+  let (placements, stack_bytes) = @gen.plan_arguments(params, 8, 8, 0, 0)
+  let total = @ir.align_up(stack_bytes, 16)
   if total > 0 {
     asm.sub_sp(total)
-    for i in 0..<stack_args.length() {
-      load_value(asm, value_offsets, stack_args[i], 9)
-      asm.add_imm(16, 31, i * 8)
-      asm.str_u64(9, 16)
+    for i in 0..<args.length() {
+      let placement = placements[i]
+      if !placement.in_reg {
+        if placement.is_vector {
+          load_vector_half(asm, value_offsets, args[i], 9, 0)
+          add_sp_offset(asm, placement.stack_offset)
+          asm.str_u64(9, 16)
+          load_vector_half(asm, value_offsets, args[i], 9, 1)
+          add_sp_offset(asm, placement.stack_offset + 8)
+          asm.str_u64(9, 16)
+        } else {
+          load_value(asm, value_offsets, args[i], 9)
+          add_sp_offset(asm, placement.stack_offset)
+          asm.str_u64(9, 16)
+        }
+      }
     }
   }
-  let mut int_used = 0
-  let mut float_used = 0
   for i in 0..<args.length() {
-    let ty = params[i]
-    if is_float_ty(ty) {
-      if float_used < 8 {
-        load_float(asm, value_offsets, args[i], float_used)
-        float_used = float_used + 1
-      }
-    } else {
-      if int_used < 8 {
-        load_value(asm, value_offsets, args[i], int_used)
-        int_used = int_used + 1
+    let placement = placements[i]
+    if placement.in_reg {
+      if placement.is_vector {
+        load_vector_half(asm, value_offsets, args[i], placement.reg, 0)
+        load_vector_half(asm, value_offsets, args[i], placement.reg + 1, 1)
+      } else if placement.is_float {
+        load_float(asm, value_offsets, args[i], placement.reg)
+      } else {
+        load_value(asm, value_offsets, args[i], placement.reg)
       }
     }
   }
@@ -467,6 +412,7 @@ fn emit_external_args(
 
 fn copy_block_args(
   asm : Assembler,
+  func : @ir.Function,
   value_offsets : Array[Int],
   args : Array[@ir.ValueId],
   target_params : Array[@ir.ValueId],
@@ -475,17 +421,70 @@ fn copy_block_args(
     return
   }
   // 先暂存全部源值，再写入目标参数槽位，保证交换参数时各值保持原样。
-  let total = @ir.align_up(args.length() * 8, 16)
-  asm.sub_sp(total)
-  for i in 0..<args.length() {
-    load_value(asm, value_offsets, args[i], 9)
-    asm.add_imm(16, 31, i * 8)
-    asm.str_u64(9, 16)
+  let mut cells = 0
+  for arg in args {
+    cells = cells +
+      (if @ir.is_vector(func.value_ty_at(arg)) { 2 } else { 1 })
   }
+  let total = @ir.align_up(cells * 8, 16)
+  asm.sub_sp(total)
+  let mut cell = 0
+  for arg in args {
+    if @ir.is_vector(func.value_ty_at(arg)) {
+      load_vector_half(asm, value_offsets, arg, 9, 0)
+      add_sp_offset(asm, cell * 8)
+      asm.str_u64(9, 16)
+      load_vector_half(asm, value_offsets, arg, 9, 1)
+      add_sp_offset(asm, (cell + 1) * 8)
+      asm.str_u64(9, 16)
+      cell = cell + 2
+    } else {
+      load_value(asm, value_offsets, arg, 9)
+      add_sp_offset(asm, cell * 8)
+      asm.str_u64(9, 16)
+      cell = cell + 1
+    }
+  }
+  cell = 0
   for i in 0..<args.length() {
-    asm.add_imm(16, 31, i * 8)
-    asm.ldr_u64(9, 16)
-    store_value(asm, value_offsets, target_params[i], 9)
+    let target = target_params[i]
+    if @ir.is_vector(func.value_ty_at(target)) {
+      add_sp_offset(asm, cell * 8)
+      asm.ldr_u64(9, 16)
+      store_vector_half(asm, value_offsets, target, 9, 0)
+      add_sp_offset(asm, (cell + 1) * 8)
+      asm.ldr_u64(9, 16)
+      store_vector_half(asm, value_offsets, target, 9, 1)
+      cell = cell + 2
+    } else {
+      add_sp_offset(asm, cell * 8)
+      asm.ldr_u64(9, 16)
+      store_value(asm, value_offsets, target, 9)
+      cell = cell + 1
+    }
   }
   asm.add_sp(total)
+}
+
+fn store_call_result(
+  asm : Assembler,
+  func : @ir.Function,
+  value_offsets : Array[Int],
+  result : @ir.ValueId,
+  ret_ty : @ir.Ty,
+) -> Unit {
+  if @ir.is_vector(ret_ty) {
+    store_vector_half(asm, value_offsets, result, 0, 0)
+    store_vector_half(asm, value_offsets, result, 1, 1)
+  } else if is_float_ty(ret_ty) {
+    if is_f32_ty(ret_ty) {
+      asm.fmov_w_s(9, 0)
+    } else {
+      asm.fmov_x_d(9, 0)
+    }
+    store_value(asm, value_offsets, result, 9)
+  } else {
+    canonicalize(asm, func.value_ty_at(result), 0)
+    store_value(asm, value_offsets, result, 0)
+  }
 }

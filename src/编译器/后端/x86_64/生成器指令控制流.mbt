@@ -37,13 +37,9 @@ fn emit_instruction_control_a(
         asm.add_rsp_imm(total)
       }
       match result {
-        Some(found) => {
-          if is_float_ty(callee.ret_ty) {
-            asm.movq_reg_xmm(RAX, 0)
-          }
-          canonicalize_ty(asm, func.value_ty_at(found))
-          store_value(asm, value_offsets, found, RAX)
-        }
+        Some(found) => store_call_result(
+          asm, func, value_offsets, found, callee.ret_ty,
+        )
         None => ()
       }
     }
@@ -52,6 +48,7 @@ fn emit_instruction_control_a(
       if target.args.length() > 0 {
         copy_block_args(
           asm,
+          func,
           value_offsets,
           target.args,
           func.blocks[target_block.to_int()].params,
@@ -70,6 +67,7 @@ fn emit_instruction_control_a(
       if then_target.args.length() > 0 {
         copy_block_args(
           asm,
+          func,
           value_offsets,
           then_target.args,
           func.blocks[then_target.block.to_int()].params,
@@ -81,6 +79,7 @@ fn emit_instruction_control_a(
       if else_target.args.length() > 0 {
         copy_block_args(
           asm,
+          func,
           value_offsets,
           else_target.args,
           func.blocks[else_target.block.to_int()].params,
@@ -106,6 +105,7 @@ fn emit_instruction_control_a(
         if target.args.length() > 0 {
           copy_block_args(
             asm,
+            func,
             value_offsets,
             target.args,
             func.blocks[target.block.to_int()].params,
@@ -119,6 +119,7 @@ fn emit_instruction_control_a(
       if last.args.length() > 0 {
         copy_block_args(
           asm,
+          func,
           value_offsets,
           last.args,
           func.blocks[last.block.to_int()].params,
@@ -132,7 +133,10 @@ fn emit_instruction_control_a(
       match func.ret_ty {
         @ir.TUnit => ()
         ty => match value {
-          Some(found) => if is_float_ty(ty) {
+          Some(found) => if @ir.is_vector(ty) {
+            load_vector_half(asm, value_offsets, found, RAX, 0)
+            load_vector_half(asm, value_offsets, found, RDX, 1)
+          } else if is_float_ty(ty) {
             load_float(asm, value_offsets, found, 0)
           } else {
             load_value(asm, value_offsets, found)

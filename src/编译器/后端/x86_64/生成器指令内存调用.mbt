@@ -184,13 +184,9 @@ fn emit_instruction_calls(
         asm.add_rsp_imm(total)
       }
       match result {
-        Some(found) => {
-          if is_float_ty(callee.ret_ty) {
-            asm.movq_reg_xmm(RAX, 0)
-          }
-          canonicalize_ty(asm, func.value_ty_at(found))
-          store_value(asm, value_offsets, found, RAX)
-        }
+        Some(found) => store_call_result(
+          asm, func, value_offsets, found, callee.ret_ty,
+        )
         None => ()
       }
     }
@@ -209,32 +205,44 @@ fn emit_instruction_calls(
     }
     @ir.CallIndirect(result~, callee~, args~) => {
       // 闭包对象布局：偏移16为代码入口，偏移24为环境指针；环境作为首个隐式参数。
-      // 显式实参：整数与指针依次使用 rsi、rdx、rcx、r8、r9，浮点使用 xmm0 至 xmm7，超出部分通过栈传递。
-      let mut int_used = 1
-      let mut float_used = 0
-      let stack_args : Array[@ir.ValueId] = []
+      // 显式实参按通用调用约定排布，环境指针占用首个整数参数寄存器。
+      let types : Array[@ir.Ty] = []
       for value in args {
-        let ty = func.value_ty_at(value)
-        if is_float_ty(ty) {
-          if float_used < 8 {
-            float_used = float_used + 1
-          } else {
-            stack_args.push(value)
-          }
-        } else if int_used < 6 {
-          int_used = int_used + 1
-        } else {
-          stack_args.push(value)
-        }
+        types.push(func.value_ty_at(value))
       }
-      let stack_bytes = stack_args.length() * 8
-      let pad = if stack_bytes % 16 != 0 { 8 } else { 0 }
-      let total = stack_bytes + pad
+      let (placements, stack_bytes) = @gen.plan_arguments(types, 6, 8, 1, 0)
+      let total = @ir.align_up(stack_bytes, 16)
       if total > 0 {
         asm.sub_rsp_imm(total)
-        for i in 0..<stack_args.length() {
-          load_value(asm, value_offsets, stack_args[i])
-          asm.store_mem(RSP, i * 8, RAX, @ir.W64)
+        for i in 0..<args.length() {
+          let placement = placements[i]
+          if !placement.in_reg {
+            if placement.is_vector {
+              load_vector_half(asm, value_offsets, args[i], RAX, 0)
+              asm.store_mem(RSP, placement.stack_offset, RAX, @ir.W64)
+              load_vector_half(asm, value_offsets, args[i], RAX, 1)
+              asm.store_mem(RSP, placement.stack_offset + 8, RAX, @ir.W64)
+            } else {
+              load_value(asm, value_offsets, args[i])
+              asm.store_mem(RSP, placement.stack_offset, RAX, @ir.W64)
+            }
+          }
+        }
+      }
+      for i in 0..<args.length() {
+        let placement = placements[i]
+        if placement.in_reg {
+          if placement.is_vector {
+            load_vector_half(asm, value_offsets, args[i], RAX, 0)
+            asm.mov_reg_reg(int_arg_reg(placement.reg), RAX)
+            load_vector_half(asm, value_offsets, args[i], RAX, 1)
+            asm.mov_reg_reg(int_arg_reg(placement.reg + 1), RAX)
+          } else if placement.is_float {
+            load_float(asm, value_offsets, args[i], placement.reg)
+          } else {
+            load_value(asm, value_offsets, args[i])
+            asm.mov_reg_reg(int_arg_reg(placement.reg), RAX)
+          }
         }
       }
       load_value(asm, value_offsets, callee)
@@ -245,34 +253,14 @@ fn emit_instruction_calls(
       asm.load_mem(
         RDI, R10, module.layout.closure_env_offset(), @ir.W64, true,
       )
-      let regs : Array[Reg] = [RSI, RDX, RCX, R8, R9]
-      let mut int_index = 0
-      let mut float_index = 0
-      for value in args {
-        let ty = func.value_ty_at(value)
-        if is_float_ty(ty) {
-          if float_index < 8 {
-            load_float(asm, value_offsets, value, float_index)
-            float_index = float_index + 1
-          }
-        } else if int_index < 5 {
-          load_value(asm, value_offsets, value)
-          asm.mov_reg_reg(regs[int_index], RAX)
-          int_index = int_index + 1
-        }
-      }
       asm.call_reg(R11)
       if total > 0 {
         asm.add_rsp_imm(total)
       }
       match result {
-        Some(found) => {
-          if is_float_ty(func.value_ty_at(found)) {
-            asm.movq_reg_xmm(RAX, 0)
-          }
-          canonicalize_ty(asm, func.value_ty_at(found))
-          store_value(asm, value_offsets, found, RAX)
-        }
+        Some(found) => store_call_result(
+          asm, func, value_offsets, found, func.value_ty_at(found),
+        )
         None => ()
       }
     }
@@ -308,13 +296,9 @@ fn emit_instruction_calls(
             asm.add_rsp_imm(total)
           }
           match result {
-            Some(found) => {
-              if is_float_ty(callee.ret_ty) {
-                asm.movq_reg_xmm(RAX, 0)
-              }
-              canonicalize_ty(asm, func.value_ty_at(found))
-              store_value(asm, value_offsets, found, RAX)
-            }
+            Some(found) => store_call_result(
+              asm, func, value_offsets, found, callee.ret_ty,
+            )
             None => ()
           }
         } else if target == "macos" || target == "linux" {
@@ -328,13 +312,9 @@ fn emit_instruction_calls(
             asm.add_rsp_imm(total)
           }
           match result {
-            Some(found) => {
-              if is_float_ty(decl.ret_ty) {
-                asm.movq_reg_xmm(RAX, 0)
-              }
-              canonicalize_ty(asm, func.value_ty_at(found))
-              store_value(asm, value_offsets, found, RAX)
-            }
+            Some(found) => store_call_result(
+              asm, func, value_offsets, found, decl.ret_ty,
+            )
             None => ()
           }
         } else if target == "windows" {

@@ -17,6 +17,7 @@ fn emit_instruction_control(
       if target.args.length() > 0 {
         copy_block_args(
           asm,
+          func,
           value_offsets,
           target.args,
           func.blocks[target_block.to_int()].params,
@@ -32,6 +33,7 @@ fn emit_instruction_control(
       if then_target.args.length() > 0 {
         copy_block_args(
           asm,
+          func,
           value_offsets,
           then_target.args,
           func.blocks[then_target.block.to_int()].params,
@@ -42,6 +44,7 @@ fn emit_instruction_control(
       if else_target.args.length() > 0 {
         copy_block_args(
           asm,
+          func,
           value_offsets,
           else_target.args,
           func.blocks[else_target.block.to_int()].params,
@@ -66,6 +69,7 @@ fn emit_instruction_control(
         if target.args.length() > 0 {
           copy_block_args(
             asm,
+            func,
             value_offsets,
             target.args,
             func.blocks[target.block.to_int()].params,
@@ -78,6 +82,7 @@ fn emit_instruction_control(
       if last.args.length() > 0 {
         copy_block_args(
           asm,
+          func,
           value_offsets,
           last.args,
           func.blocks[last.block.to_int()].params,
@@ -90,7 +95,10 @@ fn emit_instruction_control(
       match func.ret_ty {
         @ir.TUnit => ()
         ty => match value {
-          Some(found) => if is_float_ty(ty) {
+          Some(found) => if @ir.is_vector(ty) {
+            load_vector_half(asm, value_offsets, found, 0, 0)
+            load_vector_half(asm, value_offsets, found, 1, 1)
+          } else if is_float_ty(ty) {
             load_float(asm, value_offsets, found, 0)
           } else {
             load_value(asm, value_offsets, found, 0)

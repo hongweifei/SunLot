@@ -6,21 +6,6 @@ fn compile_function(
   start_offset : Int,
   target : String,
 ) -> (@backend.FunctionMeta, Array[@backend.StackMapEntry]) {
-  if @ir.is_vector(func.ret_ty) {
-    abort("x86_64 后端：暂不支持向量返回值机器码传递。")
-  }
-  for p in func.params {
-    if @ir.is_vector(p.ty) {
-      abort("x86_64 后端：暂不支持向量参数机器码传递。")
-    }
-  }
-  for block in func.blocks {
-    for param in block.params {
-      if @ir.is_vector(func.value_ty_at(param)) {
-        abort("x86_64 后端：暂不支持向量块参数机器码传递。")
-      }
-    }
-  }
   let layout = module.layout
   let word = layout.word_bytes()
   let value_offsets : Array[Int] = Array::make(func.values.length(), 0)
@@ -54,32 +39,36 @@ fn compile_function(
   asm.xor_reg_reg(RAX, RAX)
   asm.mov_mem_rbp_reg(root_offset + word * 2, RAX)
   asm.lea_reg_rbp(R15, root_offset)
-  // 保存传入参数到参数槽位。
-  let mut int_index = 0
-  let mut float_index = 0
+  // 保存传入参数到参数槽位；128 位向量占连续两个整数寄存器或两个栈单元。
+  let types = @gen.param_types(func.params)
+  let (placements, _) = @gen.plan_arguments(types, 6, 8, 0, 0)
   for i in 0..<func.params.length() {
     let p = func.params[i]
     let offset = slot_offsets[p.slot.to_int()]
-    if is_float_ty(p.ty) {
-      if float_index < 8 {
-        asm.movsd_mem_rbp_xmm(offset, float_index)
-        float_index = float_index + 1
+    let placement = placements[i]
+    if placement.is_vector {
+      if placement.in_reg {
+        asm.mov_mem_rbp_reg(offset, int_arg_reg(placement.reg))
+        asm.mov_mem_rbp_reg(offset + 8, int_arg_reg(placement.reg + 1))
       } else {
-        let stack_offset = 16 + (float_index - 8) * 8
+        let stack_offset = 16 + placement.stack_offset
         asm.load_mem(RAX, RBP, stack_offset, @ir.W64, true)
         asm.mov_mem_rbp_reg(offset, RAX)
-        float_index = float_index + 1
+        asm.load_mem(RAX, RBP, stack_offset + 8, @ir.W64, true)
+        asm.mov_mem_rbp_reg(offset + 8, RAX)
       }
+    } else if placement.is_float {
+      if placement.in_reg {
+        asm.movsd_mem_rbp_xmm(offset, placement.reg)
+      } else {
+        asm.load_mem(RAX, RBP, 16 + placement.stack_offset, @ir.W64, true)
+        asm.mov_mem_rbp_reg(offset, RAX)
+      }
+    } else if placement.in_reg {
+      asm.mov_mem_rbp_reg(offset, int_arg_reg(placement.reg))
     } else {
-      if int_index < 6 {
-        asm.mov_mem_rbp_reg(offset, int_arg_reg(int_index))
-        int_index = int_index + 1
-      } else {
-        let stack_offset = 16 + (int_index - 6) * 8
-        asm.load_mem(RAX, RBP, stack_offset, @ir.W64, true)
-        asm.mov_mem_rbp_reg(offset, RAX)
-        int_index = int_index + 1
-      }
+      asm.load_mem(RAX, RBP, 16 + placement.stack_offset, @ir.W64, true)
+      asm.mov_mem_rbp_reg(offset, RAX)
     }
   }
   // 函数体。

@@ -28,13 +28,9 @@ fn emit_instruction_calls(
         asm.add_sp(total)
       }
       match result {
-        Some(found) => if is_float_ty(callee.ret_ty) {
-          asm.fmov_x_d(9, 0)
-          store_value(asm, value_offsets, found, 9)
-        } else {
-          canonicalize(asm, func.value_ty_at(found), 0)
-          store_value(asm, value_offsets, found, 0)
-        }
+        Some(found) => store_call_result(
+          asm, func, value_offsets, found, callee.ret_ty,
+        )
         None => ()
       }
     }
@@ -53,13 +49,7 @@ fn emit_instruction_calls(
       if total > 0 {
         asm.add_sp(total)
       }
-      if is_float_ty(callee.ret_ty) {
-        asm.fmov_x_d(9, 0)
-        store_value(asm, value_offsets, result, 9)
-      } else {
-        canonicalize(asm, func.value_ty_at(result), 0)
-        store_value(asm, value_offsets, result, 0)
-      }
+      store_call_result(asm, func, value_offsets, result, callee.ret_ty)
     }
     @ir.TailCall(func=callee_index, args~) => {
       let callee = module.functions[callee_index.to_int()]
@@ -82,64 +72,60 @@ fn emit_instruction_calls(
       emit_epilogue(asm, epilogue_label)
     }
     @ir.CallIndirect(result~, callee~, args~) => {
-      let mut int_used = 1
-      let mut float_used = 0
-      let stack_args : Array[@ir.ValueId] = []
+      let types : Array[@ir.Ty] = []
       for value in args {
-        let ty = func.value_ty_at(value)
-        if is_float_ty(ty) {
-          if float_used < 8 {
-            float_used = float_used + 1
-          } else {
-            stack_args.push(value)
-          }
-        } else if int_used < 8 {
-          int_used = int_used + 1
-        } else {
-          stack_args.push(value)
-        }
+        types.push(func.value_ty_at(value))
       }
-      let stack_bytes = stack_args.length() * 8
+      let (placements, stack_bytes) = @gen.plan_arguments(types, 8, 8, 1, 0)
       let total = @ir.align_up(stack_bytes, 16)
       if total > 0 {
         asm.sub_sp(total)
-        for i in 0..<stack_args.length() {
-          load_value(asm, value_offsets, stack_args[i], 9)
-          asm.add_imm(16, 31, i * 8)
-          asm.str_u64(9, 16)
-        }
-      }
-      load_value(asm, value_offsets, callee, 9)
-      asm.add_imm(15, 9, module.layout.closure_entry_offset())
-      asm.ldr_u64(15, 15)
-      asm.add_imm(9, 9, module.layout.closure_env_offset())
-      asm.ldr_u64(0, 9)
-      let mut int_index = 0
-      let mut float_index = 0
-      for value in args {
-        let ty = func.value_ty_at(value)
-        if is_float_ty(ty) {
-          if float_index < 8 {
-            load_float(asm, value_offsets, value, float_index)
-            float_index = float_index + 1
+        for i in 0..<args.length() {
+          let placement = placements[i]
+          if !placement.in_reg {
+            if placement.is_vector {
+              load_vector_half(asm, value_offsets, args[i], 9, 0)
+              add_sp_offset(asm, placement.stack_offset)
+              asm.str_u64(9, 16)
+              load_vector_half(asm, value_offsets, args[i], 9, 1)
+              add_sp_offset(asm, placement.stack_offset + 8)
+              asm.str_u64(9, 16)
+            } else {
+              load_value(asm, value_offsets, args[i], 9)
+              add_sp_offset(asm, placement.stack_offset)
+              asm.str_u64(9, 16)
+            }
           }
-        } else if int_index < 7 {
-          load_value(asm, value_offsets, value, int_index + 1)
-          int_index = int_index + 1
         }
       }
+      // 先装载闭包入口与环境，再装入实参寄存器，避免环境覆盖实参。
+      load_value(asm, value_offsets, callee, 15)
+      asm.add_imm(9, 15, module.layout.closure_env_offset())
+      asm.ldr_u64(10, 9)
+      asm.add_imm(15, 15, module.layout.closure_entry_offset())
+      asm.ldr_u64(15, 15)
+      for i in 0..<args.length() {
+        let placement = placements[i]
+        if placement.in_reg {
+          if placement.is_vector {
+            load_vector_half(asm, value_offsets, args[i], placement.reg, 0)
+            load_vector_half(asm, value_offsets, args[i], placement.reg + 1, 1)
+          } else if placement.is_float {
+            load_float(asm, value_offsets, args[i], placement.reg)
+          } else {
+            load_value(asm, value_offsets, args[i], placement.reg)
+          }
+        }
+      }
+      asm.mov_reg(0, 10)
       asm.blr_reg(15)
       if total > 0 {
         asm.add_sp(total)
       }
       match result {
-        Some(found) => if is_float_ty(func.value_ty_at(found)) {
-          asm.fmov_x_d(9, 0)
-          store_value(asm, value_offsets, found, 9)
-        } else {
-          canonicalize(asm, func.value_ty_at(found), 0)
-          store_value(asm, value_offsets, found, 0)
-        }
+        Some(found) => store_call_result(
+          asm, func, value_offsets, found, func.value_ty_at(found),
+        )
         None => ()
       }
     }
@@ -207,19 +193,9 @@ fn emit_instruction_calls(
             asm.add_sp(total)
           }
           match result {
-            Some(found) => {
-              if is_float_ty(decl.ret_ty) {
-                if is_f32_ty(decl.ret_ty) {
-                  asm.fmov_w_s(9, 0)
-                } else {
-                  asm.fmov_x_d(9, 0)
-                }
-                store_value(asm, value_offsets, found, 9)
-              } else {
-                canonicalize(asm, func.value_ty_at(found), 0)
-                store_value(asm, value_offsets, found, 0)
-              }
-            }
+            Some(found) => store_call_result(
+              asm, func, value_offsets, found, decl.ret_ty,
+            )
             None => ()
           }
         } else {
@@ -249,13 +225,9 @@ fn emit_instruction_calls(
         asm.add_sp(total)
       }
       match result {
-        Some(found) => if is_float_ty(callee.ret_ty) {
-          asm.fmov_x_d(9, 0)
-          store_value(asm, value_offsets, found, 9)
-        } else {
-          canonicalize(asm, func.value_ty_at(found), 0)
-          store_value(asm, value_offsets, found, 0)
-        }
+        Some(found) => store_call_result(
+          asm, func, value_offsets, found, callee.ret_ty,
+        )
         None => ()
       }
     }

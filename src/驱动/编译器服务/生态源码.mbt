@@ -594,10 +594,11 @@ fn checked_source_signature(
   let signature = match type_name {
     Some(base) => {
       let suffix = base + "::" + decl.name
+      let impl_suffix = "#impl:" + base + "::" + decl.name
       let mut found : @sem.FuncType? = None
       for body in semantic.checked_declarations.functions {
-        if body.name == decl.name &&
-          @pub.text_ends_with(body.symbol_name, suffix) {
+        if @pub.text_ends_with(body.symbol_name, suffix) ||
+          @pub.text_ends_with(body.symbol_name, impl_suffix) {
           found = Some(body.signature)
         }
       }

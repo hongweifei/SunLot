@@ -102,6 +102,50 @@ fn LowerCtx::word_to_value(
 }
 
 ///|
+/// 对按下标读取的容器统一生成“越界为无值”的可选结果。
+fn LowerCtx::lower_get_option(
+  self : LowerCtx,
+  b : FuncBuilder,
+  receiver : @ir.ValueId,
+  runtime_name : String,
+  index : @ir.ValueId,
+  index_ty : Ty,
+  len32 : @ir.ValueId,
+  elem_ty : Ty,
+  meta : @sem.NodeMeta,
+) -> (@ir.ValueId, Ty) {
+  let idx32 = lower_coerce(self, b, index, index_ty, ty_i32(), meta)
+  let zero = self.int_const(b, ty_i32(), 0L)
+  let non_negative = b.new_value(@ir.TBool)
+  b.emit(instr_int_cmp(@ir.PGreaterEqual, non_negative, idx32, zero))
+  let below_len = b.new_value(@ir.TBool)
+  b.emit(instr_int_cmp(@ir.PLess, below_len, idx32, len32))
+  let in_bounds = b.new_value(@ir.TBool)
+  b.emit(instr_bool_bin(@ir.BoolAnd, in_bounds, non_negative, below_len))
+  let option_ty = @ir.TOption(elem_ty)
+  let slot = b.add_slot(self.fresh("取元素结果"), option_ty, true, false)
+  let some_block = b.add_block(b.fresh_label("取元素有"))
+  let none_block = b.add_block(b.fresh_label("取元素无"))
+  let merge = b.add_block(b.fresh_label("取元素合"))
+  b.emit(instr_cond_jump(in_bounds, some_block, [], none_block, []))
+  b.set_block(some_block)
+  let idx64 = lower_coerce(self, b, idx32, ty_i32(), ty_i64(), meta)
+  let raw = self.runtime_call(b, runtime_name, [receiver, idx64], ty_i64(), meta)
+  let value = self.ty_from_i64_bits(b, raw, elem_ty, meta)
+  let some = self.lower_option_some(b, value, option_ty, meta)
+  b.emit(instr_slot_write(slot, some))
+  b.emit(instr_jump(merge, []))
+  b.set_block(none_block)
+  let none = self.lower_option_none(b, option_ty, meta)
+  b.emit(instr_slot_write(slot, none))
+  b.emit(instr_jump(merge, []))
+  b.set_block(merge)
+  let out = b.new_value(option_ty)
+  b.emit(instr_slot_read(out, slot))
+  (out, option_ty)
+}
+
+///|
 /// 取数组类方法的返回元素类型。
 fn LowerCtx::method_result_elem_type(
   self : LowerCtx,

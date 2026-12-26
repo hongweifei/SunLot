@@ -317,7 +317,15 @@ fn LowerCtx::lower_builtin_receiver_method(
         b.emit(instr_int_cmp(@ir.PEqual, out, len, zero))
         return Some((out, @ir.TBool))
       }
-      if (name == "unsafe_get" || name == "get") && call.args.length() >= 1 {
+      if name == "get" && call.args.length() >= 1 {
+        let (index, index_ty) = self.lower_expr(b, env, call.args[0], Some(ty_i32()))
+        let len = b.new_value(ty_i32())
+        b.emit(instr_array_len(len, receiver))
+        return Some(self.lower_get_option(
+          b, receiver, "运行库_数组取", index, index_ty, len, elem_ty, meta,
+        ))
+      }
+      if name == "unsafe_get" && call.args.length() >= 1 {
         let (index, index_ty) = self.lower_expr(b, env, call.args[0], Some(ty_i32()))
         let len = b.new_value(ty_i32())
         b.emit(instr_array_len(len, receiver))
@@ -547,6 +555,25 @@ fn LowerCtx::lower_builtin_receiver_method(
         return Some((out, @ir.TBool))
       }
     }
+    @ir.TFixedArray(elem_ty, _) => {
+      if name == "get" && call.args.length() >= 1 {
+        let (index, index_ty) = self.lower_expr(b, env, call.args[0], Some(ty_i32()))
+        let len = b.new_value(ty_i32())
+        b.emit(instr_fixed_array_len(len, receiver))
+        return Some(self.lower_get_option(
+          b, receiver, "运行库_定长数组取", index, index_ty, len, elem_ty, meta,
+        ))
+      }
+      if name == "unsafe_get" && call.args.length() >= 1 {
+        let (index, index_ty) = self.lower_expr(b, env, call.args[0], Some(ty_i32()))
+        let index64 = lower_coerce(self, b, index, index_ty, ty_i64(), meta)
+        let raw = self.runtime_call(
+          b, "运行库_定长数组取", [receiver, index64], ty_i64(), meta,
+        )
+        let result = self.ty_from_i64_bits(b, raw, elem_ty, meta)
+        return Some((result, elem_ty))
+      }
+    }
     @ir.TArrayView(elem_ty, mutability) => {
       if name == "map" {
         return Some(self.lower_sequence_map(b, env, receiver, rv_ty, call, meta, expected))
@@ -568,7 +595,14 @@ fn LowerCtx::lower_builtin_receiver_method(
         b.emit(instr_int_cmp(@ir.PEqual, out, len, zero))
         return Some((out, @ir.TBool))
       }
-      if (name == "get" || name == "unsafe_get") && call.args.length() >= 1 {
+      if name == "get" && call.args.length() >= 1 {
+        let (index, index_ty) = self.lower_expr(b, env, call.args[0], Some(ty_i32()))
+        let len = self.runtime_call(b, "运行库_数组视图长度", [receiver], ty_i32(), meta)
+        return Some(self.lower_get_option(
+          b, receiver, "运行库_数组视图取", index, index_ty, len, elem_ty, meta,
+        ))
+      }
+      if name == "unsafe_get" && call.args.length() >= 1 {
         let (index, index_ty) = self.lower_expr(b, env, call.args[0], Some(ty_i32()))
         let index64 = lower_coerce(self, b, index, index_ty, ty_i64(), meta)
         let raw = self.runtime_call(

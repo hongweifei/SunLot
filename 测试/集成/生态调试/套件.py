@@ -184,17 +184,16 @@ def _check_debug_source_blocker(reporter: Reporter, sun: Path, work: Path) -> No
     first_file = str(first.get("file", "")).replace("\\", "/")
     first_message = str(first.get("message", ""))
     # core/debug 的源码编译经传递依赖进入 core/json 的降级；
-    # 只检查首条阻塞的位置与类型名，避免依赖诊断前缀等易变文本。
+    # 只检查首条阻塞的位置与函数名，避免依赖诊断前缀等易变文本。
     reporter.check(
         completed.returncode != 0
         and first.get("code") == "SI1002"
         and first_file.endswith("/json/json.mbt")
-        and "#impl:Json::item" in first_message
-        and "枚举#10" in first_message
-        and "可选[枚举#10]" in first_message,
+        and "#impl:Json::value" in first_message
+        and "未定义的函数“get”" in first_message,
         "core/debug 源码阻塞定位",
         f"期望 SI1002 且首条为 core/json/json.mbt 的 "
-        f"#impl:Json::item 枚举#10→可选[枚举#10] 诊断；"
+        f"#impl:Json::value 未定义函数“get”诊断；"
         f"实际退出码={completed.returncode} "
         f"码={first.get('code')!r} 文件={first_file!r} 消息={first_message!r}",
     )

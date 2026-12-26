@@ -997,15 +997,6 @@ fn LowerCtx::lower_call(
             )
             return (-1, @ir.TUnit)
           }
-          if (name == "unsafe_get" || name == "get") && call.args.length() >= 1 {
-            let (index, index_ty) = self.lower_expr(b, env, call.args[0], Some(ty_i32()))
-            let index64 = lower_coerce(self, b, index, index_ty, ty_i64(), meta)
-            let raw = self.runtime_call(
-              b, "运行库_定长数组取", [rv, index64], ty_i64(), meta,
-            )
-            let result = self.ty_from_i64_bits(b, raw, elem_ty, meta)
-            return (result, elem_ty)
-          }
           if (name == "unsafe_set" || name == "set") && call.args.length() >= 2 {
             let (index, index_ty) = self.lower_expr(b, env, call.args[0], Some(ty_i32()))
             let index64 = lower_coerce(self, b, index, index_ty, ty_i64(), meta)

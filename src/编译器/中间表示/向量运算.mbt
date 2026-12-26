@@ -30,34 +30,29 @@ pub fn is_vector_float_shape(shape : VecShape) -> Bool {
 /// 判断二元向量运算与形状的组合是否受支持。
 ///
 /// 位掩码运算对任意形状按 128 位位模式执行；加、减在全部整数形状与浮点形状受支持；
-/// 乘法在整数形状中排除字节通道，在浮点形状受支持；除法仅浮点形状；
-/// 极值仅整数形状，其中 64 位整数通道无有符号/无符号极值指令。
+/// 乘法在全部整数形状与浮点形状受支持；除法仅浮点形状；
+/// 有符号/无符号极值在全部整数形状受支持；浮点极值与伪极值仅浮点形状。
 pub fn vector_binary_supported(op : VectorBinaryOp, shape : VecShape) -> Bool {
   match op {
     VecAnd | VecOr | VecXor | VecAndNot => true
     VecAdd | VecSub =>
       is_vector_int_shape(shape) || is_vector_float_shape(shape)
     VecMul =>
-      match shape {
-        I16x8 | I32x4 | I64x2 | F32x4 | F64x2 => true
-        _ => false
-      }
+      is_vector_int_shape(shape) || is_vector_float_shape(shape)
     VecDiv => is_vector_float_shape(shape)
     VecMinS | VecMinU | VecMaxS | VecMaxU =>
-      match shape {
-        I8x16 | I16x8 | I32x4 => true
-        _ => false
-      }
+      is_vector_int_shape(shape)
+    VecMinF | VecMaxF | VecPMinF | VecPMaxF => is_vector_float_shape(shape)
   }
 }
 
 /// 判断一元向量运算与形状的组合是否受支持。
 ///
-/// 整数形状支持取负、绝对值与按位取反；浮点形状仅在取负与绝对值
-/// （清除/翻转符号位）受支持，按位取反不在浮点形状上提供。
+/// 按位取反对全部向量形状执行；取负与绝对值在整数形状（按通道位宽）
+/// 与浮点形状（清除/翻转符号位）受支持。
 pub fn vector_unary_supported(op : VectorUnaryOp, shape : VecShape) -> Bool {
   match op {
-    VecNot => is_vector_int_shape(shape) || shape is V128Bits
+    VecNot => true
     VecNeg | VecAbs => is_vector_int_shape(shape) || is_vector_float_shape(shape)
   }
 }
@@ -80,17 +75,13 @@ pub fn vector_shift_limit(shape : VecShape) -> Int {
 
 /// 判断比较向量运算与形状的组合是否受支持。
 ///
-/// 整数形状支持相等、不等与按符号性的六种大小谓词，其中 64 位整数通道仅支持有符号大小比较；
+/// 整数形状支持相等、不等与按符号性的六种大小谓词（含 64 位整数通道）；
 /// 浮点形状支持相等、不等与四种有序大小谓词。
 pub fn vector_compare_supported(op : VectorCompareOp, shape : VecShape) -> Bool {
   match op {
     VecEq | VecNe => is_vector_int_shape(shape) || is_vector_float_shape(shape)
     VecLtS | VecLeS | VecGtS | VecGeS => is_vector_int_shape(shape)
-    VecLtU | VecLeU | VecGtU | VecGeU =>
-      match shape {
-        I8x16 | I16x8 | I32x4 => true
-        _ => false
-      }
+    VecLtU | VecLeU | VecGtU | VecGeU => is_vector_int_shape(shape)
     VecLt | VecLe | VecGt | VecGe => is_vector_float_shape(shape)
   }
 }
@@ -127,13 +118,25 @@ pub fn vector_compare_class(op : VectorCompareOp) -> Int {
   }
 }
 
+/// 返回规约运算按通道解释的位宽：位型形状按 16 个 8 位字节通道解释。
+pub fn vector_reduce_lane_bits(shape : VecShape) -> Int {
+  match shape {
+    V128Bits | I8x16 => 8
+    I16x8 => 16
+    I32x4 => 32
+    I64x2 => 64
+    _ => 0
+  }
+}
+
 /// 判断规约向量运算与形状的组合是否受支持。
 ///
-/// 任意各位真对任意向量形状受支持；全真与位掩码仅整数通道形状。
+/// 任意各位真对任意向量形状受支持；全真与位掩码对整数通道形状
+/// 以及按字节通道解释的位型形状受支持。
 pub fn vector_reduce_supported(op : VectorReduceOp, shape : VecShape) -> Bool {
   match op {
     VecAnyTrue => true
-    VecAllTrue | VecBitmask => is_vector_int_shape(shape)
+    VecAllTrue | VecBitmask => vector_reduce_lane_bits(shape) > 0
   }
 }
 
@@ -160,7 +163,7 @@ pub fn vector_binary_is_int_commutative(op : VectorBinaryOp, shape : VecShape) -
   }
   match op {
     VecAdd | VecAnd | VecOr | VecXor | VecMinS | VecMinU | VecMaxS | VecMaxU => true
-    VecMul => op is VecMul && vector_int_lane_bits(shape) > 8
+    VecMul => vector_int_lane_bits(shape) > 0
     _ => false
   }
 }
@@ -180,6 +183,10 @@ pub fn vector_binary_name(op : VectorBinaryOp) -> String {
     VecMinU => "向量无符号最小"
     VecMaxS => "向量有符号最大"
     VecMaxU => "向量无符号最大"
+    VecMinF => "向量浮点最小"
+    VecMaxF => "向量浮点最大"
+    VecPMinF => "向量浮点伪最小"
+    VecPMaxF => "向量浮点伪最大"
   }
 }
 

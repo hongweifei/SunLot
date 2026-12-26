@@ -234,14 +234,7 @@ pub fn expression_key(
       let b = operand_token(rhs, func, const_tokens, canonical)
       let (x, y) = match op {
         @ir.VecEq | @ir.VecNe => sorted_pair(a, b)
-        _ =>
-          if @ir.vector_compare_is_signed_order(op) ||
-            @ir.vector_compare_is_unsigned_order(op) ||
-            @ir.vector_compare_is_float_order(op) {
-            (a, b)
-          } else {
-            (a, b)
-          }
+        _ => (a, b)
       }
       Some(
         "veccmp|" + @ir.vector_compare_name(op) + "|" +

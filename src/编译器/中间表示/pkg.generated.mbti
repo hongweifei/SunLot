@@ -438,6 +438,8 @@ pub fn vector_compare_supported(VectorCompareOp, VecShape) -> Bool
 
 pub fn vector_int_lane_bits(VecShape) -> Int32
 
+pub fn vector_reduce_lane_bits(VecShape) -> Int32
+
 pub fn vector_reduce_name(VectorReduceOp) -> String
 
 pub fn vector_reduce_result_is_bool(VectorReduceOp) -> Bool
@@ -1134,6 +1136,10 @@ pub(all) enum VectorBinaryOp {
   VecMinU
   VecMaxS
   VecMaxU
+  VecMinF
+  VecMaxF
+  VecPMinF
+  VecPMaxF
 }
 
 #derive(Eq)

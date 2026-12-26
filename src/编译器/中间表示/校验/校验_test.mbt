@@ -706,11 +706,38 @@ test "校验：向量运算族非法组合与类型错误被明确拒绝" {
     b.emit(instr_return(r))
     negative_module(b)
   }
-  assert_invalid(mk(VecMul, I8x16), "向量乘”不支持形状[i8x16]")
-  assert_invalid(mk(VecMinS, I64x2), "向量有符号最小”不支持形状[i64x2]")
-  assert_invalid(mk(VecMaxU, I64x2), "向量无符号最大”不支持形状[i64x2]")
-  assert_invalid(mk(VecMinS, F32x4), "向量有符号最小”不支持形状[f32x4]")
   assert_invalid(mk(VecDiv, I32x4), "向量除”不支持形状[i32x4]")
+  assert_invalid(mk(VecMinS, F32x4), "向量有符号最小”不支持形状[f32x4]")
+  assert_invalid(mk(VecMinF, I32x4), "向量浮点最小”不支持形状[i32x4]")
+  assert_invalid(mk(VecPMaxF, I64x2), "向量浮点伪最大”不支持形状[i64x2]")
+  assert_invalid(mk(VecMul, V128Bits), "向量乘”不支持形状[v128]")
+  assert_invalid(mk(VecMinU, V128Bits), "向量无符号最小”不支持形状[v128]")
+
+  let mk_ok = fn(op : VectorBinaryOp, shape : VecShape) -> Module {
+    let b = new_func_builder("向量二元正例", "sunlot_向量二元正例", CInternal)
+    let p = b.add_param("甲", TVector(shape))
+    let a = b.new_value(TVector(shape))
+    b.emit(instr_slot_read(a, p))
+    let r = b.new_value(TVector(shape))
+    b.emit(instr_vector_binary(op, r, a, a, shape))
+    b.set_return_type(TVector(shape))
+    b.emit(instr_return(r))
+    negative_module(b)
+  }
+  for entry in [
+    (@ir.VecMul, @ir.I8x16),
+    (@ir.VecMinS, @ir.I64x2),
+    (@ir.VecMaxU, @ir.I64x2),
+    (@ir.VecMinF, @ir.F32x4),
+    (@ir.VecMaxF, @ir.F64x2),
+    (@ir.VecPMinF, @ir.F32x4),
+    (@ir.VecPMaxF, @ir.F64x2),
+  ] {
+    let result = validate_module(mk_ok(entry.0, entry.1))
+    if !result.通过 {
+      fail(result.诊断列表[0].message)
+    }
+  }
 
   let b_lhs = new_func_builder("向量操作数类型", "sunlot_向量操作数类型", CInternal)
   let p = b_lhs.add_param("甲", TVector(I16x8))
@@ -765,7 +792,7 @@ test "校验：向量运算族非法组合与类型错误被明确拒绝" {
   b_shift_neg.emit(instr_return(rn))
   assert_invalid(negative_module(b_shift_neg), "实际为 -1")
 
-  let b_cmp_u64 = new_func_builder("无符号64比较负例", "sunlot_无符号64比较负例", CInternal)
+  let b_cmp_u64 = new_func_builder("无符号64比较正例", "sunlot_无符号64比较正例", CInternal)
   let pu = b_cmp_u64.add_param("甲", TVector(I64x2))
   let vu = b_cmp_u64.new_value(TVector(I64x2))
   b_cmp_u64.emit(instr_slot_read(vu, pu))
@@ -773,7 +800,10 @@ test "校验：向量运算族非法组合与类型错误被明确拒绝" {
   b_cmp_u64.emit(instr_vector_compare(VecLtU, ru, vu, vu, I64x2))
   b_cmp_u64.set_return_type(TVector(I64x2))
   b_cmp_u64.emit(instr_return(ru))
-  assert_invalid(negative_module(b_cmp_u64), "向量无符号小于”不支持形状[i64x2]")
+  let cmp_u64_result = validate_module(negative_module(b_cmp_u64))
+  if !cmp_u64_result.通过 {
+    fail(cmp_u64_result.诊断列表[0].message)
+  }
 
   let b_cmp_fp = new_func_builder("浮点有符号比较负例", "sunlot_浮点有符号比较负例", CInternal)
   let pf = b_cmp_fp.add_param("甲", TVector(F64x2))
@@ -795,15 +825,53 @@ test "校验：向量运算族非法组合与类型错误被明确拒绝" {
   b_cmp_wrong.emit(instr_return(vcw))
   assert_invalid(negative_module(b_cmp_wrong), "向量比较结果类型必须为向量[f32x4]")
 
-  let b_red = new_func_builder("位型规约负例", "sunlot_位型规约负例", CInternal)
+  let b_red = new_func_builder("位型规约正例", "sunlot_位型规约正例", CInternal)
   let pr = b_red.add_param("甲", TVector(V128Bits))
   let vr = b_red.new_value(TVector(V128Bits))
   b_red.emit(instr_slot_read(vr, pr))
   let out = b_red.new_value(TBool)
   b_red.emit(instr_vector_reduce(VecAllTrue, out, vr, V128Bits))
-  b_red.set_return_type(TBool)
-  b_red.emit(instr_return(out))
-  assert_invalid(negative_module(b_red), "向量全真”不支持形状[v128]")
+  let bits_out = b_red.new_value(ty_i32())
+  b_red.emit(instr_vector_reduce(VecBitmask, bits_out, vr, V128Bits))
+  b_red.set_return_type(ty_i32())
+  b_red.emit(instr_return(bits_out))
+  let bits_reduce_result = validate_module(negative_module(b_red))
+  if !bits_reduce_result.通过 {
+    fail(bits_reduce_result.诊断列表[0].message)
+  }
+
+  let b_red_fp = new_func_builder("浮点规约负例", "sunlot_浮点规约负例", CInternal)
+  let prf = b_red_fp.add_param("甲", TVector(F32x4))
+  let vrf = b_red_fp.new_value(TVector(F32x4))
+  b_red_fp.emit(instr_slot_read(vrf, prf))
+  let out_fp = b_red_fp.new_value(TBool)
+  b_red_fp.emit(instr_vector_reduce(VecAllTrue, out_fp, vrf, F32x4))
+  b_red_fp.set_return_type(TBool)
+  b_red_fp.emit(instr_return(out_fp))
+  assert_invalid(negative_module(b_red_fp), "向量全真”不支持形状[f32x4]")
+
+  let b_shift_bits = new_func_builder("位型移位负例", "sunlot_位型移位负例", CInternal)
+  let psb = b_shift_bits.add_param("甲", TVector(V128Bits))
+  let vsb = b_shift_bits.new_value(TVector(V128Bits))
+  b_shift_bits.emit(instr_slot_read(vsb, psb))
+  let rsb = b_shift_bits.new_value(TVector(V128Bits))
+  b_shift_bits.emit(instr_vector_shift(VecShl, rsb, vsb, 1, V128Bits))
+  b_shift_bits.set_return_type(TVector(V128Bits))
+  b_shift_bits.emit(instr_return(rsb))
+  assert_invalid(negative_module(b_shift_bits), "向量左移”不支持形状[v128]")
+
+  let b_not_fp = new_func_builder("浮点位非正例", "sunlot_浮点位非正例", CInternal)
+  let pnf = b_not_fp.add_param("甲", TVector(F64x2))
+  let vnf = b_not_fp.new_value(TVector(F64x2))
+  b_not_fp.emit(instr_slot_read(vnf, pnf))
+  let rnf = b_not_fp.new_value(TVector(F64x2))
+  b_not_fp.emit(instr_vector_unary(VecNot, rnf, vnf, F64x2))
+  b_not_fp.set_return_type(TVector(F64x2))
+  b_not_fp.emit(instr_return(rnf))
+  let not_fp_result = validate_module(negative_module(b_not_fp))
+  if !not_fp_result.通过 {
+    fail(not_fp_result.诊断列表[0].message)
+  }
 
   let b_red_ty = new_func_builder("规约结果类型负例", "sunlot_规约结果类型负例", CInternal)
   let prt = b_red_ty.add_param("甲", TVector(I8x16))

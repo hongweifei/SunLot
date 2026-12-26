@@ -66,10 +66,10 @@ pub fn Assembler::vec_sub_bits(self : Assembler, bits : Int, rd : Reg, rn : Reg,
   self.neon_bin(0x6E208400U, neon_size_for_bits(bits), rd, rn, rm)
 }
 
-/// 向量乘法仅 16/32 位整数通道与浮点通道有编码；64 位整数在生成器展开。
+/// 整数向量乘法：8/16/32 位通道有 NEON 指令，64 位整数在生成器标量展开。
 pub fn Assembler::vec_mul_bits(self : Assembler, bits : Int, rd : Reg, rn : Reg, rm : Reg) -> Unit {
   match bits {
-    16 | 32 => self.neon_bin(0x4E209C00U, neon_size_for_bits(bits), rd, rn, rm)
+    8 | 16 | 32 => self.neon_bin(0x4E209C00U, neon_size_for_bits(bits), rd, rn, rm)
     _ => abort("AArch64 编码器：向量乘法无该通道位宽的 NEON 指令。")
   }
 }
@@ -128,6 +128,11 @@ pub fn Assembler::vec_mvn(self : Assembler, rd : Reg, rn : Reg) -> Unit {
 /// bic vD.16b, vN.16b, vM.16b：rd = rn 且非 rm。
 pub fn Assembler::vec_bic(self : Assembler, rd : Reg, rn : Reg, rm : Reg) -> Unit {
   self.vec3(0x4E601C00U, rd, rn, rm)
+}
+
+/// bsl vD.16b, vN.16b, vM.16b：以 rd 原值为掩码，为一位选用 rn，为零选用 rm。
+pub fn Assembler::vec_bsl(self : Assembler, rd : Reg, rn : Reg, rm : Reg) -> Unit {
+  self.vec3(0x6E601C00U, rd, rn, rm)
 }
 
 /// 向量比较：cmeq/cmgt/cmhi/cmge/cmhs。

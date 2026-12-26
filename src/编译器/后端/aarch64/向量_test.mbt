@@ -258,10 +258,19 @@ test "AArch64 向量：二元运算族覆盖各形状并生成目标指令" {
     (@ir.VecAndNot, @ir.I8x16, 0x4E611C02),
     (@ir.VecAdd, @ir.I8x16, 0x4E218402),
     (@ir.VecSub, @ir.F32x4, 0x4EA1D402),
+    (@ir.VecMul, @ir.I8x16, 0x4E219C02),
     (@ir.VecMul, @ir.I16x8, 0x4E619C02),
     (@ir.VecDiv, @ir.F64x2, 0x6E61FC02),
     (@ir.VecMinS, @ir.I32x4, 0x4EA16C02),
     (@ir.VecMaxU, @ir.I16x8, 0x6E616402),
+    (@ir.VecMinS, @ir.I64x2, 0x4EE13402),
+    (@ir.VecMaxU, @ir.I64x2, 0x6EE13402),
+    (@ir.VecMinU, @ir.I64x2, 0x6EE13402),
+    (@ir.VecMaxS, @ir.I64x2, 0x4EE13402),
+    (@ir.VecMinF, @ir.F32x4, 0x4E21E402),
+    (@ir.VecMaxF, @ir.F64x2, 0x4E61E402),
+    (@ir.VecPMinF, @ir.F32x4, 0x6EA1E402),
+    (@ir.VecPMaxF, @ir.F64x2, 0x6EE0E422),
   ]
   for entry in cases {
     let m = a64_vector_binary_module(entry.0, entry.1)
@@ -325,4 +334,79 @@ test "AArch64 向量：一元、移位、比较与规约生成目标指令" {
   assert_true(a64_has_word(compiled.code, 0x6EA18C02))
   assert_true(a64_has_word(compiled.code, 0x0E1C3C0A))
   assert_true(compiled.code.length() > 0)
+}
+
+test "AArch64 向量：新增边界运算生成选通、64 位比较与位型规约指令" {
+  let cmin = compile_module(
+    a64_vector_binary_module(@ir.VecMinS, @ir.I64x2),
+  )
+  // cmgt v2.2d,v0.2d,v1.2d 与 bsl v2.16b,v1.16b,v0.16b。
+  assert_true(a64_has_word(cmin.code, 0x4EE13402))
+  assert_true(a64_has_word(cmin.code, 0x6E601C22))
+  let cmaxu = compile_module(
+    a64_vector_binary_module(@ir.VecMaxU, @ir.I64x2),
+  )
+  // cmhi v2.2d,v0.2d,v1.2d 与 bsl v2.16b,v0.16b,v1.16b。
+  assert_true(a64_has_word(cmaxu.code, 0x6EE13402))
+  assert_true(a64_has_word(cmaxu.code, 0x6E611C02))
+  let cpmax = compile_module(
+    a64_vector_binary_module(@ir.VecPMaxF, @ir.F64x2),
+  )
+  assert_true(a64_has_word(cpmax.code, 0x6EE0E422))
+  assert_true(a64_has_word(cpmax.code, 0x6E601C22))
+
+  let cb = @ir.new_func_builder("新增向量运算", "sunlot_新增向量运算", @ir.CInternal)
+  let p = cb.add_param("甲", @ir.TVector(@ir.I64x2))
+  let q = cb.add_param("乙", @ir.TVector(@ir.I64x2))
+  let a = cb.new_value(@ir.TVector(@ir.I64x2))
+  cb.emit(@ir.instr_slot_read(a, p))
+  let c = cb.new_value(@ir.TVector(@ir.I64x2))
+  cb.emit(@ir.instr_slot_read(c, q))
+  let lt = cb.new_value(@ir.TVector(@ir.I64x2))
+  cb.emit(@ir.instr_vector_compare(@ir.VecLtU, lt, a, c, @ir.I64x2))
+  let ge = cb.new_value(@ir.TVector(@ir.I64x2))
+  cb.emit(@ir.instr_vector_compare(@ir.VecGeU, ge, a, c, @ir.I64x2))
+  let nf = cb.new_value(@ir.TVector(@ir.F64x2))
+  let fp = cb.add_param("浮点", @ir.TVector(@ir.F64x2))
+  let fv = cb.new_value(@ir.TVector(@ir.F64x2))
+  cb.emit(@ir.instr_slot_read(fv, fp))
+  cb.emit(@ir.instr_vector_unary(@ir.VecNot, nf, fv, @ir.F64x2))
+  cb.set_return_type(@ir.TVector(@ir.F64x2))
+  cb.emit(@ir.instr_return(nf))
+  let cm = @ir.new_module("新增向量运算")
+  ignore(cm.add_function(cb.finish()))
+  let cmodule = cm.with_entry(0)
+  let cvr = @verify.validate_module(cmodule)
+  if !cvr.通过 {
+    abort(cvr.诊断列表[0].message)
+  }
+  let ccompiled = compile_module(cmodule)
+  // cmhi v2.2d,v1.2d,v0.2d 与 cmhs v2.2d,v0.2d,v1.2d；浮点位非复用 mvn。
+  assert_true(a64_has_word(ccompiled.code, 0x6EE03422))
+  assert_true(a64_has_word(ccompiled.code, 0x6EE13C02))
+  assert_true(a64_has_word(ccompiled.code, 0x6E205802))
+
+  let rb = @ir.new_func_builder("位型规约", "sunlot_位型规约", @ir.CInternal)
+  let rp = rb.add_param("甲", @ir.TVector(@ir.V128Bits))
+  let ra = rb.new_value(@ir.TVector(@ir.V128Bits))
+  rb.emit(@ir.instr_slot_read(ra, rp))
+  let rall = rb.new_value(@ir.TBool)
+  rb.emit(@ir.instr_vector_reduce(@ir.VecAllTrue, rall, ra, @ir.V128Bits))
+  let rmask = rb.new_value(@ir.ty_i32())
+  rb.emit(@ir.instr_vector_reduce(@ir.VecBitmask, rmask, ra, @ir.V128Bits))
+  rb.set_return_type(@ir.ty_i32())
+  rb.emit(@ir.instr_return(rmask))
+  let rm = @ir.new_module("位型规约")
+  ignore(rm.add_function(rb.finish()))
+  rb_module_check(rm)
+  let rcompiled = compile_module(rm.with_entry(0))
+  // 第 16 个字节通道 umov w10, v0.b[15] = 0x0E1F3C0A。
+  assert_true(a64_has_word(rcompiled.code, 0x0E1F3C0A))
+}
+
+fn rb_module_check(m : @ir.Module) -> Unit raise {
+  let vr = @verify.validate_module(m)
+  if !vr.通过 {
+    abort(vr.诊断列表[0].message)
+  }
 }

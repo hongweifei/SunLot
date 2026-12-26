@@ -284,9 +284,16 @@ test "x86_64 向量：二元运算族覆盖各形状并生成目标指令" {
     (@ir.VecAdd, @ir.F32x4, [0x0F, 0x58, 0xC1]),
     (@ir.VecSub, @ir.I64x2, [0x66, 0x0F, 0xFB, 0xC1]),
     (@ir.VecSub, @ir.F64x2, [0x66, 0x0F, 0x5C, 0xC1]),
+    (@ir.VecMul, @ir.I8x16, [0x66, 0x0F, 0xD5, 0xD3]),
     (@ir.VecMul, @ir.I16x8, [0x66, 0x0F, 0xD5, 0xC1]),
     (@ir.VecMul, @ir.I32x4, [0x66, 0x0F, 0x38, 0x40, 0xC1]),
     (@ir.VecMul, @ir.F64x2, [0x66, 0x0F, 0x59, 0xC1]),
+    (@ir.VecMinS, @ir.I64x2, [0x66, 0x0F, 0x38, 0x37, 0xD1]),
+    (@ir.VecMaxU, @ir.I64x2, [0x66, 0x0F, 0x38, 0x37, 0xEC]),
+    (@ir.VecMinF, @ir.F32x4, [0x0F, 0xC2, 0xD1, 0x00]),
+    (@ir.VecMaxF, @ir.F64x2, [0x66, 0x0F, 0xC2, 0xD1, 0x00]),
+    (@ir.VecPMinF, @ir.F32x4, [0x0F, 0xC2, 0xD0, 0x01]),
+    (@ir.VecPMaxF, @ir.F64x2, [0x66, 0x0F, 0xC2, 0xD1, 0x01]),
     (@ir.VecDiv, @ir.F32x4, [0x0F, 0x5E, 0xC1]),
     (@ir.VecMinS, @ir.I8x16, [0x66, 0x0F, 0x38, 0x38, 0xC1]),
     (@ir.VecMaxS, @ir.I32x4, [0x66, 0x0F, 0x38, 0x3D, 0xC1]),
@@ -302,6 +309,20 @@ test "x86_64 向量：二元运算族覆盖各形状并生成目标指令" {
     let compiled = compile_module(m)
     assert_true(x86_has_bytes(compiled.code, entry.2))
   }
+  // I8x16 乘法按 16 位通道拆分：校验掩码广播与低位通道相乘指令。
+  let byte_mul = compile_module(x86_vector_binary_module(@ir.VecMul, @ir.I8x16))
+  assert_true(x86_has_bytes(byte_mul.code, [0x66, 0x0F, 0x70, 0xF6, 0x44]))
+  assert_true(x86_has_bytes(byte_mul.code, [0x66, 0x0F, 0xD5, 0xD3]))
+  // I64x2 有符号/无符号极值：pcmpgtq 掩码、64 位符号翻转掩码与高位掩码寄存器。
+  let i64_min = compile_module(x86_vector_binary_module(@ir.VecMinS, @ir.I64x2))
+  assert_true(x86_has_bytes(i64_min.code, [0x66, 0x44, 0x0F, 0x6F, 0xFA]))
+  let i64_maxu = compile_module(x86_vector_binary_module(@ir.VecMaxU, @ir.I64x2))
+  assert_true(x86_has_bytes(i64_maxu.code, [0x66, 0x0F, 0x70, 0xD2, 0x44]))
+  assert_true(x86_has_bytes(i64_maxu.code, [0x66, 0x0F, 0x38, 0x37, 0xEC]))
+  // 浮点极值与伪极值：显式比较掩码与 NaN 自比较谓词。
+  let min_f32 = compile_module(x86_vector_binary_module(@ir.VecMinF, @ir.F32x4))
+  assert_true(x86_has_bytes(min_f32.code, [0x0F, 0xC2, 0xD9, 0x01]))
+  assert_true(x86_has_bytes(min_f32.code, [0x0F, 0xC2, 0xD2, 0x04]))
 }
 
 test "x86_64 向量：一元、移位、比较与规约生成目标指令" {
@@ -416,6 +437,63 @@ test "x86_64 向量：64 位整数乘、移位与规约及字节通道移位生�
   assert_true(x86_has_bytes(compiled.code, [0x66, 0x0F, 0x73, 0xF0, 0x09]))
   assert_true(x86_has_bytes(compiled.code, [0x66, 0x0F, 0x50, 0xC0]))
   assert_true(x86_has_bytes(compiled.code, [0x48, 0xC1, 0xF8, 0x05]))
+  // 64 位无符号比较：符号位翻转掩码为两通道 0x8000000000000000 广播。
+  let ub = @ir.new_func_builder("无符号比较", "sunlot_无符号比较", @ir.CInternal)
+  let up = ub.add_param("甲", @ir.TVector(@ir.I64x2))
+  let uq = ub.add_param("乙", @ir.TVector(@ir.I64x2))
+  let ua = ub.new_value(@ir.TVector(@ir.I64x2))
+  ub.emit(@ir.instr_slot_read(ua, up))
+  let uc = ub.new_value(@ir.TVector(@ir.I64x2))
+  ub.emit(@ir.instr_slot_read(uc, uq))
+  let ucmp = ub.new_value(@ir.TVector(@ir.I64x2))
+  ub.emit(@ir.instr_vector_compare(@ir.VecLtU, ucmp, ua, uc, @ir.I64x2))
+  ub.set_return_type(@ir.TVector(@ir.I64x2))
+  ub.emit(@ir.instr_return(ucmp))
+  let um = @ir.new_module("64位无符号比较")
+  ignore(um.add_function(ub.finish()))
+  let ucompiled = compile_module(um.with_entry(0))
+  assert_true(x86_has_bytes(ucompiled.code, [0x66, 0x0F, 0x70, 0xD2, 0x44]))
+  assert_true(x86_has_bytes(ucompiled.code, [0x66, 0x0F, 0x38, 0x37, 0xC8]))
+
+  // 浮点位非按位取反，不区分浮点形状。
+  let nb = @ir.new_func_builder("浮点位非", "sunlot_浮点位非", @ir.CInternal)
+  let np = nb.add_param("甲", @ir.TVector(@ir.F32x4))
+  let na = nb.new_value(@ir.TVector(@ir.F32x4))
+  nb.emit(@ir.instr_slot_read(na, np))
+  let nr = nb.new_value(@ir.TVector(@ir.F32x4))
+  nb.emit(@ir.instr_vector_unary(@ir.VecNot, nr, na, @ir.F32x4))
+  nb.set_return_type(@ir.TVector(@ir.F32x4))
+  nb.emit(@ir.instr_return(nr))
+  let nm = @ir.new_module("浮点位非")
+  ignore(nm.add_function(nb.finish()))
+  let ncompiled = compile_module(nm.with_entry(0))
+  assert_true(x86_has_bytes(ncompiled.code, [0x66, 0x0F, 0x76, 0xD2]))
+  assert_true(x86_has_bytes(ncompiled.code, [0x66, 0x0F, 0xEF, 0xC2]))
+
+  // 位型规约按 16 个字节通道解释：全真用 pcmpeqb 与 pmovmskb，位掩码取 pmovmskb 符号位。
+  let rb = @ir.new_func_builder("位型规约", "sunlot_位型规约", @ir.CInternal)
+  let rp = rb.add_param("甲", @ir.TVector(@ir.V128Bits))
+  let ra = rb.new_value(@ir.TVector(@ir.V128Bits))
+  rb.emit(@ir.instr_slot_read(ra, rp))
+  let rall = rb.new_value(@ir.TBool)
+  rb.emit(@ir.instr_vector_reduce(@ir.VecAllTrue, rall, ra, @ir.V128Bits))
+  let rmask = rb.new_value(@ir.ty_i32())
+  rb.emit(@ir.instr_vector_reduce(@ir.VecBitmask, rmask, ra, @ir.V128Bits))
+  rb.set_return_type(@ir.ty_i32())
+  rb.emit(@ir.instr_return(rmask))
+  let rm = @ir.new_module("位型规约")
+  ignore(rm.add_function(rb.finish()))
+  let rmodule = rm.with_entry(0)
+  let rvr = @verify.validate_module(rmodule)
+  if !rvr.通过 {
+    abort(rvr.诊断列表[0].message)
+  }
+  let rcompiled = compile_module(rmodule)
+  assert_true(x86_has_bytes(rcompiled.code, [0x66, 0x0F, 0xEF, 0xC9]))
+  assert_true(x86_has_bytes(rcompiled.code, [0x66, 0x0F, 0x74, 0xC1]))
+  assert_true(x86_has_bytes(rcompiled.code, [0x66, 0x0F, 0xD7, 0xC0]))
+  assert_true(x86_has_bytes(rcompiled.code, [0x48, 0x63, 0xC0]))
+
   let sb = @ir.new_func_builder("字节移位", "sunlot_字节移位", @ir.CInternal)
   let sp = sb.add_param("甲", @ir.TVector(@ir.I8x16))
   let sv = sb.new_value(@ir.TVector(@ir.I8x16))

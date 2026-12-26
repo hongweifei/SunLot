@@ -176,3 +176,21 @@ test "编码器：向量立即移位、通道提取与标量移位编码" {
   assert_true(word_at(asm, 16) == 0xD37FF94A)
   assert_true(word_at(asm, 17) == 0xD371C129)
 }
+
+test "编码器：字节乘法、位选通与 64 位无符号比较编码" {
+  let asm = new_assembler()
+  asm.vec_mul_bits(8, 2, 0, 1)
+  asm.vec_bsl(2, 1, 0)
+  asm.vec_cmgt_bits(64, 2, 0, 1)
+  asm.vec_cmhi_bits(64, 2, 0, 1)
+  asm.vec_cmhs_bits(64, 2, 0, 1)
+  assert_eq(asm.code.length(), 5 * 4)
+  // mul v2.16b,v0.16b,v1.16b = 0x4E219C02
+  assert_true(word_at(asm, 0) == 0x4E219C02)
+  // bsl v2.16b,v1.16b,v0.16b = 0x6E601C22
+  assert_true(word_at(asm, 1) == 0x6E601C22)
+  // cmgt/cmhi/cmhs v2.2d,v0.2d,v1.2d
+  assert_true(word_at(asm, 2) == 0x4EE13402)
+  assert_true(word_at(asm, 3) == 0x6EE13402)
+  assert_true(word_at(asm, 4) == 0x6EE13C02)
+}

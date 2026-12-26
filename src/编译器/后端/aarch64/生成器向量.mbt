@@ -1,8 +1,8 @@
 /// AArch64 128 位向量运算代码生成。
 ///
 /// 按共享合法表分派运算符与形状，使用 NEON 指令完成装载/存储、二元/一元、
-/// 比较、立即移位与规约，需多指令展开的 64 位整数乘、字节与 64 位通道移位、
-/// 规约逐通道提取在此集中实现。
+/// 比较、立即移位与规约，需多指令展开的 64 位整数乘/极值、浮点极值、
+/// 字节与 64 位通道移位、规约逐通道提取在此集中实现。
 
 fn a64_vec_load(asm : Assembler, offsets : Array[Int], value : @ir.ValueId, v : Reg) -> Unit {
   emit_addr_x29(asm, offsets[value.to_int()])
@@ -48,6 +48,64 @@ fn a64_mul_i64_lanes(
     load_vector_half(asm, offsets, rhs, 10, half)
     asm.mul_reg(9, 9, 10)
     store_vector_half(asm, offsets, result, 9, half)
+  }
+}
+
+/// 浮点向量极值：显式比较掩码与 bsl 选通实现 NaN 传播与负零规则。
+///
+/// 最小/最大在相等通道按位取并/取交（使 -0 与 +0 得正确符号位），
+/// NaN 传播第一操作数优先于第二操作数；伪极值在相等或含 NaN 时返回第一操作数。
+fn a64_float_extreme(
+  asm : Assembler,
+  offsets : Array[Int],
+  op : @ir.VectorBinaryOp,
+  result : @ir.ValueId,
+  lhs : @ir.ValueId,
+  rhs : @ir.ValueId,
+  double : Bool,
+) -> Unit {
+  a64_vec_load(asm, offsets, lhs, 0)
+  a64_vec_load(asm, offsets, rhs, 1)
+  match op {
+    @ir.VecPMinF => {
+      // 伪最小：乙 < 甲时取乙，否则取甲；fcmgt 为有序比较，NaN 时为假而取甲。
+      asm.vec_fcmgt(double, 2, 0, 1)
+      asm.vec_bsl(2, 1, 0)
+      a64_vec_store(asm, offsets, result, 2)
+    }
+    @ir.VecPMaxF => {
+      // 伪最大：甲 < 乙时取乙，否则取甲。
+      asm.vec_fcmgt(double, 2, 1, 0)
+      asm.vec_bsl(2, 1, 0)
+      a64_vec_store(asm, offsets, result, 2)
+    }
+    @ir.VecMinF | @ir.VecMaxF => {
+      let is_min = op is @ir.VecMinF
+      // v2=相等掩码；v3=普通大小比较掩码（最小取甲<乙，最大取甲>乙）。
+      asm.vec_fcmeq(double, 2, 0, 1)
+      if is_min {
+        asm.vec_fcmgt(double, 3, 1, 0)
+      } else {
+        asm.vec_fcmgt(double, 3, 0, 1)
+      }
+      asm.vec_bsl(3, 0, 1)
+      // 相等通道按位取并（最小）或取交（最大）。
+      if is_min {
+        asm.vec_orr(4, 0, 1)
+      } else {
+        asm.vec_and(4, 0, 1)
+      }
+      asm.vec_bsl(2, 4, 3)
+      // NaN 传播：乙为 NaN 取乙，甲为 NaN 优先取甲（fcmeq 自比较后取反得 NaN 掩码）。
+      asm.vec_fcmeq(double, 5, 1, 1)
+      asm.vec_mvn(5, 5)
+      asm.vec_bsl(5, 1, 2)
+      asm.vec_fcmeq(double, 6, 0, 0)
+      asm.vec_mvn(6, 6)
+      asm.vec_bsl(6, 0, 5)
+      a64_vec_store(asm, offsets, result, 6)
+    }
+    _ => abort("AArch64 后端：浮点向量极值分派异常。")
   }
 }
 
@@ -136,14 +194,52 @@ fn emit_vector_binary_a64(
       a64_vec_load(asm, value_offsets, lhs, 0)
       a64_vec_load(asm, value_offsets, rhs, 1)
       let bits = a64_lane_bits(shape)
-      match op {
-        @ir.VecMinS => asm.vec_smin_bits(bits, 2, 0, 1)
-        @ir.VecMaxS => asm.vec_smax_bits(bits, 2, 0, 1)
-        @ir.VecMinU => asm.vec_umin_bits(bits, 2, 0, 1)
-        @ir.VecMaxU => asm.vec_umax_bits(bits, 2, 0, 1)
-        _ => abort("AArch64 后端：向量极值运算分派异常。")
+      if bits == 64 {
+        // NEON 无 2d 极值指令：用 cmgt/cmhi 产生掩码后 bsl 选通。
+        match op {
+          @ir.VecMinS => {
+            asm.vec_cmgt_bits(64, 2, 0, 1)
+            asm.vec_bsl(2, 1, 0)
+          }
+          @ir.VecMaxS => {
+            asm.vec_cmgt_bits(64, 2, 0, 1)
+            asm.vec_bsl(2, 0, 1)
+          }
+          @ir.VecMinU => {
+            asm.vec_cmhi_bits(64, 2, 0, 1)
+            asm.vec_bsl(2, 1, 0)
+          }
+          @ir.VecMaxU => {
+            asm.vec_cmhi_bits(64, 2, 0, 1)
+            asm.vec_bsl(2, 0, 1)
+          }
+          _ => abort("AArch64 后端：向量极值运算分派异常。")
+        }
+      } else {
+        match op {
+          @ir.VecMinS => asm.vec_smin_bits(bits, 2, 0, 1)
+          @ir.VecMaxS => asm.vec_smax_bits(bits, 2, 0, 1)
+          @ir.VecMinU => asm.vec_umin_bits(bits, 2, 0, 1)
+          @ir.VecMaxU => asm.vec_umax_bits(bits, 2, 0, 1)
+          _ => abort("AArch64 后端：向量极值运算分派异常。")
+        }
       }
       a64_vec_store(asm, value_offsets, result, 2)
+    }
+    @ir.VecMinF | @ir.VecMaxF | @ir.VecPMinF | @ir.VecPMaxF => {
+      match shape {
+        @ir.F32x4 | @ir.F64x2 =>
+          a64_float_extreme(
+            asm,
+            value_offsets,
+            op,
+            result,
+            lhs,
+            rhs,
+            shape is @ir.F64x2,
+          )
+        _ => abort("AArch64 后端：浮点向量极值仅支持浮点形状。")
+      }
     }
   }
 }
@@ -299,30 +395,18 @@ fn emit_vector_compare_a64(
         a64_vec_store(asm, value_offsets, result, 2)
       }
       @ir.VecGtU => {
-        if bits == 64 {
-          abort("AArch64 后端：无符号整数向量比较不支持 64 位通道。")
-        }
         asm.vec_cmhi_bits(bits, 2, 0, 1)
         a64_vec_store(asm, value_offsets, result, 2)
       }
       @ir.VecLtU => {
-        if bits == 64 {
-          abort("AArch64 后端：无符号整数向量比较不支持 64 位通道。")
-        }
         asm.vec_cmhi_bits(bits, 2, 1, 0)
         a64_vec_store(asm, value_offsets, result, 2)
       }
       @ir.VecGeU => {
-        if bits == 64 {
-          abort("AArch64 后端：无符号整数向量比较不支持 64 位通道。")
-        }
         asm.vec_cmhs_bits(bits, 2, 0, 1)
         a64_vec_store(asm, value_offsets, result, 2)
       }
       @ir.VecLeU => {
-        if bits == 64 {
-          abort("AArch64 后端：无符号整数向量比较不支持 64 位通道。")
-        }
         asm.vec_cmhs_bits(bits, 2, 1, 0)
         a64_vec_store(asm, value_offsets, result, 2)
       }

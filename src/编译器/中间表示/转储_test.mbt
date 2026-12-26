@@ -380,4 +380,28 @@ test "转储：向量运算族指令名称与形状格式" {
     dump_instr(instr_vector_reduce(VecAllTrue, 10, 1, I8x16)),
     "向量全真 %10=[%1] 形状i8x16",
   )
+  assert_eq(
+    dump_instr(instr_vector_binary(VecMinF, 11, 1, 2, F32x4)),
+    "向量浮点最小 %11=[%1,%2] 形状f32x4",
+  )
+  assert_eq(
+    dump_instr(instr_vector_binary(VecMaxF, 12, 1, 2, F64x2)),
+    "向量浮点最大 %12=[%1,%2] 形状f64x2",
+  )
+  assert_eq(
+    dump_instr(instr_vector_binary(VecPMinF, 13, 1, 2, F32x4)),
+    "向量浮点伪最小 %13=[%1,%2] 形状f32x4",
+  )
+  assert_eq(
+    dump_instr(instr_vector_binary(VecPMaxF, 14, 1, 2, F64x2)),
+    "向量浮点伪最大 %14=[%1,%2] 形状f64x2",
+  )
+  assert_eq(
+    dump_instr(instr_vector_reduce(VecBitmask, 15, 1, V128Bits)),
+    "向量位掩码 %15=[%1] 形状v128",
+  )
+  assert_eq(
+    dump_instr(instr_vector_reduce(VecAllTrue, 16, 1, V128Bits)),
+    "向量全真 %16=[%1] 形状v128",
+  )
 }

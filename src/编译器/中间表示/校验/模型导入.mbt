@@ -80,6 +80,7 @@ using @ir {
   vector_compare_is_unsigned_order,
   vector_compare_is_float_order,
   vector_compare_class,
+  vector_reduce_lane_bits,
   vector_reduce_supported,
   vector_reduce_result_is_bool,
   vector_binary_is_commutative,

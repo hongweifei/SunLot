@@ -340,3 +340,63 @@ test "向量表达式键：整数可交换运算排序而浮点保持操作数�
   assert_true(is_dead_removable(instrs[7]))
   assert_true(is_dead_removable(instrs[9]))
 }
+
+test "向量表达式键：字节乘法可按形状排序而浮点极值与伪极值保持次序" {
+  let b = @ir.new_func_builder("向量键扩展", "sunlot_向量键扩展", @ir.CInternal)
+  let p1 = b.add_param("甲", @ir.TVector(@ir.I8x16))
+  let p2 = b.add_param("乙", @ir.TVector(@ir.I8x16))
+  let x = b.new_value(@ir.TVector(@ir.I8x16))
+  b.emit(@ir.instr_slot_read(x, p1))
+  let y = b.new_value(@ir.TVector(@ir.I8x16))
+  b.emit(@ir.instr_slot_read(y, p2))
+  let m1 = b.new_value(@ir.TVector(@ir.I8x16))
+  let m2 = b.new_value(@ir.TVector(@ir.I8x16))
+  b.emit(@ir.instr_vector_binary(@ir.VecMul, m1, x, y, @ir.I8x16))
+  b.emit(@ir.instr_vector_binary(@ir.VecMul, m2, y, x, @ir.I8x16))
+  let u1 = b.new_value(@ir.TVector(@ir.I64x2))
+  let u2 = b.new_value(@ir.TVector(@ir.I64x2))
+  let ua = b.new_value(@ir.TVector(@ir.I64x2))
+  let ub = b.new_value(@ir.TVector(@ir.I64x2))
+  b.emit(@ir.instr_vector_compare(@ir.VecLtU, u1, ua, ub, @ir.I64x2))
+  b.emit(@ir.instr_vector_compare(@ir.VecLtU, u2, ub, ua, @ir.I64x2))
+  let fa = b.new_value(@ir.TVector(@ir.F32x4))
+  let fb = b.new_value(@ir.TVector(@ir.F32x4))
+  let fv = b.new_value(@ir.TVector(@ir.F32x4))
+  b.emit(@ir.instr_vector_binary(@ir.VecMinF, fv, fa, fb, @ir.F32x4))
+  let fw = b.new_value(@ir.TVector(@ir.F32x4))
+  b.emit(@ir.instr_vector_binary(@ir.VecMinF, fw, fb, fa, @ir.F32x4))
+  let pv = b.new_value(@ir.TVector(@ir.F32x4))
+  b.emit(@ir.instr_vector_binary(@ir.VecPMinF, pv, fa, fb, @ir.F32x4))
+  let pw = b.new_value(@ir.TVector(@ir.F32x4))
+  b.emit(@ir.instr_vector_binary(@ir.VecPMinF, pw, fb, fa, @ir.F32x4))
+  let r1 = b.new_value(@ir.TBool)
+  let r2 = b.new_value(@ir.ty_i32())
+  b.emit(@ir.instr_vector_reduce(@ir.VecAllTrue, r1, m1, @ir.V128Bits))
+  b.emit(@ir.instr_vector_reduce(@ir.VecBitmask, r2, ua, @ir.V128Bits))
+  b.set_return_type(@ir.ty_i32())
+  b.emit(@ir.instr_return(r2))
+  let func = b.finish()
+  let tokens : Array[String?] = Array::make(func.values.length(), None)
+  let canon : Array[Int] = Array::make(func.values.length(), -1)
+  for i in 0..<func.values.length() {
+    canon[i] = i
+  }
+  let key_of = fn(instr : @ir.Instr) -> String {
+    match expression_key(instr, func, tokens, canon) {
+      Some(key) => key
+      None => ""
+    }
+  }
+  let keys : Array[String] = []
+  for instr in func.blocks[0].instrs {
+    keys.push(key_of(instr))
+  }
+  // 位置：0/1 读槽、2/3 字节乘、4/5 64 位无符号比较、6/7 浮点最小、
+  // 8/9 伪最小、10/11 位型规约、12 返回。
+  assert_eq(keys[2], keys[3])
+  assert_true(keys[2].contains("|i8x16|"))
+  assert_true(keys[6] != keys[7])
+  assert_true(keys[8] != keys[9])
+  assert_true(keys[10].contains("|v128|"))
+  assert_true(keys[11].contains("|v128|"))
+}

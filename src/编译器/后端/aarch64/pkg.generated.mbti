@@ -123,6 +123,7 @@ pub fn Assembler::vec_abs_bits(Self, Int32, Int32, Int32) -> Unit
 pub fn Assembler::vec_add_bits(Self, Int32, Int32, Int32, Int32) -> Unit
 pub fn Assembler::vec_and(Self, Int32, Int32, Int32) -> Unit
 pub fn Assembler::vec_bic(Self, Int32, Int32, Int32) -> Unit
+pub fn Assembler::vec_bsl(Self, Int32, Int32, Int32) -> Unit
 pub fn Assembler::vec_cmeq_bits(Self, Int32, Int32, Int32, Int32) -> Unit
 pub fn Assembler::vec_cmge_bits(Self, Int32, Int32, Int32, Int32) -> Unit
 pub fn Assembler::vec_cmgt_bits(Self, Int32, Int32, Int32, Int32) -> Unit

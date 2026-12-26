@@ -68,6 +68,11 @@ pub fn Assembler::movdqu_mem_rbp_xmm(self : Assembler, disp : Int, xmm : Int) ->
   self.emit_u32(disp)
 }
 
+/// movdqa xmm, xmm
+pub fn Assembler::movdqa_reg_reg(self : Assembler, dst : Int, src : Int) -> Unit {
+  self.sse_vec_bin(0x66, 0x6F, dst, src)
+}
+
 /// pshufd xmm, xmm, imm8
 pub fn Assembler::pshufd_reg_imm(
   self : Assembler,
@@ -195,6 +200,20 @@ pub fn Assembler::movmskpd_eax_xmm(self : Assembler, xmm : Int) -> Unit {
 /// packsswb xmm, xmm。
 pub fn Assembler::packsswb_reg_reg(self : Assembler, dst : Int, src : Int) -> Unit {
   self.sse_vec_bin(0x66, 0x63, dst, src)
+}
+
+/// packuswb xmm, xmm。
+pub fn Assembler::packuswb_reg_reg(self : Assembler, dst : Int, src : Int) -> Unit {
+  self.sse_vec_bin(0x66, 0x67, dst, src)
+}
+
+/// punpcklbw xmm, xmm / punpckhbw xmm, xmm。
+pub fn Assembler::punpcklbw_reg_reg(self : Assembler, dst : Int, src : Int) -> Unit {
+  self.sse_vec_bin(0x66, 0x60, dst, src)
+}
+
+pub fn Assembler::punpckhbw_reg_reg(self : Assembler, dst : Int, src : Int) -> Unit {
+  self.sse_vec_bin(0x66, 0x68, dst, src)
 }
 
 /// paddb/paddw/paddd/paddq。

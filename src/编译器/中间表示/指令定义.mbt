@@ -116,7 +116,8 @@ pub(all) enum VectorHalf {
 ///
 /// 掩码与位运算对任意向量形状按 128 位位模式执行；
 /// 整数算术与极值仅在对应整数形状上合法；
-/// 浮点算术仅在对应浮点形状上合法，不含需要特殊 NaN/负零规则的极值运算。
+/// 浮点算术与极值仅在对应浮点形状上合法；浮点极值遵循 NaN 传播与负零取并/取交规则，
+/// 伪极值在相等或含 NaN 时返回第一操作数。
 #derive(Eq)
 pub(all) enum VectorBinaryOp {
   VecAdd
@@ -131,6 +132,10 @@ pub(all) enum VectorBinaryOp {
   VecMinU
   VecMaxS
   VecMaxU
+  VecMinF
+  VecMaxF
+  VecPMinF
+  VecPMaxF
 }
 
 /// 128 位向量一元运算族。
@@ -171,6 +176,7 @@ pub(all) enum VectorCompareOp {
 
 /// 128 位向量规约运算族。
 /// `VecAnyTrue`/`VecAllTrue` 结果为布尔；`VecBitmask` 结果为有符号整数32。
+/// `V128Bits` 的 `VecAllTrue`/`VecBitmask` 按 16 个 8 位字节通道解释。
 #derive(Eq)
 pub(all) enum VectorReduceOp {
   VecAnyTrue

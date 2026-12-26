@@ -66,6 +66,7 @@ pub fn Assembler::mov_reg_imm32(Self, Reg, Int32) -> Unit
 pub fn Assembler::mov_reg_imm64(Self, Reg, UInt64) -> Unit
 pub fn Assembler::mov_reg_mem_rbp(Self, Reg, Int32) -> Unit
 pub fn Assembler::mov_reg_reg(Self, Reg, Reg) -> Unit
+pub fn Assembler::movdqa_reg_reg(Self, Int32, Int32) -> Unit
 pub fn Assembler::movdqu_mem_rbp_xmm(Self, Int32, Int32) -> Unit
 pub fn Assembler::movdqu_xmm_mem_rbp(Self, Int32, Int32) -> Unit
 pub fn Assembler::movmskpd_eax_xmm(Self, Int32) -> Unit
@@ -92,6 +93,7 @@ pub fn Assembler::pabsb_reg_reg(Self, Int32, Int32) -> Unit
 pub fn Assembler::pabsd_reg_reg(Self, Int32, Int32) -> Unit
 pub fn Assembler::pabsw_reg_reg(Self, Int32, Int32) -> Unit
 pub fn Assembler::packsswb_reg_reg(Self, Int32, Int32) -> Unit
+pub fn Assembler::packuswb_reg_reg(Self, Int32, Int32) -> Unit
 pub fn Assembler::padd_b(Self, Int32, Int32) -> Unit
 pub fn Assembler::padd_d(Self, Int32, Int32) -> Unit
 pub fn Assembler::padd_q(Self, Int32, Int32) -> Unit
@@ -137,6 +139,8 @@ pub fn Assembler::psub_b(Self, Int32, Int32) -> Unit
 pub fn Assembler::psub_d(Self, Int32, Int32) -> Unit
 pub fn Assembler::psub_q(Self, Int32, Int32) -> Unit
 pub fn Assembler::psub_w(Self, Int32, Int32) -> Unit
+pub fn Assembler::punpckhbw_reg_reg(Self, Int32, Int32) -> Unit
+pub fn Assembler::punpcklbw_reg_reg(Self, Int32, Int32) -> Unit
 pub fn Assembler::push_reg(Self, Reg) -> Unit
 pub fn Assembler::pxor_reg_reg(Self, Int32, Int32) -> Unit
 pub fn Assembler::rep_movsb(Self) -> Unit

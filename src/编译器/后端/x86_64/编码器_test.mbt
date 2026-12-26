@@ -137,3 +137,29 @@ test "编码器：向量指令编码" {
   // and eax, imm32 = 25 ff 00 00 00
   assert_true(asm2.code[20].to_int() == 0x25 && asm2.code[21].to_int() == 0xFF && asm2.code[24].to_int() == 0x00)
 }
+
+test "编码器：字节通道打包、解包与高位寄存器选通编码" {
+  let asm = new_assembler()
+  asm.movdqa_reg_reg(15, 2)
+  asm.punpcklbw_reg_reg(2, 2)
+  asm.punpckhbw_reg_reg(4, 4)
+  asm.packuswb_reg_reg(2, 4)
+  asm.pandn_reg_reg(15, 1)
+  asm.por_reg_reg(3, 15)
+  assert_eq(asm.code.length(), 5 + 4 + 4 + 4 + 5 + 5)
+  // movdqa xmm15, xmm2 = 66 44 0f 6f fa
+  assert_true(asm.code[0].to_int() == 0x66 && asm.code[1].to_int() == 0x44)
+  assert_true(asm.code[2].to_int() == 0x0F && asm.code[3].to_int() == 0x6F && asm.code[4].to_int() == 0xFA)
+  // punpcklbw xmm2, xmm2 = 66 0f 60 d2
+  assert_true(asm.code[5].to_int() == 0x66 && asm.code[7].to_int() == 0x60 && asm.code[8].to_int() == 0xD2)
+  // punpckhbw xmm4, xmm4 = 66 0f 68 e4
+  assert_true(asm.code[9].to_int() == 0x66 && asm.code[11].to_int() == 0x68 && asm.code[12].to_int() == 0xE4)
+  // packuswb xmm2, xmm4 = 66 0f 67 d4
+  assert_true(asm.code[13].to_int() == 0x66 && asm.code[15].to_int() == 0x67 && asm.code[16].to_int() == 0xD4)
+  // pandn xmm15, xmm1 = 66 44 0f df f9
+  assert_true(asm.code[17].to_int() == 0x66 && asm.code[18].to_int() == 0x44)
+  assert_true(asm.code[19].to_int() == 0x0F && asm.code[20].to_int() == 0xDF && asm.code[21].to_int() == 0xF9)
+  // por xmm3, xmm15 = 66 41 0f eb df
+  assert_true(asm.code[22].to_int() == 0x66 && asm.code[23].to_int() == 0x41)
+  assert_true(asm.code[24].to_int() == 0x0F && asm.code[25].to_int() == 0xEB && asm.code[26].to_int() == 0xDF)
+}

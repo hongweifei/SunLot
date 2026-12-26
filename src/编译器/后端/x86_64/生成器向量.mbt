@@ -42,15 +42,24 @@ fn vec_float_sign_mask_x86(asm : Assembler, shape : @ir.VecShape) -> Unit {
 
 /// 在 xmm2 中构造整数无符号比较前的符号位翻转掩码。
 fn vec_int_sign_mask_x86(asm : Assembler, shape : @ir.VecShape) -> Unit {
-  let bits = match shape {
-    @ir.I8x16 => 0x8080808080808080UL
-    @ir.I16x8 => 0x8000800080008000UL
-    @ir.I32x4 => 0x8000000080000000UL
-    _ => abort("x86_64 后端：无符号向量比较仅支持 8/16/32 位整数通道。")
+  match shape {
+    @ir.I64x2 => {
+      asm.mov_reg_imm64(RAX, 0x8000000000000000UL)
+      asm.movq_xmm_reg(2, RAX)
+      asm.pshufd_reg_imm(2, 2, 0x44)
+    }
+    _ => {
+      let bits = match shape {
+        @ir.I8x16 => 0x8080808080808080UL
+        @ir.I16x8 => 0x8000800080008000UL
+        @ir.I32x4 => 0x8000000080000000UL
+        _ => abort("x86_64 后端：无符号向量比较不支持该整数形状。")
+      }
+      asm.mov_reg_imm64(RAX, bits)
+      asm.movq_xmm_reg(2, RAX)
+      asm.pshufd_reg_imm(2, 2, 0x44)
+    }
   }
-  asm.mov_reg_imm64(RAX, bits)
-  asm.movq_xmm_reg(2, RAX)
-  asm.pshufd_reg_imm(2, 2, 0x44)
 }
 
 /// 按形状发出整数相等比较，结果写入 xmm0。
@@ -61,6 +70,102 @@ fn vec_pcmpeq_x86(asm : Assembler, shape : @ir.VecShape) -> Unit {
     @ir.I32x4 => asm.pcmpeqd_reg_reg(0, 1)
     @ir.I64x2 => asm.pcmpeqq_reg_reg(0, 1)
     _ => abort("x86_64 后端：整数相等比较不支持该向量形状。")
+  }
+}
+
+/// 按掩码在 when_true 与 when_false 之间按位选择，结果写入 dst。
+///
+/// dst 中每个二进制位为全一时取 when_true 对应位，否则取 when_false 对应位。
+/// 要求 dst 与 when_true、mask、tmp 互不相同；when_false 可在写出前被读取。
+fn vec_select_x86(
+  asm : Assembler,
+  mask : Int,
+  when_true : Int,
+  when_false : Int,
+  dst : Int,
+  tmp : Int,
+) -> Unit {
+  // tmp = 非掩码且 when_false；dst = 掩码且 when_true；结果取或。
+  asm.movdqa_reg_reg(tmp, mask)
+  asm.pandn_reg_reg(tmp, when_false)
+  asm.movdqa_reg_reg(dst, mask)
+  asm.pand_reg_reg(dst, when_true)
+  asm.por_reg_reg(dst, tmp)
+}
+
+/// 按浮点形状发出单精度或双精度比较指令。
+fn vec_cmp_float_x86(
+  asm : Assembler,
+  single : Bool,
+  dst : Int,
+  src : Int,
+  imm : Int,
+) -> Unit {
+  if single {
+    asm.vec_cmp_ps(dst, src, imm)
+  } else {
+    asm.vec_cmp_pd(dst, src, imm)
+  }
+}
+
+/// 浮点向量极值与伪极值：显式比较掩码实现 NaN 传播与负零规则。
+///
+/// 最小/最大在相等通道按位取并/取交（使 -0 与 +0 得正确符号位），
+/// NaN 传播第一操作数优先于第二操作数；伪极值在相等或含 NaN 时返回第一操作数。
+fn vec_float_extreme_x86(
+  asm : Assembler,
+  single : Bool,
+  op : @ir.VectorBinaryOp,
+  value_offsets : Array[Int],
+  result : @ir.ValueId,
+) -> Unit {
+  // xmm0=甲、xmm1=乙；xmm2/xmm3 掩码；xmm4 结果；xmm5 相等值；xmm15 临时。
+  match op {
+    @ir.VecPMinF => {
+      // 伪最小：乙 < 甲时取乙，否则取甲。
+      asm.movdqa_reg_reg(2, 1)
+      vec_cmp_float_x86(asm, single, 2, 0, 1)
+      vec_select_x86(asm, 2, 1, 0, 3, 15)
+      vec_store_x86(asm, value_offsets, result, 3)
+    }
+    @ir.VecPMaxF => {
+      // 伪最大：甲 < 乙时取乙，否则取甲。
+      asm.movdqa_reg_reg(2, 0)
+      vec_cmp_float_x86(asm, single, 2, 1, 1)
+      vec_select_x86(asm, 2, 1, 0, 3, 15)
+      vec_store_x86(asm, value_offsets, result, 3)
+    }
+    @ir.VecMinF | @ir.VecMaxF => {
+      let is_min = op is @ir.VecMinF
+      // xmm2=相等掩码；xmm3=普通比较掩码（最小取甲<乙，最大取甲>乙）。
+      asm.movdqa_reg_reg(2, 0)
+      vec_cmp_float_x86(asm, single, 2, 1, 0)
+      if is_min {
+        asm.movdqa_reg_reg(3, 0)
+        vec_cmp_float_x86(asm, single, 3, 1, 1)
+      } else {
+        asm.movdqa_reg_reg(3, 1)
+        vec_cmp_float_x86(asm, single, 3, 0, 1)
+      }
+      vec_select_x86(asm, 3, 0, 1, 4, 15)
+      // 相等通道按位取并（最小）或取交（最大）。
+      asm.movdqa_reg_reg(5, 0)
+      if is_min {
+        asm.por_reg_reg(5, 1)
+      } else {
+        asm.pand_reg_reg(5, 1)
+      }
+      vec_select_x86(asm, 2, 5, 4, 4, 15)
+      // NaN 传播：乙为 NaN 取乙，甲为 NaN 优先取甲。
+      asm.movdqa_reg_reg(2, 0)
+      vec_cmp_float_x86(asm, single, 2, 2, 4)
+      asm.movdqa_reg_reg(3, 1)
+      vec_cmp_float_x86(asm, single, 3, 3, 4)
+      vec_select_x86(asm, 3, 1, 4, 4, 15)
+      vec_select_x86(asm, 2, 0, 4, 4, 15)
+      vec_store_x86(asm, value_offsets, result, 4)
+    }
+    _ => abort("x86_64 后端：浮点向量极值分派异常。")
   }
 }
 
@@ -170,6 +275,27 @@ fn emit_vector_binary_x86(
       }
     @ir.VecMul =>
       match shape {
+        @ir.I8x16 => {
+          // 8 位通道乘法：偶/奇字节分别作为无符号 16 位通道相乘，再合并低字节。
+          asm.mov_reg_imm64(RAX, 0x00FF00FF00FF00FFUL)
+          asm.movq_xmm_reg(6, RAX)
+          asm.pshufd_reg_imm(6, 6, 0x44)
+          asm.movdqa_reg_reg(2, 0)
+          asm.pand_reg_reg(2, 6)
+          asm.movdqa_reg_reg(3, 1)
+          asm.pand_reg_reg(3, 6)
+          asm.pmullw_reg_reg(2, 3)
+          asm.movdqa_reg_reg(4, 0)
+          asm.psrlw_imm(4, 8)
+          asm.movdqa_reg_reg(5, 1)
+          asm.psrlw_imm(5, 8)
+          asm.pmullw_reg_reg(4, 5)
+          asm.pand_reg_reg(2, 6)
+          asm.pand_reg_reg(4, 6)
+          asm.psllw_imm(4, 8)
+          asm.por_reg_reg(2, 4)
+          vec_store_x86(asm, value_offsets, result, 2)
+        }
         @ir.I16x8 => {
           asm.pmullw_reg_reg(0, 1)
           vec_store_x86(asm, value_offsets, result, 0)
@@ -227,9 +353,42 @@ fn emit_vector_binary_x86(
         (@ir.VecMaxS, @ir.I32x4) => asm.pmaxsd_reg_reg(0, 1)
         (@ir.VecMinU, @ir.I32x4) => asm.pminud_reg_reg(0, 1)
         (@ir.VecMaxU, @ir.I32x4) => asm.pmaxud_reg_reg(0, 1)
+        (@ir.VecMinS, @ir.I64x2) | (@ir.VecMaxS, @ir.I64x2) => {
+          asm.movdqa_reg_reg(2, 0)
+          asm.pcmpgtq_reg_reg(2, 1)
+          if op is @ir.VecMinS {
+            vec_select_x86(asm, 2, 1, 0, 3, 15)
+          } else {
+            vec_select_x86(asm, 2, 0, 1, 3, 15)
+          }
+          asm.movdqa_reg_reg(0, 3)
+        }
+        (@ir.VecMinU, @ir.I64x2) | (@ir.VecMaxU, @ir.I64x2) => {
+          vec_int_sign_mask_x86(asm, shape)
+          asm.movdqa_reg_reg(3, 0)
+          asm.pxor_reg_reg(3, 2)
+          asm.movdqa_reg_reg(4, 1)
+          asm.pxor_reg_reg(4, 2)
+          asm.movdqa_reg_reg(5, 3)
+          asm.pcmpgtq_reg_reg(5, 4)
+          if op is @ir.VecMinU {
+            vec_select_x86(asm, 5, 1, 0, 6, 15)
+          } else {
+            vec_select_x86(asm, 5, 0, 1, 6, 15)
+          }
+          asm.movdqa_reg_reg(0, 6)
+        }
         _ => abort("x86_64 后端：向量极值不支持该运算与形状组合。")
       }
       vec_store_x86(asm, value_offsets, result, 0)
+    }
+    @ir.VecMinF | @ir.VecMaxF | @ir.VecPMinF | @ir.VecPMaxF => {
+      let single = match shape {
+        @ir.F32x4 => true
+        @ir.F64x2 => false
+        _ => abort("x86_64 后端：浮点向量极值仅支持浮点形状。")
+      }
+      vec_float_extreme_x86(asm, single, op, value_offsets, result)
     }
   }
 }
@@ -561,7 +720,7 @@ fn emit_vector_reduce_x86(
       vec_load_x86(asm, value_offsets, src, 0)
       asm.pxor_reg_reg(1, 1)
       match shape {
-        @ir.I8x16 => asm.pcmpeqb_reg_reg(0, 1)
+        @ir.I8x16 | @ir.V128Bits => asm.pcmpeqb_reg_reg(0, 1)
         @ir.I16x8 => asm.pcmpeqw_reg_reg(0, 1)
         @ir.I32x4 => asm.pcmpeqd_reg_reg(0, 1)
         @ir.I64x2 => asm.pcmpeqq_reg_reg(0, 1)
@@ -574,7 +733,7 @@ fn emit_vector_reduce_x86(
     @ir.VecBitmask => {
       vec_load_x86(asm, value_offsets, src, 0)
       match shape {
-        @ir.I8x16 => asm.pmovmskb_eax_xmm(0)
+        @ir.I8x16 | @ir.V128Bits => asm.pmovmskb_eax_xmm(0)
         @ir.I16x8 => {
           // 有符号字压缩到字节保留符号位，再取 8 个字节的符号掩码。
           asm.packsswb_reg_reg(0, 0)

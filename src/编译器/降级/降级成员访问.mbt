@@ -180,7 +180,9 @@ fn LowerCtx::lower_string_builder_method(
       None
     }
     "write_string" | "write_view" | "write_stringview" => if call.args.length() > 0 {
-      let (piece, _) = self.lower_expr(b, env, call.args[0], Some(@ir.TText))
+      // `write_string`/`write_view` 的实参可能是文本视图；文本连接前统一物化。
+      let (raw_piece, raw_ty) = self.lower_expr(b, env, call.args[0], None)
+      let piece = self.to_text(b, raw_piece, raw_ty, meta)
       let current = b.new_value(@ir.TText)
       b.emit(instr_struct_get(current, receiver, 0))
       let next = b.new_value(@ir.TText)

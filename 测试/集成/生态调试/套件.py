@@ -169,7 +169,7 @@ def _check_debug_source_blocker(reporter: Reporter, sun: Path, work: Path) -> No
     if compiled.returncode == 0 and artifacts:
         ran = run_cmd([artifacts[0]], timeout=60)
         out = decode(ran.stdout).replace("\r\n", "\n")
-        expected = "42\n"
+        expected = "42\n42\n"
         reporter.check(
             ran.returncode == 0 and out == expected,
             "调试输出 运行",

@@ -531,6 +531,8 @@ test "浮点标量方法允许与整数取负拒绝" {
     ("Double", "signum", "Double"),
     ("Float", "is_pos_inf", "Bool"),
     ("Float", "is_neg_inf", "Bool"),
+    ("Float", "to_be_bytes", "Bytes"),
+    ("Float", "to_le_bytes", "Bytes"),
     ("Double", "is_pos_inf", "Bool"),
     ("Double", "is_neg_inf", "Bool"),
   ]

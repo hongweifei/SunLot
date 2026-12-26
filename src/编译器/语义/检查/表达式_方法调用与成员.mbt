@@ -325,6 +325,10 @@ fn scalar_numeric_method_types(
       Float(_) => Some(scalar_positional_sig([receiver_ty], signed_int(Bits32)))
       _ => None
     }
+    "to_be_bytes" | "to_le_bytes" => match receiver_ty {
+      Float(Single) => Some(scalar_unary_sig(Bytes))
+      _ => None
+    }
     _ => None
   }
 }

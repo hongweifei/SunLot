@@ -15,8 +15,7 @@ fn main {
   let lane_bits : UInt32 = lane.reinterpret_as_uint()
   let seven : V128 = @simd.i64x2_splat(7UL)
   let w : UInt64 = @simd.i64x2_extract_lane(seven, 1)
-  let mk = V128::make
-  let made : V128 = mk(3L, 4L)
+  let made : V128 = @simd.i64x2_const(3UL, 4UL)
   println(u)
   println(bits)
   println(bits64)

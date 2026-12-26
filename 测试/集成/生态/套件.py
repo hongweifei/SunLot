@@ -362,6 +362,39 @@ def _simd_interface_case(
             "向量接口 运行",
             f"期望={expected!r}；实际={out!r} 退出码={ran.returncode}",
         )
+        moon_project = work / "simd_interface_moon"
+        if moon_project.exists():
+            shutil.rmtree(moon_project)
+        (moon_project / "src").mkdir(parents=True)
+        (moon_project / "moon.mod").write_text(
+            'name = "simd-compare"\nversion = "0.1.0"\n', encoding="utf-8"
+        )
+        (moon_project / "src" / "moon.pkg").write_text(
+            'options(\n  "is-main": true,\n)\n\n'
+            'import {\n  "moonbitlang/core/simd",\n  "moonbitlang/core/float",\n}\n',
+            encoding="utf-8",
+        )
+        shutil.copyfile(
+            fixture / "main.mbt", moon_project / "src" / "main.mbt"
+        )
+        moon_ran = run_cmd(
+            [moon_executable(), "run", "src", "--target", "native"],
+            cwd=moon_project,
+            timeout=300,
+            env=isolated_moon_env(),
+        )
+        if moon_ran.returncode != 0:
+            reporter.fail(
+                "向量接口 moonc 对照",
+                f"moonc 运行失败：{detail_of(moon_ran)}",
+            )
+            return
+        moon_out = decode(moon_ran.stdout).replace("\r\n", "\n")
+        reporter.check(
+            moon_out == out and moon_ran.returncode == ran.returncode,
+            "向量接口 moonc 对照",
+            f"moonc={moon_out!r}；sun={out!r}",
+        )
         return
     diagnostics = parse_diagnostics(compiled)
     first = diagnostics[0] if diagnostics else {}

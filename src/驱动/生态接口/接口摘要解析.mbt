@@ -153,55 +153,64 @@ fn MbtiCtx::import_path(self : MbtiCtx, alias : String) -> String {
 }
 
 ///|
-/// 创建外部不透明类型条目。
+/// 创建外部不透明类型条目；外部包类型保留目标包身份，本包未声明类型以合成名登记。
 fn MbtiCtx::opaque_type(
   self : MbtiCtx,
   full_pkg : String,
   name : String,
   arity : Int,
 ) -> @sem.NamedTypeId {
-  let key = full_pkg + "::" + name + "#" + arity.to_string()
+  let local = full_pkg == self.package_path
+  let key = if local {
+    full_pkg + "::" + name + "#" + arity.to_string()
+  } else {
+    full_pkg + "::" + name
+  }
   match self.opaque_ids.get(key) {
     Some(id) => id
     None => {
       let index = self.opaque_count
       self.opaque_count = self.opaque_count + 1
       let local_name = "外部_" + name + "_" + index.to_string()
+      let symbol_name = if local { local_name } else { @sem.map_type_name(name) }
       let id : @sem.NamedTypeId = {
-        pkg: self.package_path,
-        name: local_name,
+        pkg: full_pkg,
+        name: symbol_name,
         display_name: name,
       }
-      let params : Array[String] = []
-      for i in 0..<arity {
-        params.push("P" + i.to_string())
-      }
       self.opaque_ids[key] = id
-      self.opaque_types.push({
-        name: local_name,
-        symbol_name: local_name,
-        kind: "不透明类型",
-        type_params: params,
-        derives: [],
-        visibility: @sem.Visibility::Public,
-        fields: [],
-        variants: [],
-        base_type: None,
-        alias_target: None,
-        signature: "不透明类型 " + local_name + " 来自 " + full_pkg + "::" + name,
-      })
+      if local {
+        let params : Array[String] = []
+        for i in 0..<arity {
+          params.push("P" + i.to_string())
+        }
+        self.opaque_types.push({
+          name: local_name,
+          symbol_name: local_name,
+          kind: "不透明类型",
+          type_params: params,
+          derives: [],
+          visibility: @sem.Visibility::Public,
+          fields: [],
+          variants: [],
+          base_type: None,
+          alias_target: None,
+          signature: "不透明类型 " + local_name + " 来自 " + full_pkg + "::" + name,
+        })
+      }
       id
     }
   }
 }
 
 ///|
-/// 创建外部不透明特质条目。
+/// 创建外部不透明特质条目；外部包特质保留目标包身份，本包未声明特质以合成名登记。
 fn MbtiCtx::opaque_trait(
   self : MbtiCtx,
   full_pkg : String,
   name : String,
 ) -> @sem.NamedTypeId {
+  let local = full_pkg == self.package_path
   let key = full_pkg + "::" + name
   match self.opaque_trait_ids.get(key) {
     Some(id) => id
@@ -209,20 +218,27 @@ fn MbtiCtx::opaque_trait(
       let index = self.opaque_count
       self.opaque_count = self.opaque_count + 1
       let local_name = "外部特质_" + name + "_" + index.to_string()
+      let symbol_name = if local {
+        local_name
+      } else {
+        @sem.map_type_name(name)
+      }
       let id : @sem.NamedTypeId = {
-        pkg: self.package_path,
-        name: local_name,
+        pkg: full_pkg,
+        name: symbol_name,
         display_name: name,
       }
       self.opaque_trait_ids[key] = id
-      self.opaque_traits.push({
-        name: local_name,
-        symbol_name: local_name,
-        type_params: [],
-        methods: [],
-        visibility: @sem.Visibility::Public,
-        signature: "特质 " + local_name + " 来自 " + full_pkg + "::" + name,
-      })
+      if local {
+        self.opaque_traits.push({
+          name: local_name,
+          symbol_name: local_name,
+          type_params: [],
+          methods: [],
+          visibility: @sem.Visibility::Public,
+          signature: "特质 " + local_name + " 来自 " + full_pkg + "::" + name,
+        })
+      }
       id
     }
   }

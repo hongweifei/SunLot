@@ -27,7 +27,39 @@ fn LowerCtx::lower_function_impl(
     let slot = b.add_param(p.name, ty)
     env.push({ name: p.name, slot, ty, mutable: p.is_mut })
   }
-  match decl.body {
+  // MoonBit 允许实现方法省略返回类型（由 trait 声明补齐）且直接写字符串原语体
+  // `= "%符号"`。此处统一将这种字符串体识别为原语函数体，避免生成返回字符串的
+  // 错误指令；返回类型由调用点已检查类型或 trait 签名补齐。
+  let primitive_symbol : String? = match decl.extern_name {
+    Some(found) if found.symbol.has_prefix("%") => Some(found.symbol)
+    _ => match decl.body {
+      Some(block) if block.stmts.length() == 0 =>
+        match block.tail {
+          Some(expr) => match expr.kind {
+            @sem.ExprKind::Literal(@sem.Literal::String(symbol)) =>
+              if symbol.length() > 0 && symbol.has_prefix("%") { Some(symbol) } else { None }
+            _ => None
+          }
+          None => None
+        }
+      _ => None
+    }
+  }
+  let handled_primitive = match primitive_symbol {
+    Some(symbol) =>
+      self.try_lower_primitive_body(
+        b,
+        env,
+        { ..decl, kind: @sem.FunctionKind::Extern,
+          extern_name: Some({ library: "", symbol }) },
+        sig,
+      )
+    None => false
+  }
+  if handled_primitive {
+    ()
+  } else {
+    match decl.body {
     Some(block) => {
       let (body_val, body_ty) = self.lower_block_value(b, env, block, Some(sig.ret), [], 0)
       if !b.current_terminated() {
@@ -68,6 +100,7 @@ fn LowerCtx::lower_function_impl(
         let def = lower_default_value(self, b, sig.ret, decl.meta)
         b.emit(instr_return(def))
       }
+    }
     }
   }
   self.current_fallible = saved_fallible
@@ -282,6 +315,19 @@ fn LowerCtx::collect_functions(
                   Some(tm) => {
                     if bound.effect is None && tm.effect is Some(_) {
                       bound = { ..bound, effect: tm.effect }
+                    }
+                    if bound.return_type is None {
+                      match tm.return_type {
+                        Some(te) => {
+                          bound = {
+                            ..bound,
+                            return_type: Some(
+                              lower_subst_self_type(te, impl_decl.for_type),
+                            ),
+                          }
+                        }
+                        None => ()
+                      }
                     }
                   }
                   None => ()

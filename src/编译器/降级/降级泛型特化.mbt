@@ -28,8 +28,39 @@ fn LowerCtx::specialize_generic_function(
     )
     return None
   }
-  let mut suffix = key
+  let mut unresolved = false
   for ty in type_args {
+    if ty_equal(ty, @ir.TRawPtr) || ty_equal(ty, @ir.TAny) {
+      unresolved = true
+    }
+  }
+  let resolved_args : Array[Ty] = []
+  if unresolved {
+    let generics : Map[String, Bool] = Map([])
+    for param in decl.type_params {
+      generics[param.name] = true
+    }
+    let bindings : Map[String, Ty] = Map([])
+    match (decl.return_type, self.checked_type_of(meta)) {
+      (Some(ret_te), Some(concrete)) => ignore(
+        self.bind_generic_type_expr(ret_te, concrete, generics, bindings),
+      )
+      _ => ()
+    }
+    for i in 0..<decl.type_params.length() {
+      match bindings.get(decl.type_params[i].name) {
+        Some(found) if !ty_equal(found, @ir.TRawPtr) &&
+          !ty_equal(found, @ir.TAny) => resolved_args.push(found)
+        _ => resolved_args.push(type_args[i])
+      }
+    }
+  } else {
+    for ty in type_args {
+      resolved_args.push(ty)
+    }
+  }
+  let mut suffix = key
+  for ty in resolved_args {
     suffix = suffix + "|" + ty_name(ty)
   }
   match self.specialized_functions.get(suffix) {
@@ -42,7 +73,7 @@ fn LowerCtx::specialize_generic_function(
   let saved_current = self.current_function_name
   let next_spec : Map[String, Ty] = Map([])
   for i in 0..<decl.type_params.length() {
-    next_spec[decl.type_params[i].name] = type_args[i]
+    next_spec[decl.type_params[i].name] = resolved_args[i]
   }
   self.specialization_types = next_spec
   self.generic_params = Map([])

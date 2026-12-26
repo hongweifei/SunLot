@@ -526,10 +526,19 @@ fn LowerCtx::lower_call(
       } else {
         match member.object.kind {
           @sem.ExprKind::Var(type_name) => {
+            let builtin_error_ctor = match self.checked_calls.get(
+              checked_meta_key(meta),
+            ) {
+              Some(resolution) => resolution.is_builtin &&
+                (resolution.callee_display_name == "报错" ||
+                  resolution.callee_symbol_key == "报错")
+              None => false
+            }
             let mut is_type = self.struct_ids.get(type_name) is Some(_) ||
               self.enum_ids.get(type_name) is Some(_) ||
               self.aliases.get(type_name) is Some(_) ||
-              @sem.resolve_builtin_generic(type_name) is Some(_)
+              @sem.resolve_builtin_generic(type_name) is Some(_) ||
+              builtin_error_ctor
             match self.impl_methods.get(type_name + "::" + member.member_name) {
               Some(symbol) => {
                 name = symbol
@@ -701,6 +710,13 @@ fn LowerCtx::lower_call(
         return self.lower_semantic_builtin(b, env, func, call.args, meta, expected)
       None => ()
     }
+  }
+  // `Failure::Failure(msg)` 与 `报错` 是同一内建错误构造，限定名不应再走变量查找。
+  if self.checked_calls.get(checked_meta_key(meta)) is Some(resolution) &&
+    resolution.is_builtin &&
+    (resolution.callee_display_name == "报错" ||
+      resolution.callee_symbol_key == "报错") {
+    name = "报错"
   }
   if name == "报错" || name == "Failure" {
     if call.args.length() < 1 || call.args.length() > 2 {
@@ -1149,16 +1165,18 @@ fn LowerCtx::lower_call(
     None => ()
   }
   match self.checked_calls.get(checked_meta_key(meta)) {
-    Some(resolution) => match resolution.impl_target {
-      Some(target) if self.find_sig(name) is None => {
-        let local = local_impl_symbol(target)
-        if self.find_sig(local) is Some(_) {
-          name = local
-        } else if self.find_sig(target) is Some(_) {
-          name = target
+    Some(resolution) => {
+      match resolution.impl_target {
+        Some(target) if self.find_sig(name) is None => {
+          let local = local_impl_symbol(target)
+          if self.find_sig(local) is Some(_) {
+            name = local
+          } else if self.find_sig(target) is Some(_) {
+            name = target
+          }
         }
+        _ => ()
       }
-      _ => ()
     }
     None => ()
   }

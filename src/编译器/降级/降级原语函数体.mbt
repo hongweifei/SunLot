@@ -37,11 +37,6 @@ fn LowerCtx::try_lower_primitive_body(
     let idx = self.module.add_constant(@ir.CText("Failure"))
     let tag_text = b.new_value(@ir.TText)
     b.emit(instr_const_text(tag_text, idx))
-    let array = b.new_value(@ir.TArray(@ir.TText))
-    let one = self.int_const(b, ty_i64(), 1L)
-    b.emit(instr_array_new(array, one))
-    let zero = self.int_const(b, ty_i64(), 0L)
-    b.emit(instr_array_set(array, zero, message))
     let msg_ty = match sig.ret {
       @ir.TEnum(id) => {
         let tag = match self.ctor_tag.get("String") {
@@ -66,6 +61,12 @@ fn LowerCtx::try_lower_primitive_body(
       (Some((id, msg_tag)), Some((_, arr_tag))) => {
         let msg_json = b.new_value(@ir.TEnum(id))
         b.emit(instr_enum_new(msg_json, id, msg_tag, [message]))
+        // 错误转 JSON 的载荷是「枚举的数组」，数组元素须与枚举同一布局类型。
+        let array = b.new_value(@ir.TArray(@ir.TEnum(id)))
+        let one = self.int_const(b, ty_i64(), 1L)
+        b.emit(instr_array_new(array, one))
+        let zero = self.int_const(b, ty_i64(), 0L)
+        b.emit(instr_array_set(array, zero, msg_json))
         let outer = b.new_value(@ir.TEnum(id))
         b.emit(instr_enum_new(outer, id, arr_tag, [array]))
         b.emit(instr_return(outer))

@@ -180,6 +180,7 @@ fn LowerCtx::imported_layout_ty(
   match self.imported_types.get(base) {
     Some(item) => match item.kind {
       @sem.TopItemKind::Struct(_) => @ir.TStruct(layout_id)
+      @sem.TopItemKind::ErrorType(_) => @ir.TError(Some(layout_id))
       _ => @ir.TEnum(layout_id)
     }
     None => @ir.TEnum(layout_id)

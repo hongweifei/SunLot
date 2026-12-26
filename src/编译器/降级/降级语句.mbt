@@ -14,7 +14,11 @@ fn LowerCtx::emit_error_escape(
     return
   }
   if self.current_fallible {
-    let dummy = self.int_const(b, ty_i32(), 0L)
+    let dummy = if ty_equal(self.current_ret, @ir.TUnit) {
+      self.int_const(b, ty_i32(), 0L)
+    } else {
+      lower_default_value(self, b, self.current_ret, meta)
+    }
     let res_ty = @ir.TErrorResult(self.current_ret, self.current_errors)
     let res = b.new_value(res_ty)
     b.emit(instr_new_error_result(res, dummy, err_val))

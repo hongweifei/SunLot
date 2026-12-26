@@ -95,7 +95,11 @@ fn lower_coerce(
         ctx.lower_error_result_coerce(b, value, ok_ty, to_ok, to_errors, meta)
       }
     (@ir.TErrorResult(ok_ty, _), @ir.TOption(_)) =>
-      ctx.lower_error_result_to_option(b, value, ok_ty, to_ty, meta)
+      if lower_ty_equal(ok_ty, to_ty) {
+        ctx.implicit_unwrap_error(b, value, to_ty, meta)
+      } else {
+        ctx.lower_error_result_to_option(b, value, ok_ty, to_ty, meta)
+      }
     (@ir.TErrorResult(_, _), @ir.TError(_)) => {
       // 可失败调用作为抛出错误或错误条件时展开错误载荷；若成功路径需要错误值，
       // 由调用点将普通值转成错误对象。

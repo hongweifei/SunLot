@@ -941,6 +941,62 @@ fn LowerCtx::lower_builtin_receiver_method(
       }
     }
     @ir.TOption(ok_ty) => {
+      if name == "is_empty" && call.args.length() == 0 {
+        let cond = self.lower_error_flag(b, receiver, meta)
+        return Some((cond, @ir.TBool))
+      }
+      if name == "is_none" && call.args.length() == 0 {
+        let cond = self.lower_error_flag(b, receiver, meta)
+        return Some((cond, @ir.TBool))
+      }
+      if name == "map" && call.args.length() >= 1 {
+        let mut result_elem = match expected {
+          Some(@ir.TOption(inner)) => inner
+          _ => match self.checked_type_of(meta) {
+            Some(@ir.TOption(inner)) => inner
+            _ => @ir.TRawPtr
+          }
+        }
+        if ty_equal(result_elem, @ir.TRawPtr) && call.args.length() > 0 {
+          match self.checked_type_of(call.args[0].meta) {
+            Some(@ir.TFunc(_, ret, _)) => result_elem = ret
+            _ => ()
+          }
+        }
+        let closure_expected : Ty = @ir.TFunc([ok_ty], result_elem, [])
+        let (closure_val, closure_ty) = self.lower_expr(
+          b, env, call.args[0], Some(closure_expected),
+        )
+        let actual_elem = match closure_ty {
+          @ir.TFunc(_, ret, _) =>
+            if ty_equal(result_elem, @ir.TRawPtr) { ret } else { result_elem }
+          _ => result_elem
+        }
+        let result_opt_ty = @ir.TOption(actual_elem)
+        let slot = b.add_slot(self.fresh("可选映射结果"), result_opt_ty, true, false)
+        let some_block = b.add_block(b.fresh_label("可选映射有"))
+        let none_block = b.add_block(b.fresh_label("可选映射无"))
+        let merge = b.add_block(b.fresh_label("可选映射合"))
+        b.emit(instr_branch_error(receiver, some_block, none_block))
+        b.set_block(none_block)
+        let none = self.lower_option_none(b, result_opt_ty, meta)
+        b.emit(instr_slot_write(slot, none))
+        b.emit(instr_jump(merge, []))
+        b.set_block(some_block)
+        let inner = b.new_value(ok_ty)
+        b.emit(instr_unwrap_normal(inner, receiver))
+        let (mapped, mapped_ty) = self.call_closure_value(
+          b, closure_val, closure_ty, [inner], meta,
+        )
+        let coerced = lower_coerce(self, b, mapped, mapped_ty, actual_elem, meta)
+        let some = self.lower_option_some(b, coerced, result_opt_ty, meta)
+        b.emit(instr_slot_write(slot, some))
+        b.emit(instr_jump(merge, []))
+        b.set_block(merge)
+        let out = b.new_value(result_opt_ty)
+        b.emit(instr_slot_read(out, slot))
+        return Some((out, result_opt_ty))
+      }
       if name == "unwrap_or" && call.args.length() >= 1 {
         let (fallback, fallback_ty) = self.lower_expr(b, env, call.args[0], Some(ok_ty))
         let default_val = lower_coerce(self, b, fallback, fallback_ty, ok_ty, meta)

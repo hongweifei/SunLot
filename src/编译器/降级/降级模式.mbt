@@ -945,10 +945,26 @@ fn LowerCtx::lower_pattern_test(
         @ir.TStruct(id) => id
         _ => -1
       }
+      let struct_key = if struct_owner >= 0 {
+        self.struct_name_of(struct_owner)
+      } else {
+        ""
+      }
       for i in 0..<fields.length() {
-        let field_ty = if struct_owner >= 0 { self.struct_field_ty(struct_owner, i) } else { @ir.TRawPtr }
+        let mut field_index = i
+        if struct_owner >= 0 && struct_key.length() > 0 {
+          let found = self.field_index(struct_key, fields[i].name)
+          if found >= 0 {
+            field_index = found
+          }
+        }
+        let field_ty = if struct_owner >= 0 {
+          self.struct_field_ty(struct_owner, field_index)
+        } else {
+          @ir.TRawPtr
+        }
         let field = b.new_value(field_ty)
-        b.emit(instr_struct_get(field, value, i))
+        b.emit(instr_struct_get(field, value, field_index))
         let sub = match fields[i].pattern {
           Some(p) => self.lower_pattern_test(b, field, field_ty, p, meta)
           None => (self.bool_const(b, true), [{ name: fields[i].name, value: field, ty: field_ty }])

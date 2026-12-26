@@ -1287,6 +1287,12 @@ fn LowerCtx::lower_expr_inner(
         match expected {
           Some(@ir.TOption(inner_ty)) => {
             let opt_ty = @ir.TOption(inner_ty)
+            // 泛型可失败调用的正常载荷已经是目标可选类型时只需展开错误结果，
+            // 不能再按内部类型二次包装为「可选的可选」。
+            if ty_equal(ok_ty, opt_ty) {
+              let unwrapped = self.implicit_unwrap_error(b, raw.0, opt_ty, meta)
+              return (unwrapped, opt_ty)
+            }
             let opt = self.lower_error_result_to_option(b, raw.0, ok_ty, opt_ty, meta)
             return (opt, opt_ty)
           }
@@ -1549,6 +1555,22 @@ fn LowerCtx::lower_expr_inner(
       }
       if self.ctor_owner.get(name) is Some(owner) {
         let tag = self.enum_case_tag(name)
+        if self.is_error_owner(owner) {
+          // 零载荷错误构造子必须产出错误对象，不能复用普通枚举标签指令。
+          let msg_index = self.module.add_constant(@ir.CText(name))
+          let message = b.new_value(@ir.TText)
+          b.emit(instr_const_text(message, msg_index))
+          let code_text = b.new_value(@ir.TText)
+          b.emit(instr_const_text(code_text, msg_index))
+          let payload = self.int_const(b, ty_i64(), 0L)
+          let type_id = @ir.TypeId::from_int(
+            self.error_variant_code(owner, tag),
+          )
+          let rty = @ir.TError(Some(owner))
+          let r = b.new_value(rty)
+          b.emit(instr_error_new(r, type_id, code_text, message, payload))
+          return (r, rty)
+        }
         let rty = @ir.TEnum(owner)
         let r = b.new_value(rty)
         b.emit(instr_enum_new(r, owner, tag, []))

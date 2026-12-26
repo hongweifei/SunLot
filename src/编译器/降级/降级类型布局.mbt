@@ -775,10 +775,15 @@ fn lower_bind_impl_self(
   self_te : @sem.TypeExpr,
 ) -> @sem.FunctionDecl {
   let params : Array[@sem.Param] = []
-  for param in decl.params {
+  for index in 0..<decl.params.length() {
+    let param = decl.params[index]
     let type_expr : @sem.TypeExpr? = match param.type_expr {
       Some(found) => Some(lower_subst_self_type(found, self_te))
-      None => None
+      None => if index == 0 && param.name == "self" {
+        Some(self_te)
+      } else {
+        None
+      }
     }
     params.push({ ..param, type_expr })
   }

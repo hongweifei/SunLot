@@ -129,6 +129,21 @@ fn LowerCtx::decl_effect_info(
   }
 }
 
+fn LowerCtx::impl_linked_signature_for(
+  self : LowerCtx,
+  decl : @sem.FunctionDecl,
+) -> @sem.LinkedFunctionSignature? {
+  // 外部包实现方法（如 `#impl:Float::neg`）的签名由接口摘要链接表提供，
+  // 源码声明可能省略返回类型或 `self` 类型，因此按当前包与合成名称查询。
+  if self.current_package_path.length() > 0 && decl.name.has_prefix("#impl:") {
+    let key = self.current_package_path + "::" + decl.name
+    if self.linked_signatures.get(key) is Some(found) {
+      return Some(found)
+    }
+  }
+  None
+}
+
 fn LowerCtx::resolve_decl_type(self : LowerCtx, decl : @sem.FunctionDecl) -> (Ty, Array[Ty]) {
   let semantic = if self.ignore_checked_metadata {
     None
@@ -138,6 +153,11 @@ fn LowerCtx::resolve_decl_type(self : LowerCtx, decl : @sem.FunctionDecl) -> (Ty
   let params : Array[Ty] = []
   for i in 0..<decl.params.length() {
     let p = decl.params[i]
+    let linked_param_ty : Ty? = match self.impl_linked_signature_for(decl) {
+      Some(linked) if i < linked.params.length() =>
+        Some(self.semantic_ty_to_ir(linked.params[i]))
+      _ => None
+    }
     let ty = if self.param_is_trait_object(decl, i) {
       match self.active_trait_concrete_type(self.param_trait_name(decl, i)) {
         Some(concrete) => concrete
@@ -158,14 +178,31 @@ fn LowerCtx::resolve_decl_type(self : LowerCtx, decl : @sem.FunctionDecl) -> (Ty
         }
       }
     }
+    let ty = match linked_param_ty {
+      Some(found) if ty_equal(ty, @ir.TRawPtr) || ty_equal(ty, @ir.TAny) => found
+      _ => ty
+    }
     params.push(ty)
+  }
+  let linked_ret : Ty? = match self.impl_linked_signature_for(decl) {
+    Some(linked) => Some(self.semantic_ty_to_ir(linked.ret))
+    None => None
   }
   let ret = match decl.return_type {
     Some(te) => self.resolve_type(te)
     None => match semantic {
       Some(sig) => self.semantic_ty_to_ir(sig.ret)
-      None => @ir.TUnit
+      None => match linked_ret {
+        Some(found) => found
+        None => @ir.TUnit
+      }
     }
+  }
+  let ret = match (decl.return_type, linked_ret) {
+    (Some(_), _) => ret
+    (None, Some(found)) if ty_equal(ret, @ir.TUnit) || ty_equal(ret, @ir.TRawPtr) =>
+      if ty_equal(ret, @ir.TUnit) { found } else { ret }
+    _ => ret
   }
 
   (ret, params)

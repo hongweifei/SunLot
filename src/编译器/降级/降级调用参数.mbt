@@ -19,7 +19,11 @@ fn LowerCtx::lower_option_none(
   meta : @sem.NodeMeta,
 ) -> @ir.ValueId {
   let ok_ty = lower_option_inner_ty(ty)
-  let ok = lower_default_value(self, b, ok_ty, meta)
+  let ok = if ty_equal(ok_ty, @ir.TUnit) {
+    self.int_const(b, ty_i32(), 0L)
+  } else {
+    lower_default_value(self, b, ok_ty, meta)
+  }
   let empty_index = self.module.add_constant(@ir.CText(""))
   let code = b.new_value(@ir.TText)
   b.emit(instr_const_text(code, empty_index))
@@ -45,8 +49,13 @@ fn LowerCtx::lower_option_some(
   meta : @sem.NodeMeta,
 ) -> @ir.ValueId {
   let zero = lower_default_value(self, b, @ir.TError(None), meta)
+  let operand = if value.to_int() < 0 {
+    self.int_const(b, ty_i32(), 0L)
+  } else {
+    value
+  }
   let result = b.new_value(ty)
-  b.emit(instr_new_error_result(result, value, zero))
+  b.emit(instr_new_error_result(result, operand, zero))
   result
 }
 

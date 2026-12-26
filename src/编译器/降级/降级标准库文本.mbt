@@ -401,6 +401,69 @@ fn LowerCtx::lower_text_extension_method(
     let segments = lower_coerce(self, b, raw, @ir.TRawPtr, seg_ty, meta)
     return Some(self.make_text_split_iterator(b, segments, meta))
   }
+  if name == "contains_code_unit" && call.args.length() >= 1 {
+    // 按码元逐位扫描文本或文本视图，命中即返回真。
+    let (needle, needle_ty) = self.lower_expr(
+      b, env, call.args[0], Some(@ir.TInt(@ir.I16, @ir.Unsigned)),
+    )
+    let unit_needle = lower_coerce(
+      self, b, needle, needle_ty, @ir.TInt(@ir.I16, @ir.Unsigned), meta,
+    )
+    let target = lower_coerce(
+      self, b, unit_needle, @ir.TInt(@ir.I16, @ir.Unsigned), ty_i32(), meta,
+    )
+    let source = self.lower_text_owner(b, receiver, rv_ty, meta)
+    let base = if rv_ty is @ir.TStringView {
+      lower_coerce(
+        self, b, self.lower_text_view_base(b, receiver, meta), ty_i64(), ty_i32(), meta,
+      )
+    } else {
+      self.int_const(b, ty_i32(), 0L)
+    }
+    let limit = if rv_ty is @ir.TStringView {
+      let end_word = self.lower_text_view_end_word(b, receiver, meta)
+      lower_coerce(self, b, end_word, ty_i64(), ty_i32(), meta)
+    } else {
+      let len = b.new_value(ty_i32())
+      b.emit(instr_text_len(len, source))
+      len
+    }
+    let idx_slot = b.add_slot(self.fresh("码元查找索引"), ty_i32(), true, false)
+    let found_slot = b.add_slot(self.fresh("码元查找命中"), @ir.TBool, true, false)
+    let zero = self.int_const(b, ty_i32(), 0L)
+    b.emit(instr_slot_write(idx_slot, base))
+    b.emit(instr_slot_write(found_slot, self.bool_const(b, false)))
+    let cond_block = b.add_block(b.fresh_label("码元查找条件"))
+    let body_block = b.add_block(b.fresh_label("码元查找体"))
+    let hit_block = b.add_block(b.fresh_label("码元查找命中块"))
+    let next_block = b.add_block(b.fresh_label("码元查找下"))
+    let exit_block = b.add_block(b.fresh_label("码元查找出"))
+    b.emit(instr_jump(cond_block, []))
+    b.set_block(cond_block)
+    let idx = b.new_value(ty_i32())
+    b.emit(instr_slot_read(idx, idx_slot))
+    let cond = b.new_value(@ir.TBool)
+    b.emit(instr_int_cmp(@ir.PLess, cond, idx, limit))
+    b.emit(instr_cond_jump(cond, body_block, [], exit_block, []))
+    b.set_block(body_block)
+    let unit = self.runtime_call(b, "运行库_文本取码元", [source, idx], ty_i32(), meta)
+    let same = b.new_value(@ir.TBool)
+    b.emit(instr_int_cmp(@ir.PEqual, same, unit, target))
+    b.emit(instr_cond_jump(same, hit_block, [], next_block, []))
+    b.set_block(hit_block)
+    b.emit(instr_slot_write(found_slot, self.bool_const(b, true)))
+    b.emit(instr_jump(exit_block, []))
+    b.set_block(next_block)
+    let one = self.int_const(b, ty_i32(), 1L)
+    let next = b.new_value(ty_i32())
+    b.emit(instr_int_bin(@ir.IntAdd, next, idx, one))
+    b.emit(instr_slot_write(idx_slot, next))
+    b.emit(instr_jump(cond_block, []))
+    b.set_block(exit_block)
+    let out = b.new_value(@ir.TBool)
+    b.emit(instr_slot_read(out, found_slot))
+    return Some((out, @ir.TBool))
+  }
   if name == "contains" || name == "find" {
     if call.args.length() < 1 {
       self.report(meta, "文本查找需要目标实参。")

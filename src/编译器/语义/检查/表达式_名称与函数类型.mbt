@@ -7,14 +7,18 @@ fn builtin_rule_scalar_type(text : String) -> Type? {
     "整数8" | "Int8" => Some(signed_int(Bits8))
     "整数16" | "Int16" => Some(signed_int(Bits16))
     "无符号整数8" | "UInt8" | "字节" | "Byte" => Some(unsigned_int(Bits8))
-    "无符号整数16" | "UInt16" => Some(unsigned_int(Bits16))
-    "无符号整数32" | "UInt" | "UInt32" => Some(unsigned_int(Bits32))
-    "无符号整数64" | "UInt64" => Some(unsigned_int(Bits64))
+    "无符号整数16" | "十六位无符号整数" | "UInt16" =>
+      Some(unsigned_int(Bits16))
+    "无符号整数32" | "三十二位无符号整数" | "UInt" | "UInt32" =>
+      Some(unsigned_int(Bits32))
+    "无符号整数64" | "六十四位无符号整数" | "UInt64" =>
+      Some(unsigned_int(Bits64))
     "数值" | "浮点数" | "Double" | "双精度浮点数" => Some(Type::Float(@sem.FloatWidth::Double))
     "单精度浮点数" | "Float" => Some(Type::Float(@sem.FloatWidth::Single))
     "真伪" | "Bool" => Some(Bool)
     "字符" | "Char" => Some(Char)
     "文本" | "String" => Some(Text)
+    "128 位向量" | "128位向量" | "向量" | "V128" => Some(V128)
     "空" | "单元" | "Unit" => Some(Unit)
     _ => None
   }

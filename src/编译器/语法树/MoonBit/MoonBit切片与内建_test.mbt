@@ -143,16 +143,7 @@ test "MoonBit 切片表达式、定长数组与向量内建类型转换" {
               Some(value) =>
                 match value.kind {
                   @ast.ExprKind::Call(call) =>
-                    match call.callee.kind {
-                      @ast.ExprKind::Member(member) => {
-                        assert_eq(
-                          member.object.kind,
-                          @ast.ExprKind::Var("V128"),
-                        )
-                        assert_eq(member.member_name, "splat")
-                      }
-                      _ => assert_true(false)
-                    }
+                    assert_eq(call.callee.kind, @ast.ExprKind::Var("V128::splat"))
                   _ => assert_true(false)
                 }
               None => assert_true(false)

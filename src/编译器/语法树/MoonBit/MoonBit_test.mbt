@@ -737,3 +737,40 @@ test "MoonBit 守卫、内建抽象类型与十六进制字面量转换" {
     _ => assert_true(false)
   }
 }
+
+test "MoonBit 向量静态方法名称作为函数值转换为内建函数名" {
+  let source =
+    "fn main {\n" +
+    "  let make = V128::make\n" +
+    "  let splat = V128::splat\n" +
+    "}\n"
+  let pkg = mbt_parse_ok("向量函数值.mbt", source)
+  match pkg.items[0].kind {
+    @ast.TopItemKind::Function(decl) =>
+      match decl.body {
+        Some(body) => {
+          assert_eq(body.stmts.length(), 2)
+          match body.stmts[0].kind {
+            @ast.StmtKind::VarDecl(variable) =>
+              match variable.value {
+                Some(value) =>
+                  assert_eq(value.kind, @ast.ExprKind::Var("V128::make"))
+                None => abort("缺少 V128::make 绑定值")
+              }
+            _ => abort("首条语句应为变量声明")
+          }
+          match body.stmts[1].kind {
+            @ast.StmtKind::VarDecl(variable) =>
+              match variable.value {
+                Some(value) =>
+                  assert_eq(value.kind, @ast.ExprKind::Var("V128::splat"))
+                None => abort("缺少 V128::splat 绑定值")
+              }
+            _ => abort("第二条语句应为变量声明")
+          }
+        }
+        None => abort("缺少函数体")
+      }
+    _ => abort("缺少函数声明")
+  }
+}

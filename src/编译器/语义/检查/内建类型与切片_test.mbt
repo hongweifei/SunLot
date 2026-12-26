@@ -374,3 +374,24 @@ test "内建类型与内建方法登记覆盖新类型" {
     None => abort("向量广播规则缺失")
   }
 }
+
+test "向量构造与广播内建函数可作为函数值使用" {
+  let meta = sun_meta(1)
+  let make_type = @ast.TypeExpr::{
+    kind: @ast.TypeKind::Function(
+      [type_named("Int64", meta), type_named("Int64", meta)],
+      Some(type_named("V128", meta)),
+      None,
+    ),
+    meta: meta,
+  }
+  let splat_type = @ast.TypeExpr::{
+    kind: @ast.TypeKind::Function([type_named("Double", meta)], Some(type_named("V128", meta)), None),
+    meta: meta,
+  }
+  let stmts = [
+    stmt_var("构造", false, Some(make_type), expr_var("V128::make", meta), meta),
+    stmt_var("广播", false, Some(splat_type), expr_var("V128::splat", meta), meta),
+  ]
+  expect_ok(module_with([it_main_function(stmts, meta)]))
+}

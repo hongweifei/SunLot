@@ -119,7 +119,7 @@ fn mb_long_ident_name(long_ident : @mb_ast.LongIdent) -> (String?, String) {
 fn is_builtin_scalar_type(name : String) -> Bool {
   match name {
     "Int32" | "Int64" | "UInt32" | "UInt64" | "Int16" | "UInt16" | "Byte" |
-    "Double" | "Float" | "Char" | "Bool" => true
+    "Double" | "Float" | "Char" | "Bool" | "V128" => true
     _ => false
   }
 }

@@ -188,12 +188,14 @@ def _check_debug_source_blocker(reporter: Reporter, sun: Path, work: Path) -> No
     reporter.check(
         completed.returncode != 0
         and first.get("code") == "SI1002"
-        and first_file.endswith("/json/from_json.mbt")
-        and "JsonDecodeError::to_string" in first_message
-        and "枚举#4" in first_message,
+        and first_file.endswith("/json/json.mbt")
+        and "#impl:Json::item" in first_message
+        and "枚举#10" in first_message
+        and "可选[枚举#10]" in first_message,
         "core/debug 源码阻塞定位",
-        f"期望 SI1002 且首条为 core/json/from_json.mbt 的 "
-        f"JsonDecodeError::to_string 枚举#4 诊断；实际退出码={completed.returncode} "
+        f"期望 SI1002 且首条为 core/json/json.mbt 的 "
+        f"#impl:Json::item 枚举#10→可选[枚举#10] 诊断；"
+        f"实际退出码={completed.returncode} "
         f"码={first.get('code')!r} 文件={first_file!r} 消息={first_message!r}",
     )
 

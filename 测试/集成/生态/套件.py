@@ -60,6 +60,7 @@ CASES = [
     ("局部控制流", "局部控制流", "10\n4\n4\nalpha\n"),
     ("泛型特质", "泛型特质", "Box(7)\n7\n"),
     ("扩展操作", "扩展操作", "新键\n42\n3\n0\n2\n9\n右\n"),
+    ("JSON往返", "JSON往返", "true\n1\nfalse\n1\nnull\n1\n\"x\"\n1\n[true,false,null,\"x\"]\n1\n[]\n1\n{}\n1\n1\n1\n1\n1\n1\n1\n0\n{}\n[null,false]\n1\n1\n"),
 ]
 
 CORE_IMPORTS = [
@@ -68,6 +69,7 @@ CORE_IMPORTS = [
     ("array", "moonbitlang/core/array"),
     ("cmp", "moonbitlang/core/cmp"),
     ("debug", "moonbitlang/core/debug"),
+    ("json", "moonbitlang/core/json"),
 ]
 
 COMPARE_SOURCES = {
@@ -329,6 +331,46 @@ def _compare_source_call(reporter: Reporter, sun: Path, work: Path) -> None:
     )
 
 
+def _compare_json_fixture(reporter: Reporter, sun: Path, work: Path) -> None:
+    fixture = FIXTURES / "JSON往返"
+    project = make_project(work / "json_compare_sun", fixture / "main.mbt")
+    shutil.copyfile(fixture / "sun.pkg", project / "src" / "sun.pkg")
+    compiled, artifacts = build_project(sun, project, "windows-x86_64", timeout=300)
+    if compiled.returncode != 0 or not artifacts:
+        reporter.fail("JSON往返 moonc 对照", f"sun 构建失败：{detail_of(compiled)}")
+        return
+    ran = run_cmd([artifacts[0]], timeout=60)
+    actual = decode(ran.stdout).replace("\r\n", "\n")
+    moon_project = work / "json_compare_moon"
+    if moon_project.exists():
+        shutil.rmtree(moon_project)
+    (moon_project / "src").mkdir(parents=True)
+    (moon_project / "moon.mod").write_text(
+        'name = "json-compare"\nversion = "0.1.0"\n', encoding="utf-8"
+    )
+    (moon_project / "src" / "moon.pkg").write_text(
+        'options("is-main": true)\n\n'
+        'import {\n  "moonbitlang/core/json",\n}\n',
+        encoding="utf-8",
+    )
+    shutil.copyfile(fixture / "main.mbt", moon_project / "src" / "main.mbt")
+    completed = run_cmd(
+        [moon_executable(), "run", "src", "--target", "native"],
+        cwd=moon_project,
+        timeout=300,
+        env=isolated_moon_env(),
+    )
+    if completed.returncode != 0:
+        reporter.fail("JSON往返 moonc 对照", f"moonc 运行失败：{detail_of(completed)}")
+        return
+    expected = decode(completed.stdout).replace("\r\n", "\n")
+    reporter.check(
+        actual == expected and ran.returncode == completed.returncode,
+        "JSON往返 moonc 对照",
+        f"moonc 输出={expected!r}；sun 输出={actual!r}",
+    )
+
+
 def _simd_interface_case(
     reporter: Reporter,
     sun: Path,
@@ -566,6 +608,7 @@ def run(reporter: Reporter, sun: Path, work: Path) -> None:
     tasks.append(partial(_compare_source_call, sun=sun, work=work))
     tasks.append(partial(_compare_source_result, sun=sun, work=work))
     tasks.append(partial(_compare_cross_package_error, sun=sun, work=work))
+    tasks.append(partial(_compare_json_fixture, sun=sun, work=work))
     for label in ("特性扩展", "语法扩展", "局部控制流", "泛型特质", "扩展操作"):
         tasks.append(
             partial(

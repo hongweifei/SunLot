@@ -1499,17 +1499,130 @@ fn LowerCtx::lower_builtin_receiver_method(
       }
       if name == "abs" {
         if signedness is @ir.Signed && width != @ir.I8 {
-          let zero = self.int_const(b, ty_i32(), 0L)
-          let wide = lower_coerce(self, b, receiver, rv_ty, ty_i32(), meta)
-          let neg = b.new_value(ty_i32())
-          b.emit(instr_int_neg(neg, wide))
+          let zero = self.int_const(b, rv_ty, 0L)
           let less = b.new_value(@ir.TBool)
-          b.emit(instr_int_cmp(@ir.PLess, less, wide, zero))
-          let chosen = self.lower_choose_value(b, less, neg, wide, ty_i32(), meta)
-          let out = lower_coerce(self, b, chosen, ty_i32(), rv_ty, meta)
-          return Some((out, rv_ty))
+          b.emit(instr_int_cmp(@ir.PLess, less, receiver, zero))
+          let neg = b.new_value(rv_ty)
+          b.emit(instr_int_neg(neg, receiver))
+          let chosen = self.lower_choose_value(b, less, neg, receiver, rv_ty, meta)
+          return Some((chosen, rv_ty))
         }
         return Some((receiver, rv_ty))
+      }
+      if name == "clz" || name == "ctz" || name == "popcnt" {
+        // 按接收者实际位宽计算前导零、尾随零和置位数（0 分别返回位宽、位宽、0）。
+        let bit_width = match width {
+          @ir.I8 => 8
+          @ir.I16 => 16
+          @ir.I32 => 32
+          _ => 64
+        }
+        let zero32 = self.int_const(b, ty_i32(), 0L)
+        let one32 = self.int_const(b, ty_i32(), 1L)
+        let one_v = self.int_const(b, rv_ty, 1L)
+        let limit = self.int_const(b, ty_i32(), bit_width.to_int64())
+        let last_bit = self.int_const(b, ty_i32(), (bit_width - 1).to_int64())
+        let count = b.add_slot(self.fresh("位计数"), ty_i32(), true, false)
+        b.emit(instr_slot_write(count, zero32))
+        let i_slot = b.add_slot(self.fresh("位下标"), ty_i32(), true, false)
+        if name == "popcnt" {
+          b.emit(instr_slot_write(i_slot, zero32))
+          let loop_block = b.add_block(b.fresh_label("置位循环"))
+          let body_block = b.add_block(b.fresh_label("置位体"))
+          let done_block = b.add_block(b.fresh_label("置位结束"))
+          let merge_block = b.add_block(b.fresh_label("置位合"))
+          b.emit(instr_jump(loop_block, []))
+          b.set_block(loop_block)
+          let cur_i = b.new_value(ty_i32())
+          b.emit(instr_slot_read(cur_i, i_slot))
+          let done_cmp = b.new_value(@ir.TBool)
+          b.emit(instr_int_cmp(@ir.PGreaterEqual, done_cmp, cur_i, limit))
+          b.emit(instr_cond_jump(done_cmp, done_block, [], body_block, []))
+          b.set_block(body_block)
+          let shift_amt = lower_coerce(self, b, cur_i, ty_i32(), rv_ty, meta)
+          let shifted = b.new_value(rv_ty)
+          b.emit(instr_int_bin(@ir.IntShr, shifted, receiver, shift_amt))
+          let bit = b.new_value(rv_ty)
+          b.emit(instr_int_bin(@ir.IntAnd, bit, shifted, one_v))
+          let bit_i32 = lower_coerce(self, b, bit, rv_ty, ty_i32(), meta)
+          let count_now = b.new_value(ty_i32())
+          b.emit(instr_slot_read(count_now, count))
+          let count_next = b.new_value(ty_i32())
+          b.emit(instr_int_bin(@ir.IntAdd, count_next, count_now, bit_i32))
+          b.emit(instr_slot_write(count, count_next))
+          let cur_i_next = b.new_value(ty_i32())
+          b.emit(instr_slot_read(cur_i_next, i_slot))
+          let next_i = b.new_value(ty_i32())
+          b.emit(instr_int_bin(@ir.IntAdd, next_i, cur_i_next, one32))
+          b.emit(instr_slot_write(i_slot, next_i))
+          b.emit(instr_jump(loop_block, []))
+          b.set_block(done_block)
+          b.emit(instr_jump(merge_block, []))
+          b.set_block(merge_block)
+          let out = b.new_value(ty_i32())
+          b.emit(instr_slot_read(out, count))
+          return Some((out, ty_i32()))
+        }
+        // ctz 从低位向上，clz 从高位向下，首个 1 位的位置即结果。
+        if name == "ctz" {
+          b.emit(instr_slot_write(i_slot, zero32))
+        } else {
+          b.emit(instr_slot_write(i_slot, last_bit))
+        }
+        let loop_block = b.add_block(b.fresh_label("首一位循环"))
+        let body_block = b.add_block(b.fresh_label("首一位体"))
+        let found_block = b.add_block(b.fresh_label("首一位命中"))
+        let next_block = b.add_block(b.fresh_label("首一位继续"))
+        let done_block = b.add_block(b.fresh_label("首一位结束"))
+        let merge_block = b.add_block(b.fresh_label("首一位合"))
+        b.emit(instr_jump(loop_block, []))
+        b.set_block(loop_block)
+        let cur_i = b.new_value(ty_i32())
+        b.emit(instr_slot_read(cur_i, i_slot))
+        let out_of_range = b.new_value(@ir.TBool)
+        if name == "ctz" {
+          b.emit(instr_int_cmp(@ir.PGreaterEqual, out_of_range, cur_i, limit))
+        } else {
+          b.emit(instr_int_cmp(@ir.PLess, out_of_range, cur_i, zero32))
+        }
+        b.emit(instr_cond_jump(out_of_range, done_block, [], body_block, []))
+        b.set_block(body_block)
+        let shift_amt = lower_coerce(self, b, cur_i, ty_i32(), rv_ty, meta)
+        let shifted = b.new_value(rv_ty)
+        b.emit(instr_int_bin(@ir.IntShr, shifted, receiver, shift_amt))
+        let bit = b.new_value(rv_ty)
+        b.emit(instr_int_bin(@ir.IntAnd, bit, shifted, one_v))
+        let bit_i32 = lower_coerce(self, b, bit, rv_ty, ty_i32(), meta)
+        let bit_set = b.new_value(@ir.TBool)
+        b.emit(instr_int_cmp(@ir.PNotEqual, bit_set, bit_i32, zero32))
+        b.emit(instr_cond_jump(bit_set, found_block, [], next_block, []))
+        b.set_block(found_block)
+        if name == "ctz" {
+          b.emit(instr_slot_write(count, cur_i))
+        } else {
+          let top_minus_i = b.new_value(ty_i32())
+          b.emit(instr_int_bin(@ir.IntSub, top_minus_i, last_bit, cur_i))
+          b.emit(instr_slot_write(count, top_minus_i))
+        }
+        b.emit(instr_jump(merge_block, []))
+        b.set_block(next_block)
+        let cur_i_next = b.new_value(ty_i32())
+        b.emit(instr_slot_read(cur_i_next, i_slot))
+        let next_i = b.new_value(ty_i32())
+        if name == "ctz" {
+          b.emit(instr_int_bin(@ir.IntAdd, next_i, cur_i_next, one32))
+        } else {
+          b.emit(instr_int_bin(@ir.IntSub, next_i, cur_i_next, one32))
+        }
+        b.emit(instr_slot_write(i_slot, next_i))
+        b.emit(instr_jump(loop_block, []))
+        b.set_block(done_block)
+        b.emit(instr_slot_write(count, limit))
+        b.emit(instr_jump(merge_block, []))
+        b.set_block(merge_block)
+        let out = b.new_value(ty_i32())
+        b.emit(instr_slot_read(out, count))
+        return Some((out, ty_i32()))
       }
     }
     @ir.TFloat(@ir.F32) | @ir.TFloat(@ir.F64) => {

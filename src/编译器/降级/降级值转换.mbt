@@ -185,6 +185,14 @@ fn lower_coerce(
       }
       v
     }
+    (@ir.TFloat(@ir.F32), @ir.TInt(_, _)) => {
+      // 后端 FloatToInt 统一在双精度上执行，F32 先无损拓宽。
+      let wide = b.new_value(ty_f64())
+      b.emit(instr_convert(@ir.FloatCast, wide, value))
+      let v = b.new_value(to_ty)
+      b.emit(instr_convert(@ir.FloatToInt, v, wide))
+      v
+    }
     (@ir.TFloat(_), @ir.TInt(_, _)) => {
       let v = b.new_value(to_ty)
       b.emit(instr_convert(@ir.FloatToInt, v, value))
@@ -704,6 +712,8 @@ fn LowerCtx::to_text(
     @ir.TStringView => lower_coerce(self, b, value, @ir.TStringView, @ir.TText, meta)
     @ir.TInt(@ir.I32, @ir.Signed) => self.runtime_call(b, "运行库_整数转文本", [value], @ir.TText, meta)
     @ir.TInt(@ir.I64, @ir.Signed) => self.runtime_call(b, "运行库_长整数转文本", [value], @ir.TText, meta)
+    @ir.TInt(@ir.I64, @ir.Unsigned) =>
+      self.runtime_call(b, "运行库_无符号长整数转文本", [value], @ir.TText, meta)
     @ir.TInt(_, _) => {
       let i64 = lower_coerce(self, b, value, ty, ty_i64(), meta)
       self.runtime_call(b, "运行库_长整数转文本", [i64], @ir.TText, meta)

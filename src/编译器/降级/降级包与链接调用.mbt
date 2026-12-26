@@ -376,23 +376,40 @@ fn LowerCtx::lower_linked_call(
       values_by_param[index] = none
       tys_by_param[index] = param_ty
     } else if kind == "default" {
+      let default_expr = if index < decl.param_default_exprs.length() {
+        decl.param_default_exprs[index]
+      } else {
+        None
+      }
       let default_value = if index < decl.param_defaults.length() {
         decl.param_defaults[index]
       } else {
         None
       }
-      match default_value {
-        Some(value) => {
-          let lowered = self.lower_linked_default(b, value, param_ty, meta)
-          values_by_param[index] = lowered
+      match default_expr {
+        Some(expr) => {
+          let (raw, raw_ty) = self.lower_expr(b, env, expr, Some(param_ty))
+          values_by_param[index] = lower_coerce(self, b, raw, raw_ty, param_ty, meta)
           tys_by_param[index] = param_ty
         }
-        None => {
-          self.report(
-            meta,
-            "源码链接调用“" + key + "”省略的默认参数不是字面量，当前只支持字面量默认值。",
-          )
-          return (lower_default_value(self, b, fallback_ty, meta), fallback_ty)
+        None => match default_value {
+          Some(value) => {
+            let lowered = self.lower_linked_default(b, value, param_ty, meta)
+            values_by_param[index] = lowered
+            tys_by_param[index] = param_ty
+          }
+          None => {
+            if ty_equal(param_ty, @ir.TRawPtr) || ty_equal(param_ty, @ir.TAny) {
+              values_by_param[index] = lower_default_value(self, b, param_ty, meta)
+              tys_by_param[index] = param_ty
+            } else {
+              self.report(
+                meta,
+                "源码链接调用“" + key + "”省略的默认参数不是字面量，当前只支持字面量默认值。",
+              )
+              return (lower_default_value(self, b, fallback_ty, meta), fallback_ty)
+            }
+          }
         }
       }
     } else {

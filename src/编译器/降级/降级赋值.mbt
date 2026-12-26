@@ -125,7 +125,7 @@ fn LowerCtx::lower_assign(
             b, env, assign, binop, value_ty, meta,
           )
           let val = lower_coerce(self, b, v, vt, value_ty, meta)
-          b.emit(instr_map_set(obj, k, val))
+          self.lower_map_set_value(b, obj, key_ty, value_ty, k, val, meta)
         }
         @ir.TAny => {
           // 任意表按运行时种类分派；下标已按中间表示零基约定归约。

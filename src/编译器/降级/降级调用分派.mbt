@@ -389,6 +389,66 @@ fn LowerCtx::lower_call(
         }
         None => ()
       }
+      // 本地泛型函数按调用点语义给出的类型实参单态化，避免把泛型返回值退化为原始指针。
+      if find_lower_var(env, callee_name) is None {
+        match self.checked_calls.get(checked_meta_key(meta)) {
+          Some(resolution) if resolution.type_arguments.length() > 0 ||
+            resolution.callee_symbol_key.length() > 0 => {
+            let ir_args : Array[Ty] = []
+            for sem_ty in resolution.type_arguments {
+              ir_args.push(self.semantic_ty_to_ir(sem_ty))
+            }
+            let candidate_keys : Array[String] = [
+              resolution.callee_symbol_key,
+              self.current_package_path + "::" + callee_name,
+              callee_name,
+            ]
+            for key in candidate_keys {
+              if key.length() == 0 {
+                continue
+              }
+              match self.generic_sources.get(key) {
+                Some(item) => match item.kind {
+                  @sem.TopItemKind::Function(decl) => {
+                    let mut use_args = ir_args
+                    if decl.type_params.length() > 0 {
+                      let inferred = self.infer_generic_args_from_call(
+                        decl, call, meta,
+                      )
+                      if use_args.length() == 0 {
+                        use_args = inferred
+                      } else {
+                        for i in 0..<use_args.length() {
+                          if i < inferred.length() &&
+                            ty_equal(use_args[i], @ir.TRawPtr) &&
+                            !ty_equal(inferred[i], @ir.TRawPtr) {
+                            use_args[i] = inferred[i]
+                          }
+                        }
+                      }
+                    }
+                    if decl.type_params.length() == use_args.length() && use_args.length() > 0 {
+                      match self.specialize_generic_function(key, use_args, meta) {
+                        Some(sig) => {
+                          let (vals, tys) = self.lower_call_sig_arguments(
+                            b, env, sig, call.args, call.arg_labels, call.arg_optionals,
+                            None, meta,
+                          )
+                          return self.call_named(b, sig.name, vals, tys, meta, expected)
+                        }
+                        None => ()
+                      }
+                    }
+                  }
+                  _ => ()
+                }
+                None => ()
+              }
+            }
+          }
+          _ => ()
+        }
+      }
       if self.local_call_targets.length() > 0 {
         let targets = self.local_call_targets[self.local_call_targets.length() - 1]
         match targets.get(callee_name) {
@@ -440,6 +500,11 @@ fn LowerCtx::lower_call(
           if type_name == "Array" && member.member_name == "makei" {
             return self.lower_array_makei_call(b, env, call, meta, expected)
           }
+          let generic_kind = @sem.resolve_builtin_generic(type_name)
+          if generic_kind is Some(@sem.BuiltinGeneric::MapKind) &&
+            member.member_name == "from_iter" {
+            return self.lower_map_from_iter_call(b, env, call, meta, expected)
+          }
           match @builtin.resolve_builtin_function(type_name + "::" + member.member_name) {
             Some(func) =>
               return self.lower_semantic_builtin(b, env, func, call.args, meta, expected)
@@ -456,7 +521,8 @@ fn LowerCtx::lower_call(
           @sem.ExprKind::Var(type_name) => {
             let mut is_type = self.struct_ids.get(type_name) is Some(_) ||
               self.enum_ids.get(type_name) is Some(_) ||
-              self.aliases.get(type_name) is Some(_)
+              self.aliases.get(type_name) is Some(_) ||
+              @sem.resolve_builtin_generic(type_name) is Some(_)
             match self.impl_methods.get(type_name + "::" + member.member_name) {
               Some(symbol) => {
                 name = symbol
@@ -1090,6 +1156,7 @@ fn LowerCtx::lower_call(
     None => ()
   }
   // 再导出声明使本地名称绑定到目标包符号：按符号属包全名解析本模块函数或链接签名。
+  // 成员调用在此路径需先补入接收者实参，否则普通链接实参列表会缺首参数。
   if name.length() > 0 && self.find_sig(name) is None {
     match self.checked_calls.get(checked_meta_key(meta)) {
       Some(resolution) if resolution.callee_symbol_key.length() > 0 => {
@@ -1098,7 +1165,45 @@ fn LowerCtx::lower_call(
           name = key
         } else {
           match self.linked_signatures.get(key) {
-            Some(decl) => return self.lower_linked_call(b, env, key, decl, call, meta)
+            Some(decl) => match receiver {
+              Some(rv) => {
+                let temp_name = self.fresh("方法接收者")
+                let rv_ty = b.value_ty(rv)
+                let temp_slot = b.add_slot(temp_name, rv_ty, true, false)
+                b.emit(instr_slot_write(temp_slot, rv))
+                let synthetic_args : Array[@sem.Expr] = [{
+                  kind: @sem.ExprKind::Var(temp_name),
+                  meta,
+                }]
+                for arg in call.args {
+                  synthetic_args.push(arg)
+                }
+                let synthetic_labels : Array[String?] = [None]
+                for label in call.arg_labels {
+                  synthetic_labels.push(label)
+                }
+                let synthetic_call : @sem.CallExpr = {
+                  callee: { kind: @sem.ExprKind::Var(temp_name), meta },
+                  args: synthetic_args,
+                  arg_labels: synthetic_labels,
+                  arg_optionals: [],
+                  style: @sem.CallStyle::Direct,
+                  type_args: [],
+                  meta,
+                }
+                let temp_env = env.copy()
+                temp_env.push({
+                  name: temp_name,
+                  slot: temp_slot,
+                  ty: rv_ty,
+                  mutable: true,
+                })
+                return self.lower_linked_call(
+                  b, temp_env, key, decl, synthetic_call, meta,
+                )
+              }
+              None => return self.lower_linked_call(b, env, key, decl, call, meta)
+            }
             None => ()
           }
         }

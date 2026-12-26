@@ -274,29 +274,156 @@ fn LowerCtx::lower_builtin_receiver_method(
       Some(found) => return Some(found)
       None => ()
     }
-    @ir.TFunc([], @ir.TOption(_), _) =>
-      if name == "to_array" || name == "collect" {
-        match self.lower_iter_to_array(b, receiver, rv_ty, meta) {
-          Some(found) => return Some(found)
-          None => ()
-        }
-      }
     _ => ()
   }
   match rv_ty {
-    @ir.TText | @ir.TStringView => match self.lower_text_extension_method(
-      b, env, receiver, rv_ty, name, call, meta, expected,
-    ) {
-      Some(found) => return Some(found)
-      None => ()
-    }
-    @ir.TFunc([], @ir.TOption(_), _) =>
+    @ir.TFunc([], @ir.TOption(_), _) => {
+      if name == "next" {
+        return Some(self.lower_iter_next(b, receiver, rv_ty, meta))
+      }
+      if name == "contains" {
+        return Some(self.lower_iter_contains(b, env, receiver, rv_ty, call, meta))
+      }
+      if name == "map" {
+        return Some(self.lower_iter_map(b, env, receiver, rv_ty, call, meta, expected))
+      }
+      if name == "filter" {
+        return Some(self.lower_iter_filter(
+          b, env, receiver, rv_ty, call, meta, expected, false,
+        ))
+      }
+      if name == "filter_map" {
+        return Some(self.lower_iter_filter(
+          b, env, receiver, rv_ty, call, meta, expected, true,
+        ))
+      }
       if name == "to_array" || name == "collect" {
-        match self.lower_iter_to_array(b, receiver, rv_ty, meta) {
+        match self.lower_iter_collect(b, receiver, rv_ty, meta, expected) {
           Some(found) => return Some(found)
           None => ()
         }
       }
+    }
+    @ir.TText | @ir.TStringView => {
+      if (name == "get" || name == "get_char" || name == "at") &&
+        call.args.length() >= 1 {
+        if name == "get_char" {
+          return Some(self.lower_text_char_option(
+            b, env, receiver, rv_ty, call, meta,
+          ))
+        }
+        return Some(self.lower_text_code_unit_option(
+          b, env, receiver, rv_ty, call, meta,
+        ))
+      }
+      if name == "is_empty" {
+        let len = if rv_ty is @ir.TStringView {
+          self.runtime_call(b, "运行库_文本视图长度", [receiver], ty_i32(), meta)
+        } else {
+          self.runtime_call(b, "运行库_文本长度", [receiver], ty_i32(), meta)
+        }
+        let zero = self.int_const(b, ty_i32(), 0L)
+        let out = b.new_value(@ir.TBool)
+        b.emit(instr_int_cmp(@ir.PEqual, out, len, zero))
+        return Some((out, @ir.TBool))
+      }
+      if name == "length" || name == "长度" {
+        let len = if rv_ty is @ir.TStringView {
+          self.runtime_call(b, "运行库_文本视图长度", [receiver], ty_i32(), meta)
+        } else {
+          let l = b.new_value(ty_i32())
+          b.emit(instr_text_len(l, receiver))
+          l
+        }
+        return Some((len, ty_i32()))
+      }
+      if name == "iter" || name == "chars" {
+        return Some(self.lower_text_iter(b, receiver, rv_ty, meta))
+      }
+      if name == "contains_any" {
+        return Some(self.lower_text_contains_any(
+          b, env, receiver, rv_ty, call, meta,
+        ))
+      }
+      if name == "contains" {
+        return Some(self.lower_text_contains_arg(
+          b, env, receiver, rv_ty, call, meta,
+        ))
+      }
+      if name == "exact_view" {
+        return Some(self.lower_text_exact_view(
+          b, env, receiver, rv_ty, call, meta, true,
+        ))
+      }
+      if name == "unsafe_view" {
+        return Some(self.lower_text_exact_view(
+          b, env, receiver, rv_ty, call, meta, false,
+        ))
+      }
+      if name == "unsafe_substring" {
+        return Some(self.lower_text_unsafe_substring(
+          b, env, receiver, rv_ty, call, meta,
+        ))
+      }
+      if rv_ty is @ir.TStringView {
+        if name == "data" || name == "str" {
+          let out = self.lower_text_owner(b, receiver, rv_ty, meta)
+          return Some((out, @ir.TText))
+        }
+        if name == "start_offset" {
+          let word = self.lower_text_view_base(b, receiver, meta)
+          let out = lower_coerce(self, b, word, ty_i64(), ty_i32(), meta)
+          return Some((out, ty_i32()))
+        }
+      }
+    }
+    @ir.TArray(elem_ty) => {
+      if name == "contains" {
+        return Some(self.lower_sequence_contains(b, env, receiver, rv_ty, call, meta, expected).unwrap())
+      }
+      if name == "iter" {
+        return Some(self.make_indexed_iterator_closure(b, receiver, rv_ty, elem_ty, meta))
+      }
+      if name == "pop" && call.args.length() == 0 {
+        let raw = self.runtime_call(b, "运行库_数组弹出", [receiver], ty_i64(), meta)
+        let result = self.ty_from_i64_bits(b, raw, elem_ty, meta)
+        return Some((result, elem_ty))
+      }
+      if name == "filter_map" {
+        return Some(self.lower_sequence_filter_map(
+          b, env, receiver, rv_ty, call, meta, expected,
+        ))
+      }
+    }
+    @ir.TMap(key_ty, value_ty) => {
+      if name == "is_empty" {
+        let len = self.runtime_call(b, "运行库_映射长度", [receiver], ty_i32(), meta)
+        let zero = self.int_const(b, ty_i32(), 0L)
+        let out = b.new_value(@ir.TBool)
+        b.emit(instr_int_cmp(@ir.PEqual, out, len, zero))
+        return Some((out, @ir.TBool))
+      }
+      if name == "iter" {
+        return Some(self.lower_map_iter(b, receiver, key_ty, value_ty, meta))
+      }
+      if call.args.length() >= 1 && (name == "get" || name == "contains" || name == "set") {
+        let (key_raw, key_raw_ty) = self.lower_expr(b, env, call.args[0], Some(key_ty))
+        let key = lower_coerce(self, b, key_raw, key_raw_ty, key_ty, meta)
+        if name == "get" {
+          return Some(self.lower_map_get_option(b, receiver, key_ty, value_ty, key, meta))
+        }
+        if name == "contains" {
+          let found = self.lower_map_contains_key(b, receiver, key_ty, key, meta)
+          return Some((found, @ir.TBool))
+        }
+        if call.args.length() >= 2 {
+          let (value_raw, value_raw_ty) = self.lower_expr(b, env, call.args[1], Some(value_ty))
+          let value = lower_coerce(self, b, value_raw, value_raw_ty, value_ty, meta)
+          self.lower_map_set_value(b, receiver, key_ty, value_ty, key, value, meta)
+          return Some((-1, @ir.TUnit))
+        }
+      }
+    }
     _ => ()
   }
   match rv_ty {
@@ -556,6 +683,20 @@ fn LowerCtx::lower_builtin_receiver_method(
       }
     }
     @ir.TFixedArray(elem_ty, _) => {
+      if name == "contains" {
+        return Some(self.lower_sequence_contains(b, env, receiver, rv_ty, call, meta, expected).unwrap())
+      }
+      if name == "iter" {
+        return Some(self.make_indexed_iterator_closure(b, receiver, rv_ty, elem_ty, meta))
+      }
+      if name == "is_empty" {
+        let len = b.new_value(ty_i32())
+        b.emit(instr_fixed_array_len(len, receiver))
+        let zero = self.int_const(b, ty_i32(), 0L)
+        let out = b.new_value(@ir.TBool)
+        b.emit(instr_int_cmp(@ir.PEqual, out, len, zero))
+        return Some((out, @ir.TBool))
+      }
       if name == "get" && call.args.length() >= 1 {
         let (index, index_ty) = self.lower_expr(b, env, call.args[0], Some(ty_i32()))
         let len = b.new_value(ty_i32())
@@ -575,6 +716,12 @@ fn LowerCtx::lower_builtin_receiver_method(
       }
     }
     @ir.TArrayView(elem_ty, mutability) => {
+      if name == "contains" {
+        return Some(self.lower_sequence_contains(b, env, receiver, rv_ty, call, meta, expected).unwrap())
+      }
+      if name == "iter" {
+        return Some(self.make_indexed_iterator_closure(b, receiver, rv_ty, elem_ty, meta))
+      }
       if name == "map" {
         return Some(self.lower_sequence_map(b, env, receiver, rv_ty, call, meta, expected))
       }
@@ -628,19 +775,7 @@ fn LowerCtx::lower_builtin_receiver_method(
       }
     }
     @ir.TStringView => {
-      if name == "length" || name == "长度" {
-        let len = self.runtime_call(b, "运行库_文本视图长度", [receiver], ty_i32(), meta)
-        return Some((len, ty_i32()))
-      }
-      if name == "is_empty" {
-        let len = self.runtime_call(b, "运行库_文本视图长度", [receiver], ty_i32(), meta)
-        let zero = self.int_const(b, ty_i32(), 0L)
-        let out = b.new_value(@ir.TBool)
-        b.emit(instr_int_cmp(@ir.PEqual, out, len, zero))
-        return Some((out, @ir.TBool))
-      }
-      if (name == "get" || name == "at" || name == "unsafe_get") &&
-        call.args.length() >= 1 {
+      if name == "unsafe_get" && call.args.length() >= 1 {
         let (index, index_ty) = self.lower_expr(b, env, call.args[0], Some(ty_i32()))
         let index32 = lower_coerce(self, b, index, index_ty, ty_i32(), meta)
         let raw = self.runtime_call(
@@ -656,21 +791,6 @@ fn LowerCtx::lower_builtin_receiver_method(
           b, "运行库_文本视图转文本", [receiver], @ir.TText, meta,
         )
         return Some((out, @ir.TText))
-      }
-      if name == "data" || name == "str" {
-        let out = lower_coerce(
-          self, b, receiver, @ir.TStringView, @ir.TText, meta,
-        )
-        return Some((out, @ir.TText))
-      }
-      if name == "start_offset" {
-        let view_ptr = b.new_value(@ir.TRawPtr)
-        b.emit(instr_convert(@ir.RefToPtr, view_ptr, receiver))
-        let word = lower_view_word(
-          self, b, view_ptr, self.module.layout.view_start_offset(), meta,
-        )
-        let out = lower_coerce(self, b, word, ty_i64(), ty_i32(), meta)
-        return Some((out, ty_i32()))
       }
       if name == "trim" {
         let source = lower_coerce(self, b, receiver, @ir.TStringView, @ir.TText, meta)
@@ -750,6 +870,17 @@ fn LowerCtx::lower_builtin_receiver_method(
       }
     }
     @ir.TBytesView => {
+      if name == "unsafe_get" && call.args.length() >= 1 {
+        let (index, index_ty) = self.lower_expr(b, env, call.args[0], Some(ty_i32()))
+        let index32 = lower_coerce(self, b, index, index_ty, ty_i32(), meta)
+        let raw = self.runtime_call(
+          b, "运行库_字节视图取字节", [receiver, index32], ty_i32(), meta,
+        )
+        let result = lower_coerce(
+          self, b, raw, ty_i32(), @ir.TInt(@ir.I8, @ir.Unsigned), meta,
+        )
+        return Some((result, @ir.TInt(@ir.I8, @ir.Unsigned)))
+      }
       if name == "length" || name == "长度" {
         let len = self.runtime_call(b, "运行库_字节视图长度", [receiver], ty_i32(), meta)
         return Some((len, ty_i32()))

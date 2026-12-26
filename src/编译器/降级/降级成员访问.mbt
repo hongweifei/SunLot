@@ -801,8 +801,7 @@ fn LowerCtx::lower_index(
     }
     @ir.TMap(key_ty, value_ty) => {
       let k = lower_coerce(self, b, idx, idx_ty, key_ty, meta)
-      let r = b.new_value(value_ty)
-      b.emit(instr_map_get(r, obj, k))
+      let r = self.lower_map_index_value(b, obj, key_ty, value_ty, k, meta)
       (r, value_ty)
     }
     @ir.TTable(key_ty, value_ty) => {

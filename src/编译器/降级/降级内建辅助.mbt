@@ -831,3 +831,1276 @@ fn LowerCtx::lower_iter_collect(
   let _ = option_ty
   Some((out, out_ty))
 }
+
+
+///|
+/// 文本或文本视图的源文本对象：视图直接读取源字段，不物化切片。
+fn LowerCtx::lower_text_owner(
+  self : LowerCtx,
+  b : FuncBuilder,
+  value : @ir.ValueId,
+  value_ty : Ty,
+  meta : @sem.NodeMeta,
+) -> @ir.ValueId {
+  match value_ty {
+    @ir.TText => value
+    @ir.TStringView => {
+      let view_ptr = b.new_value(@ir.TRawPtr)
+      b.emit(instr_convert(@ir.RefToPtr, view_ptr, value))
+      let source_word = lower_view_word(
+        self, b, view_ptr, self.module.layout.view_source_offset(), meta,
+      )
+      let source_ptr = b.new_value(@ir.TRawPtr)
+      b.emit(instr_convert(@ir.IntToPtr, source_ptr, source_word))
+      let source_text = b.new_value(@ir.TText)
+      b.emit(instr_convert(@ir.PtrToRef, source_text, source_ptr))
+      source_text
+    }
+    _ => value
+  }
+}
+
+///|
+/// 读取文本视图起始偏移（长整数）。
+fn LowerCtx::lower_text_view_base(
+  self : LowerCtx,
+  b : FuncBuilder,
+  view : @ir.ValueId,
+  meta : @sem.NodeMeta,
+) -> @ir.ValueId {
+  let view_ptr = b.new_value(@ir.TRawPtr)
+  b.emit(instr_convert(@ir.RefToPtr, view_ptr, view))
+  lower_view_word(
+    self, b, view_ptr, self.module.layout.view_start_offset(), meta,
+  )
+}
+
+///|
+/// 读取文本视图结束偏移（长整数）。
+fn LowerCtx::lower_text_view_end_word(
+  self : LowerCtx,
+  b : FuncBuilder,
+  view : @ir.ValueId,
+  meta : @sem.NodeMeta,
+) -> @ir.ValueId {
+  let view_ptr = b.new_value(@ir.TRawPtr)
+  b.emit(instr_convert(@ir.RefToPtr, view_ptr, view))
+  lower_view_word(
+    self, b, view_ptr, self.module.layout.view_end_offset(), meta,
+  )
+}
+
+///|
+/// 键是否为按文本内容比较的类型。
+fn lower_key_is_text_like(key_ty : Ty) -> Bool {
+  match key_ty {
+    @ir.TText | @ir.TStringView => true
+    _ => false
+  }
+}
+
+///|
+/// 映射通用按键扫描：返回命中标记与条目下标。
+fn LowerCtx::lower_map_find_entry(
+  self : LowerCtx,
+  b : FuncBuilder,
+  map : @ir.ValueId,
+  key_ty : Ty,
+  key : @ir.ValueId,
+  meta : @sem.NodeMeta,
+) -> (@ir.ValueId, @ir.ValueId) {
+  let len32 = self.runtime_call(b, "运行库_映射长度", [map], ty_i32(), meta)
+  let len64 = lower_coerce(self, b, len32, ty_i32(), ty_i64(), meta)
+  let idx_slot = b.add_slot(self.fresh("映射键索引"), ty_i64(), true, false)
+  let found_slot = b.add_slot(self.fresh("映射键命中"), @ir.TBool, true, false)
+  let result_slot = b.add_slot(self.fresh("映射键下标"), ty_i64(), true, false)
+  let zero64 = self.int_const(b, ty_i64(), 0L)
+  b.emit(instr_slot_write(idx_slot, zero64))
+  b.emit(instr_slot_write(found_slot, self.bool_const(b, false)))
+  b.emit(instr_slot_write(result_slot, zero64))
+  let cond_block = b.add_block(b.fresh_label("映射键条件"))
+  let body_block = b.add_block(b.fresh_label("映射键体"))
+  let step_block = b.add_block(b.fresh_label("映射键步"))
+  let hit_block = b.add_block(b.fresh_label("映射键中"))
+  let exit_block = b.add_block(b.fresh_label("映射键出"))
+  b.emit(instr_jump(cond_block, []))
+  b.set_block(cond_block)
+  let idx = b.new_value(ty_i64())
+  b.emit(instr_slot_read(idx, idx_slot))
+  let cond = b.new_value(@ir.TBool)
+  b.emit(instr_int_cmp(@ir.PLess, cond, idx, len64))
+  b.emit(instr_cond_jump(cond, body_block, [], exit_block, []))
+  b.set_block(body_block)
+  let key_bits = self.runtime_call(
+    b, "运行库_映射据索引键", [map, idx], ty_i64(), meta,
+  )
+  if lower_key_is_text_like(key_ty) {
+    let key_text = self.ty_from_i64_bits(b, key_bits, key_ty, meta)
+    let eq = self.lower_scalar_equal(b, key_text, key, key_ty, meta)
+    b.emit(instr_cond_jump(eq, hit_block, [], step_block, []))
+  } else {
+    let key_word = self.value_to_word(b, key, key_ty, meta)
+    let eq = b.new_value(@ir.TBool)
+    b.emit(instr_int_cmp(@ir.PEqual, eq, key_bits, key_word))
+    b.emit(instr_cond_jump(eq, hit_block, [], step_block, []))
+  }
+  b.set_block(hit_block)
+  b.emit(instr_slot_write(found_slot, self.bool_const(b, true)))
+  b.emit(instr_slot_write(result_slot, idx))
+  b.emit(instr_jump(exit_block, []))
+  b.set_block(step_block)
+  let idx2 = b.new_value(ty_i64())
+  b.emit(instr_slot_read(idx2, idx_slot))
+  let one = self.int_const(b, ty_i64(), 1L)
+  let next = b.new_value(ty_i64())
+  b.emit(instr_int_bin(@ir.IntAdd, next, idx2, one))
+  b.emit(instr_slot_write(idx_slot, next))
+  b.emit(instr_jump(cond_block, []))
+  b.set_block(exit_block)
+  let found = b.new_value(@ir.TBool)
+  b.emit(instr_slot_read(found, found_slot))
+  let entry = b.new_value(ty_i64())
+  b.emit(instr_slot_read(entry, result_slot))
+  (found, entry)
+}
+
+///|
+/// 映射按内容键查找：返回键是否存在。
+fn LowerCtx::lower_map_contains_key(
+  self : LowerCtx,
+  b : FuncBuilder,
+  map : @ir.ValueId,
+  key_ty : Ty,
+  key : @ir.ValueId,
+  meta : @sem.NodeMeta,
+) -> @ir.ValueId {
+  let (found, _) = self.lower_map_find_entry(b, map, key_ty, key, meta)
+  found
+}
+
+///|
+/// 映射按键取值：缺键返回无值，不将默认零字当作有效值。
+fn LowerCtx::lower_map_get_option(
+  self : LowerCtx,
+  b : FuncBuilder,
+  map : @ir.ValueId,
+  key_ty : Ty,
+  value_ty : Ty,
+  key : @ir.ValueId,
+  meta : @sem.NodeMeta,
+) -> (@ir.ValueId, Ty) {
+  let option_ty = @ir.TOption(value_ty)
+  let slot = b.add_slot(self.fresh("映射取值"), option_ty, true, false)
+  let none0 = self.lower_option_none(b, option_ty, meta)
+  b.emit(instr_slot_write(slot, none0))
+  let (found, entry) = self.lower_map_find_entry(b, map, key_ty, key, meta)
+  let yes_block = b.add_block(b.fresh_label("映射取有"))
+  let no_block = b.add_block(b.fresh_label("映射取无"))
+  let merge = b.add_block(b.fresh_label("映射取合"))
+  b.emit(instr_cond_jump(found, yes_block, [], no_block, []))
+  b.set_block(no_block)
+  b.emit(instr_jump(merge, []))
+  b.set_block(yes_block)
+  let value_bits = self.runtime_call(
+    b, "运行库_映射据索引值", [map, entry], ty_i64(), meta,
+  )
+  let value = self.ty_from_i64_bits(b, value_bits, value_ty, meta)
+  let some = self.lower_option_some(b, value, option_ty, meta)
+  b.emit(instr_slot_write(slot, some))
+  b.emit(instr_jump(merge, []))
+  b.set_block(merge)
+  let out = b.new_value(option_ty)
+  b.emit(instr_slot_read(out, slot))
+  (out, option_ty)
+}
+
+///|
+/// 映射写入：文本键按内容更新既有条目，否则插入新条目。
+fn LowerCtx::lower_map_set_value(
+  self : LowerCtx,
+  b : FuncBuilder,
+  map : @ir.ValueId,
+  key_ty : Ty,
+  value_ty : Ty,
+  key : @ir.ValueId,
+  value : @ir.ValueId,
+  meta : @sem.NodeMeta,
+) -> Unit {
+  let (found, entry) = self.lower_map_find_entry(b, map, key_ty, key, meta)
+  let yes_block = b.add_block(b.fresh_label("映射置旧"))
+  let no_block = b.add_block(b.fresh_label("映射置新"))
+  let merge = b.add_block(b.fresh_label("映射置合"))
+  b.emit(instr_cond_jump(found, yes_block, [], no_block, []))
+  b.set_block(yes_block)
+  let old_val = self.value_to_word(b, value, value_ty, meta)
+  let _ = self.runtime_call(
+    b, "运行库_映射置索引值", [map, entry, old_val], @ir.TUnit, meta,
+  )
+  b.emit(instr_jump(merge, []))
+  b.set_block(no_block)
+  let key_word = self.value_to_word(b, key, key_ty, meta)
+  let val_word = self.value_to_word(b, value, value_ty, meta)
+  let _ = self.runtime_call(
+    b, "运行库_映射置", [map, key_word, val_word], @ir.TUnit, meta,
+  )
+  b.emit(instr_jump(merge, []))
+  b.set_block(merge)
+}
+
+///|
+/// 映射按下标位置取键。
+fn LowerCtx::lower_map_key_at(
+  self : LowerCtx,
+  b : FuncBuilder,
+  map : @ir.ValueId,
+  index : @ir.ValueId,
+  key_ty : Ty,
+  meta : @sem.NodeMeta,
+) -> @ir.ValueId {
+  let bits = self.runtime_call(
+    b, "运行库_映射据索引键", [map, index], ty_i64(), meta,
+  )
+  self.ty_from_i64_bits(b, bits, key_ty, meta)
+}
+
+///|
+/// 映射按下标位置取值。
+fn LowerCtx::lower_map_value_at(
+  self : LowerCtx,
+  b : FuncBuilder,
+  map : @ir.ValueId,
+  index : @ir.ValueId,
+  value_ty : Ty,
+  meta : @sem.NodeMeta,
+) -> @ir.ValueId {
+  let bits = self.runtime_call(
+    b, "运行库_映射据索引值", [map, index], ty_i64(), meta,
+  )
+  self.ty_from_i64_bits(b, bits, value_ty, meta)
+}
+
+///|
+/// 文本/文本视图内容包含：按字符内容比较，兼容目标为文本或文本视图。
+fn LowerCtx::lower_text_contains_arg(
+  self : LowerCtx,
+  b : FuncBuilder,
+  env : Array[LowerVar],
+  receiver : @ir.ValueId,
+  receiver_ty : Ty,
+  call : @sem.CallExpr,
+  meta : @sem.NodeMeta,
+) -> (@ir.ValueId, Ty) {
+  if call.args.length() < 1 {
+    self.report(meta, "文本包含需要一个目标实参。")
+    return (self.bool_const(b, false), @ir.TBool)
+  }
+  let source = self.lower_text_owner(b, receiver, receiver_ty, meta)
+  let (raw, raw_ty) = self.lower_expr(b, env, call.args[0], None)
+  let needle = self.lower_text_owner(b, raw, raw_ty, meta)
+  let zero = self.int_const(b, ty_i32(), 0L)
+  let idx = self.runtime_call(
+    b, "运行库_文本查找", [source, zero, needle], ty_i32(), meta,
+  )
+  let zero2 = self.int_const(b, ty_i32(), 0L)
+  let out = b.new_value(@ir.TBool)
+  b.emit(instr_int_cmp(@ir.PGreaterEqual, out, idx, zero2))
+  (out, @ir.TBool)
+}
+
+///|
+/// 文本/文本视图的码元可选读取：越界返回无值。
+fn LowerCtx::lower_text_code_unit_option(
+  self : LowerCtx,
+  b : FuncBuilder,
+  env : Array[LowerVar],
+  receiver : @ir.ValueId,
+  receiver_ty : Ty,
+  call : @sem.CallExpr,
+  meta : @sem.NodeMeta,
+) -> (@ir.ValueId, Ty) {
+  let elem_ty = @ir.TInt(@ir.I16, @ir.Unsigned)
+  let option_ty = @ir.TOption(elem_ty)
+  if call.args.length() < 1 {
+    self.report(meta, "文本取码元需要一个序号实参。")
+    return (lower_default_value(self, b, option_ty, meta), option_ty)
+  }
+  let (index, index_ty) = self.lower_expr(b, env, call.args[0], Some(ty_i32()))
+  let index32 = lower_coerce(self, b, index, index_ty, ty_i32(), meta)
+  let len = if receiver_ty is @ir.TStringView {
+    self.runtime_call(b, "运行库_文本视图长度", [receiver], ty_i32(), meta)
+  } else {
+    let l = b.new_value(ty_i32())
+    b.emit(instr_text_len(l, receiver))
+    l
+  }
+  let zero = self.int_const(b, ty_i32(), 0L)
+  let non_negative = b.new_value(@ir.TBool)
+  b.emit(instr_int_cmp(@ir.PGreaterEqual, non_negative, index32, zero))
+  let below = b.new_value(@ir.TBool)
+  b.emit(instr_int_cmp(@ir.PLess, below, index32, len))
+  let in_bounds = b.new_value(@ir.TBool)
+  b.emit(instr_bool_bin(@ir.BoolAnd, in_bounds, non_negative, below))
+  let slot = b.add_slot(self.fresh("文本码元"), option_ty, true, false)
+  let yes_block = b.add_block(b.fresh_label("文本码元有"))
+  let no_block = b.add_block(b.fresh_label("文本码元无"))
+  let merge = b.add_block(b.fresh_label("文本码元合"))
+  b.emit(instr_cond_jump(in_bounds, yes_block, [], no_block, []))
+  b.set_block(yes_block)
+  let runtime_name = if receiver_ty is @ir.TStringView {
+    "运行库_文本视图取码元"
+  } else {
+    "运行库_文本取码元"
+  }
+  let raw = self.runtime_call(b, runtime_name, [receiver, index32], ty_i32(), meta)
+  let unit = lower_coerce(self, b, raw, ty_i32(), elem_ty, meta)
+  let some = self.lower_option_some(b, unit, option_ty, meta)
+  b.emit(instr_slot_write(slot, some))
+  b.emit(instr_jump(merge, []))
+  b.set_block(no_block)
+  let none = self.lower_option_none(b, option_ty, meta)
+  b.emit(instr_slot_write(slot, none))
+  b.emit(instr_jump(merge, []))
+  b.set_block(merge)
+  let out = b.new_value(option_ty)
+  b.emit(instr_slot_read(out, slot))
+  (out, option_ty)
+}
+
+///|
+/// 文本/文本视图的字符可选读取：越界或拆分代理对返回无值。
+fn LowerCtx::lower_text_char_option(
+  self : LowerCtx,
+  b : FuncBuilder,
+  env : Array[LowerVar],
+  receiver : @ir.ValueId,
+  receiver_ty : Ty,
+  call : @sem.CallExpr,
+  meta : @sem.NodeMeta,
+) -> (@ir.ValueId, Ty) {
+  let option_ty = @ir.TOption(@ir.TChar)
+  if call.args.length() < 1 {
+    self.report(meta, "文本取字符需要一个序号实参。")
+    return (lower_default_value(self, b, option_ty, meta), option_ty)
+  }
+  let (index, index_ty) = self.lower_expr(b, env, call.args[0], Some(ty_i32()))
+  let index32 = lower_coerce(self, b, index, index_ty, ty_i32(), meta)
+  let index64 = lower_coerce(self, b, index32, ty_i32(), ty_i64(), meta)
+  let len32 = if receiver_ty is @ir.TStringView {
+    self.runtime_call(b, "运行库_文本视图长度", [receiver], ty_i32(), meta)
+  } else {
+    let l = b.new_value(ty_i32())
+    b.emit(instr_text_len(l, receiver))
+    l
+  }
+  let zero = self.int_const(b, ty_i32(), 0L)
+  let non_negative = b.new_value(@ir.TBool)
+  b.emit(instr_int_cmp(@ir.PGreaterEqual, non_negative, index32, zero))
+  let below = b.new_value(@ir.TBool)
+  b.emit(instr_int_cmp(@ir.PLess, below, index32, len32))
+  let in_bounds = b.new_value(@ir.TBool)
+  b.emit(instr_bool_bin(@ir.BoolAnd, in_bounds, non_negative, below))
+  let slot = b.add_slot(self.fresh("文本字符"), option_ty, true, false)
+  let yes_block = b.add_block(b.fresh_label("文本字符有"))
+  let no_block = b.add_block(b.fresh_label("文本字符无"))
+  let merge = b.add_block(b.fresh_label("文本字符合"))
+  b.emit(instr_cond_jump(in_bounds, yes_block, [], no_block, []))
+  b.set_block(yes_block)
+  let runtime_name = if receiver_ty is @ir.TStringView {
+    "运行库_文本视图取字符"
+  } else {
+    "运行库_文本取字符"
+  }
+  let code_bits = self.runtime_call(b, runtime_name, [receiver, index64], ty_i64(), meta)
+  let negative = b.new_value(@ir.TBool)
+  let zero64 = self.int_const(b, ty_i64(), 0L)
+  b.emit(instr_int_cmp(@ir.PLess, negative, code_bits, zero64))
+  let good_block = b.add_block(b.fresh_label("文本字符有效"))
+  let bad_block = b.add_block(b.fresh_label("文本字符无效"))
+  b.emit(instr_cond_jump(negative, bad_block, [], good_block, []))
+  b.set_block(bad_block)
+  let none = self.lower_option_none(b, option_ty, meta)
+  b.emit(instr_slot_write(slot, none))
+  b.emit(instr_jump(merge, []))
+  b.set_block(good_block)
+  let code = self.ty_from_i64_bits(b, code_bits, @ir.TChar, meta)
+  let some = self.lower_option_some(b, code, option_ty, meta)
+  b.emit(instr_slot_write(slot, some))
+  b.emit(instr_jump(merge, []))
+  b.set_block(no_block)
+  let none2 = self.lower_option_none(b, option_ty, meta)
+  b.emit(instr_slot_write(slot, none2))
+  b.emit(instr_jump(merge, []))
+  b.set_block(merge)
+  let out = b.new_value(option_ty)
+  b.emit(instr_slot_read(out, slot))
+  (out, option_ty)
+}
+
+///|
+/// 文本/文本视图字符迭代器：闭包返回 Char?，代理对一次推进两码元。
+fn LowerCtx::lower_text_iter(
+  self : LowerCtx,
+  b : FuncBuilder,
+  receiver : @ir.ValueId,
+  receiver_ty : Ty,
+  meta : @sem.NodeMeta,
+) -> (@ir.ValueId, Ty) {
+  let option_ty = @ir.TOption(@ir.TChar)
+  let iter_ty = @ir.TFunc([], option_ty, [])
+  let slot_ty = of_view_slot_ty(receiver_ty)
+  let box_ty = @ir.TArray(ty_i64())
+  let env_ty = @ir.TTuple([slot_ty, box_ty])
+  let name = self.fresh("文本迭代")
+  let cb = new_func_builder(name, "sunlot_" + name, @ir.CInternal)
+  cb.set_return_type(option_ty)
+  let env_slot = cb.add_param("环境", @ir.TRawPtr)
+  let env_raw = cb.new_value(@ir.TRawPtr)
+  cb.emit(instr_slot_read(env_raw, env_slot))
+  let env_tuple = lower_coerce(self, cb, env_raw, @ir.TRawPtr, env_ty, meta)
+  let src_env = cb.new_value(slot_ty)
+  cb.emit(instr_tuple_get(src_env, env_tuple, 0))
+  let box_env = cb.new_value(box_ty)
+  cb.emit(instr_tuple_get(box_env, env_tuple, 1))
+  let zero = self.int_const(cb, ty_i64(), 0L)
+  let pos = cb.new_value(ty_i64())
+  cb.emit(instr_array_get(pos, box_env, zero))
+  let len32 = if receiver_ty is @ir.TStringView {
+    self.runtime_call(cb, "运行库_文本视图长度", [src_env], ty_i32(), meta)
+  } else {
+    let l = cb.new_value(ty_i32())
+    cb.emit(instr_text_len(l, src_env))
+    l
+  }
+  let len64 = lower_coerce(self, cb, len32, ty_i32(), ty_i64(), meta)
+  let cond = cb.new_value(@ir.TBool)
+  cb.emit(instr_int_cmp(@ir.PLess, cond, pos, len64))
+  let some_block = cb.add_block(cb.fresh_label("文本迭代有"))
+  let none_block = cb.add_block(cb.fresh_label("文本迭代无"))
+  let merge = cb.add_block(cb.fresh_label("文本迭代合"))
+  let slot = cb.add_slot(self.fresh("文本字符"), option_ty, true, false)
+  cb.emit(instr_cond_jump(cond, some_block, [], none_block, []))
+  cb.set_block(some_block)
+  let runtime_name = if receiver_ty is @ir.TStringView {
+    "运行库_文本视图取字符"
+  } else {
+    "运行库_文本取字符"
+  }
+  let code_bits = self.runtime_call(cb, runtime_name, [src_env, pos], ty_i64(), meta)
+  let negative = cb.new_value(@ir.TBool)
+  cb.emit(instr_int_cmp(@ir.PLess, negative, code_bits, zero))
+  let good_block = cb.add_block(cb.fresh_label("文本迭代有效"))
+  let bad_block = cb.add_block(cb.fresh_label("文本迭代无效"))
+  cb.emit(instr_cond_jump(negative, bad_block, [], good_block, []))
+  cb.set_block(bad_block)
+  let none2 = self.lower_option_none(cb, option_ty, meta)
+  cb.emit(instr_slot_write(slot, none2))
+  cb.emit(instr_jump(merge, []))
+  cb.set_block(good_block)
+  let code = self.ty_from_i64_bits(cb, code_bits, @ir.TChar, meta)
+  let some = self.lower_option_some(cb, code, option_ty, meta)
+  cb.emit(instr_slot_write(slot, some))
+  let wide = cb.new_value(@ir.TBool)
+  let limit = self.int_const(cb, ty_i64(), 65535L)
+  cb.emit(instr_int_cmp(@ir.PGreater, wide, code_bits, limit))
+  let step2 = self.int_const(cb, ty_i64(), 2L)
+  let step1 = self.int_const(cb, ty_i64(), 1L)
+  let step = self.lower_choose_value(cb, wide, step2, step1, ty_i64(), meta)
+  let next = cb.new_value(ty_i64())
+  cb.emit(instr_int_bin(@ir.IntAdd, next, pos, step))
+  cb.emit(instr_array_set(box_env, zero, next))
+  cb.emit(instr_jump(merge, []))
+  cb.set_block(none_block)
+  let none = self.lower_option_none(cb, option_ty, meta)
+  cb.emit(instr_slot_write(slot, none))
+  cb.emit(instr_jump(merge, []))
+  cb.set_block(merge)
+  let out = cb.new_value(option_ty)
+  cb.emit(instr_slot_read(out, slot))
+  cb.emit(instr_return(out))
+  let func_index = self.module.add_function(cb.finish())
+  let one64 = self.int_const(b, ty_i64(), 1L)
+  let box = b.new_value(box_ty)
+  b.emit(instr_array_new(box, one64))
+  let zero_b = self.int_const(b, ty_i64(), 0L)
+  b.emit(instr_array_set(box, zero_b, zero_b))
+  let env_tuple = b.new_value(env_ty)
+  b.emit(instr_tuple_new(env_tuple, [receiver, box]))
+  let env_ptr = lower_coerce(self, b, env_tuple, env_ty, @ir.TRawPtr, meta)
+  let result = b.new_value(iter_ty)
+  b.emit(instr_closure_new(result, func_index, env_ptr))
+  (result, iter_ty)
+}
+
+///|
+/// 视图槽位类型：视图按值保存在闭包环境中。
+fn of_view_slot_ty(ty : Ty) -> Ty {
+  ty
+}
+
+///|
+/// 文本/文本视图范围构造：返回视图，非法范围报运行错误。
+fn LowerCtx::lower_text_view_range(
+  self : LowerCtx,
+  b : FuncBuilder,
+  env : Array[LowerVar],
+  receiver : @ir.ValueId,
+  receiver_ty : Ty,
+  call : @sem.CallExpr,
+  meta : @sem.NodeMeta,
+) -> (@ir.ValueId, Ty) {
+  let source = self.lower_text_owner(b, receiver, receiver_ty, meta)
+  let base = if receiver_ty is @ir.TStringView {
+    self.lower_text_view_base(b, receiver, meta)
+  } else {
+    self.int_const(b, ty_i64(), 0L)
+  }
+  let end_default = if receiver_ty is @ir.TStringView {
+    self.lower_text_view_end_word(b, receiver, meta)
+  } else {
+    let len32 = self.runtime_call(b, "运行库_文本长度", [source], ty_i32(), meta)
+    lower_coerce(self, b, len32, ty_i32(), ty_i64(), meta)
+  }
+  let start_expr = call_optional_arg(call, "start", 0)
+  let end_expr = match call_optional_arg(call, "end", 1) {
+    Some(found) => Some(found)
+    None => call_optional_arg(call, "end_offset", 1)
+  }
+  let start32 = match start_expr {
+    Some(expr) => {
+      let (v, vt) = self.lower_expr(b, env, expr, Some(ty_i32()))
+      lower_coerce(self, b, v, vt, ty_i32(), meta)
+    }
+    None => self.int_const(b, ty_i32(), 0L)
+  }
+  let end32 = match end_expr {
+    Some(expr) => {
+      let (v, vt) = self.lower_expr(b, env, expr, Some(ty_i32()))
+      lower_coerce(self, b, v, vt, ty_i32(), meta)
+    }
+    None => {
+      let diff = b.new_value(ty_i64())
+      b.emit(instr_int_bin(@ir.IntSub, diff, end_default, base))
+      lower_coerce(self, b, diff, ty_i64(), ty_i32(), meta)
+    }
+  }
+  let start64 = lower_coerce(self, b, start32, ty_i32(), ty_i64(), meta)
+  let end64 = lower_coerce(self, b, end32, ty_i32(), ty_i64(), meta)
+  let abs_start = b.new_value(ty_i64())
+  b.emit(instr_int_bin(@ir.IntAdd, abs_start, base, start64))
+  let abs_end = b.new_value(ty_i64())
+  b.emit(instr_int_bin(@ir.IntAdd, abs_end, base, end64))
+  let view = self.lower_text_view_slice(b, source, abs_start, abs_end, meta)
+  (view, @ir.TStringView)
+}
+
+///|
+/// 映射下标读取：存在时取条目值，缺键取默认值。
+fn LowerCtx::lower_map_index_value(
+  self : LowerCtx,
+  b : FuncBuilder,
+  map : @ir.ValueId,
+  key_ty : Ty,
+  value_ty : Ty,
+  key : @ir.ValueId,
+  meta : @sem.NodeMeta,
+) -> @ir.ValueId {
+  let (found, entry) = self.lower_map_find_entry(b, map, key_ty, key, meta)
+  let slot = b.add_slot(self.fresh("映射下标值"), value_ty, true, false)
+  let init = lower_default_value(self, b, value_ty, meta)
+  b.emit(instr_slot_write(slot, init))
+  let yes_block = b.add_block(b.fresh_label("映射下标有"))
+  let no_block = b.add_block(b.fresh_label("映射下标无"))
+  let merge = b.add_block(b.fresh_label("映射下标合"))
+  b.emit(instr_cond_jump(found, yes_block, [], no_block, []))
+  b.set_block(no_block)
+  b.emit(instr_jump(merge, []))
+  b.set_block(yes_block)
+  let value = self.lower_map_value_at(b, map, entry, value_ty, meta)
+  b.emit(instr_slot_write(slot, value))
+  b.emit(instr_jump(merge, []))
+  b.set_block(merge)
+  let out = b.new_value(value_ty)
+  b.emit(instr_slot_read(out, slot))
+  out
+}
+
+///|
+/// 取迭代方法的元素类型：优先调用点期望与已检查类型。
+fn LowerCtx::iter_option_elem_type(
+  self : LowerCtx,
+  meta : @sem.NodeMeta,
+  expected : Ty?,
+) -> Ty? {
+  match expected {
+    Some(@ir.TFunc([], @ir.TOption(elem), _)) => Some(elem)
+    _ => match self.checked_type_of(meta) {
+      Some(@ir.TFunc([], @ir.TOption(elem), _)) => Some(elem)
+      _ => None
+    }
+  }
+}
+
+///|
+/// 迭代器 `next`：直接调用闭包并返回其可选结果。
+fn LowerCtx::lower_iter_next(
+  self : LowerCtx,
+  b : FuncBuilder,
+  receiver : @ir.ValueId,
+  rv_ty : Ty,
+  meta : @sem.NodeMeta,
+) -> (@ir.ValueId, Ty) {
+  self.call_closure_value(b, receiver, rv_ty, [], meta)
+}
+
+///|
+/// 迭代器 `contains`：逐个取出元素并比较。
+fn LowerCtx::lower_iter_contains(
+  self : LowerCtx,
+  b : FuncBuilder,
+  env : Array[LowerVar],
+  receiver : @ir.ValueId,
+  rv_ty : Ty,
+  call : @sem.CallExpr,
+  meta : @sem.NodeMeta,
+) -> (@ir.ValueId, Ty) {
+  let elem_ty = match rv_ty {
+    @ir.TFunc([], @ir.TOption(elem), _) => elem
+    _ => @ir.TRawPtr
+  }
+  if call.args.length() < 1 {
+    self.report(meta, "迭代器包含需要一个目标实参。")
+    return (self.bool_const(b, false), @ir.TBool)
+  }
+  let (rhs, rhs_ty) = self.lower_expr(b, env, call.args[0], Some(elem_ty))
+  let target = lower_coerce(self, b, rhs, rhs_ty, elem_ty, meta)
+  let result_slot = b.add_slot(self.fresh("迭代包含结果"), @ir.TBool, true, false)
+  b.emit(instr_slot_write(result_slot, self.bool_const(b, false)))
+  let cond_block = b.add_block(b.fresh_label("迭代包含条件"))
+  let body_block = b.add_block(b.fresh_label("迭代包含体"))
+  let hit_block = b.add_block(b.fresh_label("迭代包含中"))
+  let exit_block = b.add_block(b.fresh_label("迭代包含出"))
+  b.emit(instr_jump(cond_block, []))
+  b.set_block(cond_block)
+  let (opt_val, _) = self.call_closure_value(b, receiver, rv_ty, [], meta)
+  b.emit(instr_branch_error(opt_val, body_block, exit_block))
+  b.set_block(body_block)
+  let item = b.new_value(elem_ty)
+  b.emit(instr_unwrap_normal(item, opt_val))
+  let eq = self.lower_scalar_equal(b, item, target, elem_ty, meta)
+  b.emit(instr_cond_jump(eq, hit_block, [], cond_block, []))
+  b.set_block(hit_block)
+  b.emit(instr_slot_write(result_slot, self.bool_const(b, true)))
+  b.emit(instr_jump(exit_block, []))
+  b.set_block(exit_block)
+  let out = b.new_value(@ir.TBool)
+  b.emit(instr_slot_read(out, result_slot))
+  (out, @ir.TBool)
+}
+
+///|
+/// 迭代器 `map`：构造新迭代器，逐项映射。
+fn LowerCtx::lower_iter_map(
+  self : LowerCtx,
+  b : FuncBuilder,
+  env : Array[LowerVar],
+  receiver : @ir.ValueId,
+  rv_ty : Ty,
+  call : @sem.CallExpr,
+  meta : @sem.NodeMeta,
+  expected : Ty?,
+) -> (@ir.ValueId, Ty) {
+  let elem_ty = match rv_ty {
+    @ir.TFunc([], @ir.TOption(elem), _) => elem
+    _ => @ir.TRawPtr
+  }
+  let mut result_elem = match self.iter_option_elem_type(meta, expected) {
+    Some(found) => found
+    None => @ir.TRawPtr
+  }
+  if ty_equal(result_elem, @ir.TRawPtr) && call.args.length() > 0 {
+    match self.checked_type_of(call.args[0].meta) {
+      Some(@ir.TFunc(_, ret, _)) => result_elem = ret
+      _ => ()
+    }
+  }
+  let closure_expected : Ty = @ir.TFunc([elem_ty], result_elem, [])
+  let closure_expr = if call.args.length() > 0 {
+    Some(call.args[0])
+  } else {
+    None
+  }
+  let (closure_val, closure_ty) = match closure_expr {
+    Some(expr) => self.lower_expr(b, env, expr, Some(closure_expected))
+    None => {
+      self.report(meta, "迭代映射需要一个函数实参。")
+      (lower_default_value(self, b, @ir.TRawPtr, meta), @ir.TRawPtr)
+    }
+  }
+  let actual_elem = match closure_ty {
+    @ir.TFunc(_, ret, _) => if ty_equal(result_elem, @ir.TRawPtr) {
+      ret
+    } else {
+      result_elem
+    }
+    _ => result_elem
+  }
+  let option_ty = @ir.TOption(actual_elem)
+  let iter_ty = @ir.TFunc([], option_ty, [])
+  let env_ty = @ir.TTuple([rv_ty, closure_ty])
+  let name = self.fresh("迭代映射")
+  let cb = new_func_builder(name, "sunlot_" + name, @ir.CInternal)
+  cb.set_return_type(option_ty)
+  let env_slot = cb.add_param("环境", @ir.TRawPtr)
+  let env_raw = cb.new_value(@ir.TRawPtr)
+  cb.emit(instr_slot_read(env_raw, env_slot))
+  let env_tuple = lower_coerce(self, cb, env_raw, @ir.TRawPtr, env_ty, meta)
+  let src_env = cb.new_value(rv_ty)
+  cb.emit(instr_tuple_get(src_env, env_tuple, 0))
+  let map_env = cb.new_value(closure_ty)
+  cb.emit(instr_tuple_get(map_env, env_tuple, 1))
+  let (opt_val, _) = self.call_closure_value(cb, src_env, rv_ty, [], meta)
+  let some_block = cb.add_block(cb.fresh_label("迭代映射有"))
+  let none_block = cb.add_block(cb.fresh_label("迭代映射无"))
+  cb.emit(instr_branch_error(opt_val, some_block, none_block))
+  cb.set_block(none_block)
+  let none = self.lower_option_none(cb, option_ty, meta)
+  cb.emit(instr_return(none))
+  cb.set_block(some_block)
+  let item = cb.new_value(elem_ty)
+  cb.emit(instr_unwrap_normal(item, opt_val))
+  let (mapped, mapped_ty) = self.call_closure_value(
+    cb, map_env, closure_ty, [item], meta,
+  )
+  let coerced = lower_coerce(self, cb, mapped, mapped_ty, actual_elem, meta)
+  let some = self.lower_option_some(cb, coerced, option_ty, meta)
+  cb.emit(instr_return(some))
+  let func_index = self.module.add_function(cb.finish())
+  let env_tuple_v = b.new_value(env_ty)
+  b.emit(instr_tuple_new(env_tuple_v, [receiver, closure_val]))
+  let env_ptr = lower_coerce(self, b, env_tuple_v, env_ty, @ir.TRawPtr, meta)
+  let result = b.new_value(iter_ty)
+  b.emit(instr_closure_new(result, func_index, env_ptr))
+  (result, iter_ty)
+}
+
+///|
+/// 迭代器 `filter` / `filter_map`：筛选后构造新迭代器。
+fn LowerCtx::lower_iter_filter(
+  self : LowerCtx,
+  b : FuncBuilder,
+  env : Array[LowerVar],
+  receiver : @ir.ValueId,
+  rv_ty : Ty,
+  call : @sem.CallExpr,
+  meta : @sem.NodeMeta,
+  expected : Ty?,
+  filter_map : Bool,
+) -> (@ir.ValueId, Ty) {
+  let elem_ty = match rv_ty {
+    @ir.TFunc([], @ir.TOption(elem), _) => elem
+    _ => @ir.TRawPtr
+  }
+  let mut result_elem = match self.iter_option_elem_type(meta, expected) {
+    Some(found) => found
+    None => if filter_map { @ir.TRawPtr } else { elem_ty }
+  }
+  if filter_map && ty_equal(result_elem, @ir.TRawPtr) && call.args.length() > 0 {
+    match self.checked_type_of(call.args[0].meta) {
+      Some(@ir.TFunc(_, ret, _)) => match ret {
+        @ir.TOption(inner) => result_elem = inner
+        @ir.TErrorResult(inner, _) => result_elem = inner
+        _ => ()
+      }
+      _ => ()
+    }
+  }
+  let closure_expected : Ty = if filter_map {
+    @ir.TFunc([elem_ty], @ir.TOption(result_elem), [])
+  } else {
+    @ir.TFunc([elem_ty], @ir.TBool, [])
+  }
+  let closure_expr = if call.args.length() > 0 {
+    Some(call.args[0])
+  } else {
+    None
+  }
+  let (closure_val, closure_ty) = match closure_expr {
+    Some(expr) => self.lower_expr(b, env, expr, Some(closure_expected))
+    None => {
+      self.report(meta, "迭代筛选需要一个函数实参。")
+      (lower_default_value(self, b, @ir.TRawPtr, meta), @ir.TRawPtr)
+    }
+  }
+  let mut out_elem = if filter_map { result_elem } else { elem_ty }
+  if filter_map && ty_equal(out_elem, @ir.TRawPtr) {
+    match closure_ty {
+      @ir.TFunc(_, @ir.TOption(inner), _) => out_elem = inner
+      @ir.TFunc(_, @ir.TErrorResult(inner, _), _) => out_elem = inner
+      _ => ()
+    }
+  }
+  let option_ty = @ir.TOption(out_elem)
+  let iter_ty = @ir.TFunc([], option_ty, [])
+  let env_ty = @ir.TTuple([rv_ty, closure_ty])
+  let name = self.fresh(if filter_map { "迭代筛选映射" } else { "迭代筛选" })
+  let cb = new_func_builder(name, "sunlot_" + name, @ir.CInternal)
+  cb.set_return_type(option_ty)
+  let env_slot = cb.add_param("环境", @ir.TRawPtr)
+  let env_raw = cb.new_value(@ir.TRawPtr)
+  cb.emit(instr_slot_read(env_raw, env_slot))
+  let env_tuple = lower_coerce(self, cb, env_raw, @ir.TRawPtr, env_ty, meta)
+  let src_env = cb.new_value(rv_ty)
+  cb.emit(instr_tuple_get(src_env, env_tuple, 0))
+  let pred_env = cb.new_value(closure_ty)
+  cb.emit(instr_tuple_get(pred_env, env_tuple, 1))
+  let loop_block = cb.add_block(cb.fresh_label("迭代筛选环"))
+  let some_block = cb.add_block(cb.fresh_label("迭代筛选有"))
+  let none_block = cb.add_block(cb.fresh_label("迭代筛选无"))
+  let keep_block = cb.add_block(cb.fresh_label("迭代筛选留"))
+  cb.emit(instr_jump(loop_block, []))
+  cb.set_block(loop_block)
+  let (opt_val, _) = self.call_closure_value(cb, src_env, rv_ty, [], meta)
+  cb.emit(instr_branch_error(opt_val, some_block, none_block))
+  cb.set_block(none_block)
+  let none = self.lower_option_none(cb, option_ty, meta)
+  cb.emit(instr_return(none))
+  cb.set_block(some_block)
+  let item = cb.new_value(elem_ty)
+  cb.emit(instr_unwrap_normal(item, opt_val))
+  if filter_map {
+    let (pred, _) = self.call_closure_value(
+      cb, pred_env, closure_ty, [item], meta,
+    )
+    cb.emit(instr_branch_error(pred, keep_block, loop_block))
+    cb.set_block(keep_block)
+    let inner = cb.new_value(out_elem)
+    cb.emit(instr_unwrap_normal(inner, pred))
+    let some = self.lower_option_some(cb, inner, option_ty, meta)
+    cb.emit(instr_return(some))
+  } else {
+    let (pred, _) = self.call_closure_value(
+      cb, pred_env, closure_ty, [item], meta,
+    )
+    let cond = lower_coerce(self, cb, pred, @ir.TBool, @ir.TBool, meta)
+    cb.emit(instr_cond_jump(cond, keep_block, [], loop_block, []))
+    cb.set_block(keep_block)
+    let some = self.lower_option_some(cb, item, option_ty, meta)
+    cb.emit(instr_return(some))
+  }
+  let func_index = self.module.add_function(cb.finish())
+  let env_tuple_v = b.new_value(env_ty)
+  b.emit(instr_tuple_new(env_tuple_v, [receiver, closure_val]))
+  let env_ptr = lower_coerce(self, b, env_tuple_v, env_ty, @ir.TRawPtr, meta)
+  let result = b.new_value(iter_ty)
+  b.emit(instr_closure_new(result, func_index, env_ptr))
+  (result, iter_ty)
+}
+
+///|
+/// 把文本参数转为文本视图（文本字面量/变量构造视图）。
+fn LowerCtx::lower_text_view_arg(
+  self : LowerCtx,
+  b : FuncBuilder,
+  env : Array[LowerVar],
+  expr : @sem.Expr,
+  meta : @sem.NodeMeta,
+) -> @ir.ValueId {
+  let (raw, raw_ty) = self.lower_expr(b, env, expr, Some(@ir.TStringView))
+  lower_coerce(self, b, raw, raw_ty, @ir.TStringView, meta)
+}
+
+///|
+/// 文本/文本视图 `contains_any`。
+fn LowerCtx::lower_text_contains_any(
+  self : LowerCtx,
+  b : FuncBuilder,
+  env : Array[LowerVar],
+  receiver : @ir.ValueId,
+  receiver_ty : Ty,
+  call : @sem.CallExpr,
+  meta : @sem.NodeMeta,
+) -> (@ir.ValueId, Ty) {
+  let arg = match call_optional_arg(call, "chars", 0) {
+    Some(found) => Some(found)
+    None => None
+  }
+  if arg is None {
+    self.report(meta, "字符集包含方法需要一个字符集实参。")
+    return (self.bool_const(b, false), @ir.TBool)
+  }
+  let charset = self.lower_text_view_arg(b, env, arg.unwrap(), meta)
+  if receiver_ty is @ir.TStringView {
+    let out = self.runtime_call(
+      b, "运行库_文本视图含任一字符", [receiver, charset], @ir.TBool, meta,
+    )
+    return (out, @ir.TBool)
+  }
+  let source = self.lower_text_owner(b, receiver, receiver_ty, meta)
+  let out = self.runtime_call(
+    b, "运行库_文本含任一字符", [source, charset], @ir.TBool, meta,
+  )
+  (out, @ir.TBool)
+}
+
+///|
+/// 文本/文本视图 `exact_view`：校验范围与代理对边界后构造视图。
+fn LowerCtx::lower_text_exact_view(
+  self : LowerCtx,
+  b : FuncBuilder,
+  env : Array[LowerVar],
+  receiver : @ir.ValueId,
+  receiver_ty : Ty,
+  call : @sem.CallExpr,
+  meta : @sem.NodeMeta,
+  validate : Bool,
+) -> (@ir.ValueId, Ty) {
+  let source = self.lower_text_owner(b, receiver, receiver_ty, meta)
+  let base = if receiver_ty is @ir.TStringView {
+    self.lower_text_view_base(b, receiver, meta)
+  } else {
+    self.int_const(b, ty_i64(), 0L)
+  }
+  let len32 = if receiver_ty is @ir.TStringView {
+    self.runtime_call(b, "运行库_文本视图长度", [receiver], ty_i32(), meta)
+  } else {
+    let l = b.new_value(ty_i32())
+    b.emit(instr_text_len(l, receiver))
+    l
+  }
+  let start_expr = call_optional_arg(call, "start", 0)
+  let end_expr = call_optional_arg(call, "end", 1)
+  let zero32 = self.int_const(b, ty_i32(), 0L)
+  let start32 = match start_expr {
+    Some(expr) => {
+      let (v, vt) = self.lower_expr(b, env, expr, Some(ty_i32()))
+      lower_coerce(self, b, v, vt, ty_i32(), meta)
+    }
+    None => zero32
+  }
+  let end32 = match end_expr {
+    Some(expr) => {
+      let (v, vt) = self.lower_expr(b, env, expr, Some(ty_i32()))
+      lower_coerce(self, b, v, vt, ty_i32(), meta)
+    }
+    None => len32
+  }
+  let start64 = lower_coerce(self, b, start32, ty_i32(), ty_i64(), meta)
+  let end64 = lower_coerce(self, b, end32, ty_i32(), ty_i64(), meta)
+  let abs_start = b.new_value(ty_i64())
+  b.emit(instr_int_bin(@ir.IntAdd, abs_start, base, start64))
+  let abs_end = b.new_value(ty_i64())
+  b.emit(instr_int_bin(@ir.IntAdd, abs_end, base, end64))
+  if validate {
+    let neg_start = b.new_value(@ir.TBool)
+    b.emit(instr_int_cmp(@ir.PLess, neg_start, start32, zero32))
+    let bad_order = b.new_value(@ir.TBool)
+    b.emit(instr_int_cmp(@ir.PGreater, bad_order, start32, end32))
+    let over_end = b.new_value(@ir.TBool)
+    b.emit(instr_int_cmp(@ir.PGreater, over_end, end32, len32))
+    let bad_range = b.new_value(@ir.TBool)
+    b.emit(instr_bool_bin(@ir.BoolOr, bad_range, neg_start, bad_order))
+    let bad_range2 = b.new_value(@ir.TBool)
+    b.emit(instr_bool_bin(@ir.BoolOr, bad_range2, bad_range, over_end))
+    let abs_start32 = lower_coerce(self, b, abs_start, ty_i64(), ty_i32(), meta)
+    let abs_end32 = lower_coerce(self, b, abs_end, ty_i64(), ty_i32(), meta)
+    let legal_start = self.runtime_call(
+      b, "运行库_文本边界合法", [source, abs_start32], @ir.TBool, meta,
+    )
+    let legal_end = self.runtime_call(
+      b, "运行库_文本边界合法", [source, abs_end32], @ir.TBool, meta,
+    )
+    let legal = b.new_value(@ir.TBool)
+    b.emit(instr_bool_bin(@ir.BoolAnd, legal, legal_start, legal_end))
+    let good_range = b.new_value(@ir.TBool)
+    b.emit(instr_bool_not(good_range, bad_range2))
+    let good = b.new_value(@ir.TBool)
+    b.emit(instr_bool_bin(@ir.BoolAnd, good, good_range, legal))
+    let invalid = b.new_value(@ir.TBool)
+    b.emit(instr_bool_not(invalid, good))
+    ignore(self.guard_runtime_error(
+      b, meta, invalid, 2, "R3001", "文本视图范围无效或拆分代理对。",
+    ))
+  }
+  let view = self.lower_text_view_slice(b, source, abs_start, abs_end, meta)
+  (view, @ir.TStringView)
+}
+
+///|
+/// 文本 `unsafe_substring`：直接按绝对范围复制片段。
+fn LowerCtx::lower_text_unsafe_substring(
+  self : LowerCtx,
+  b : FuncBuilder,
+  env : Array[LowerVar],
+  receiver : @ir.ValueId,
+  receiver_ty : Ty,
+  call : @sem.CallExpr,
+  meta : @sem.NodeMeta,
+) -> (@ir.ValueId, Ty) {
+  let source = self.lower_text_owner(b, receiver, receiver_ty, meta)
+  let base = if receiver_ty is @ir.TStringView {
+    self.lower_text_view_base(b, receiver, meta)
+  } else {
+    self.int_const(b, ty_i64(), 0L)
+  }
+  let start_expr = call_optional_arg(call, "start", 0)
+  let end_expr = call_optional_arg(call, "end", 1)
+  let len32 = if receiver_ty is @ir.TStringView {
+    self.runtime_call(b, "运行库_文本视图长度", [receiver], ty_i32(), meta)
+  } else {
+    let l = b.new_value(ty_i32())
+    b.emit(instr_text_len(l, receiver))
+    l
+  }
+  let start32 = match start_expr {
+    Some(expr) => {
+      let (v, vt) = self.lower_expr(b, env, expr, Some(ty_i32()))
+      lower_coerce(self, b, v, vt, ty_i32(), meta)
+    }
+    None => self.int_const(b, ty_i32(), 0L)
+  }
+  let end32 = match end_expr {
+    Some(expr) => {
+      let (v, vt) = self.lower_expr(b, env, expr, Some(ty_i32()))
+      lower_coerce(self, b, v, vt, ty_i32(), meta)
+    }
+    None => len32
+  }
+  let base32 = lower_coerce(self, b, base, ty_i64(), ty_i32(), meta)
+  let abs_start = b.new_value(ty_i32())
+  b.emit(instr_int_bin(@ir.IntAdd, abs_start, base32, start32))
+  let abs_end = b.new_value(ty_i32())
+  b.emit(instr_int_bin(@ir.IntAdd, abs_end, base32, end32))
+  let slice_len = b.new_value(ty_i32())
+  b.emit(instr_int_bin(@ir.IntSub, slice_len, abs_end, abs_start))
+  let out = self.runtime_call(
+    b, "运行库_提取片段", [source, abs_start, slice_len], @ir.TText, meta,
+  )
+  (out, @ir.TText)
+}
+
+///|
+/// 对序列执行 `filter_map`：保留返回有值的映射结果。
+fn LowerCtx::lower_sequence_filter_map(
+  self : LowerCtx,
+  b : FuncBuilder,
+  env : Array[LowerVar],
+  receiver : @ir.ValueId,
+  rv_ty : Ty,
+  call : @sem.CallExpr,
+  meta : @sem.NodeMeta,
+  expected : Ty?,
+) -> (@ir.ValueId, Ty) {
+  let elem_ty = self.sequence_elem_type(rv_ty)
+  let mut result_elem = match self.method_result_elem_type(meta, expected) {
+    Some(found) => found
+    None => @ir.TRawPtr
+  }
+  if ty_equal(result_elem, @ir.TRawPtr) && call.args.length() > 0 {
+    match self.checked_type_of(call.args[0].meta) {
+      Some(@ir.TFunc(_, ret, _)) => match ret {
+        @ir.TOption(inner) => result_elem = inner
+        @ir.TErrorResult(inner, _) => result_elem = inner
+        _ => ()
+      }
+      _ => ()
+    }
+  }
+  let closure_expected : Ty = @ir.TFunc([elem_ty], @ir.TOption(result_elem), [])
+  let (closure_val, closure_ty) = if call.args.length() > 0 {
+    self.lower_expr(b, env, call.args[0], Some(closure_expected))
+  } else {
+    self.report(meta, "序列过滤映射需要一个函数实参。")
+    (lower_default_value(self, b, @ir.TRawPtr, meta), @ir.TRawPtr)
+  }
+  let out_elem = match closure_ty {
+    @ir.TFunc(_, ret, _) => match ret {
+      @ir.TOption(inner) => inner
+      @ir.TErrorResult(inner, _) => inner
+      _ => result_elem
+    }
+    _ => result_elem
+  }
+  let out_ty = @ir.TArray(out_elem)
+  let out = b.new_value(out_ty)
+  let zero64 = self.int_const(b, ty_i64(), 0L)
+  b.emit(instr_array_new(out, zero64))
+  let len64 = self.collection_len_i64(b, receiver, rv_ty, meta)
+  let idx_slot = b.add_slot(self.fresh("过滤映射索引"), ty_i64(), true, false)
+  b.emit(instr_slot_write(idx_slot, zero64))
+  let cond_block = b.add_block(b.fresh_label("过滤映射条件"))
+  let body_block = b.add_block(b.fresh_label("过滤映射体"))
+  let keep_block = b.add_block(b.fresh_label("过滤映射留"))
+  let step_block = b.add_block(b.fresh_label("过滤映射步"))
+  let exit_block = b.add_block(b.fresh_label("过滤映射出"))
+  b.emit(instr_jump(cond_block, []))
+  b.set_block(cond_block)
+  let idx = b.new_value(ty_i64())
+  b.emit(instr_slot_read(idx, idx_slot))
+  let cond = b.new_value(@ir.TBool)
+  b.emit(instr_int_cmp(@ir.PLess, cond, idx, len64))
+  b.emit(instr_cond_jump(cond, body_block, [], exit_block, []))
+  b.set_block(body_block)
+  let item = self.collection_item_at(b, receiver, rv_ty, idx, elem_ty, meta)
+  let (mapped, _) = self.call_closure_value(b, closure_val, closure_ty, [item], meta)
+  b.emit(instr_branch_error(mapped, keep_block, step_block))
+  b.set_block(keep_block)
+  let inner = b.new_value(out_elem)
+  b.emit(instr_unwrap_normal(inner, mapped))
+  let word = self.value_to_word(b, inner, out_elem, meta)
+  let _ = self.runtime_call(b, "运行库_数组压入", [out, word], @ir.TRawPtr, meta)
+  b.emit(instr_jump(step_block, []))
+  b.set_block(step_block)
+  let idx2 = b.new_value(ty_i64())
+  b.emit(instr_slot_read(idx2, idx_slot))
+  let one = self.int_const(b, ty_i64(), 1L)
+  let next = b.new_value(ty_i64())
+  b.emit(instr_int_bin(@ir.IntAdd, next, idx2, one))
+  b.emit(instr_slot_write(idx_slot, next))
+  b.emit(instr_jump(cond_block, []))
+  b.set_block(exit_block)
+  (out, out_ty)
+}
+
+///|
+/// 内建 `Map::from_iter`：把键值迭代器物化为映射。
+fn LowerCtx::lower_map_from_iter_call(
+  self : LowerCtx,
+  b : FuncBuilder,
+  env : Array[LowerVar],
+  call : @sem.CallExpr,
+  meta : @sem.NodeMeta,
+  expected : Ty?,
+) -> (@ir.ValueId, Ty) {
+  let result_ty = match expected {
+    Some(@ir.TMap(_, _) as found) => found
+    _ => match self.checked_type_of(meta) {
+      Some(@ir.TMap(_, _) as found) => found
+      _ => @ir.TMap(@ir.TRawPtr, @ir.TRawPtr)
+    }
+  }
+  let (key_ty, value_ty) = match result_ty {
+    @ir.TMap(k, v) => (k, v)
+    _ => (@ir.TRawPtr, @ir.TRawPtr)
+  }
+  let pair_ty = @ir.TTuple([key_ty, value_ty])
+  let elem_ty = @ir.TOption(pair_ty)
+  let iter_ty = @ir.TFunc([], elem_ty, [])
+  let (iter, iter_actual_ty) = if call.args.length() > 0 {
+    self.lower_expr(b, env, call.args[0], Some(iter_ty))
+  } else {
+    self.report(meta, "映射自迭代构造需要一个迭代器物化实参。")
+    (lower_default_value(self, b, @ir.TRawPtr, meta), @ir.TRawPtr)
+  }
+  let pair_ty = match iter_actual_ty {
+    @ir.TFunc([], @ir.TOption(@ir.TTuple(_) as found), _) => found
+    _ => pair_ty
+  }
+  let out = b.new_value(result_ty)
+  let zero = self.int_const(b, ty_i64(), 0L)
+  b.emit(instr_map_new(out, zero))
+  let cond_block = b.add_block(b.fresh_label("映射构造条件"))
+  let body_block = b.add_block(b.fresh_label("映射构造体"))
+  let exit_block = b.add_block(b.fresh_label("映射构造出"))
+  b.emit(instr_jump(cond_block, []))
+  b.set_block(cond_block)
+  let (opt_val, _) = self.call_closure_value(b, iter, iter_actual_ty, [], meta)
+  b.emit(instr_branch_error(opt_val, body_block, exit_block))
+  b.set_block(body_block)
+  let pair = b.new_value(pair_ty)
+  b.emit(instr_unwrap_normal(pair, opt_val))
+  let (pair_key_ty, pair_value_ty) = match pair_ty {
+    @ir.TTuple(items) if items.length() == 2 => (items[0], items[1])
+    _ => (key_ty, value_ty)
+  }
+  let key_raw = b.new_value(pair_key_ty)
+  b.emit(instr_tuple_get(key_raw, pair, 0))
+  let value_raw = b.new_value(pair_value_ty)
+  b.emit(instr_tuple_get(value_raw, pair, 1))
+  let key = lower_coerce(self, b, key_raw, pair_key_ty, key_ty, meta)
+  let value = lower_coerce(self, b, value_raw, pair_value_ty, value_ty, meta)
+  self.lower_map_set_value(b, out, key_ty, value_ty, key, value, meta)
+  b.emit(instr_jump(cond_block, []))
+  b.set_block(exit_block)
+  (out, result_ty)
+}
+
+///|
+/// 按构造子名生成零载荷错误值：用于 `raise InvalidEof` 一类零载荷错误构造。
+fn LowerCtx::lower_error_ctor_by_name(
+  self : LowerCtx,
+  b : FuncBuilder,
+  name : String,
+  args : Array[@sem.Expr],
+  meta : @sem.NodeMeta,
+) -> @ir.ValueId {
+  let _ = args
+  let (owner, tag) = match self.resolve_pattern_ctor(@ir.TError(None), name) {
+    Some((owner, tag, _, _)) => (owner, tag)
+    None => match self.resolve_pattern_ctor(@ir.TError(None), "@builtin." + name) {
+      Some((owner, tag, _, _)) => (owner, tag)
+      None => (@ir.TypeId::from_int(-1), 0)
+    }
+  }
+  let code = if owner >= 0 {
+    self.error_variant_code(owner, tag)
+  } else {
+    0
+  }
+  let type_id = @ir.TypeId::from_int(code)
+  let code_index = self.module.add_constant(@ir.CText(name))
+  let code_text = b.new_value(@ir.TText)
+  b.emit(instr_const_text(code_text, code_index))
+  let msg = b.new_value(@ir.TText)
+  b.emit(instr_const_text(msg, code_index))
+  let payload = self.int_const(b, ty_i64(), 0L)
+  let rty = @ir.TError(if owner >= 0 { Some(owner) } else { None })
+  let r = b.new_value(rty)
+  b.emit(instr_error_new(r, type_id, code_text, msg, payload))
+  r
+}
+
+///|
+/// 从调用点已检查结果类型与实参类型推断泛型函数参数绑定。
+fn LowerCtx::infer_generic_args_from_call(
+  self : LowerCtx,
+  decl : @sem.FunctionDecl,
+  call : @sem.CallExpr,
+  meta : @sem.NodeMeta,
+) -> Array[Ty] {
+  let generics : Map[String, Bool] = Map([])
+  for param in decl.type_params {
+    generics[param.name] = true
+  }
+  let bindings : Map[String, Ty] = Map([])
+  match self.checked_type_of(meta) {
+    Some(ty) => match decl.return_type {
+      Some(te) => ignore(self.bind_generic_type_expr(te, ty, generics, bindings))
+      None => ()
+    }
+    None => ()
+  }
+  for i in 0..<decl.params.length() {
+    if i >= call.args.length() {
+      continue
+    }
+    let arg_ty = match self.checked_type_of(call.args[i].meta) {
+      Some(found) => found
+      None => match self.infer_expr_type([], call.args[i]) {
+        Some(found) => found
+        None => continue
+      }
+    }
+    match decl.params[i].type_expr {
+      Some(te) => ignore(self.bind_generic_type_expr(te, arg_ty, generics, bindings))
+      None => ()
+    }
+  }
+  let result : Array[Ty] = []
+  for param in decl.type_params {
+    match bindings.get(param.name) {
+      Some(found) => result.push(found)
+      None => result.push(@ir.TRawPtr)
+    }
+  }
+  result
+}

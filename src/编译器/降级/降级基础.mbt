@@ -329,7 +329,7 @@ fn LowerCtx::ty_from_i64_bits(
 ) -> @ir.ValueId {
   match to_ty {
     @ir.TInt(_, _) => lower_coerce(self, b, value, ty_i64(), to_ty, meta)
-    @ir.TChar => lower_coerce(self, b, value, ty_i64(), ty_i32(), meta)
+    @ir.TChar => lower_coerce(self, b, value, ty_i64(), @ir.TChar, meta)
     @ir.TBool => {
       let out = b.new_value(@ir.TBool)
       let zero = self.int_const(b, ty_i64(), 0L)

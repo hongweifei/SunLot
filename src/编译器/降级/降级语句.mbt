@@ -457,13 +457,22 @@ fn LowerCtx::lower_stmts_inner(
         )
       }
       @sem.StmtKind::Raise(expr) => {
-        let (v, vt) = self.lower_expr(b, env, expr, None)
-        match vt {
-          @ir.TError(_) => self.emit_error_escape(b, v, meta)
+        let (v, vt) = self.lower_expr(b, env, expr, Some(@ir.TError(None)))
+        let err = match vt {
+          @ir.TError(_) => v
+          @ir.TErrorResult(ok_ty, _) => self.implicit_unwrap_error(b, v, ok_ty, meta)
           _ => {
-            self.report(meta, "抛出表达式必须产生错误类型。")
-            b.emit(instr_unreachable())
+            if expr.kind is @sem.ExprKind::Var(ctor_name) {
+              self.lower_error_ctor_by_name(b, ctor_name, [], meta)
+            } else {
+              self.report(meta, "抛出表达式必须产生错误类型。")
+              b.emit(instr_unreachable())
+              -1
+            }
           }
+        }
+        if err >= 0 {
+          self.emit_error_escape(b, err, meta)
         }
       }
       @sem.StmtKind::ErrorPropagate(expr) => {

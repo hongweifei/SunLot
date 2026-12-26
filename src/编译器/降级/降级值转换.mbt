@@ -96,6 +96,16 @@ fn lower_coerce(
       }
     (@ir.TErrorResult(ok_ty, _), @ir.TOption(_)) =>
       ctx.lower_error_result_to_option(b, value, ok_ty, to_ty, meta)
+    (@ir.TErrorResult(_, _), @ir.TError(_)) => {
+      // 可失败调用作为抛出错误或错误条件时展开错误载荷；若成功路径需要错误值，
+      // 由调用点将普通值转成错误对象。
+      let ok_ty = match from_ty {
+        @ir.TErrorResult(found, _) => found
+        _ => @ir.TRawPtr
+      }
+      let ok = ctx.implicit_unwrap_error(b, value, ok_ty, meta)
+      lower_coerce(ctx, b, ok, ok_ty, to_ty, meta)
+    }
     (@ir.TErrorResult(@ir.TRawPtr, _), _) =>
       ctx.implicit_unwrap_error(b, value, to_ty, meta)
     (@ir.TErrorResult(ok_ty, _), _) => {
@@ -109,6 +119,12 @@ fn lower_coerce(
       lower_coerce(ctx, b, raw, @ir.TRawPtr, to_ty, meta)
     }
     (@ir.TMap(@ir.TAny, @ir.TAny), @ir.TMap(_, _)) => {
+      let raw = lower_coerce(ctx, b, value, from_ty, @ir.TRawPtr, meta)
+      lower_coerce(ctx, b, raw, @ir.TRawPtr, to_ty, meta)
+    }
+    (@ir.TMap(@ir.TRawPtr, @ir.TRawPtr), @ir.TMap(_, _)) => {
+      // 空映射构造在语义未定键值时落入占位键值类型；运行时布局同为映射对象，
+      // 按引用重新解释即可。
       let raw = lower_coerce(ctx, b, value, from_ty, @ir.TRawPtr, meta)
       lower_coerce(ctx, b, raw, @ir.TRawPtr, to_ty, meta)
     }

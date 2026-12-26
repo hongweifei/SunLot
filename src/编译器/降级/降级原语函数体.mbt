@@ -32,6 +32,51 @@ fn LowerCtx::try_lower_primitive_body(
     None => -1
   }
   let first_ty = sig.params[0]
+  if symbol == "%error.to_json" {
+    let message = self.runtime_call(b, "运行库_错误转文本", [first], @ir.TText, meta)
+    let idx = self.module.add_constant(@ir.CText("Failure"))
+    let tag_text = b.new_value(@ir.TText)
+    b.emit(instr_const_text(tag_text, idx))
+    let array = b.new_value(@ir.TArray(@ir.TText))
+    let one = self.int_const(b, ty_i64(), 1L)
+    b.emit(instr_array_new(array, one))
+    let zero = self.int_const(b, ty_i64(), 0L)
+    b.emit(instr_array_set(array, zero, message))
+    let msg_ty = match sig.ret {
+      @ir.TEnum(id) => {
+        let tag = match self.ctor_tag.get("String") {
+          Some(found) => found
+          None => 0
+        }
+        Some((id, tag))
+      }
+      _ => None
+    }
+    let outer_ty = match sig.ret {
+      @ir.TEnum(id) => {
+        let tag = match self.ctor_tag.get("Array") {
+          Some(found) => found
+          None => 0
+        }
+        Some((id, tag))
+      }
+      _ => None
+    }
+    match (msg_ty, outer_ty) {
+      (Some((id, msg_tag)), Some((_, arr_tag))) => {
+        let msg_json = b.new_value(@ir.TEnum(id))
+        b.emit(instr_enum_new(msg_json, id, msg_tag, [message]))
+        let outer = b.new_value(@ir.TEnum(id))
+        b.emit(instr_enum_new(outer, id, arr_tag, [array]))
+        b.emit(instr_return(outer))
+        return true
+      }
+      _ => {
+        b.emit(instr_return(lower_default_value(self, b, sig.ret, meta)))
+        return true
+      }
+    }
+  }
   if env.length() == 2 {
     let second = match find_lower_var(env, decl.params[1].name) {
       Some((_, item)) => self.read_lower_var(b, item, meta).0

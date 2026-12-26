@@ -1253,7 +1253,48 @@ fn LowerCtx::lower_expr(
   expected : Ty?,
 ) -> (@ir.ValueId, Ty) {
   let meta = expr.meta
+  let (raw_value, raw_ty) = self.lower_expr_inner(b, env, expr, expected)
+  if raw_ty is @ir.TErrorResult(ok_ty, _) &&
+    (self.current_fallible || self.error_captures.length() > 0) {
+    match expected {
+      Some(@ir.TErrorResult(_, _)) => (raw_value, raw_ty)
+      _ => {
+        let unwrapped = self.implicit_unwrap_error(b, raw_value, ok_ty, meta)
+        if expected is Some(target) && !ty_equal(target, ok_ty) {
+          (lower_coerce(self, b, unwrapped, ok_ty, target, meta), target)
+        } else {
+          (unwrapped, ok_ty)
+        }
+      }
+    }
+  } else {
+    (raw_value, raw_ty)
+  }
+}
+
+fn LowerCtx::lower_expr_inner(
+  self : LowerCtx,
+  b : FuncBuilder,
+  env : Array[LowerVar],
+  expr : @sem.Expr,
+  expected : Ty?,
+) -> (@ir.ValueId, Ty) {
+  let meta = expr.meta
   match expr.kind {
+    @sem.ExprKind::Call(call) => {
+      let raw = self.lower_call(b, env, call, meta, expected)
+      if raw.1 is @ir.TErrorResult(ok_ty, _) {
+        match expected {
+          Some(@ir.TOption(inner_ty)) => {
+            let opt_ty = @ir.TOption(inner_ty)
+            let opt = self.lower_error_result_to_option(b, raw.0, ok_ty, opt_ty, meta)
+            return (opt, opt_ty)
+          }
+          _ => ()
+        }
+      }
+      return raw
+    }
     @sem.ExprKind::Literal(lit) => match lit {
       @sem.Literal::Unit => match expected {
         Some(@ir.TEnum(id)) => {
@@ -1556,7 +1597,6 @@ fn LowerCtx::lower_expr(
     }
     @sem.ExprKind::Binary(bin) => self.lower_binary(b, env, bin, meta, expected)
     @sem.ExprKind::Unary(un) => self.lower_unary(b, env, un, meta, expected)
-    @sem.ExprKind::Call(call) => self.lower_call(b, env, call, meta, expected)
     @sem.ExprKind::Member(member) => self.lower_member(b, env, member, meta, expected)
     @sem.ExprKind::Slice(slice) => self.lower_slice_expr(b, env, slice, meta)
     @sem.ExprKind::Index(index) => self.lower_index(b, env, index, meta)

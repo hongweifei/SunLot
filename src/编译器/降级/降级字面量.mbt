@@ -165,7 +165,7 @@ fn LowerCtx::lower_map_literal(
       let (k, kt) = self.lower_expr(b, env, entry.key, Some(text))
       let kv = lower_coerce(self, b, k, kt, text, meta)
       let vv = self.lower_json_value(b, env, entry.value, json_ty, meta)
-      b.emit(instr_map_set(entries, kv, vv))
+      self.lower_map_set_value(b, entries, text, json_ty, kv, vv, meta)
     }
     let tag = match self.ctor_tag.get("Object") {
       Some(found) => found
@@ -213,7 +213,7 @@ fn LowerCtx::lower_map_literal(
     let kv = lower_coerce(self, b, k, kt, key_ty, meta)
     let (v, vt) = self.lower_expr(b, env, entry.value, Some(value_ty))
     let vv = lower_coerce(self, b, v, vt, value_ty, meta)
-    b.emit(instr_map_set(result, kv, vv))
+    self.lower_map_set_value(b, result, key_ty, value_ty, kv, vv, meta)
   }
   (result, rty)
 }

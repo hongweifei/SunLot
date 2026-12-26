@@ -458,15 +458,15 @@ fn LowerCtx::lower_json_object_pattern(
     }
     let (key_raw, key_raw_ty) = self.lower_expr(b, [], key_expr, Some(key_ty))
     let key_val = lower_coerce(self, b, key_raw, key_raw_ty, key_ty, elem.meta)
-    let key_word = self.value_to_word(b, key_val, key_ty, elem.meta)
-    let present = self.runtime_call(
-      b, "运行库_映射含键", [payload, key_word], @ir.TBool, elem.meta,
+    let present = self.lower_map_contains_key(
+      b, payload, key_ty, key_val, elem.meta,
     )
     let combined = b.new_value(@ir.TBool)
     b.emit(instr_bool_bin(@ir.BoolAnd, combined, cond, present))
     cond = combined
-    let mapped = b.new_value(value_elem_ty)
-    b.emit(instr_map_get(mapped, payload, key_val))
+    let mapped = self.lower_map_index_value(
+      b, payload, key_ty, value_elem_ty, key_val, elem.meta,
+    )
     let (sub_cond, sub_binds) = self.lower_pattern_test(
       b, mapped, value_elem_ty, elem.pattern, elem.meta,
     )
@@ -486,6 +486,34 @@ fn LowerCtx::lower_pattern_test(
   pat : @sem.Pattern,
   meta : @sem.NodeMeta,
 ) -> (@ir.ValueId, Array[PatternBind]) {
+  if value_ty is @ir.TErrorResult(ok_ty, _) {
+    match pat.kind {
+      @sem.PatternKind::Constructor(name, _, args) if name == "Some" || name == "有值" => {
+        let binds : Array[PatternBind] = []
+        let flag = self.lower_error_flag(b, value, pat.meta)
+        let cond = b.new_value(@ir.TBool)
+        b.emit(instr_bool_not(cond, flag))
+        if args.length() > 0 {
+          let ok_val = b.new_value(ok_ty)
+          b.emit(instr_unwrap_normal(ok_val, value))
+          let (sub_cond, sub_binds) = self.lower_pattern_test(
+            b, ok_val, ok_ty, args[0], pat.meta,
+          )
+          let combined = b.new_value(@ir.TBool)
+          b.emit(instr_bool_bin(@ir.BoolAnd, combined, cond, sub_cond))
+          for item in sub_binds { binds.push(item) }
+          return (combined, binds)
+        }
+        return (cond, binds)
+      }
+      @sem.PatternKind::Constructor(name, _, args) if name == "None" || name == "无值" => {
+        let binds : Array[PatternBind] = []
+        let cond = self.lower_error_flag(b, value, pat.meta)
+        return (cond, binds)
+      }
+      _ => ()
+    }
+  }
   let binds : Array[PatternBind] = []
   match pat.kind {
     @sem.PatternKind::Wildcard => (self.bool_const(b, true), binds)
@@ -970,15 +998,15 @@ fn LowerCtx::lower_pattern_test(
         let key_val = lower_coerce(
           self, b, key_raw, key_raw_ty, key_ty, elem.meta,
         )
-        let key_word = self.value_to_word(b, key_val, key_ty, elem.meta)
-        let present = self.runtime_call(
-          b, "运行库_映射含键", [value, key_word], @ir.TBool, elem.meta,
+        let present = self.lower_map_contains_key(
+          b, value, key_ty, key_val, elem.meta,
         )
         let combined = b.new_value(@ir.TBool)
         b.emit(instr_bool_bin(@ir.BoolAnd, combined, cond, present))
         cond = combined
-        let mapped = b.new_value(value_ty_elem)
-        b.emit(instr_map_get(mapped, value, key_val))
+        let mapped = self.lower_map_index_value(
+          b, value, key_ty, value_ty_elem, key_val, elem.meta,
+        )
         let (sub_cond, sub_binds) = self.lower_pattern_test(
           b, mapped, value_ty_elem, elem.pattern, elem.meta,
         )

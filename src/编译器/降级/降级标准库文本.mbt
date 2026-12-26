@@ -406,18 +406,59 @@ fn LowerCtx::lower_text_extension_method(
       self.report(meta, "文本查找需要目标实参。")
       return Some((lower_default_value(self, b, @ir.TRawPtr, meta), @ir.TRawPtr))
     }
-    let source = self.lower_text_source(b, receiver, rv_ty, meta)
-    let needle = self.lower_text_arg(b, env, call.args[0], meta)
-    let zero = self.int_const(b, ty_i32(), 0L)
-    let idx = self.runtime_call(
-      b, "运行库_文本查找", [source, zero, needle], ty_i32(), meta,
-    )
     if name == "contains" {
-      let zero2 = self.int_const(b, ty_i32(), 0L)
-      let out = b.new_value(@ir.TBool)
-      b.emit(instr_int_cmp(@ir.PGreaterEqual, out, idx, zero2))
-      return Some((out, @ir.TBool))
+      let result = self.lower_text_contains_arg(
+        b, env, receiver, rv_ty, call, meta,
+      )
+      return Some(result)
     }
+    let source = self.lower_text_owner(b, receiver, rv_ty, meta)
+    let (raw, raw_ty) = self.lower_expr(b, env, call.args[0], None)
+    let needle = self.lower_text_owner(b, raw, raw_ty, meta)
+    let base = if rv_ty is @ir.TStringView {
+      self.lower_text_view_base(b, receiver, meta)
+    } else {
+      self.int_const(b, ty_i64(), 0L)
+    }
+    let base32 = lower_coerce(self, b, base, ty_i64(), ty_i32(), meta)
+    let end_limit = if rv_ty is @ir.TStringView {
+      let base64 = base
+      let end_word = self.lower_text_view_end_word(b, receiver, meta)
+      let span = b.new_value(ty_i64())
+      b.emit(instr_int_bin(@ir.IntSub, span, end_word, base64))
+      lower_coerce(self, b, span, ty_i64(), ty_i32(), meta)
+    } else {
+      let l = b.new_value(ty_i32())
+      b.emit(instr_text_len(l, source))
+      l
+    }
+    let start = if rv_ty is @ir.TStringView {
+      base32
+    } else {
+      self.int_const(b, ty_i32(), 0L)
+    }
+    let idx_abs = self.runtime_call(
+      b, "运行库_文本查找", [source, start, needle], ty_i32(), meta,
+    )
+    let needle_len = self.runtime_call(
+      b, "运行库_文本长度", [needle], ty_i32(), meta,
+    )
+    let match_end = b.new_value(ty_i32())
+    b.emit(instr_int_bin(@ir.IntAdd, match_end, idx_abs, needle_len))
+    let within = b.new_value(@ir.TBool)
+    b.emit(instr_int_cmp(@ir.PLessEqual, within, match_end, end_limit))
+    let not_found = b.new_value(@ir.TBool)
+    let zero_neg = self.int_const(b, ty_i32(), -1L)
+    b.emit(instr_int_cmp(@ir.PLess, not_found, idx_abs, zero_neg))
+    let outside = b.new_value(@ir.TBool)
+    b.emit(instr_bool_not(outside, within))
+    let reject = b.new_value(@ir.TBool)
+    b.emit(instr_bool_bin(@ir.BoolOr, reject, not_found, outside))
+    let idx_abs2 = self.lower_choose_value(
+      b, reject, zero_neg, idx_abs, ty_i32(), meta,
+    )
+    let idx = b.new_value(ty_i32())
+    b.emit(instr_int_bin(@ir.IntSub, idx, idx_abs2, start))
     let option_ty = @ir.TOption(ty_i32())
     let zero2 = self.int_const(b, ty_i32(), 0L)
     let cond = b.new_value(@ir.TBool)
@@ -467,48 +508,4 @@ fn LowerCtx::lower_text_extension_method(
     return Some((out, @ir.TText))
   }
   None
-}
-
-///|
-/// 降低迭代器物化方法 `Iter::to_array` / `collect`。
-fn LowerCtx::lower_iter_to_array(
-  self : LowerCtx,
-  b : FuncBuilder,
-  receiver : @ir.ValueId,
-  rv_ty : Ty,
-  meta : @sem.NodeMeta,
-) -> (@ir.ValueId, Ty)? {
-  let (elem_ty, opt_ty) = match rv_ty {
-    @ir.TFunc([], @ir.TOption(elem), _) => (elem, @ir.TOption(elem))
-    _ => return None
-  }
-  let out_ty = @ir.TArray(elem_ty)
-  let out = b.new_value(out_ty)
-  let zero = self.int_const(b, ty_i64(), 0L)
-  b.emit(instr_array_new(out, zero))
-  let cond_block = b.add_block(b.fresh_label("迭代条件"))
-  let body_block = b.add_block(b.fresh_label("迭代体"))
-  let some_block = b.add_block(b.fresh_label("迭代有"))
-  let none_block = b.add_block(b.fresh_label("迭代无"))
-  let exit_block = b.add_block(b.fresh_label("迭代出"))
-  b.emit(instr_jump(cond_block, []))
-  b.set_block(cond_block)
-  let (opt_val, _) = self.call_closure_value(b, receiver, rv_ty, [], meta)
-  b.emit(instr_branch_error(opt_val, some_block, none_block))
-  b.set_block(some_block)
-  let item = b.new_value(elem_ty)
-  b.emit(instr_unwrap_normal(item, opt_val))
-  let word = self.value_to_word(b, item, elem_ty, meta)
-  let _ = self.runtime_call(
-    b, "运行库_数组压入", [out, word], @ir.TRawPtr, meta,
-  )
-  b.emit(instr_jump(body_block, []))
-  b.set_block(body_block)
-  // 重新进入条件块取出下一项；此处仅作跳转收束。
-  b.emit(instr_jump(cond_block, []))
-  b.set_block(none_block)
-  b.emit(instr_jump(exit_block, []))
-  b.set_block(exit_block)
-  let _ = opt_ty
-  Some((out, out_ty))
 }

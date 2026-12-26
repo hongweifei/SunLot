@@ -429,7 +429,7 @@ fn LowerCtx::lower_builtin_container_constructor(
           let key_val = lower_coerce(self, b, k, kt, key_ty, meta)
           let (v, vt) = self.lower_expr(b, env, items[1], Some(value_ty))
           let val_val = lower_coerce(self, b, v, vt, value_ty, meta)
-          b.emit(instr_map_set(result, key_val, val_val))
+          self.lower_map_set_value(b, result, key_ty, value_ty, key_val, val_val, meta)
         }
         _ => {
           self.report(meta, "映射构造条目必须为键值二元组。")

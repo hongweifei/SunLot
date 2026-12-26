@@ -395,3 +395,75 @@ test "向量构造与广播内建函数可作为函数值使用" {
   ]
   expect_ok(module_with([it_main_function(stmts, meta)]))
 }
+
+test "数值标量方法的通用类型规则" {
+  let meta = sun_meta(1)
+  // 正例：按接收者类别允许转换、按位重解释与位运算方法。
+  let positive : Array[(String, String, String)] = [
+    ("Int32", "to_byte", "Byte"),
+    ("Int32", "to_uint64", "UInt64"),
+    ("Int32", "reinterpret_as_uint", "UInt32"),
+    ("UInt32", "to_byte", "Byte"),
+    ("UInt32", "to_uint16", "UInt16"),
+    ("UInt32", "reinterpret_as_int", "Int32"),
+    ("Int64", "reinterpret_as_uint64", "UInt64"),
+    ("Int64", "to_uint", "UInt32"),
+    ("Float", "to_uint64", "UInt64"),
+    ("Float", "to_uint", "UInt32"),
+    ("Float", "to_double", "Double"),
+    ("Float", "reinterpret_as_uint", "UInt32"),
+    ("Double", "reinterpret_as_uint64", "UInt64"),
+    ("Bool", "to_int", "Int32"),
+    ("Int16", "to_double", "Double"),
+  ]
+  for item in positive {
+    let source_expr = if item.0 == "Float" || item.0 == "Double" {
+      expr_lit(@ast.Literal::Float(1.5), meta)
+    } else if item.0 == "Int64" {
+      expr_lit(@ast.Literal::Int64(-1L), meta)
+    } else if item.0 == "UInt32" {
+      expr_lit(@ast.Literal::UInt(1), meta)
+    } else if item.0 == "Bool" {
+      expr_lit(@ast.Literal::Bool(true), meta)
+    } else if item.0 == "Char" {
+      expr_lit(@ast.Literal::Char('A'), meta)
+    } else if item.0 == "Int16" {
+      expr_lit(@ast.Literal::Int(1), meta)
+    } else {
+      expr_lit(@ast.Literal::Int(-1), meta)
+    }
+    let call = dc_method_call(expr_var("源", meta), item.1, [], meta)
+    let stmts : Array[@ast.Stmt] = [
+      stmt_var("源", false, Some(type_named(item.0, meta)), source_expr, meta),
+      stmt_var("结果", false, Some(type_named(item.2, meta)), call, meta),
+    ]
+    expect_ok(module_with([
+      fn_top("主程序", @ast.FunctionKind::Normal, [], Some(type_unit(meta)),
+        Some(block(stmts, meta)), @ast.Visibility::Public, None, meta),
+    ]))
+  }
+  // 负例：宽度不一致的按位重解释与不存在的转换必须被拒绝。
+  let negative : Array[(String, String)] = [
+    ("Int32", "reinterpret_as_uint64"),
+    ("Float", "reinterpret_as_uint64"),
+    ("Float", "to_byte"),
+    ("Int32", "to_float"),
+    ("Float", "reinterpret_as_int64"),
+  ]
+  for item in negative {
+    let source_expr = if item.0 == "Float" {
+      expr_lit(@ast.Literal::Float(1.5), meta)
+    } else {
+      expr_lit(@ast.Literal::Int(-1), meta)
+    }
+    let call = dc_method_call(expr_var("源", meta), item.1, [], meta)
+    let stmts : Array[@ast.Stmt] = [
+      stmt_var("源", false, Some(type_named(item.0, meta)), source_expr, meta),
+      stmt_var("结果", false, None, call, meta),
+    ]
+    expect_error(module_with([
+      fn_top("主程序", @ast.FunctionKind::Normal, [], Some(type_unit(meta)),
+        Some(block(stmts, meta)), @ast.Visibility::Public, None, meta),
+    ]), SE_UNSUPPORTED)
+  }
+}

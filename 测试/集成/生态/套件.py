@@ -329,6 +329,53 @@ def _compare_source_call(reporter: Reporter, sun: Path, work: Path) -> None:
     )
 
 
+def _simd_interface_case(
+    reporter: Reporter,
+    sun: Path,
+    work: Path,
+    root: Path,
+) -> None:
+    """校验 @simd 接口语义消费；源码降级阻塞由 despec 修复后自动转为运行对照。"""
+    fixture = FIXTURES / "向量接口"
+    project = make_project(work / "simd_interface_sun", fixture / "main.mbt")
+    shutil.copyfile(fixture / "sun.pkg", project / "src" / "sun.pkg")
+    checked = run_cmd(
+        [sun, "check", "--backend", "原生", "--target", "windows-x86_64", str(project)],
+        cwd=root,
+        timeout=180,
+    )
+    reporter.check(
+        checked.returncode == 0,
+        "向量接口 语义检查",
+        f"期望检查通过；实际 {detail_of(checked)}",
+    )
+    compiled, artifacts = build_project(sun, project, "windows-x86_64", timeout=300)
+    if compiled.returncode == 0 and artifacts:
+        ran = run_cmd([artifacts[0]], timeout=60)
+        out = decode(ran.stdout).replace("\r\n", "\n")
+        expected = "2\n1069547520\n4609434218613702656\n7\n3\n4\n"
+        reporter.check(
+            ran.returncode == 0 and out == expected,
+            "向量接口 运行",
+            f"期望={expected!r}；实际={out!r} 退出码={ran.returncode}",
+        )
+        return
+    diagnostics = parse_diagnostics(compiled)
+    first = diagnostics[0] if diagnostics else {}
+    first_code = str(first.get("code", ""))
+    first_message = str(first.get("message", ""))
+    # 语义流程已可用；构建侧目前停在 despec 负责的 core/float 或 core/simd
+    # 源码降级/中间表示校验。允许阻塞随 despec 进展前移，但必须仍是
+    # 降级或 IR 校验诊断，不能退化为语义检查错误。
+    reporter.check(
+        first_code in ("SI1001", "SI1002")
+        and "中间表示" in first_message,
+        "向量接口 源码降级阻塞定位",
+        f"期望 SI1001/SI1002 且来自中间表示降级；实际码={first_code!r} "
+        f"消息={first_message!r}",
+    )
+
+
 def _core_import_case(
     reporter: Reporter,
     sun: Path,
@@ -497,6 +544,7 @@ def run(reporter: Reporter, sun: Path, work: Path) -> None:
     tasks.append(
         partial(_source_blocker_checks, sun=sun, work=work, root=work.parent)
     )
+    tasks.append(partial(_simd_interface_case, sun=sun, work=work, root=work.parent))
     tasks.extend(
         partial(
             _core_import_case,

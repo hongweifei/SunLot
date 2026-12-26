@@ -70,6 +70,170 @@ fn Checker::check_trait_default_method_call(
 }
 
 ///|
+/// 数值标量的位宽；非数值标量返回空。
+fn scalar_numeric_bits(ty : Type) -> Int? {
+  match ty {
+    Byte => Some(8)
+    Int(int_type) => Some(match int_type.width {
+      Bits8 => 8
+      Bits16 => 16
+      Bits32 => 32
+      Bits64 => 64
+    })
+    Float(Single) => Some(32)
+    Float(Double) => Some(64)
+    _ => None
+  }
+}
+
+///|
+/// 常规转换方法在各接收者类别上的可用性：整数接收者转为各整数宽度与双精度，
+/// 浮点接收者转为各整数宽度与单/双精度；布尔只支持标准整型转换。
+fn scalar_conversion_target(
+  receiver_ty : Type,
+  name : String,
+) -> Type? {
+  let kind : String = match receiver_ty {
+    Bool => "bool"
+    Byte | Int(_) => "int"
+    Float(_) => "float"
+    _ => ""
+  }
+  if kind.length() == 0 {
+    return None
+  }
+  let target : Type? = match name {
+    "to_byte" => Some(Byte)
+    "to_int" => Some(signed_int(Bits32))
+    "to_int64" => Some(signed_int(Bits64))
+    "to_uint" => Some(unsigned_int(Bits32))
+    "to_uint16" => Some(unsigned_int(Bits16))
+    "to_uint64" => Some(unsigned_int(Bits64))
+    "to_double" => Some(Type::Float(Double))
+    "to_float" => Some(Type::Float(Single))
+    _ => None
+  }
+  match kind {
+    "int" => if name == "to_float" || name == "to_int16" {
+      None
+    } else {
+      target
+    }
+    "float" => match name {
+      "to_int" | "to_int64" | "to_uint" | "to_uint64" | "to_double" |
+      "to_float" => target
+      _ => None
+    }
+    "bool" => match name {
+      "to_int" => target
+      _ => None
+    }
+    _ => None
+  }
+}
+
+///|
+/// 按位重解释方法的目标类型：要求源与目标位宽一致，
+/// 浮点目标只接受同为 32/64 位的整数源，且同族浮点之间不重解释。
+fn scalar_reinterpret_method_target(
+  receiver_ty : Type,
+  name : String,
+) -> Type? {
+  let source_bits = match scalar_numeric_bits(receiver_ty) {
+    Some(found) => found
+    None => return None
+  }
+  let source_is_float = match receiver_ty {
+    Float(_) => true
+    _ => false
+  }
+  let target_spec : (Int, Bool, Type)? = match name {
+    "reinterpret_as_int" => Some((32, false, signed_int(Bits32)))
+    "reinterpret_as_uint" => Some((32, false, unsigned_int(Bits32)))
+    "reinterpret_as_int64" => Some((64, false, signed_int(Bits64)))
+    "reinterpret_as_uint64" => Some((64, false, unsigned_int(Bits64)))
+    "reinterpret_as_uint16" => Some((16, false, unsigned_int(Bits16)))
+    "reinterpret_as_int16" => Some((16, false, signed_int(Bits16)))
+    "reinterpret_as_uint8" => Some((8, false, Byte))
+    "reinterpret_as_int8" => Some((8, false, signed_int(Bits8)))
+    "reinterpret_as_double" => Some((64, true, Type::Float(Double)))
+    "reinterpret_as_float" => Some((32, true, Type::Float(Single)))
+    _ => None
+  }
+  let (target_bits, target_is_float, target_ty) = match target_spec {
+    Some(found) => found
+    None => return None
+  }
+  if source_bits != target_bits || (source_is_float && target_is_float) {
+    return None
+  }
+  Some(target_ty)
+}
+
+///|
+/// 数值标量方法（含接收者方法）的通用签名：实参类型列表与返回类型。
+fn scalar_numeric_method_types(
+  receiver_ty : Type,
+  method_name : String,
+) -> (Array[Type], Type)? {
+  match scalar_conversion_target(receiver_ty, method_name) {
+    Some(target) => {
+      let types : Array[Type] = []
+      return Some((types, target))
+    }
+    None => ()
+  }
+  match scalar_reinterpret_method_target(receiver_ty, method_name) {
+    Some(target) => {
+      let types : Array[Type] = []
+      return Some((types, target))
+    }
+    None => ()
+  }
+  match method_name {
+    "lnot" => match receiver_ty {
+      Int(_) | Byte => Some(([], receiver_ty))
+      _ => None
+    }
+    "clz" | "ctz" | "popcnt" => match receiver_ty {
+      Int(_) | Byte => Some(([], signed_int(Bits32)))
+      _ => None
+    }
+    "abs" => match receiver_ty {
+      Float(_) => Some(([], receiver_ty))
+      Int(int_type) => if int_type.signedness is Signed &&
+        int_type.width != Bits8 {
+        Some(([], receiver_ty))
+      } else {
+        None
+      }
+      _ => None
+    }
+    "neg" => match receiver_ty {
+      Float(_) => Some(([], receiver_ty))
+      _ => None
+    }
+    "floor" | "ceil" | "trunc" | "sqrt" => match receiver_ty {
+      Float(_) => Some(([], receiver_ty))
+      _ => None
+    }
+    "is_nan" | "is_inf" | "is_finite" => match receiver_ty {
+      Float(_) => Some(([], Bool))
+      _ => None
+    }
+    "pow" => match receiver_ty {
+      Float(_) => Some(([receiver_ty], receiver_ty))
+      _ => None
+    }
+    "max" | "min" => match receiver_ty {
+      Float(_) | Int(_) | Byte => Some(([receiver_ty], receiver_ty))
+      _ => None
+    }
+    _ => None
+  }
+}
+
+///|
 /// 检查方法调用：先查实现方法表，再查内建类型的方法与特质对象方法。
 fn Checker::check_method_call(
   self : Checker,
@@ -281,47 +445,56 @@ fn Checker::check_method_call(
     }
     _ => ()
   }
-  let scalar_method : (String, Type)? = match receiver_ty {
+  let scalar_method : (String, Array[Type], Type)? = match receiver_ty {
     Text | StringView | Bytes | BytesView | Char | Bool | Byte |
     Int(_) | Float(_) =>
       match method_name {
-        "to_string" => Some(("to_string", Text))
-        "hash" => Some(("hash", signed_int(Bits32)))
-        "equal" => Some(("equal", Bool))
-        "compare" => Some(("compare", signed_int(Bits32)))
+        "to_string" => Some(("to_string", [], Text))
+        "hash" => Some(("hash", [], signed_int(Bits32)))
+        "equal" => Some(("equal", [receiver_ty], Bool))
+        "compare" => Some(("compare", [receiver_ty], signed_int(Bits32)))
         "unsafe_to_char" => match receiver_ty {
-          Int(_) | Byte => Some(("unsafe_to_char", Char))
+          Int(_) | Byte => Some(("unsafe_to_char", [], Char))
           _ => None
         }
         "to_char" => match receiver_ty {
-          Byte => Some(("to_char", Char))
+          Byte => Some(("to_char", [], Char))
           _ => None
         }
-        _ => None
+        _ => match scalar_numeric_method_types(receiver_ty, method_name) {
+          Some((param_types, result_ty)) =>
+            Some((method_name, param_types, result_ty))
+          None => None
+        }
       }
     _ => None
   }
   match scalar_method {
-    Some((name, result_ty)) => {
+    Some((name, param_types, result_ty)) => {
       let mut effects = receiver_info.effects
-      if name == "equal" || name == "compare" {
-        if args.length() != 1 {
+      if param_types.length() == 0 {
+        if args.length() != 0 {
           raise SemanticError(
             meta_diagnostic(
               meta, SE_ARGUMENT_COUNT,
-              "标量方法“" + name + "”需要且仅需要一个实参",
+              "标量方法“" + name + "”不接受实参",
             ),
           )
         }
-        let arg_info = self.check_expr(args[0], Some(receiver_ty))
-        effects = merge_effects(effects, arg_info.effects)
-      } else if args.length() != 0 {
-        raise SemanticError(
-          meta_diagnostic(
-            meta, SE_ARGUMENT_COUNT,
-            "标量方法“" + name + "”不接受实参",
-          ),
-        )
+      } else {
+        if args.length() != param_types.length() {
+          raise SemanticError(
+            meta_diagnostic(
+              meta, SE_ARGUMENT_COUNT,
+              "标量方法“" + name + "”需要且仅需要 " +
+              param_types.length().to_string() + " 个实参",
+            ),
+          )
+        }
+        for i in 0..<param_types.length() {
+          let arg_info = self.check_expr(args[i], Some(param_types[i]))
+          effects = merge_effects(effects, arg_info.effects)
+        }
       }
       self.record_call_resolution({
         callee_symbol_key: name,

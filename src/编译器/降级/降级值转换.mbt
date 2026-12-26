@@ -535,9 +535,23 @@ fn LowerCtx::lower_show_output_to_string(
   value_ty : Ty,
   meta : @sem.NodeMeta,
 ) -> @ir.ValueId? {
-  let symbol = match self.lower_find_impl_method(value_ty, "output") {
+  let local_symbol = self.lower_find_impl_method(value_ty, "output")
+  let mut linked_key = ""
+  if local_symbol is None {
+    let type_key = self.lower_value_type_key(value_ty)
+    let suffix = "::#impl:" + type_key + "::output"
+    for key in self.linked_signatures.keys() {
+      if linked_key.length() == 0 && @pub.text_ends_with(key, suffix) {
+        linked_key = key
+      }
+    }
+    if linked_key.length() == 0 {
+      return None
+    }
+  }
+  let symbol = match local_symbol {
     Some(found) => found
-    None => return None
+    None => linked_key
   }
   let layout_id = self.ensure_string_builder_layout()
   let logger_ty = @ir.TStruct(layout_id)
@@ -584,15 +598,40 @@ fn LowerCtx::lower_show_output_to_string(
         b, synthetic_env, synthetic_call, decl, meta, Some(@ir.TUnit),
       ))
     }
-    None => match self.find_sig(symbol) {
-      Some(sig) => {
-        let (vals, tys) = self.lower_call_sig_arguments(
-          b, synthetic_env, sig, synthetic_args, [None, None], [false, false],
-          None, meta,
-        )
-        ignore(self.call_named(b, sig.name, vals, tys, meta, Some(@ir.TUnit)))
+    None => if linked_key.length() > 0 {
+      match self.linked_signatures.get(linked_key) {
+        Some(decl) => {
+          let temp_call_args : Array[@sem.Expr] = [{
+            kind: @sem.ExprKind::Var(self_name), meta,
+          }, {
+            kind: @sem.ExprKind::Var(logger_name), meta,
+          }]
+          let temp_call : @sem.CallExpr = {
+            callee: { kind: @sem.ExprKind::Var(logger_name), meta },
+            args: temp_call_args,
+            arg_labels: [None, None],
+            arg_optionals: [false, false],
+            style: @sem.CallStyle::Direct,
+            type_args: [],
+            meta,
+          }
+          ignore(self.lower_linked_call(
+            b, synthetic_env, linked_key, decl, temp_call, meta,
+          ))
+        }
+        None => return None
       }
-      None => return None
+    } else {
+      match self.find_sig(symbol) {
+        Some(sig) => {
+          let (vals, tys) = self.lower_call_sig_arguments(
+            b, synthetic_env, sig, synthetic_args, [None, None], [false, false],
+            None, meta,
+          )
+          ignore(self.call_named(b, sig.name, vals, tys, meta, Some(@ir.TUnit)))
+        }
+        None => return None
+      }
     }
   }
   let text = b.new_value(@ir.TText)
@@ -713,9 +752,9 @@ fn LowerCtx::to_text(
             empty
           }
         }
-        None => match self.lower_linked_to_string(b, value, ty, meta) {
+        None => match self.lower_show_output_to_string(b, value, ty, meta) {
           Some(out) => out
-          None => match self.lower_show_output_to_string(b, value, ty, meta) {
+          None => match self.lower_linked_to_string(b, value, ty, meta) {
             Some(out) => out
             None => {
               self.report(meta, "输出暂不支持类型“" + ty_name(ty) + "”。")
@@ -745,9 +784,9 @@ fn LowerCtx::to_text(
             empty
           }
         }
-        None => match self.lower_linked_to_string(b, value, ty, meta) {
+        None => match self.lower_show_output_to_string(b, value, ty, meta) {
           Some(out) => out
-          None => match self.lower_show_output_to_string(b, value, ty, meta) {
+          None => match self.lower_linked_to_string(b, value, ty, meta) {
             Some(out) => out
             None => {
               self.report(meta, "输出暂不支持类型“" + ty_name(ty) + "”。")

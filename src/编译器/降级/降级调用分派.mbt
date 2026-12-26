@@ -1175,6 +1175,14 @@ fn LowerCtx::lower_call(
     }
     None => ()
   }
+  // Show 默认 to_string 可能由源码 `extend ... with Show::{to_string}` 隐式提供，
+  // 实际类型仅实现 output：成员 to_string 找不到显式实现时按 Show 默认桥接 output。
+  if receiver is Some(rv) && name == "to_string" && self.find_sig(name) is None {
+    match self.lower_show_output_to_string(b, rv, b.value_ty(rv), meta) {
+      Some(out) => return (out, @ir.TText)
+      None => ()
+    }
+  }
   match self.checked_calls.get(checked_meta_key(meta)) {
     Some(resolution) => {
       match resolution.impl_target {

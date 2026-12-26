@@ -224,9 +224,29 @@ fn LowerCtx::lower_trait_dispatch_core(
   }
   for attempt in generic_attempts {
     let base = attempt.0
-    let type_args = attempt.1
+    let mut type_args = attempt.1
     match self.find_generic_method_key(base, method_name) {
       Some(generic_key) => {
+        if type_args.length() == 0 || generic_type_args_unresolved(type_args) {
+          match self.infer_generic_method_call_args(
+            generic_key, method_name, rest_args, meta, expected,
+          ) {
+            Some(inferred) =>
+              if type_args.length() == 0 {
+                type_args = inferred
+              } else {
+                for i in 0..<type_args.length() {
+                  if i < inferred.length() &&
+                    (ty_equal(type_args[i], @ir.TRawPtr) ||
+                      ty_equal(type_args[i], @ir.TAny)) &&
+                    !generic_type_args_unresolved([inferred[i]]) {
+                    type_args[i] = inferred[i]
+                  }
+                }
+              }
+            None => ()
+          }
+        }
         match self.specialize_generic_method(
           generic_key, method_name, type_args, receiver_ty, meta,
         ) {

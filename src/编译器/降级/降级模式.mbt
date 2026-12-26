@@ -549,6 +549,18 @@ fn LowerCtx::lower_pattern_test(
         let eq = self.runtime_call(b, "运行库_文本相等", [value, coerced], @ir.TBool, meta)
         return (eq, binds)
       }
+      if ty_equal(value_ty, @ir.TStringView) {
+        let eq = self.runtime_call(
+          b, "运行库_文本视图相等", [value, coerced], @ir.TBool, meta,
+        )
+        return (eq, binds)
+      }
+      if ty_equal(value_ty, @ir.TBytesView) {
+        let eq = self.runtime_call(
+          b, "运行库_字节视图相等", [value, coerced], @ir.TBool, meta,
+        )
+        return (eq, binds)
+      }
       if ty_equal(value_ty, @ir.TBool) {
         let out = b.new_value(@ir.TBool)
         b.emit(instr_bool_bin(@ir.BoolAnd, out, value, coerced))

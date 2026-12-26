@@ -1055,6 +1055,18 @@ fn LowerCtx::lower_builtin_receiver_method(
         let out = self.runtime_call(b, "运行库_字符转义", [code, quote], @ir.TText, meta)
         return Some((out, @ir.TText))
       }
+      if name == "utf16_len" || name == "code_unit_len" {
+        let code = lower_coerce(self, b, receiver, @ir.TChar, ty_i32(), meta)
+        let limit = self.int_const(b, ty_i32(), 65535L)
+        let above = b.new_value(@ir.TBool)
+        b.emit(instr_int_cmp(@ir.PGreater, above, code, limit))
+        let one = self.int_const(b, ty_i32(), 1L)
+        let two = self.int_const(b, ty_i32(), 2L)
+        let out = self.lower_choose_value(
+          b, above, two, one, ty_i32(), meta,
+        )
+        return Some((out, ty_i32()))
+      }
     }
     @ir.TInt(width, signedness) => {
       if name == "to_hex" {

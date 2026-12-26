@@ -193,7 +193,14 @@ pub fn prefix_ecosystem_module(
 ) -> @ir.Module {
   let types : Array[@ir.TypeDesc] = []
   for desc in module.types {
-    types.push({ ..desc, name: ecosystem_function_name(package_path, desc.name) })
+    // 导入类型的布局已按规范包路径命名，给源码包加前缀时保持共享名称，
+    // 以免与提供该类型源码的包在合并时无法按名称去重。
+    let name = if desc.name.contains("::") {
+      desc.name
+    } else {
+      ecosystem_function_name(package_path, desc.name)
+    }
+    types.push({ ..desc, name })
   }
   let globals : Array[@ir.Global] = []
   for global in module.globals {

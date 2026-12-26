@@ -589,6 +589,7 @@ pub fn 缺失链接包(module : Module) -> Array[String] {
   let packages : Array[String] = []
   let seen : Map[String, Bool] = Map([])
   let prefix = "__外部链接:"
+  let value_prefix = "__外部取值:"
   for func in module.functions {
     if @pub.text_starts_with(func.name, prefix) {
       let chars = func.name.to_array()
@@ -596,6 +597,16 @@ pub fn 缺失链接包(module : Module) -> Array[String] {
       let key = link_stub_target_key(instance_key)
       if module.find_function(key) < 0 {
         let package_path = link_key_package(instance_key)
+        if seen.get(package_path) is None {
+          seen[package_path] = true
+          packages.push(package_path)
+        }
+      }
+    } else if @pub.text_starts_with(func.name, value_prefix) {
+      let chars = func.name.to_array()
+      let key = String::from_array(chars[value_prefix.length():chars.length()])
+      if module.find_global(key) < 0 {
+        let package_path = link_key_package(key)
         if seen.get(package_path) is None {
           seen[package_path] = true
           packages.push(package_path)

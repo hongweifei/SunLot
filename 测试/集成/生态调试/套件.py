@@ -183,16 +183,15 @@ def _check_debug_source_blocker(reporter: Reporter, sun: Path, work: Path) -> No
     first = diagnostics[0] if diagnostics else {}
     first_file = str(first.get("file", "")).replace("\\", "/")
     first_message = str(first.get("message", ""))
-    # core/debug 的源码编译经传递依赖进入 core/json 及其传递依赖的降级；
-    # 只检查首条阻塞的位置与函数名，避免依赖诊断前缀等易变文本。
+    # core/debug 的源码编译经传递依赖进入 core/json 的降级；当前阻塞已
+    # 前移到 @debug.debug(42) 的调用点，只检查首条诊断位置与消息关键片段。
     reporter.check(
         completed.returncode != 0
         and first.get("code") == "SI1002"
-        and first_file.endswith("/internal/strconv/strconv_number.mbt")
-        and "parse_digits" in first_message,
+        and first_file.endswith("/src/main.mbt")
+        and "输出暂不支持类型" in first_message,
         "core/debug 源码阻塞定位",
-        f"期望 SI1002 且首条来自 internal/strconv/strconv_number.mbt 的 "
-        f"parse_digits；"
+        f"期望 SI1002 且首条来自 debug_source/src/main.mbt 的“输出暂不支持类型”；"
         f"实际退出码={completed.returncode} "
         f"码={first.get('code')!r} 文件={first_file!r} 消息={first_message!r}",
     )

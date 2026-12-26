@@ -1180,6 +1180,53 @@ fn LowerCtx::lower_call(
     }
     None => ()
   }
+  // 非泛型接收者上的泛型方法（如 StringView::fold_digits[T]）不存在
+  // 静态单态签名，按调用点实参/返回类型推断类型实参后生成单态实例。
+  if receiver is Some(rv) && name.length() > 0 && self.find_sig(name) is None {
+    let rv_ty = b.value_ty(rv)
+    let base = self.lower_value_type_key(rv_ty)
+    match self.find_generic_method_key(base, name) {
+      Some(generic_key) => {
+        let has_generic_method = match self.generic_sources.get(generic_key) {
+          Some(item) => match item.kind {
+            @sem.TopItemKind::Impl(impl_decl) => {
+              let mut found = false
+              for method in impl_decl.methods {
+                if method.name == name && method.type_params.length() > 0 {
+                  found = true
+                }
+              }
+              found
+            }
+            _ => false
+          }
+          None => false
+        }
+        if has_generic_method {
+          match self.infer_generic_method_call_args(
+            generic_key, name, call.args, meta, expected,
+          ) {
+            Some(type_args) => if !generic_type_args_unresolved(type_args) {
+              match self.specialize_generic_method(
+                generic_key, name, type_args, rv_ty, meta,
+              ) {
+                Some(sig) => {
+                  let (vals, tys) = self.lower_call_sig_arguments(
+                    b, env, sig, call.args, call.arg_labels, call.arg_optionals,
+                    Some(rv), meta,
+                  )
+                  return self.call_named(b, sig.name, vals, tys, meta, expected)
+                }
+                None => ()
+              }
+            }
+            None => ()
+          }
+        }
+      }
+      None => ()
+    }
+  }
   // 再导出声明使本地名称绑定到目标包符号：按符号属包全名解析本模块函数或链接签名。
   // 成员调用在此路径需先补入接收者实参，否则普通链接实参列表会缺首参数。
   if name.length() > 0 && self.find_sig(name) is None {

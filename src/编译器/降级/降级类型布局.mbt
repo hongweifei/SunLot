@@ -366,6 +366,19 @@ fn canonical_package_of(base : String) -> String {
 
 ///|
 /// 为跨包导入的结构体或枚举生成共享规范布局。
+///|
+/// 分配下一个类型布局编号：按现有最大编号递增，避免从 0 起跳时与
+/// 已分配的布局编号冲突（例如导入布局延迟创建）。
+fn LowerCtx::next_layout_type_id(self : LowerCtx) -> @ir.TypeId {
+  let mut next_id = 0
+  for desc in self.module.types {
+    if desc.id.to_int() >= next_id {
+      next_id = desc.id.to_int() + 1
+    }
+  }
+  @ir.TypeId::from_int(next_id)
+}
+
 fn LowerCtx::ensure_imported_layout(
   self : LowerCtx,
   base : String,
@@ -396,7 +409,7 @@ fn LowerCtx::ensure_imported_layout(
         ))
         return @ir.TypeId::from_int(0)
       }
-      let id = @ir.TypeId::from_int(self.module.types.length())
+      let id = self.next_layout_type_id()
       let spec_name = if args.length() > 0 {
         self.spec_type_name(base, args)
       } else {
@@ -454,7 +467,7 @@ fn LowerCtx::ensure_imported_layout(
         ))
         return 0
       }
-      let id = self.module.types.length()
+      let id = self.next_layout_type_id().to_int()
       let spec_name = if args.length() > 0 {
         self.spec_type_name(base, args)
       } else {
@@ -530,7 +543,7 @@ fn LowerCtx::ensure_imported_layout(
         ))
         return 0
       }
-      let id = self.module.types.length()
+      let id = self.next_layout_type_id().to_int()
       let spec_name = if args.length() > 0 {
         self.spec_type_name(base, args)
       } else {
@@ -550,6 +563,10 @@ fn LowerCtx::ensure_imported_layout(
       self.specialized_enums[key] = id
       self.specialized_type_base[id] = base
       self.specialized_type_args[id] = args
+      // 先占位登记，避免解析载荷时递归导入的其他类型抢占同一编号。
+      ignore(self.module.add_type(
+        error_type_desc(self.module.layout, id, spec_name, [], canonical_package_of(base)),
+      ))
       let variant_names : Array[String] = []
       let error_case_descs : Array[EnumCaseDesc] = []
       for i in 0..<decl.variants.length() {
@@ -586,7 +603,8 @@ fn LowerCtx::ensure_imported_layout(
       self.specialization_types = saved_spec
       self.type_context_package = saved_pkg
       self.enum_variants[spec_name] = variant_names
-      ignore(self.module.add_type(
+      self.module.replace_type(
+        id,
         error_type_desc(
           self.module.layout,
           id,
@@ -594,7 +612,7 @@ fn LowerCtx::ensure_imported_layout(
           error_case_descs,
           canonical_package_of(base),
         ),
-      ))
+      )
       let short_name = match last_segment_after_slash(base) {
         Some(found) => found
         None => base

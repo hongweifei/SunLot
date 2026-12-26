@@ -161,18 +161,12 @@ fn MbtiCtx::opaque_type(
   arity : Int,
 ) -> @sem.NamedTypeId {
   let local = full_pkg == self.package_path
-  let key = if local {
-    full_pkg + "::" + name + "#" + arity.to_string()
-  } else {
-    full_pkg + "::" + name
-  }
+  let key = full_pkg + "::" + name
   match self.opaque_ids.get(key) {
     Some(id) => id
     None => {
-      let index = self.opaque_count
       self.opaque_count = self.opaque_count + 1
-      let local_name = "外部_" + name + "_" + index.to_string()
-      let symbol_name = if local { local_name } else { @sem.map_type_name(name) }
+      let symbol_name = @sem.map_type_name(name)
       let id : @sem.NamedTypeId = {
         pkg: full_pkg,
         name: symbol_name,
@@ -185,8 +179,8 @@ fn MbtiCtx::opaque_type(
           params.push("P" + i.to_string())
         }
         self.opaque_types.push({
-          name: local_name,
-          symbol_name: local_name,
+          name: name,
+          symbol_name: symbol_name,
           kind: "不透明类型",
           type_params: params,
           derives: [],
@@ -195,7 +189,7 @@ fn MbtiCtx::opaque_type(
           variants: [],
           base_type: None,
           alias_target: None,
-          signature: "不透明类型 " + local_name + " 来自 " + full_pkg + "::" + name,
+          signature: "不透明类型 " + name + " 来自 " + full_pkg + "::" + name,
         })
       }
       id
@@ -215,14 +209,8 @@ fn MbtiCtx::opaque_trait(
   match self.opaque_trait_ids.get(key) {
     Some(id) => id
     None => {
-      let index = self.opaque_count
       self.opaque_count = self.opaque_count + 1
-      let local_name = "外部特质_" + name + "_" + index.to_string()
-      let symbol_name = if local {
-        local_name
-      } else {
-        @sem.map_type_name(name)
-      }
+      let symbol_name = @sem.map_type_name(name)
       let id : @sem.NamedTypeId = {
         pkg: full_pkg,
         name: symbol_name,
@@ -231,12 +219,12 @@ fn MbtiCtx::opaque_trait(
       self.opaque_trait_ids[key] = id
       if local {
         self.opaque_traits.push({
-          name: local_name,
-          symbol_name: local_name,
+          name: name,
+          symbol_name: symbol_name,
           type_params: [],
           methods: [],
           visibility: @sem.Visibility::Public,
-          signature: "特质 " + local_name + " 来自 " + full_pkg + "::" + name,
+          signature: "特质 " + name + " 来自 " + full_pkg + "::" + name,
         })
       }
       id

@@ -53,6 +53,39 @@ fn LowerCtx::widen_float_for_primitive(
   }
 }
 
+///|
+/// 一元原语函数体的降级类别表。
+fn lower_primitive_unary_kind(symbol : String) -> String? {
+  if symbol == "%derive.debug" {
+    return Some("debug")
+  }
+  if symbol == "%error.to_repr" {
+    return Some("error_repr")
+  }
+  if symbol == "%v128.lo" {
+    return Some("v128_lo")
+  }
+  if symbol == "%v128.hi" {
+    return Some("v128_hi")
+  }
+  if symbol == "%identity" {
+    return Some("identity")
+  }
+  if symbol == "%f32.neg" || symbol == "%f64.neg" {
+    return Some("float_neg")
+  }
+  if symbol == "%f32.abs" || symbol == "%f64.abs" {
+    return Some("float_abs")
+  }
+  if symbol == "%f32.sqrt" || symbol == "%f64.sqrt" {
+    return Some("float_sqrt")
+  }
+  if symbol.contains("reinterpret") {
+    return Some("bitcast")
+  }
+  None
+}
+
 fn LowerCtx::try_lower_primitive_body(
   self : LowerCtx,
   b : FuncBuilder,
@@ -185,93 +218,89 @@ fn LowerCtx::try_lower_primitive_body(
     }
   }
   if env.length() == 1 {
-    if symbol == "%derive.debug" {
-      let result = self.lower_derive_debug_body(b, first, first_ty, meta)
-      b.emit(instr_return(result))
-      return true
-    }
-    if symbol == "%error.to_repr" {
-      let (value, _) = self.lower_error_to_repr(b, first, meta)
-      b.emit(instr_return(value))
-      return true
-    }
-    if symbol == "%v128.lo" || symbol == "%v128.hi" {
-      let half = if symbol == "%v128.lo" {
-        @ir.LowHalf
-      } else {
-        @ir.HighHalf
-      }
-      let loaded = b.new_value(ty_i64())
-      b.emit(instr_vector_half_extract(loaded, first, half))
-      let result = lower_coerce(self, b, loaded, ty_i64(), sig.ret, meta)
-      b.emit(instr_return(result))
-      return true
-    }
-    if symbol == "%identity" {
-      let result = lower_coerce(self, b, first, first_ty, sig.ret, meta)
-      b.emit(instr_return(result))
-      return true
-    }
-    if symbol == "%f32.neg" || symbol == "%f64.neg" {
-      let wide = if first_ty is @ir.TFloat(@ir.F32) {
-        let v = b.new_value(ty_f64())
-        b.emit(instr_convert(@ir.FloatCast, v, first))
-        v
-      } else { first }
-      let negated = b.new_value(ty_f64())
-      b.emit(instr_float_neg(negated, wide))
-      let result = if sig.ret is @ir.TFloat(@ir.F32) {
-        let v = b.new_value(@ir.TFloat(@ir.F32))
-        b.emit(instr_convert(@ir.FloatCast, v, negated))
-        v
-      } else { negated }
-      b.emit(instr_return(result))
-      return true
-    }
-    if symbol == "%f32.abs" || symbol == "%f64.abs" {
-      if first_ty is @ir.TFloat(@ir.F32) && sig.ret is @ir.TFloat(@ir.F32) {
-        let bits = b.new_value(ty_i32())
-        b.emit(instr_convert(@ir.Bitcast, bits, first))
-        let mask = self.int_const(b, ty_i32(), 2147483647L)
-        let masked = b.new_value(ty_i32())
-        b.emit(instr_int_bin(@ir.IntAnd, masked, bits, mask))
-        let result = b.new_value(@ir.TFloat(@ir.F32))
-        b.emit(instr_convert(@ir.Bitcast, result, masked))
+    let unary_kind = lower_primitive_unary_kind(symbol)
+    match unary_kind {
+      Some("debug") => {
+        let result = self.lower_derive_debug_body(b, first, first_ty, meta)
         b.emit(instr_return(result))
         return true
       }
-      if first_ty is @ir.TFloat(@ir.F64) && sig.ret is @ir.TFloat(@ir.F64) {
-        let bits = b.new_value(ty_i64())
-        b.emit(instr_convert(@ir.Bitcast, bits, first))
-        let mask = self.int_const(b, ty_i64(), 9223372036854775807L)
-        let masked = b.new_value(ty_i64())
-        b.emit(instr_int_bin(@ir.IntAnd, masked, bits, mask))
-        let result = b.new_value(@ir.TFloat(@ir.F64))
-        b.emit(instr_convert(@ir.Bitcast, result, masked))
+      Some("error_repr") => {
+        let (value, _) = self.lower_error_to_repr(b, first, meta)
+        b.emit(instr_return(value))
+        return true
+      }
+      Some("v128_lo") | Some("v128_hi") => {
+        let half = if unary_kind is Some("v128_lo") {
+          @ir.LowHalf
+        } else {
+          @ir.HighHalf
+        }
+        let loaded = b.new_value(ty_i64())
+        b.emit(instr_vector_half_extract(loaded, first, half))
+        let result = lower_coerce(self, b, loaded, ty_i64(), sig.ret, meta)
         b.emit(instr_return(result))
         return true
       }
-    }
-    if symbol == "%f32.sqrt" || symbol == "%f64.sqrt" {
-      let wide = if first_ty is @ir.TFloat(@ir.F32) {
-        let v = b.new_value(ty_f64())
-        b.emit(instr_convert(@ir.FloatCast, v, first))
-        v
-      } else { first }
-      let root = self.runtime_call(b, "运行库_数值平方根", [wide], ty_f64(), meta)
-      let result = if sig.ret is @ir.TFloat(@ir.F32) {
-        let v = b.new_value(@ir.TFloat(@ir.F32))
-        b.emit(instr_convert(@ir.FloatCast, v, root))
-        v
-      } else { root }
-      b.emit(instr_return(result))
-      return true
-    }
-    if symbol.contains("reinterpret") {
-      let result = b.new_value(sig.ret)
+      Some("identity") => {
+        let result = lower_coerce(self, b, first, first_ty, sig.ret, meta)
+        b.emit(instr_return(result))
+        return true
+      }
+      Some("float_neg") => {
+        let wide = self.widen_float_for_primitive(b, first, first_ty)
+        let negated = b.new_value(ty_f64())
+        b.emit(instr_float_neg(negated, wide))
+        let result = if sig.ret is @ir.TFloat(@ir.F32) {
+          let v = b.new_value(@ir.TFloat(@ir.F32))
+          b.emit(instr_convert(@ir.FloatCast, v, negated))
+          v
+        } else { negated }
+        b.emit(instr_return(result))
+        return true
+      }
+      Some("float_abs") => {
+        if first_ty is @ir.TFloat(@ir.F32) && sig.ret is @ir.TFloat(@ir.F32) {
+          let bits = b.new_value(ty_i32())
+          b.emit(instr_convert(@ir.Bitcast, bits, first))
+          let mask = self.int_const(b, ty_i32(), 2147483647L)
+          let masked = b.new_value(ty_i32())
+          b.emit(instr_int_bin(@ir.IntAnd, masked, bits, mask))
+          let result = b.new_value(@ir.TFloat(@ir.F32))
+          b.emit(instr_convert(@ir.Bitcast, result, masked))
+          b.emit(instr_return(result))
+          return true
+        }
+        if first_ty is @ir.TFloat(@ir.F64) && sig.ret is @ir.TFloat(@ir.F64) {
+          let bits = b.new_value(ty_i64())
+          b.emit(instr_convert(@ir.Bitcast, bits, first))
+          let mask = self.int_const(b, ty_i64(), 9223372036854775807L)
+          let masked = b.new_value(ty_i64())
+          b.emit(instr_int_bin(@ir.IntAnd, masked, bits, mask))
+          let result = b.new_value(@ir.TFloat(@ir.F64))
+          b.emit(instr_convert(@ir.Bitcast, result, masked))
+          b.emit(instr_return(result))
+          return true
+        }
+      }
+      Some("float_sqrt") => {
+        let wide = self.widen_float_for_primitive(b, first, first_ty)
+        let root = self.runtime_call(b, "运行库_数值平方根", [wide], ty_f64(), meta)
+        let result = if sig.ret is @ir.TFloat(@ir.F32) {
+          let v = b.new_value(@ir.TFloat(@ir.F32))
+          b.emit(instr_convert(@ir.FloatCast, v, root))
+          v
+        } else { root }
+        b.emit(instr_return(result))
+        return true
+      }
+      Some("bitcast") => {
+        let result = b.new_value(sig.ret)
         b.emit(instr_convert(@ir.Bitcast, result, first))
-      b.emit(instr_return(result))
-      return true
+        b.emit(instr_return(result))
+        return true
+      }
+      _ => ()
     }
     match (first_ty, sig.ret) {
       (@ir.TInt(_, _), @ir.TInt(_, _)) |

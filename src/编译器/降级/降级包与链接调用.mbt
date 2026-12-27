@@ -511,23 +511,24 @@ fn LowerCtx::lower_package_call(
     }
     None => ()
   }
-  // 包限定调用的内建原语分派：按统一内建目录解析，不依赖包成员名映射表。
+  // 包限定调用的内建原语分派：先按完整包成员符号匹配目录规范名，
+  // 再由成员名回退解析通用内建原语。
+  let qualified_symbol = target + "::" + actual_member
+  match @builtin.resolve_builtin_function(qualified_symbol) {
+    Some(func) => {
+      if @builtin.builtin_function_rule_name(func) == qualified_symbol {
+        return self.lower_semantic_builtin(
+          b, env, func, call.args, meta, expected,
+        )
+      }
+    }
+    None => ()
+  }
   match @builtin.resolve_builtin_function(actual_member) {
     Some(func) => match func {
       @builtin.BuiltinFunction::Panic | @builtin.BuiltinFunction::Eprintln |
       @builtin.BuiltinFunction::Exit =>
         return self.lower_semantic_builtin(b, env, func, call.args, meta, expected)
-      @builtin.BuiltinFunction::StringParseInt |
-      @builtin.BuiltinFunction::StringParseInt64 |
-      @builtin.BuiltinFunction::StringParseUint |
-      @builtin.BuiltinFunction::StringParseUint64 |
-      @builtin.BuiltinFunction::StringParseBool |
-      @builtin.BuiltinFunction::StringParseDouble =>
-        if target == "moonbitlang/core/string" {
-          return self.lower_semantic_builtin(
-            b, env, func, call.args, meta, expected,
-          )
-        }
       _ => ()
     }
     None => ()

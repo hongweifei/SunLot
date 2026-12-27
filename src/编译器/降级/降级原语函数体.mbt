@@ -1,6 +1,58 @@
 ///|
 /// 降级原语函数体：将 extern 原语函数体映射为中间表示指令。
 
+///|
+/// 二元原语后缀到浮点运算指令的映射表。
+fn lower_float_binary_op(suffix : String) -> @ir.FloatBinOp? {
+  for (name, op) in [
+    ("add", @ir.FloatAdd),
+    ("sub", @ir.FloatSub),
+    ("mul", @ir.FloatMul),
+    ("div", @ir.FloatDiv),
+  ] {
+    if name == suffix {
+      return Some(op)
+    }
+  }
+  None
+}
+
+///|
+/// 二元原语后缀到浮点比较谓词的映射表。
+fn lower_float_predicate(suffix : String) -> @ir.Pred? {
+  for (name, pred) in [
+    ("eq", @ir.PEqual),
+    ("ne", @ir.PNotEqual),
+    ("lt", @ir.PLess),
+    ("le", @ir.PLessEqual),
+    ("gt", @ir.PGreater),
+    ("ge", @ir.PGreaterEqual),
+  ] {
+    if name == suffix {
+      return Some(pred)
+    }
+  }
+  None
+}
+
+///|
+/// 把单精度操作数拓宽到双精度，双精度保持原值。
+fn LowerCtx::widen_float_for_primitive(
+  self : LowerCtx,
+  b : FuncBuilder,
+  value : @ir.ValueId,
+  value_ty : Ty,
+) -> @ir.ValueId {
+  let _ = self
+  if value_ty is @ir.TFloat(@ir.F32) {
+    let v = b.new_value(ty_f64())
+    b.emit(instr_convert(@ir.FloatCast, v, value))
+    v
+  } else {
+    value
+  }
+}
+
 fn LowerCtx::try_lower_primitive_body(
   self : LowerCtx,
   b : FuncBuilder,
@@ -91,25 +143,11 @@ fn LowerCtx::try_lower_primitive_body(
       return true
     }
     let suffix = lower_primitive_member(symbol)
-    let op_name = match suffix {
-      "add" => Some(@ir.FloatAdd)
-      "sub" => Some(@ir.FloatSub)
-      "mul" => Some(@ir.FloatMul)
-      "div" => Some(@ir.FloatDiv)
-      _ => None
-    }
+    let op_name = lower_float_binary_op(suffix)
     match op_name {
       Some(op) => {
-        let left = if first_ty is @ir.TFloat(@ir.F32) {
-          let v = b.new_value(ty_f64())
-          b.emit(instr_convert(@ir.FloatCast, v, first))
-          v
-        } else { first }
-        let right = if second_ty is @ir.TFloat(@ir.F32) {
-          let v = b.new_value(ty_f64())
-          b.emit(instr_convert(@ir.FloatCast, v, second))
-          v
-        } else { second }
+        let left = self.widen_float_for_primitive(b, first, first_ty)
+        let right = self.widen_float_for_primitive(b, second, second_ty)
         let wide = b.new_value(ty_f64())
         b.emit(instr_float_bin(op, wide, left, right))
         let result = if sig.ret is @ir.TFloat(@ir.F32) {
@@ -122,27 +160,11 @@ fn LowerCtx::try_lower_primitive_body(
       }
       None => ()
     }
-    let pred = match suffix {
-      "eq" => Some(@ir.PEqual)
-      "ne" => Some(@ir.PNotEqual)
-      "lt" => Some(@ir.PLess)
-      "le" => Some(@ir.PLessEqual)
-      "gt" => Some(@ir.PGreater)
-      "ge" => Some(@ir.PGreaterEqual)
-      _ => None
-    }
+    let pred = lower_float_predicate(suffix)
     match pred {
       Some(found) => {
-        let left = if first_ty is @ir.TFloat(@ir.F32) {
-          let v = b.new_value(ty_f64())
-          b.emit(instr_convert(@ir.FloatCast, v, first))
-          v
-        } else { first }
-        let right = if second_ty is @ir.TFloat(@ir.F32) {
-          let v = b.new_value(ty_f64())
-          b.emit(instr_convert(@ir.FloatCast, v, second))
-          v
-        } else { second }
+        let left = self.widen_float_for_primitive(b, first, first_ty)
+        let right = self.widen_float_for_primitive(b, second, second_ty)
         let cmp = b.new_value(@ir.TBool)
         b.emit(instr_float_cmp(found, cmp, left, right))
         b.emit(instr_return(cmp))
@@ -151,16 +173,8 @@ fn LowerCtx::try_lower_primitive_body(
       None => ()
     }
     if suffix == "compare" {
-      let left = if first_ty is @ir.TFloat(@ir.F32) {
-        let v = b.new_value(ty_f64())
-        b.emit(instr_convert(@ir.FloatCast, v, first))
-        v
-      } else { first }
-      let right = if second_ty is @ir.TFloat(@ir.F32) {
-        let v = b.new_value(ty_f64())
-        b.emit(instr_convert(@ir.FloatCast, v, second))
-        v
-      } else { second }
+      let left = self.widen_float_for_primitive(b, first, first_ty)
+      let right = self.widen_float_for_primitive(b, second, second_ty)
       let less = b.new_value(@ir.TBool)
       b.emit(instr_float_cmp(@ir.PLess, less, left, right))
       let greater = b.new_value(@ir.TBool)

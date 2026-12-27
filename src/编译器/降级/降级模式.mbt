@@ -478,6 +478,51 @@ fn LowerCtx::lower_json_object_pattern(
   (cond, binds)
 }
 
+///|
+/// 仅在守卫条件成立时求值子模式与载荷解包，避免 None/Err 路径读取空载荷；
+/// 子模式绑定通过槽位汇入守卫后的控制流。
+fn LowerCtx::lower_guarded_pattern_block(
+  self : LowerCtx,
+  b : FuncBuilder,
+  guard_cond : @ir.ValueId,
+  run : (FuncBuilder) -> (@ir.ValueId, Array[PatternBind]),
+  meta : @sem.NodeMeta,
+) -> (@ir.ValueId, Array[PatternBind]) {
+  let result_slot = b.add_slot(
+    b.fresh_label("模式守卫结果"), @ir.TBool, true, false,
+  )
+  let matched_block = b.add_block(b.fresh_label("模式守卫命中"))
+  let miss_block = b.add_block(b.fresh_label("模式守卫失败"))
+  let merged_block = b.add_block(b.fresh_label("模式守卫汇合"))
+  b.emit(instr_cond_jump(guard_cond, matched_block, [], miss_block, []))
+  b.set_block(matched_block)
+  let (sub_cond, sub_binds) = run(b)
+  b.emit(instr_slot_write(result_slot, sub_cond))
+  let slots : Array[PatternSlotBind] = []
+  for item in sub_binds {
+    slots.push(self.bind_pattern_slot_read(b, item))
+  }
+  b.emit(instr_jump(merged_block, []))
+  b.set_block(miss_block)
+  let fail_flag = self.bool_const(b, false)
+  b.emit(instr_slot_write(result_slot, fail_flag))
+  for item in slots {
+    let fallback = lower_default_value(self, b, item.ty, meta)
+    b.emit(instr_slot_write(item.slot, fallback))
+  }
+  b.emit(instr_jump(merged_block, []))
+  b.set_block(merged_block)
+  let out_cond = b.new_value(@ir.TBool)
+  b.emit(instr_slot_read(out_cond, result_slot))
+  let out_binds : Array[PatternBind] = []
+  for item in slots {
+    let value = b.new_value(item.ty)
+    b.emit(instr_slot_read(value, item.slot))
+    out_binds.push({ name: item.name, value, ty: item.ty })
+  }
+  (out_cond, out_binds)
+}
+
 fn LowerCtx::lower_pattern_test(
   self : LowerCtx,
   b : FuncBuilder,
@@ -489,22 +534,22 @@ fn LowerCtx::lower_pattern_test(
   if value_ty is @ir.TErrorResult(ok_ty, _) {
     match pat.kind {
       @sem.PatternKind::Constructor(name, _, args) if name == "Some" || name == "有值" => {
-        let binds : Array[PatternBind] = []
         let flag = self.lower_error_flag(b, value, pat.meta)
         let cond = b.new_value(@ir.TBool)
         b.emit(instr_bool_not(cond, flag))
         if args.length() > 0 {
-          let ok_val = b.new_value(ok_ty)
-          b.emit(instr_unwrap_normal(ok_val, value))
-          let (sub_cond, sub_binds) = self.lower_pattern_test(
-            b, ok_val, ok_ty, args[0], pat.meta,
+          let (combined, sub_binds) = self.lower_guarded_pattern_block(
+            b, cond, fn(inner_b : FuncBuilder) {
+              let ok_val = inner_b.new_value(ok_ty)
+              inner_b.emit(instr_unwrap_normal(ok_val, value))
+              self.lower_pattern_test(
+                inner_b, ok_val, ok_ty, args[0], pat.meta,
+              )
+            }, pat.meta,
           )
-          let combined = b.new_value(@ir.TBool)
-          b.emit(instr_bool_bin(@ir.BoolAnd, combined, cond, sub_cond))
-          for item in sub_binds { binds.push(item) }
-          return (combined, binds)
+          return (combined, sub_binds)
         }
-        return (cond, binds)
+        return (cond, [])
       }
       @sem.PatternKind::Constructor(name, _, args) if name == "None" || name == "无值" => {
         let binds : Array[PatternBind] = []
@@ -683,7 +728,7 @@ fn LowerCtx::lower_pattern_test(
             let id_val = b.new_value(ty_i64())
             b.emit(instr_error_type_id(id_val, value))
             let expected_id = self.int_const(b, ty_i64(), code.to_int64())
-            let mut cond = b.new_value(@ir.TBool)
+            let cond = b.new_value(@ir.TBool)
             b.emit(instr_int_cmp(@ir.PEqual, cond, id_val, expected_id))
             let payload_types = self.enum_payload_types_for(
               error_owner, variant_name,
@@ -694,36 +739,47 @@ fn LowerCtx::lower_pattern_test(
             if args.length() > 0 && !wildcard_payload {
               if payload_types.length() == 0 {
                 self.report(meta, "错误构造子“" + variant_name + "”不带载荷。")
-              } else if payload_types.length() == 1 {
-                let payload_ty = payload_types[0]
-                let payload = b.new_value(payload_ty)
-                b.emit(instr_error_payload(payload, value))
-                let (sub_cond, sub_binds) =
-                  self.lower_pattern_test(b, payload, payload_ty, args[0], meta)
-                let combined = b.new_value(@ir.TBool)
-                b.emit(instr_bool_bin(@ir.BoolAnd, combined, cond, sub_cond))
-                cond = combined
-                for item in sub_binds { binds.push(item) }
-              } else {
-                let tuple_ty = @ir.TTuple(payload_types)
-                let payload = b.new_value(tuple_ty)
-                b.emit(instr_error_payload(payload, value))
-                for i in 0..<args.length() {
-                  if i < payload_types.length() {
-                    let field_ty = payload_types[i]
-                    let field = b.new_value(field_ty)
-                    b.emit(instr_tuple_get(field, payload, i))
-                    let (sub_cond, sub_binds) =
-                      self.lower_pattern_test(b, field, field_ty, args[i], meta)
-                    let combined = b.new_value(@ir.TBool)
-                    b.emit(instr_bool_bin(@ir.BoolAnd, combined, cond, sub_cond))
-                    cond = combined
-                    for item in sub_binds { binds.push(item) }
-                  } else {
-                    self.report(meta, "错误构造子多出载荷子模式。")
-                  }
-                }
+                return (cond, binds)
               }
+              let (guarded_cond, guarded_binds) = self.lower_guarded_pattern_block(
+                b, cond, fn(inner_b : FuncBuilder) {
+                  if payload_types.length() == 1 {
+                    let payload_ty = payload_types[0]
+                    let payload = inner_b.new_value(payload_ty)
+                    inner_b.emit(instr_error_payload(payload, value))
+                    self.lower_pattern_test(
+                      inner_b, payload, payload_ty, args[0], meta,
+                    )
+                  } else {
+                    let tuple_ty = @ir.TTuple(payload_types)
+                    let payload = inner_b.new_value(tuple_ty)
+                    inner_b.emit(instr_error_payload(payload, value))
+                    let mut inner_cond = self.bool_const(inner_b, true)
+                    let inner_binds : Array[PatternBind] = []
+                    for i in 0..<args.length() {
+                      if i < payload_types.length() {
+                        let field_ty = payload_types[i]
+                        let field = inner_b.new_value(field_ty)
+                        inner_b.emit(instr_tuple_get(field, payload, i))
+                        let (sub_cond, sub_binds) =
+                          self.lower_pattern_test(
+                            inner_b, field, field_ty, args[i], meta,
+                          )
+                        let combined = inner_b.new_value(@ir.TBool)
+                        inner_b.emit(instr_bool_bin(
+                          @ir.BoolAnd, combined, inner_cond, sub_cond,
+                        ))
+                        inner_cond = combined
+                        for item in sub_binds { inner_binds.push(item) }
+                      } else {
+                        self.report(meta, "错误构造子多出载荷子模式。")
+                      }
+                    }
+                    (inner_cond, inner_binds)
+                  }
+                }, meta,
+              )
+              return (guarded_cond, guarded_binds)
             }
             return (cond, binds)
           }
@@ -731,17 +787,19 @@ fn LowerCtx::lower_pattern_test(
             let id_val = b.new_value(ty_i64())
             b.emit(instr_error_type_id(id_val, value))
             let zero_id = self.int_const(b, ty_i64(), 0L)
-            let mut cond = b.new_value(@ir.TBool)
+            let cond = b.new_value(@ir.TBool)
             b.emit(instr_int_cmp(@ir.PEqual, cond, id_val, zero_id))
             if args.length() > 0 {
-              let msg = b.new_value(@ir.TText)
-              b.emit(instr_error_message(msg, value))
-              let (sub_cond, sub_binds) =
-                self.lower_pattern_test(b, msg, @ir.TText, args[0], pat.meta)
-              let combined = b.new_value(@ir.TBool)
-              b.emit(instr_bool_bin(@ir.BoolAnd, combined, cond, sub_cond))
-              cond = combined
-              for item in sub_binds { binds.push(item) }
+              let (guarded_cond, guarded_binds) = self.lower_guarded_pattern_block(
+                b, cond, fn(inner_b : FuncBuilder) {
+                  let msg = inner_b.new_value(@ir.TText)
+                  inner_b.emit(instr_error_message(msg, value))
+                  self.lower_pattern_test(
+                    inner_b, msg, @ir.TText, args[0], pat.meta,
+                  )
+                }, pat.meta,
+              )
+              return (guarded_cond, guarded_binds)
             }
             return (cond, binds)
           } else {
@@ -757,14 +815,16 @@ fn LowerCtx::lower_pattern_test(
             let cond = b.new_value(@ir.TBool)
             b.emit(instr_bool_not(cond, has_error))
             if args.length() > 0 {
-              let ok_val = b.new_value(ok_ty)
-              b.emit(instr_unwrap_normal(ok_val, value))
-              let (sub_cond, sub_binds) =
-                self.lower_pattern_test(b, ok_val, ok_ty, args[0], pat.meta)
-              let combined = b.new_value(@ir.TBool)
-              b.emit(instr_bool_bin(@ir.BoolAnd, combined, cond, sub_cond))
-              for item in sub_binds { binds.push(item) }
-              return (combined, binds)
+              let (combined, sub_binds) = self.lower_guarded_pattern_block(
+                b, cond, fn(inner_b : FuncBuilder) {
+                  let ok_val = inner_b.new_value(ok_ty)
+                  inner_b.emit(instr_unwrap_normal(ok_val, value))
+                  self.lower_pattern_test(
+                    inner_b, ok_val, ok_ty, args[0], pat.meta,
+                  )
+                }, pat.meta,
+              )
+              return (combined, sub_binds)
             }
             return (cond, binds)
           } else if name == "None" || name == "无值" {
@@ -777,27 +837,31 @@ fn LowerCtx::lower_pattern_test(
             let cond = b.new_value(@ir.TBool)
             b.emit(instr_bool_not(cond, has_error))
             if args.length() > 0 {
-              let ok_val = b.new_value(ok_ty)
-              b.emit(instr_unwrap_normal(ok_val, value))
-              let (sub_cond, sub_binds) =
-                self.lower_pattern_test(b, ok_val, ok_ty, args[0], pat.meta)
-              let combined = b.new_value(@ir.TBool)
-              b.emit(instr_bool_bin(@ir.BoolAnd, combined, cond, sub_cond))
-              for item in sub_binds { binds.push(item) }
-              return (combined, binds)
+              let (combined, sub_binds) = self.lower_guarded_pattern_block(
+                b, cond, fn(inner_b : FuncBuilder) {
+                  let ok_val = inner_b.new_value(ok_ty)
+                  inner_b.emit(instr_unwrap_normal(ok_val, value))
+                  self.lower_pattern_test(
+                    inner_b, ok_val, ok_ty, args[0], pat.meta,
+                  )
+                }, pat.meta,
+              )
+              return (combined, sub_binds)
             }
             return (cond, binds)
           } else if name == "Err" || name == "Failure" || name == "错误" {
             let cond = self.lower_error_flag(b, value, pat.meta)
             if args.length() > 0 {
-              let err_val = b.new_value(@ir.TError(None))
-              b.emit(instr_get_error(err_val, value))
-              let (sub_cond, sub_binds) =
-                self.lower_pattern_test(b, err_val, @ir.TError(None), args[0], pat.meta)
-              let combined = b.new_value(@ir.TBool)
-              b.emit(instr_bool_bin(@ir.BoolAnd, combined, cond, sub_cond))
-              for item in sub_binds { binds.push(item) }
-              return (combined, binds)
+              let (combined, sub_binds) = self.lower_guarded_pattern_block(
+                b, cond, fn(inner_b : FuncBuilder) {
+                  let err_val = inner_b.new_value(@ir.TError(None))
+                  inner_b.emit(instr_get_error(err_val, value))
+                  self.lower_pattern_test(
+                    inner_b, err_val, @ir.TError(None), args[0], pat.meta,
+                  )
+                }, pat.meta,
+              )
+              return (combined, sub_binds)
             }
             return (cond, binds)
           }
@@ -879,23 +943,30 @@ fn LowerCtx::lower_pattern_test(
       }
       (cond_out, binds)
     }
-    @sem.PatternKind::Tuple(args) => {
-      let mut cond = self.bool_const(b, true)
-      let item_tys = match value_ty {
-        @ir.TTuple(tys) => tys
-        _ => []
+    @sem.PatternKind::Tuple(args) => match value_ty {
+      @ir.TTuple(item_tys) => {
+        let mut cond = self.bool_const(b, true)
+        for i in 0..<args.length() {
+          if i < item_tys.length() {
+            let elem_ty = item_tys[i]
+            let elem = b.new_value(elem_ty)
+            b.emit(instr_tuple_get(elem, value, i))
+            let (sub_cond, sub_binds) =
+              self.lower_pattern_test(b, elem, elem_ty, args[i], meta)
+            let combined = b.new_value(@ir.TBool)
+            b.emit(instr_bool_bin(@ir.BoolAnd, combined, cond, sub_cond))
+            cond = combined
+            for item in sub_binds { binds.push(item) }
+          } else {
+            self.report(meta, "元组模式元素数量超出元组长度。")
+          }
+        }
+        (cond, binds)
       }
-      for i in 0..<args.length() {
-        let elem_ty = if i < item_tys.length() { item_tys[i] } else { @ir.TRawPtr }
-        let elem = b.new_value(elem_ty)
-        b.emit(instr_tuple_get(elem, value, i))
-        let (sub_cond, sub_binds) = self.lower_pattern_test(b, elem, elem_ty, args[i], meta)
-        let combined = b.new_value(@ir.TBool)
-        b.emit(instr_bool_bin(@ir.BoolAnd, combined, cond, sub_cond))
-        cond = combined
-        for item in sub_binds { binds.push(item) }
+      _ => {
+        self.report(meta, "元组模式需要元组类型。")
+        (self.bool_const(b, false), binds)
       }
-      (cond, binds)
     }
     @sem.PatternKind::Range(start, end, kind) => {
       let mut condition : @ir.ValueId? = None

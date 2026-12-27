@@ -82,6 +82,8 @@ pub fn is_builtin_constructor_name(String) -> Bool
 
 pub fn is_builtin_type_name(String) -> Bool
 
+pub fn is_core_builtin_shadow_package(String) -> Bool
+
 pub fn is_core_hasher_type(NamedTypeId) -> Bool
 
 pub fn is_core_iter_type(NamedTypeId) -> Bool

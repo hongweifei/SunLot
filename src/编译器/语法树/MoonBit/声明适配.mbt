@@ -287,6 +287,145 @@ fn mb_constr_variant(
 }
 
 ///|
+/// 读取 `#as_free_fn(...)` 导出的顶层自由函数别名。
+fn mb_as_free_fn_names(
+  method_name : String,
+  attrs : @list.List[@mb_attribute.Attribute],
+) -> Array[String] {
+  let result : Array[String] = []
+  for attr in attrs.to_array() {
+    match attr.parsed {
+      Some(@mb_attribute.Expr::Ident(id)) if id.qual is None &&
+        id.name == "as_free_fn" => {
+        result.push(method_name)
+      }
+      Some(@mb_attribute.Expr::Apply(id, props)) if id.qual is None &&
+        id.name == "as_free_fn" => {
+        let mut found_name = false
+        for prop in props.to_array() {
+          match prop {
+            @mb_attribute.Prop::Expr(expr) => match expr {
+              @mb_attribute.Expr::Ident(alias) if alias.qual is None &&
+                alias.name != "deprecated" => {
+                result.push(alias.name)
+                found_name = true
+              }
+              _ => ()
+            }
+            @mb_attribute.Prop::Labeled(_, _) => ()
+          }
+        }
+        if !found_name {
+          result.push(method_name)
+        }
+      }
+      _ => ()
+    }
+  }
+  result
+}
+
+///|
+/// 递归把类型表达式中的 `Self` 替换为接收者类型名称。
+fn mb_replace_self_type_expr(
+  ty : @ast.TypeExpr,
+  receiver_name : String,
+) -> @ast.TypeExpr {
+  match ty.kind {
+    @ast.TypeKind::SelfType => {
+      ..ty,
+      kind: @ast.TypeKind::Named(receiver_name, None, []),
+    }
+    @ast.TypeKind::Named(name, alias, args) => {
+      let mapped : Array[@ast.TypeExpr] = []
+      for arg in args {
+        mapped.push(mb_replace_self_type_expr(arg, receiver_name))
+      }
+      { ..ty, kind: @ast.TypeKind::Named(name, alias, mapped) }
+    }
+    @ast.TypeKind::Tuple(items) => {
+      let mapped : Array[@ast.TypeExpr] = []
+      for item in items {
+        mapped.push(mb_replace_self_type_expr(item, receiver_name))
+      }
+      { ..ty, kind: @ast.TypeKind::Tuple(mapped) }
+    }
+    @ast.TypeKind::Array(elem) => {
+      ..ty,
+      kind: @ast.TypeKind::Array(mb_replace_self_type_expr(elem, receiver_name)),
+    }
+    @ast.TypeKind::FixedArray(elem) => {
+      ..ty,
+      kind: @ast.TypeKind::FixedArray(
+        mb_replace_self_type_expr(elem, receiver_name),
+      ),
+    }
+    @ast.TypeKind::Map(key, value) => {
+      ..ty,
+      kind: @ast.TypeKind::Map(
+        mb_replace_self_type_expr(key, receiver_name),
+        mb_replace_self_type_expr(value, receiver_name),
+      ),
+    }
+    @ast.TypeKind::Option(inner) => {
+      ..ty,
+      kind: @ast.TypeKind::Option(
+        mb_replace_self_type_expr(inner, receiver_name),
+      ),
+    }
+    @ast.TypeKind::Result(ok, err) => {
+      ..ty,
+      kind: @ast.TypeKind::Result(
+        mb_replace_self_type_expr(ok, receiver_name),
+        mb_replace_self_type_expr(err, receiver_name),
+      ),
+    }
+    @ast.TypeKind::Ref(inner) => {
+      ..ty,
+      kind: @ast.TypeKind::Ref(
+        mb_replace_self_type_expr(inner, receiver_name),
+      ),
+    }
+    @ast.TypeKind::Function(params, ret, effect) => {
+      let mapped : Array[@ast.TypeExpr] = []
+      for param in params {
+        mapped.push(mb_replace_self_type_expr(param, receiver_name))
+      }
+      let mapped_ret : @ast.TypeExpr? = match ret {
+        Some(found) => Some(mb_replace_self_type_expr(found, receiver_name))
+        None => None
+      }
+      { ..ty, kind: @ast.TypeKind::Function(mapped, mapped_ret, effect) }
+    }
+    _ => ty
+  }
+}
+
+///|
+/// 为 `#as_free_fn` 生成顶层自由函数声明：保留参数与函数体，替换 Self。
+fn mb_free_fn_alias_decl(
+  file : String,
+  source : String,
+  decl : @ast.FunctionDecl,
+  type_name : @mb_ast.TypeName,
+  alias_name : String,
+) -> @ast.FunctionDecl raise @pub.CompileError {
+  let (_, receiver_name) = mb_type_name_parts(type_name)
+  let params : Array[@ast.Param] = []
+  for param in decl.params {
+    let type_expr : @ast.TypeExpr? = match param.type_expr {
+      Some(found) => Some(mb_replace_self_type_expr(found, receiver_name))
+      None => None
+    }
+    params.push({ ..param, type_expr })
+  }
+  let return_type : @ast.TypeExpr? = match decl.return_type {
+    Some(found) => Some(mb_replace_self_type_expr(found, receiver_name))
+    None => None
+  }
+  let _ = (file, source)
+  { ..decl, name: alias_name, params, return_type }
+}
 
 ///|
 /// 从属性列表读取 #alias(...) 的替代名称。
@@ -301,8 +440,9 @@ fn mb_alias_names(
           for prop in props.to_array() {
             match prop {
               @mb_attribute.Prop::Expr(expr) => match mb_derive_attribute_name(expr) {
-                Some(name) => result.push(name)
-                None => ()
+                // `#alias(peek_exn, deprecated)` 中的 `deprecated` 是标记而非别名。
+                Some(name) if name != "deprecated" => result.push(name)
+                _ => ()
               }
               @mb_attribute.Prop::Labeled(_, _) => ()
             }

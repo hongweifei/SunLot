@@ -235,14 +235,19 @@ fn mb_impl_items(
       let decl = mb_function_from_top(file, source, fun_decl, decl_body, loc)
       let meta = decl.meta
       let aliases = mb_alias_names(fun_decl.attrs)
+      let free_aliases = mb_as_free_fn_names(fun_decl.name.name, fun_decl.attrs)
       match fun_decl.type_name {
         Some(type_name) => {
-          let methods : Array[@ast.FunctionDecl] = [decl]
+          // 类型关联函数 `fn[A] T::f(...)` 的类型参数属于接收者类型实现，
+          // 方法体签名与接收者解析共用同一批类型参数，避免重复声明。
+          let associated_params = decl.type_params
+          let method_decl : @ast.FunctionDecl = { ..decl, type_params: [] }
+          let methods : Array[@ast.FunctionDecl] = [method_decl]
           for alias in aliases {
-            methods.push({ ..decl, name: alias })
+            methods.push({ ..method_decl, name: alias })
           }
           let impl_decl : @ast.ImplDecl = {
-            type_params: [],
+            type_params: associated_params,
             trait_type: None,
             for_type: mb_type_name_expr(file, source, type_name),
             methods: methods,
@@ -252,6 +257,21 @@ fn mb_impl_items(
             kind: @ast.TopItemKind::Impl(impl_decl),
             meta: meta,
           })
+          // `#as_free_fn` 把类型关联函数导出为同包顶层自由函数；源码模态
+          // 直接复制函数体并替换签名中的自生类型为接收者类型。
+          let (_, receiver_name) = mb_type_name_parts(type_name)
+          for free_name in free_aliases {
+            if free_name == receiver_name {
+              continue
+            }
+            let free_decl = mb_free_fn_alias_decl(
+              file, source, decl, type_name, free_name,
+            )
+            items.push({
+              kind: @ast.TopItemKind::Function(free_decl),
+              meta: meta,
+            })
+          }
         }
         None => {
           items.push({

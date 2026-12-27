@@ -254,8 +254,10 @@ fn Checker::check_function_bodies(
       @ast.TopItemKind::Impl(decl) => {
         let saved_tp = self.current_type_params
         let saved_self = self.current_self_type
-        let _ = self.enter_type_params(decl.type_params)
-        let self_type = self.resolve_type_expr(decl.for_type, false)
+        let impl_type_param_names = self.enter_type_params(decl.type_params)
+        let self_type = self.resolve_impl_for_type(
+          decl.for_type, impl_type_param_names,
+        )
         let impl_symbol_base = impl_receiver_base(self_type)
         for method in decl.methods {
           if method.kind == @ast.FunctionKind::Extern || method.body is None {

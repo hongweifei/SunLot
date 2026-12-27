@@ -22,7 +22,7 @@ fn Checker::check_call_var(
     if segments.length() == 2 {
       match self.table.resolve_value(self.current_pkg, raw_last, Some(segments[0])) {
         Found(symbol) => return self.dispatch_symbol_call(
-          symbol, call.args, call.arg_labels, call.meta,
+          symbol, call.args, call.arg_labels, call.meta, expected,
         )
         Invisible(symbol) => raise SemanticError(
           meta_diagnostic(
@@ -31,7 +31,7 @@ fn Checker::check_call_var(
           ),
         )
         NotAType(symbol) => return self.dispatch_symbol_call(
-          symbol, call.args, call.arg_labels, call.meta,
+          symbol, call.args, call.arg_labels, call.meta, expected,
         )
         NotFound => ()
       }
@@ -120,18 +120,28 @@ fn Checker::check_call_var(
                   errors: instantiate_type_array(self, func_type.errors, mapping),
                 }
                 for ty in type_args {
-                  call_type_arguments.push(self.subst.apply(ty))
+                  call_type_arguments.push(ty)
                 }
+              }
+              match expected {
+                Some(expected_ty) => ignore(
+                  self.subst.unify(self.subst.apply(func_type.ret), expected_ty),
+                )
+                None => ()
               }
               let result = self.check_function_call(
                 func_type, call.args, call.arg_labels,
                 Some(impl_info.param_specs), [], call.meta,
               )
+              let final_type_arguments : Array[Type] = []
+              for argument in call_type_arguments {
+                final_type_arguments.push(self.subst.apply(argument))
+              }
               self.record_call_resolution({
                 callee_symbol_key: impl_info.symbol_key,
                 callee_display_name: raw_last,
                 is_builtin: false,
-                type_arguments: call_type_arguments,
+                type_arguments: final_type_arguments,
                 trait_dispatch: impl_info.trait_id is Some(_),
                 trait_id: impl_info.trait_id,
                 trait_method_name: Some(raw_last),
@@ -196,7 +206,7 @@ fn Checker::check_call_var(
         ) {
           Some(result) => result
           None => self.dispatch_symbol_call(
-            symbol, call.args, call.arg_labels, call.meta,
+            symbol, call.args, call.arg_labels, call.meta, expected,
           )
         }
         Function => if symbol.pkg == "moonbitlang/core/builtin" &&
@@ -212,16 +222,16 @@ fn Checker::check_call_var(
               )
             }
             None => self.dispatch_symbol_call(
-              symbol, call.args, call.arg_labels, call.meta,
+              symbol, call.args, call.arg_labels, call.meta, expected,
             )
           }
         } else {
           self.dispatch_symbol_call(
-            symbol, call.args, call.arg_labels, call.meta,
+            symbol, call.args, call.arg_labels, call.meta, expected,
           )
         }
         _ => self.dispatch_symbol_call(
-          symbol, call.args, call.arg_labels, call.meta,
+          symbol, call.args, call.arg_labels, call.meta, expected,
         )
       }
       Invisible(symbol) => raise SemanticError(
@@ -235,57 +245,123 @@ fn Checker::check_call_var(
       ) {
         Some(info) => info
         None => self.dispatch_symbol_call(
-          symbol, call.args, call.arg_labels, call.meta,
+          symbol, call.args, call.arg_labels, call.meta, expected,
         )
       }
-      NotFound => match self.check_builtin_generic_constructor_call(
-        name, call, expected, true,
+      NotFound => match self.check_expected_type_associated_call(
+        name, call, expected,
       ) {
         Some(result) => result
-        None => match resolve_builtin_scalar_type(name) {
-        Some(target_ty) if call.args.length() == 1 &&
-          scalar_conversion_allowed(target_ty) => {
-          let info = self.check_expr(call.args[0], None)
-          let actual = self.subst.apply(info.ty)
-          let ok = match actual {
-            Int(_) | Float(_) | Char | Byte | Bool => true
-            _ => false
-          }
-          if !ok {
-            raise SemanticError(
-              meta_diagnostic(
-                call.meta, SE_TYPE_MISMATCH,
-                "标量类型转换不能接受类型“" + type_text(actual) + "”",
-              ),
-            )
-          }
-          { ty: target_ty, effects: info.effects }
-        }
-        _ => match resolve_builtin_constructor(name) {
-          Some(ctor) => self.check_prelude_constructor_call(
-            ctor, call.args, call.meta, expected,
-          )
-          None => match resolve_builtin_function(name) {
-            Some(func) => {
-              let callee_key = match lookup_builtin_type_rule(name) {
-                Some(_) => name
-                None => builtin_function_rule_name(func)
+        None => match self.check_builtin_generic_constructor_call(
+          name, call, expected, true,
+        ) {
+          Some(result) => result
+          None => match resolve_builtin_scalar_type(name) {
+            Some(target_ty) if call.args.length() == 1 &&
+              scalar_conversion_allowed(target_ty) => {
+              let info = self.check_expr(call.args[0], None)
+              let actual = self.subst.apply(info.ty)
+              let ok = match actual {
+                Int(_) | Float(_) | Char | Byte | Bool => true
+                _ => false
               }
-              self.check_builtin_call(
-                func, callee_key, call.args, call.meta, expected,
-              )
+              if !ok {
+                raise SemanticError(
+                  meta_diagnostic(
+                    call.meta, SE_TYPE_MISMATCH,
+                    "标量类型转换不能接受类型“" + type_text(actual) + "”",
+                  ),
+                )
+              }
+              { ty: target_ty, effects: info.effects }
             }
-            None => raise SemanticError(
-              meta_diagnostic(
-                call.meta, SE_UNDEFINED_NAME,
-                "未定义的函数或构造子：“" + name + "”",
-              ),
-            )
+            _ => match resolve_builtin_constructor(name) {
+              Some(ctor) => self.check_prelude_constructor_call(
+                ctor, call.args, call.meta, expected,
+              )
+              None => match resolve_builtin_function(name) {
+                Some(func) => {
+                  let callee_key = match lookup_builtin_type_rule(name) {
+                    Some(_) => name
+                    None => builtin_function_rule_name(func)
+                  }
+                  self.check_builtin_call(
+                    func, callee_key, call.args, call.meta, expected,
+                  )
+                }
+                None => raise SemanticError(
+                  meta_diagnostic(
+                    call.meta, SE_UNDEFINED_NAME,
+                    "未定义的函数或构造子：“" + name + "”",
+                  ),
+                )
+              }
+            }
           }
         }
-      }
       }
     }
+  }
+}
+
+///|
+/// 在类型名未找到时按期望类型查找同名类型关联函数。
+/// MoonBit 允许在已知目标类型上下文省略导入包别名，例如在
+/// `inner : @deque.Deque[A]` 字段初始化中写 `Deque(...)`。
+fn Checker::check_expected_type_associated_call(
+  self : Checker,
+  name : String,
+  call : @ast.CallExpr,
+  expected : Type?,
+) -> ExprInfo? raise SemanticError {
+  let expected_ty = match expected {
+    Some(found) => self.subst.apply(found)
+    None => return None
+  }
+  let receiver_key = type_identity_key(expected_ty)
+  let impl_key = receiver_key + "::" + name
+  match self.impl_methods.get(impl_key) {
+    Some(impl_info) => {
+      let mut func_type = impl_info.func_type
+      let call_type_arguments = impl_info.trait_arguments.copy()
+      if impl_info.type_params.length() > 0 {
+        let type_args = self.fresh_type_args(impl_info.type_params.length())
+        let mapping = build_type_mapping(impl_info.type_params, type_args)
+        let mapped_params : Array[Type] = []
+        for param_ty in func_type.params {
+          mapped_params.push(self.instantiate_generic_type(param_ty, mapping))
+        }
+        func_type = FuncType::{
+          params: mapped_params,
+          ret: self.instantiate_generic_type(func_type.ret, mapping),
+          errors: instantiate_type_array(self, func_type.errors, mapping),
+        }
+        for ty in type_args {
+          call_type_arguments.push(ty)
+        }
+      }
+      ignore(self.subst.unify(self.subst.apply(func_type.ret), expected_ty))
+      let result = self.check_function_call(
+        func_type, call.args, call.arg_labels,
+        Some(impl_info.param_specs), [], call.meta,
+      )
+      let final_type_arguments : Array[Type] = []
+      for argument in call_type_arguments {
+        final_type_arguments.push(self.subst.apply(argument))
+      }
+      self.record_call_resolution({
+        callee_symbol_key: impl_info.symbol_key,
+        callee_display_name: name,
+        is_builtin: false,
+        type_arguments: final_type_arguments,
+        trait_dispatch: impl_info.trait_id is Some(_),
+        trait_id: impl_info.trait_id,
+        trait_method_name: Some(name),
+        impl_target: Some(impl_info.symbol_key),
+      })
+      Some(result)
+    }
+    None => None
   }
 }
 
@@ -297,6 +373,7 @@ fn Checker::dispatch_symbol_call(
   args : Array[@ast.Expr],
   labels : Array[String?],
   meta : @ast.NodeMeta,
+  expected : Type?,
 ) -> ExprInfo raise SemanticError {
   if self.check_tuple_struct_call(symbol, args, meta) is Some(result) {
     return result
@@ -382,6 +459,13 @@ fn Checker::dispatch_symbol_call(
           }
           None => ()
         }
+      }
+      // 期望类型先约束返回类型，使省略的类型实参可先从上下文确定，
+      // 再检查实参与之统一。
+      match expected {
+        Some(expected_ty) =>
+          ignore(self.subst.unify(self.subst.apply(func_type.ret), expected_ty))
+        None => ()
       }
       let result = self.check_function_call(
         func_type, args, labels, Some(info.param_specs), [], meta,
@@ -512,7 +596,7 @@ fn Checker::dispatch_symbol_call(
             ty: None,
           }
           return self.dispatch_symbol_call(
-            ctor_symbol, args, labels, meta,
+            ctor_symbol, args, labels, meta, expected,
           )
         }
         _ => ()
@@ -522,7 +606,7 @@ fn Checker::dispatch_symbol_call(
       match self.impl_methods.get(method_key) {
         Some(impl_info) => {
           let mut func_type = impl_info.func_type
-          let call_type_arguments = impl_info.trait_arguments
+          let call_type_arguments = impl_info.trait_arguments.copy()
           if impl_info.type_params.length() > 0 {
             let type_args : Array[Type] = match self.pending_type_args {
               Some(explicit) => {
@@ -553,17 +637,27 @@ fn Checker::dispatch_symbol_call(
               errors: instantiate_type_array(self, func_type.errors, mapping),
             }
             for ty in type_args {
-              call_type_arguments.push(self.subst.apply(ty))
+              call_type_arguments.push(ty)
             }
+          }
+          match expected {
+            Some(expected_ty) => ignore(
+              self.subst.unify(self.subst.apply(func_type.ret), expected_ty),
+            )
+            None => ()
           }
           let result = self.check_function_call(
             func_type, args, labels, Some(impl_info.param_specs), [], meta,
           )
+          let final_type_arguments : Array[Type] = []
+          for argument in call_type_arguments {
+            final_type_arguments.push(self.subst.apply(argument))
+          }
           self.record_call_resolution({
             callee_symbol_key: impl_info.symbol_key,
             callee_display_name: symbol.display_name + "·" + symbol.name,
             is_builtin: false,
-            type_arguments: call_type_arguments,
+            type_arguments: final_type_arguments,
             trait_dispatch: false,
             trait_id: None,
             trait_method_name: Some(symbol.name),

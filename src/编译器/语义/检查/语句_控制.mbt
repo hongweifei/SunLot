@@ -54,23 +54,13 @@ fn Checker::check_loop_stmt(
     @ast.LoopStmtKind::ForIn(pattern, iterable, body) => {
       let iter_info = self.check_expr(iterable, None)
       let iter_ty = self.subst.apply(iter_info.ty)
-      let elem_ty = match iter_ty {
-        Array(elem) | FixedArray(elem) | ArrayView(elem) |
-        ArrayViewMut(elem) => elem
-        Map(key, value) => Tuple([key, value])
-        Text | StringView => Char
-        Bytes | BytesView => Byte
-        EnumInst(id, args) if is_core_iter_type(id) =>
-          if args.length() > 0 { args[0] } else { self.fresh_var() }
-        Enum(id) if is_core_iter_type(id) =>
-          self.fresh_var()
-        _ => raise SemanticError(
-          meta_diagnostic(
-            iterable.meta, SE_TYPE_MISMATCH,
-            "遍历表达式类型必须为数组、定长数组、视图、映射、文本或字节串，实际为“" +
-            type_text(iter_ty) + "”",
-          ),
-        )
+      // 遍历绑定类型统一交给 iterable_binding_types，兼顾内建容器与自定义
+      // `iter`/`iter2` 遍历协议。
+      let binding_types = self.iterable_binding_types(iter_ty, 1, iterable.meta)
+      let elem_ty = if binding_types.length() > 0 {
+        binding_types[0]
+      } else {
+        self.fresh_var()
       }
       self.loop_depth = self.loop_depth + 1
       self.scopes.push()
@@ -88,23 +78,18 @@ fn Checker::check_loop_stmt(
     @ast.LoopStmtKind::ForInPair(index_pattern, pattern, iterable, body) => {
       let iter_info = self.check_expr(iterable, None)
       let iter_ty = self.subst.apply(iter_info.ty)
-      let mut index_ty = signed_int(Bits32)
-      let elem_ty = match iter_ty {
-        Array(elem) | FixedArray(elem) | ArrayView(elem) |
-        ArrayViewMut(elem) => elem
-        Map(key, value) => {
-          index_ty = self.subst.apply(key)
-          value
-        }
-        Text | StringView => Char
-        Bytes | BytesView => Byte
-        _ => raise SemanticError(
-          meta_diagnostic(
-            iterable.meta, SE_TYPE_MISMATCH,
-            "带索引遍历表达式类型必须为数组、定长数组、视图、映射、文本或字节串，实际为“" +
-            type_text(iter_ty) + "”",
-          ),
-        )
+      let binding_types = self.iterable_binding_types(iter_ty, 2, iterable.meta)
+      let index_ty = if binding_types.length() > 0 {
+        binding_types[0]
+      } else {
+        signed_int(Bits32)
+      }
+      let elem_ty = if binding_types.length() > 1 {
+        binding_types[1]
+      } else if binding_types.length() == 1 {
+        binding_types[0]
+      } else {
+        self.fresh_var()
       }
       self.loop_depth = self.loop_depth + 1
       self.scopes.push()

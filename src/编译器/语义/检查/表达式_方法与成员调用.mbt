@@ -80,6 +80,7 @@ fn Checker::check_package_type_method_call(
   self : Checker,
   member_expr : @ast.MemberExpr,
   call : @ast.CallExpr,
+  expected : Type?,
 ) -> ExprInfo? raise SemanticError {
   let inner_member = match member_expr.object.kind {
     @ast.ExprKind::Member(inner) => inner
@@ -100,38 +101,106 @@ fn Checker::check_package_type_method_call(
       ),
     )
   }
-  match self.table.resolve_type(
+  let qualified_resolution = self.table.resolve_type(
     self.current_pkg, inner_member.member_name, Some(surface_alias),
-  ) {
+  )
+  match qualified_resolution {
     Found(trait_symbol) if trait_symbol.kind == TraitType =>
       return Some(self.check_trait_qualified_method_call(
         trait_symbol, member_expr.member_name, call, call.meta,
       ))
     _ => ()
   }
-  let receiver_type = self.resolve_type_expr(
-    @ast.TypeExpr::{
-      kind: @ast.TypeKind::Named(
-        inner_member.member_name, Some(surface_alias), [],
-      ),
-      meta: inner_member.meta,
-    },
-    false,
-  )
+  let receiver_type = match qualified_resolution {
+    Found(symbol) if symbol.kind == StructType || symbol.kind == EnumType ||
+      symbol.kind == ErrorType => {
+      let id : NamedTypeId = {
+        pkg: symbol.pkg,
+        name: symbol.name,
+        display_name: symbol.display_name,
+      }
+      let arity = match symbol.kind {
+        StructType => match self.structs.get(id.key()) {
+          Some(info) => info.type_params.length()
+          None => 0
+        }
+        _ => match self.enums.get(id.key()) {
+          Some(info) => info.type_params.length()
+          None => 0
+        }
+      }
+      self.named_type_with_args(
+        symbol, self.fresh_type_args(arity), inner_member.meta,
+      )
+    }
+    _ => self.resolve_type_expr(
+      @ast.TypeExpr::{
+        kind: @ast.TypeKind::Named(
+          inner_member.member_name, Some(surface_alias), [],
+        ),
+        meta: inner_member.meta,
+      },
+      false,
+    )
+  }
   let receiver_key = type_identity_key(receiver_type)
   let impl_key = receiver_key + "::" + member_expr.member_name
   match self.impl_methods.get(impl_key) {
     Some(impl_info) => {
+      let mut func_type = impl_info.func_type
+      let call_type_arguments = impl_info.trait_arguments.copy()
+      if impl_info.type_params.length() > 0 {
+        let type_args : Array[Type] = match self.pending_type_args {
+          Some(explicit) => {
+            self.pending_type_args = None
+            if explicit.length() != impl_info.type_params.length() {
+              raise SemanticError(
+                meta_diagnostic(
+                  call.meta, SE_ARGUMENT_COUNT,
+                  "泛型方法“" + member_expr.member_name + "”需要 " +
+                  impl_info.type_params.length().to_string() +
+                  " 个类型实参，实际为 " + explicit.length().to_string() + " 个",
+                ),
+              )
+            }
+            explicit
+          }
+          None => self.fresh_type_args(impl_info.type_params.length())
+        }
+        let mapping = build_type_mapping(impl_info.type_params, type_args)
+        let mapped_params : Array[Type] = []
+        for param_ty in func_type.params {
+          mapped_params.push(self.instantiate_generic_type(param_ty, mapping))
+        }
+        func_type = FuncType::{
+          params: mapped_params,
+          ret: self.instantiate_generic_type(func_type.ret, mapping),
+          errors: instantiate_type_array(self, func_type.errors, mapping),
+        }
+        for ty in type_args {
+          call_type_arguments.push(ty)
+        }
+      }
+      match expected {
+        Some(expected_ty) => ignore(
+          self.subst.unify(self.subst.apply(func_type.ret), expected_ty),
+        )
+        None => ()
+      }
       let result = self.check_function_call(
-        impl_info.func_type, call.args, call.arg_labels,
+        func_type, call.args, call.arg_labels,
         Some(impl_info.param_specs), [], call.meta,
       )
+      let final_type_arguments : Array[Type] = []
+      for argument in call_type_arguments {
+        final_type_arguments.push(self.subst.apply(argument))
+      }
       self.record_call_resolution({
         callee_symbol_key: impl_info.symbol_key,
         callee_display_name: inner_member.member_name + "·" +
           member_expr.member_name,
         is_builtin: false,
-        type_arguments: impl_info.trait_arguments,
+        type_arguments: final_type_arguments,
         trait_dispatch: impl_info.trait_id is Some(_),
         trait_id: impl_info.trait_id,
         trait_method_name: Some(member_expr.member_name),
@@ -186,7 +255,7 @@ fn Checker::check_call_member(
     }
     _ => ()
   }
-  match self.check_package_type_method_call(member_expr, call) {
+  match self.check_package_type_method_call(member_expr, call, expected) {
     Some(result) => return result
     None => ()
   }
@@ -206,7 +275,7 @@ fn Checker::check_call_member(
       )
       match self.table.resolve_in_package(target, actual, self.current_pkg) {
         Found(symbol) => self.dispatch_symbol_call(
-          symbol, call.args, call.arg_labels, call.meta,
+          symbol, call.args, call.arg_labels, call.meta, expected,
         )
         Invisible(symbol) => raise SemanticError(
           meta_diagnostic(
@@ -215,7 +284,7 @@ fn Checker::check_call_member(
           ),
         )
         NotAType(symbol) => self.dispatch_symbol_call(
-          symbol, call.args, call.arg_labels, call.meta,
+          symbol, call.args, call.arg_labels, call.meta, expected,
         )
         NotFound => if target == "moonbitlang/core/simd" {
           raise SemanticError(
@@ -249,6 +318,14 @@ fn Checker::check_call_member(
             member_expr.member_name
           match self.impl_methods.get(impl_key) {
             Some(impl_info) => {
+              match expected {
+                Some(expected_ty) => ignore(
+                  self.subst.unify(
+                    self.subst.apply(impl_info.func_type.ret), expected_ty,
+                  ),
+                )
+                None => ()
+              }
               let result = self.check_function_call(
                 impl_info.func_type, call.args, call.arg_labels,
                 Some(impl_info.param_specs), [], call.meta,
@@ -364,6 +441,14 @@ fn Checker::check_call_member(
                 builtin_receiver_key + "::" + member_expr.member_name,
               ) {
                 Some(impl_info) => {
+                  match expected {
+                    Some(expected_ty) => ignore(
+                      self.subst.unify(
+                        self.subst.apply(impl_info.func_type.ret), expected_ty,
+                      ),
+                    )
+                    None => ()
+                  }
                   let result = self.check_function_call(
                     impl_info.func_type, call.args, call.arg_labels,
                     Some(impl_info.param_specs), [], call.meta,

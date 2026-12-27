@@ -575,6 +575,56 @@ fn Checker::register_trait_decl(
 }
 
 ///|
+/// 解析实现声明的接收者类型；类型关联函数 `fn[A] T::f` 的接收者类型
+/// 常省略类型实参，这里按声明类型参数补足，保持 Self 与接收者实例一致。
+fn Checker::resolve_impl_for_type(
+  self : Checker,
+  for_type : @ast.TypeExpr,
+  type_param_names : Array[String],
+) -> Type raise SemanticError {
+  match for_type.kind {
+    @ast.TypeKind::Named(name, alias, args) if args.length() == 0 => {
+      let resolution = self.table.resolve_type(self.current_pkg, name, alias)
+      match resolution {
+        Found(symbol) => {
+          let id : NamedTypeId = {
+            pkg: symbol.pkg,
+            name: symbol.name,
+            display_name: symbol.display_name,
+          }
+          let type_params = match symbol.kind {
+            StructType => match self.structs.get(id.key()) {
+              Some(info) => info.type_params
+              None => []
+            }
+            EnumType | ErrorType => match self.enums.get(id.key()) {
+              Some(info) => info.type_params
+              None => []
+            }
+            _ => []
+          }
+          if type_params.length() > 0 {
+            let resolved : Array[Type] = []
+            for i in 0..<type_params.length() {
+              if i < type_param_names.length() {
+                resolved.push(GenericParam(type_param_names[i]))
+              } else {
+                resolved.push(self.fresh_var())
+              }
+            }
+            self.named_type_with_args(symbol, resolved, for_type.meta)
+          } else {
+            self.resolve_type_expr(for_type, false)
+          }
+        }
+        _ => self.resolve_type_expr(for_type, false)
+      }
+    }
+    _ => self.resolve_type_expr(for_type, false)
+  }
+}
+
+///|
 /// 登记实现声明的方法签名并核对特质声明。
 fn Checker::register_impl_decl(
   self : Checker,
@@ -584,7 +634,9 @@ fn Checker::register_impl_decl(
   let saved_tp = self.current_type_params
   let saved_self = self.current_self_type
   let impl_type_param_names = self.enter_type_params(decl.type_params)
-  let self_type = self.resolve_type_expr(decl.for_type, false)
+  let self_type = self.resolve_impl_for_type(
+    decl.for_type, impl_type_param_names,
+  )
   self.current_self_type = Some(self_type)
   let mut trait_info : CheckedTraitInfo? = None
   let mut trait_args : Array[Type] = []

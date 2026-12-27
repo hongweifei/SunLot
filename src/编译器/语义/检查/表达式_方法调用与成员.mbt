@@ -365,7 +365,15 @@ fn Checker::check_method_call(
         all_labels.push(label)
       }
       let mut func_type = impl_info.func_type
-      let call_type_arguments = impl_info.trait_arguments
+      let call_type_arguments = impl_info.trait_arguments.copy()
+      // 加入接收者实参后再按期望统一返回类型：接收者通常已确定接收者级类型参，
+      // 上下文可进一步补足纯返回位置的类型参。
+      match expected {
+        Some(expected_ty) => ignore(
+          self.subst.unify(self.subst.apply(func_type.ret), expected_ty),
+        )
+        None => ()
+      }
       if impl_info.type_params.length() > 0 {
         let type_args : Array[Type] = match self.pending_type_args {
           Some(explicit) => {
@@ -401,11 +409,15 @@ fn Checker::check_method_call(
       let result = self.check_function_call(
         func_type, all_args, all_labels, Some(impl_info.param_specs), [], meta,
       )
+      let final_type_arguments : Array[Type] = []
+      for argument in call_type_arguments {
+        final_type_arguments.push(self.subst.apply(argument))
+      }
       self.record_call_resolution({
         callee_symbol_key: impl_info.symbol_key,
         callee_display_name: method_name,
         is_builtin: false,
-        type_arguments: call_type_arguments,
+        type_arguments: final_type_arguments,
         trait_dispatch: impl_info.trait_id is Some(_),
         trait_id: impl_info.trait_id,
         trait_method_name: Some(method_name),

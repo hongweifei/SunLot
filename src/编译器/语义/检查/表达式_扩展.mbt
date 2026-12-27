@@ -44,18 +44,124 @@ fn Checker::iterable_binding_types(
       }
     Enum(id) if is_core_iter_type(id) =>
       [self.fresh_var()]
+    StructInst(id, args) if id.pkg == "moonbitlang/core/builtin" &&
+      (id.name == "Iter2" || id.display_name == "Iter2" ||
+        id.name == "Iterator2" || id.display_name == "Iterator2") =>
+      if pattern_count == 2 {
+        if args.length() >= 2 {
+          [self.subst.apply(args[0]), self.subst.apply(args[1])]
+        } else {
+          [signed_int(Bits32), self.fresh_var()]
+        }
+      } else {
+        [self.subst.apply(Tuple([
+          if args.length() > 0 { args[0] } else { signed_int(Bits32) },
+          if args.length() > 1 { args[1] } else { self.fresh_var() },
+        ]))]
+      }
+    Struct(id) if id.pkg == "moonbitlang/core/builtin" &&
+      (id.name == "Iter2" || id.display_name == "Iter2" ||
+        id.name == "Iterator2" || id.display_name == "Iterator2") =>
+      if pattern_count == 2 {
+        [signed_int(Bits32), self.fresh_var()]
+      } else {
+        [Tuple([signed_int(Bits32), self.fresh_var()])]
+      }
     TypeVar(_) => {
       let elem = self.fresh_var()
       let _ = self.subst.unify(source_ty, Array(elem))
       [elem]
     }
-    other => raise SemanticError(
-      meta_diagnostic(
-        meta, SE_TYPE_MISMATCH,
-        "遍历表达式类型必须为数组、定长数组或映射，实际为“" +
-        type_text(other) + "”",
-      ),
-    )
+    other => {
+      let method_name = if pattern_count == 2 { "iter2" } else { "iter" }
+      match self.resolve_iterable_method(other, method_name) {
+        Some(result_ty) => match self.subst.apply(result_ty) {
+          EnumInst(id, args) if id.pkg == "moonbitlang/core/builtin" &&
+            (id.name == "Iter" || id.display_name == "Iter" ||
+              id.name == "Iterator" || id.display_name == "Iterator") =>
+            if args.length() > 0 {
+              [self.subst.apply(args[0])]
+            } else {
+              [self.fresh_var()]
+            }
+          StructInst(id, args) if id.pkg == "moonbitlang/core/builtin" &&
+            (id.name == "Iter2" || id.display_name == "Iter2" ||
+              id.name == "Iterator2" || id.display_name == "Iterator2") =>
+            if pattern_count == 2 {
+              if args.length() >= 2 {
+                [self.subst.apply(args[0]), self.subst.apply(args[1])]
+              } else {
+                [signed_int(Bits32), self.fresh_var()]
+              }
+            } else {
+              [Tuple([
+                if args.length() > 0 { self.subst.apply(args[0]) } else { signed_int(Bits32) },
+                if args.length() > 1 { self.subst.apply(args[1]) } else { self.fresh_var() },
+              ])]
+            }
+          Enum(id) if id.pkg == "moonbitlang/core/builtin" &&
+            (id.name == "Iter" || id.display_name == "Iter" ||
+              id.name == "Iterator" || id.display_name == "Iterator") =>
+            [self.fresh_var()]
+          Struct(id) if id.pkg == "moonbitlang/core/builtin" &&
+            (id.name == "Iter2" || id.display_name == "Iter2" ||
+              id.name == "Iterator2" || id.display_name == "Iterator2") =>
+            if pattern_count == 2 {
+              [signed_int(Bits32), self.fresh_var()]
+            } else {
+              [Tuple([signed_int(Bits32), self.fresh_var()])]
+            }
+          _ => raise SemanticError(
+            meta_diagnostic(
+              meta, SE_TYPE_MISMATCH,
+              "遍历协议方法“" + method_name + "”必须返回迭代器类型，实际为“" +
+              type_text(self.subst.apply(result_ty)) + "”",
+            ),
+          )
+        }
+        None => raise SemanticError(
+          meta_diagnostic(
+            meta, SE_TYPE_MISMATCH,
+            "遍历表达式类型必须为数组、定长数组或映射，实际为“" +
+            type_text(other) + "”",
+          ),
+        )
+      }
+    }
+  }
+}
+
+///|
+/// 按类型与方法名查找并实例化 `iter`/`iter2` 遍历协议方法；
+/// 接收者类型实参按当前具体类型统一，返回实例化后的结果类型。
+fn Checker::resolve_iterable_method(
+  self : Checker,
+  source_ty : Type,
+  method_name : String,
+) -> Type? {
+  let key = type_identity_key(source_ty) + "::" + method_name
+  match self.impl_methods.get(key) {
+    Some(impl_info) => {
+      let mut func_type = impl_info.func_type
+      if impl_info.type_params.length() > 0 {
+        let type_args = self.fresh_type_args(impl_info.type_params.length())
+        let mapping = build_type_mapping(impl_info.type_params, type_args)
+        let mapped_params : Array[Type] = []
+        for param_ty in func_type.params {
+          mapped_params.push(self.instantiate_generic_type(param_ty, mapping))
+        }
+        func_type = FuncType::{
+          params: mapped_params,
+          ret: self.instantiate_generic_type(func_type.ret, mapping),
+          errors: instantiate_type_array(self, func_type.errors, mapping),
+        }
+      }
+      if func_type.params.length() > 0 {
+        let _ = self.subst.unify(func_type.params[0], source_ty)
+      }
+      Some(self.subst.apply(func_type.ret))
+    }
+    None => None
   }
 }
 

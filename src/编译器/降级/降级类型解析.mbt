@@ -26,7 +26,24 @@ fn LowerCtx::imported_type_candidate(
           None
         }
       }
-      None => None
+      None => {
+        // 导入类型的字段中可能引用声明包自己的导入别名（如 queue 的字段
+        // 写 `@deque.Deque[A]`）；消费包的别名表没有该别名时，按导入类型
+        // 仓库中包路径末段匹配别名。
+        let mut found : String? = None
+        let suffix = "::" + name
+        for key in self.imported_types.keys() {
+          if @pub.text_ends_with(key, suffix) {
+            let chars = key.to_array()
+            let path = String::from_array(chars[0:chars.length() - suffix.length()])
+            if @pub.path_last_segment(path) == alias {
+              found = Some(key)
+              break
+            }
+          }
+        }
+        found
+      }
     }
     None => if self.struct_ids.get(name) is Some(_) ||
       self.enum_ids.get(name) is Some(_) ||
@@ -170,6 +187,11 @@ fn LowerCtx::resolve_type(self : LowerCtx, te : @sem.TypeExpr) -> Ty {
       if name == "Iter" || name == "Iterator" {
         let elem = if args.length() > 0 { self.resolve_type(args[0]) } else { @ir.TRawPtr }
         return @ir.TFunc([], @ir.TOption(elem), [])
+      }
+      if name == "Iter2" || name == "Iterator2" {
+        let idx = if args.length() > 0 { self.resolve_type(args[0]) } else { ty_i32() }
+        let elem = if args.length() > 1 { self.resolve_type(args[1]) } else { @ir.TRawPtr }
+        return @ir.TFunc([], @ir.TOption(@ir.TTuple([idx, elem])), [])
       }
       if name == "选项" || name == "Option" {
         let elem = if args.length() > 0 { self.resolve_type(args[0]) } else { @ir.TAny }
@@ -443,6 +465,12 @@ fn LowerCtx::type_args_concrete(self : LowerCtx, args : Array[Ty]) -> Bool {
 
 fn is_builtin_iter(id : @sem.NamedTypeId) -> Bool {
   @sem.is_core_iter_type(id)
+}
+
+fn is_builtin_iter2(id : @sem.NamedTypeId) -> Bool {
+  id.pkg == "moonbitlang/core/builtin" &&
+    (id.name == "Iter2" || id.display_name == "Iter2" ||
+      id.name == "Iterator2" || id.display_name == "Iterator2")
 }
 
 fn is_builtin_hasher(id : @sem.NamedTypeId) -> Bool {

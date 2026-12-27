@@ -51,7 +51,7 @@ pub fn resolve_builtin_scalar_type(name : String) -> Type? {
 pub fn resolve_builtin_generic(name : String) -> BuiltinGeneric? {
   match name {
     "表" | "Array" => Some(ArrayKind)
-    "定长表" | "FixedArray" => Some(FixedArrayKind)
+    "定长表" | "FixedArray" | "UninitializedArray" => Some(FixedArrayKind)
     "数组视图" | "表视图" | "ArrayView" | "ReadOnlyArray" => Some(ArrayViewKind)
     "可变数组视图" | "可变表视图" | "ArrayViewMut" | "MutArrayView" =>
       Some(ArrayViewMutKind)

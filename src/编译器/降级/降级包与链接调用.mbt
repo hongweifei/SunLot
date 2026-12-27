@@ -350,14 +350,17 @@ fn LowerCtx::lower_linked_call(
       "positional"
     }
     let param_ty = params[param_index]
-    let expected_ty = if kind == "optional" {
+    let explicit_optional = kind == "optional" &&
+      arg_index < call.arg_optionals.length() &&
+      call.arg_optionals[arg_index]
+    let expected_ty = if kind == "optional" && !explicit_optional {
       linked_optional_inner(param_ty)
     } else {
       param_ty
     }
     let (value, value_ty) = self.lower_expr(b, env, arg, Some(expected_ty))
     let coerced = lower_coerce(self, b, value, value_ty, expected_ty, meta)
-    if kind == "optional" {
+    if kind == "optional" && !explicit_optional {
       let wrapped = self.lower_option_some(b, coerced, param_ty, meta)
       values_by_param[param_index] = wrapped
       tys_by_param[param_index] = param_ty

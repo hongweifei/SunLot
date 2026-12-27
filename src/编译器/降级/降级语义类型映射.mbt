@@ -229,6 +229,39 @@ fn LowerCtx::semantic_enum_owner(
   }
 }
 
+///|
+/// 判断语义类型实参中是否仍含有泛型参数。
+fn semantic_args_contain_generic(args : Array[@sem.Type]) -> Bool {
+  for arg in args {
+    match arg {
+      @sem.Type::GenericParam(_) | @sem.Type::TypeVar(_) => return true
+      @sem.Type::Array(inner) | @sem.Type::FixedArray(inner) |
+      @sem.Type::ArrayView(inner) | @sem.Type::ArrayViewMut(inner) |
+      @sem.Type::Option(inner) | @sem.Type::Range(inner) |
+      @sem.Type::Ref(inner) =>
+        if semantic_args_contain_generic([inner]) {
+          return true
+        }
+      @sem.Type::Map(key, value) | @sem.Type::Result(key, value) =>
+        if semantic_args_contain_generic([key, value]) {
+          return true
+        }
+      @sem.Type::Tuple(items) =>
+        if semantic_args_contain_generic(items) {
+          return true
+        }
+      @sem.Type::StructInst(_, nested) | @sem.Type::EnumInst(_, nested) |
+      @sem.Type::NamedErrorInst(_, nested) |
+      @sem.Type::TraitObjectInst(_, nested) =>
+        if semantic_args_contain_generic(nested) {
+          return true
+        }
+      _ => ()
+    }
+  }
+  false
+}
+
 fn LowerCtx::semantic_ty_to_ir(self : LowerCtx, ty : @sem.Type) -> Ty {
   match ty {
     @sem.Type::Unit => @ir.TUnit
@@ -340,6 +373,10 @@ fn LowerCtx::semantic_ty_to_ir(self : LowerCtx, ty : @sem.Type) -> Ty {
         Some(base) => {
           if self.type_args_concrete(ir_args) {
             self.imported_layout_ty(base, ir_args)
+          } else if semantic_args_contain_generic(args) {
+            // 泛型定义体中的类型实参仍是泛型参数；记录为原始指针占位，
+            // 实际调用点按单态化实参重新映射布局。
+            @ir.TRawPtr
           } else {
             self.diagnostics.push(lower_diag(
               "<类型布局>", 1, 1,
@@ -364,6 +401,9 @@ fn LowerCtx::semantic_ty_to_ir(self : LowerCtx, ty : @sem.Type) -> Ty {
       }
     }
     @sem.Type::Enum(id) => {
+      if is_builtin_iter2(id) {
+        return @ir.TFunc([], @ir.TOption(@ir.TTuple([ty_i32(), @ir.TRawPtr])), [])
+      }
       if is_builtin_string_builder(id) {
         return @ir.TStruct(self.ensure_string_builder_layout())
       }
@@ -396,6 +436,19 @@ fn LowerCtx::semantic_ty_to_ir(self : LowerCtx, ty : @sem.Type) -> Ty {
         }
         return @ir.TFunc([], @ir.TOption(elem), [])
       }
+      if is_builtin_iter2(id) {
+        let idx = if args.length() > 0 {
+          self.semantic_ty_to_ir(args[0])
+        } else {
+          ty_i32()
+        }
+        let elem = if args.length() > 1 {
+          self.semantic_ty_to_ir(args[1])
+        } else {
+          @ir.TRawPtr
+        }
+        return @ir.TFunc([], @ir.TOption(@ir.TTuple([idx, elem])), [])
+      }
       if is_builtin_string_builder(id) {
         return @ir.TStruct(self.ensure_string_builder_layout())
       }
@@ -410,6 +463,10 @@ fn LowerCtx::semantic_ty_to_ir(self : LowerCtx, ty : @sem.Type) -> Ty {
         Some(base) => {
           if self.type_args_concrete(ir_args) {
             self.imported_layout_ty(base, ir_args)
+          } else if semantic_args_contain_generic(args) {
+            // 泛型定义体中的类型实参仍是泛型参数；记录为原始指针占位，
+            // 实际调用点按单态化实参重新映射布局。
+            @ir.TRawPtr
           } else {
             self.diagnostics.push(lower_diag(
               "<类型布局>", 1, 1,

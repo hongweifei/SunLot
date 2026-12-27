@@ -142,6 +142,26 @@ fn LowerCtx::lower_package_type_member_call(
     candidates.push(local_impl_symbol(symbol_key))
     candidates.push(local_symbol_key_for_package(symbol_key, self.current_package_path))
     candidates.push(local_symbol_key_for_package(local_impl_symbol(symbol_key), self.current_package_path))
+    // 导入包的类型关联函数在泛型源码仓库中以 `包::类型::方法` 登记，
+    // 而调用记录保存的是 `包::#impl:类型::方法`；两种键都要尝试。
+    if symbol_key.contains("#impl:") {
+      let parts : Array[String] = []
+      for part in symbol_key.split("#impl:") {
+        parts.push(part.to_string())
+      }
+      if parts.length() == 2 && parts[1].contains("::") {
+        candidates.push(parts[0] + parts[1])
+      }
+    }
+  }
+  if alias.length() > 0 && type_name.length() > 0 {
+    match self.resolve_package_target(alias) {
+      Some(target) => {
+        candidates.push(target + "::" + type_name + "::" + method_name)
+        candidates.push(target + "::#impl:" + type_name + "::" + method_name)
+      }
+      None => ()
+    }
   }
   let type_args : Array[Ty] = match resolution {
     Some(found) => {

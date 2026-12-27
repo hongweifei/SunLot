@@ -8,21 +8,32 @@ fn mb_constant_literal(
   match constant {
     @mb_ast.Constant::Bool(value) => @ast.Literal::Bool(value)
     @mb_ast.Constant::Int(text) => {
-      let chars = text.to_array()
-      if chars.length() >= 2 && chars[0] == '0' &&
-        (chars[1] == 'x' || chars[1] == 'X' ||
-          chars[1] == 'o' || chars[1] == 'O' ||
-          chars[1] == 'b' || chars[1] == 'B') {
-        let value = parse_unsigned_base_u64(file, source, loc, text)
-        if value <= 2147483647UL {
-          @ast.Literal::Int(value.to_int())
-        } else if value <= 4294967295UL {
-          @ast.Literal::UInt(value.to_int())
+      let (negative, magnitude) = parse_integer_magnitude_u64(
+        file, source, loc, text,
+      )
+      if negative {
+        if magnitude <= 2147483648UL {
+          if magnitude == 2147483648UL {
+            @ast.Literal::Int(-2147483647 - 1)
+          } else {
+            @ast.Literal::Int(-(magnitude.to_int()))
+          }
+        } else if magnitude <= 9223372036854775808UL {
+          let value = if magnitude == 9223372036854775808UL {
+            magnitude.reinterpret_as_int64()
+          } else {
+            -magnitude.reinterpret_as_int64()
+          }
+          @ast.Literal::Int64(value)
         } else {
-          unsupported_node(file, source, loc, "超出 32 位范围的整数字面量")
+          unsupported_node(file, source, loc, "整数字面量超出六十四位范围")
         }
+      } else if magnitude <= 2147483647UL {
+        @ast.Literal::Int(magnitude.to_int())
+      } else if magnitude <= 4294967295UL {
+        @ast.Literal::UInt(magnitude.to_int())
       } else {
-        @ast.Literal::Int(parse_int_text(file, source, loc, text))
+        @ast.Literal::UInt64(magnitude)
       }
     }
     @mb_ast.Constant::Int64(text) =>
@@ -72,37 +83,12 @@ fn mb_constant_literal(
 }
 
 ///|
-fn parse_int_text(
+fn parse_integer_magnitude_u64(
   file : String,
   source : String,
   loc : @mb_basic.Location,
   text : String,
-) -> Int raise @pub.CompileError {
-  let chars = text.to_array()
-  if chars.length() >= 2 && chars[0] == '0' &&
-    (chars[1] == 'x' || chars[1] == 'X' ||
-      chars[1] == 'o' || chars[1] == 'O' ||
-      chars[1] == 'b' || chars[1] == 'B') {
-    let value = parse_unsigned_base_u64(file, source, loc, text)
-    if value <= 4294967295UL {
-      return value.to_int()
-    }
-    unsupported_node(file, source, loc, "超出 32 位范围的整数字面量")
-  }
-  let value = parse_int64_text(file, source, loc, text)
-  if value < -2147483648L || value > 2147483647L {
-    unsupported_node(file, source, loc, "超出 32 位范围的整数字面量")
-  }
-  value.to_int()
-}
-
-///|
-fn parse_int64_text(
-  file : String,
-  source : String,
-  loc : @mb_basic.Location,
-  text : String,
-) -> Int64 raise @pub.CompileError {
+) -> (Bool, UInt64) raise @pub.CompileError {
   let chars = text.to_array()
   let mut negative = false
   let mut index = 0
@@ -126,66 +112,7 @@ fn parse_int64_text(
       index = index + 2
     }
   }
-  let mut value : Int64 = 0
-  let mut digits = 0
-  while index < chars.length() {
-    let ch = chars[index]
-    if ch == '_' {
-      index = index + 1
-      continue
-    }
-    let digit = char_radix_value(ch)
-    if digit < 0 || digit >= radix {
-      unsupported_node(file, source, loc, "无法解析的长整数字面量")
-    }
-    value = value * radix.to_int64() + digit.to_int64()
-    digits = digits + 1
-    index = index + 1
-  }
-  if digits == 0 {
-    unsupported_node(file, source, loc, "长整数字面量逐位为空")
-  }
-  if negative {
-    -value
-  } else {
-    value
-  }
-}
-
-///|
-fn parse_uint64_text(
-  file : String,
-  source : String,
-  loc : @mb_basic.Location,
-  text : String,
-) -> UInt64 raise @pub.CompileError {
-  let base_value = parse_unsigned_base_u64(file, source, loc, text)
-  base_value
-}
-
-///|
-fn parse_unsigned_base_u64(
-  file : String,
-  source : String,
-  loc : @mb_basic.Location,
-  text : String,
-) -> UInt64 raise @pub.CompileError {
-  let chars = text.to_array()
-  let mut radix = 10
-  let mut index = 0
-  if chars.length() >= 2 && chars[0] == '0' {
-    let second = chars[1]
-    if second == 'x' || second == 'X' {
-      radix = 16
-      index = 2
-    } else if second == 'o' || second == 'O' {
-      radix = 8
-      index = 2
-    } else if second == 'b' || second == 'B' {
-      radix = 2
-      index = 2
-    }
-  }
+  let radix_u = radix.to_uint64()
   let mut value : UInt64 = 0UL
   let mut digits = 0
   while index < chars.length() {
@@ -196,26 +123,73 @@ fn parse_unsigned_base_u64(
     }
     let digit = char_radix_value(ch)
     if digit < 0 || digit >= radix {
-      unsupported_node(file, source, loc, "无法解析的无符号整数字面量")
+      unsupported_node(file, source, loc, "无法解析的整数字面量")
     }
-    value = value * radix.to_uint64() + digit.to_uint64()
+    let digit_u = digit.to_uint64()
+    if value > (18446744073709551615UL - digit_u) / radix_u {
+      unsupported_node(file, source, loc, "整数字面量超出六十四位范围")
+    }
+    value = value * radix_u + digit_u
     digits = digits + 1
     index = index + 1
   }
   if digits == 0 {
-    unsupported_node(file, source, loc, "无符号整数字面量逐位为空")
+    unsupported_node(file, source, loc, "整数字面量逐位为空")
   }
-  value
+  (negative, value)
 }
 
 ///|
-fn parse_unsigned_base_text(
+fn parse_int64_text(
+  file : String,
+  source : String,
+  loc : @mb_basic.Location,
+  text : String,
+) -> Int64 raise @pub.CompileError {
+  let (negative, magnitude) = parse_integer_magnitude_u64(
+    file, source, loc, text,
+  )
+  if negative {
+    if magnitude > 9223372036854775808UL {
+      unsupported_node(file, source, loc, "长整数字面量超出六十四位范围")
+    }
+    if magnitude == 9223372036854775808UL {
+      magnitude.reinterpret_as_int64()
+    } else {
+      -(magnitude.to_int64())
+    }
+  } else {
+    if magnitude > 9223372036854775807UL {
+      unsupported_node(file, source, loc, "长整数字面量超出六十四位范围")
+    }
+    magnitude.reinterpret_as_int64()
+  }
+}
+
+///|
+fn parse_uint64_text(
   file : String,
   source : String,
   loc : @mb_basic.Location,
   text : String,
 ) -> UInt64 raise @pub.CompileError {
   parse_unsigned_base_u64(file, source, loc, text)
+}
+
+///|
+fn parse_unsigned_base_u64(
+  file : String,
+  source : String,
+  loc : @mb_basic.Location,
+  text : String,
+) -> UInt64 raise @pub.CompileError {
+  let (negative, magnitude) = parse_integer_magnitude_u64(
+    file, source, loc, text,
+  )
+  if negative {
+    unsupported_node(file, source, loc, "无符号整数字面量不能为负")
+  }
+  magnitude
 }
 
 ///|
@@ -257,6 +231,10 @@ fn parse_double_text(
     index = 1
   } else if chars.length() > 0 && chars[0] == '+' {
     index = 1
+  }
+  if index + 1 < chars.length() && chars[index] == '0' &&
+    (chars[index + 1] == 'x' || chars[index + 1] == 'X') {
+    return parse_hex_float_text(file, source, loc, chars, index + 2, negative)
   }
   let mut value = 0.0
   while index < chars.length() {
@@ -326,6 +304,130 @@ fn parse_double_text(
   } else {
     value
   }
+}
+
+///|
+/// 解析十六进制浮点字面量：`0x` 后的十六进制尾数、可选小数点、可选 `p`/`P` 十进制指数。
+/// 保留高位有效半字节，按二进制幂缩放合成双精度值。
+fn parse_hex_float_text(
+  file : String,
+  source : String,
+  loc : @mb_basic.Location,
+  chars : Array[Char],
+  start : Int,
+  negative : Bool,
+) -> Double raise @pub.CompileError {
+  let mut index = start
+  let mut mantissa : UInt64 = 0UL
+  let mut digits = 0
+  let mut frac_nibbles = 0
+  let mut dropped_integer_nibbles = 0
+  let mut seen_dot = false
+  let mut seen_digit = false
+  while index < chars.length() {
+    let ch = chars[index]
+    if ch == '_' {
+      index = index + 1
+      continue
+    }
+    if ch == '.' {
+      if seen_dot {
+        unsupported_node(file, source, loc, "无法解析的浮点字面量")
+      }
+      seen_dot = true
+      index = index + 1
+      continue
+    }
+    let digit = char_radix_value(ch)
+    if digit < 0 || digit >= 16 {
+      break
+    }
+    seen_digit = true
+    if digits < 16 {
+      mantissa = (mantissa << 4) | digit.to_uint64()
+      digits = digits + 1
+      if seen_dot {
+        frac_nibbles = frac_nibbles + 1
+      }
+    } else if !seen_dot {
+      dropped_integer_nibbles = dropped_integer_nibbles + 1
+    }
+    index = index + 1
+  }
+  if !seen_digit {
+    unsupported_node(file, source, loc, "无法解析的浮点字面量")
+  }
+  let mut exponent = 0
+  if index < chars.length() && (chars[index] == 'p' || chars[index] == 'P') {
+    index = index + 1
+    let mut exp_negative = false
+    if index < chars.length() && (chars[index] == '+' || chars[index] == '-') {
+      exp_negative = chars[index] == '-'
+      index = index + 1
+    }
+    let exp_start = index
+    let mut exp_value = 0
+    while index < chars.length() {
+      let ch = chars[index]
+      if ch == '_' {
+        index = index + 1
+        continue
+      }
+      let digit = char_digit_value(ch)
+      if digit < 0 {
+        break
+      }
+      if exp_value <= 100000 {
+        exp_value = exp_value * 10 + digit
+        if exp_value > 100000 {
+          exp_value = 100001
+        }
+      }
+      index = index + 1
+    }
+    if index == exp_start {
+      unsupported_node(file, source, loc, "无法解析的浮点字面量")
+    }
+    exponent = if exp_negative { -exp_value } else { exp_value }
+  }
+  if index != chars.length() {
+    unsupported_node(file, source, loc, "无法解析的浮点字面量")
+  }
+  if mantissa == 0UL {
+    return 0.0
+  }
+  let leading = mantissa.clz().to_int()
+  let normalized = mantissa << leading
+  let binary_shift = 64 - leading + exponent +
+    dropped_integer_nibbles * 4 - frac_nibbles * 4
+  let mut value = normalized.to_double() / 18446744073709551616.0
+  let mut remaining = binary_shift
+  while remaining > 0 {
+    let step = if remaining > 1000 { 1000 } else { remaining }
+    value = value * pow2_double(step)
+    remaining = remaining - step
+  }
+  while remaining < 0 {
+    let step = if remaining < -1000 { 1000 } else { -remaining }
+    value = value / pow2_double(step)
+    remaining = remaining + step
+  }
+  if negative {
+    -value
+  } else {
+    value
+  }
+}
+
+///|
+fn pow2_double(exponent : Int) -> Double {
+  let mut result = 1.0
+  let mut step = 0
+  while step < exponent {
+    result = result * 2.0
+    step = step + 1
+  }
+  result
 }
 
 ///|

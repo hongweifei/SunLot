@@ -774,3 +774,133 @@ test "MoonBit 向量静态方法名称作为函数值转换为内建函数名" {
     _ => abort("缺少函数声明")
   }
 }
+
+test "MoonBit 十六进制浮点与宽整数字面量转换" {
+  let source =
+    "fn main {\n" +
+    "  let h1 = 0x1.8p+1\n" +
+    "  let h2 = 0x1.0p-3\n" +
+    "  let h3 = 0x3.243F6A8885A308CA8A54\n" +
+    "  let h4 = -0x1.9fe368p6\n" +
+    "  let w1 : UInt64 = 0xFFFF_FFFF_0000_0000\n" +
+    "  let w2 : UInt64 = 18446744073709551615\n" +
+    "  let w3 : Int64 = 9223372036854775807L\n" +
+    "  let w4 = 0x43500000_00000000\n" +
+    "}\n"
+  let pkg = mbt_parse_ok("十六进制浮点.mbt", source)
+  assert_eq(pkg.items.length(), 1)
+  match pkg.items[0].kind {
+    @ast.TopItemKind::Function(decl) =>
+      match decl.body {
+        Some(body) => {
+          assert_eq(body.stmts.length(), 8)
+          match body.stmts[0].kind {
+            @ast.StmtKind::VarDecl(variable) =>
+              match variable.value {
+                Some(value) =>
+                  match value.kind {
+                    @ast.ExprKind::Literal(@ast.Literal::Float(number)) =>
+                      assert_eq(number, 3.0)
+                    _ => assert_true(false)
+                  }
+                None => assert_true(false)
+              }
+            _ => assert_true(false)
+          }
+          match body.stmts[1].kind {
+            @ast.StmtKind::VarDecl(variable) =>
+              match variable.value {
+                Some(value) =>
+                  match value.kind {
+                    @ast.ExprKind::Literal(@ast.Literal::Float(number)) =>
+                      assert_eq(number, 0.125)
+                    _ => assert_true(false)
+                  }
+                None => assert_true(false)
+              }
+            _ => assert_true(false)
+          }
+          match body.stmts[2].kind {
+            @ast.StmtKind::VarDecl(variable) =>
+              match variable.value {
+                Some(value) =>
+                  match value.kind {
+                    @ast.ExprKind::Literal(@ast.Literal::Float(number)) =>
+                      assert_true(number > 3.141592653589790 && number < 3.141592653589795)
+                    _ => assert_true(false)
+                  }
+                None => assert_true(false)
+              }
+            _ => assert_true(false)
+          }
+          match body.stmts[3].kind {
+            @ast.StmtKind::VarDecl(variable) =>
+              match variable.value {
+                Some(value) =>
+                  match value.kind {
+                    @ast.ExprKind::Literal(@ast.Literal::Float(number)) =>
+                      assert_true(number < -102.0 && number > -104.0)
+                    _ => assert_true(false)
+                  }
+                None => assert_true(false)
+              }
+            _ => assert_true(false)
+          }
+          match body.stmts[4].kind {
+            @ast.StmtKind::VarDecl(variable) =>
+              match variable.value {
+                Some(value) =>
+                  match value.kind {
+                    @ast.ExprKind::Literal(@ast.Literal::UInt64(number)) =>
+                      assert_eq(number, 0xFFFF_FFFF_0000_0000UL)
+                    _ => assert_true(false)
+                  }
+                None => assert_true(false)
+              }
+            _ => assert_true(false)
+          }
+          match body.stmts[5].kind {
+            @ast.StmtKind::VarDecl(variable) =>
+              match variable.value {
+                Some(value) =>
+                  match value.kind {
+                    @ast.ExprKind::Literal(@ast.Literal::UInt64(number)) =>
+                      assert_eq(number, 18446744073709551615UL)
+                    _ => assert_true(false)
+                  }
+                None => assert_true(false)
+              }
+            _ => assert_true(false)
+          }
+          match body.stmts[6].kind {
+            @ast.StmtKind::VarDecl(variable) =>
+              match variable.value {
+                Some(value) =>
+                  match value.kind {
+                    @ast.ExprKind::Literal(@ast.Literal::Int64(number)) =>
+                      assert_eq(number, 9223372036854775807L)
+                    _ => assert_true(false)
+                  }
+                None => assert_true(false)
+              }
+            _ => assert_true(false)
+          }
+          match body.stmts[7].kind {
+            @ast.StmtKind::VarDecl(variable) =>
+              match variable.value {
+                Some(value) =>
+                  match value.kind {
+                    @ast.ExprKind::Literal(@ast.Literal::UInt64(number)) =>
+                      assert_eq(number, 0x43500000_00000000UL)
+                    _ => assert_true(false)
+                  }
+                None => assert_true(false)
+              }
+            _ => assert_true(false)
+          }
+        }
+        None => assert_true(false)
+      }
+    _ => assert_true(false)
+  }
+}

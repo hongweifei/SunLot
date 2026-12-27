@@ -656,3 +656,56 @@ test "浮点标量方法允许与整数取负拒绝" {
     ], false, SE_UNSUPPORTED, meta)
   }
 }
+
+test "十六进制浮点与宽整数字面量按期望类型检查" {
+  let meta = sun_meta(1)
+  let stmts : Array[@ast.Stmt] = [
+    stmt_var(
+      "宽无符号",
+      false,
+      Some(type_named("UInt64", meta)),
+      expr_lit(@ast.Literal::UInt64(0xFFFF_FFFF_0000_0000UL), meta),
+      meta,
+    ),
+    stmt_var(
+      "最大无符号",
+      false,
+      Some(type_named("UInt64", meta)),
+      expr_lit(@ast.Literal::UInt64(18446744073709551615UL), meta),
+      meta,
+    ),
+    stmt_var(
+      "最大有符号",
+      false,
+      Some(type_named("Int64", meta)),
+      expr_lit(@ast.Literal::Int64(9223372036854775807L), meta),
+      meta,
+    ),
+    stmt_var(
+      "十六进制双精度",
+      false,
+      Some(type_named("Double", meta)),
+      expr_lit(@ast.Literal::Float(3.0), meta),
+      meta,
+    ),
+    stmt_var(
+      "十六进制单精度",
+      false,
+      Some(type_named("Float", meta)),
+      expr_lit(@ast.Literal::Float(0.125), meta),
+      meta,
+    ),
+  ]
+  expect_ok(module_with([
+    fn_top(
+      "主程序",
+      @ast.FunctionKind::Normal,
+      [],
+      Some(type_unit(meta)),
+      Some(block(stmts, meta)),
+      @ast.Visibility::Public,
+      None,
+      meta,
+    ),
+  ]))
+}

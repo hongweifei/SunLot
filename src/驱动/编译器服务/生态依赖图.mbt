@@ -88,10 +88,11 @@ fn interface_binding_has_symbols(
   summary.impls.length() > 0
 }
 ///|
-/// 判断源码文本中是否存在 `#doc(hidden)` 标注的公开函数。
-/// `.mbti` 不导出这类符号，依赖方必须改从本地源码分析。
-fn source_text_has_hidden_public_function(text : String) -> Bool {
+/// 提取源码文本中 `#doc(hidden)` 标注的公开函数名。
+/// `.mbti` 不导出这类符号，依赖方仅在源码实际提及它们时才必须装载源码。
+fn source_text_hidden_public_function_names(text : String) -> Array[String] {
   let lines = @pub.text_split_char(text, '\n')
+  let names : Array[String] = []
   for index in 0..<lines.length() {
     let trimmed = lines[index].trim()
     if trimmed == "#doc(hidden)" || trimmed.has_prefix("#doc(hidden)") {
@@ -108,21 +109,74 @@ fn source_text_has_hidden_public_function(text : String) -> Bool {
           cursor = cursor + 1
           continue
         }
-        return candidate.has_prefix("pub fn ") ||
-          candidate.has_prefix("pub fn\t")
+        if !candidate.has_prefix("pub fn ") && !candidate.has_prefix("pub fn\t") {
+          cursor = cursor + 1
+          continue
+        }
+        let chars = candidate.to_array()
+        let char_len = chars.length()
+        let mut i = 7
+        while i < char_len && (chars[i] == ' ' || chars[i] == '\t') {
+          i = i + 1
+        }
+        if i < char_len && chars[i] == '[' {
+          let mut depth = 0
+          while i < char_len {
+            if chars[i] == '[' {
+              depth = depth + 1
+            } else if chars[i] == ']' {
+              depth = depth - 1
+              i = i + 1
+              if depth == 0 {
+                break
+              }
+              continue
+            }
+            i = i + 1
+          }
+          while i < char_len && (chars[i] == ' ' || chars[i] == '\t') {
+            i = i + 1
+          }
+        }
+        let start = i
+        while i < char_len && chars[i] != '(' && chars[i] != ' ' &&
+          chars[i] != '\t' && chars[i] != '[' && chars[i] != '<' &&
+          chars[i] != '{' {
+          i = i + 1
+        }
+        let token = String::from_array(chars[start:i])
+        if token.length() > 0 {
+          names.push(token)
+          let segments = @pub.text_split_char(token, ':')
+          if segments.length() > 1 {
+            let tail = segments[segments.length() - 1]
+            if tail.length() > 0 && tail != token {
+              names.push(tail)
+            }
+          }
+        }
+        break
       }
     }
   }
-  false
+  names
 }
 
 ///|
-/// 判断本地源码是否声明了接口摘要不可见的公开函数。
-fn source_has_hidden_public_function(
+/// 判断源码文本中是否存在 `#doc(hidden)` 标注的公开函数。
+/// `.mbti` 不导出这类符号，依赖方必须改从本地源码分析。
+fn source_text_has_hidden_public_function(text : String) -> Bool {
+  source_text_hidden_public_function_names(text).length() > 0
+}
+
+///|
+/// 读取本地源码中声明的接口摘要不可见公开函数名。
+fn source_hidden_public_function_names(
   info : @ecoiface.EcosystemPackageInfo,
-) -> Bool {
+) -> Array[String] {
+  let names : Array[String] = []
   if !info.has_source() {
-    return false
+    return names
   }
   for file in info.files {
     if !@pub.text_ends_with(file, ".mbt") &&
@@ -135,11 +189,19 @@ fn source_has_hidden_public_function(
     } catch {
       _ => ""
     }
-    if source_text_has_hidden_public_function(text) {
-      return true
+    for name in source_text_hidden_public_function_names(text) {
+      names.push(name)
     }
   }
-  false
+  names
+}
+
+///|
+/// 判断本地源码是否声明了接口摘要不可见的公开函数。
+fn source_has_hidden_public_function(
+  info : @ecoiface.EcosystemPackageInfo,
+) -> Bool {
+  source_hidden_public_function_names(info).length() > 0
 }
 
 ///|
@@ -427,6 +489,22 @@ fn ecosystem_source_from_node(
 }
 
 ///|
+/// 为生态源码分析诊断补充包路径上下文。
+fn ecosystem_source_failure_diagnostics(
+  path : String,
+  diagnostics : Array[@pub.Diagnostic],
+) -> Array[@pub.Diagnostic] {
+  let wrapped : Array[@pub.Diagnostic] = []
+  for diag in diagnostics {
+    wrapped.push({
+      ..diag,
+      message: "生态源码包「" + path + "」分析失败：" + diag.message,
+    })
+  }
+  wrapped
+}
+
+///|
 /// 分析单个生态源码包并登记其源码优先的接口元数据。
 fn analyze_and_register_ecosystem_source(
   roots : @proj.PackageRoots,
@@ -442,16 +520,8 @@ fn analyze_and_register_ecosystem_source(
     roots, source, known_bindings,
   ) {
     Ok(value) => value
-    Err(diagnostics) => {
-      let wrapped : Array[@pub.Diagnostic] = []
-      for diag in diagnostics {
-        wrapped.push({
-          ..diag,
-          message: "生态源码包「" + node.path + "」分析失败：" + diag.message,
-        })
-      }
-      return Err(wrapped)
-    }
+    Err(diagnostics) =>
+      return Err(ecosystem_source_failure_diagnostics(node.path, diagnostics))
   }
   match @iface.load_interface_summary(source_item.semantic.interface_summary) {
     Ok(binding) => known_bindings[node.path] = binding

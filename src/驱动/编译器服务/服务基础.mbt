@@ -81,11 +81,86 @@ pub(all) struct AnalyzedPackage {
 }
 
 ///|
-/// 加载单个生态包导入绑定：优先接口摘要；仅在缺少接口或接口无公开符号时从本地源码生成绑定。
+/// 由生态包信息构造可分析的源码包描述。
+fn ecosystem_source_package_from_info(
+  info : @ecoiface.EcosystemPackageInfo,
+) -> @ecoiface.EcosystemSourcePackage {
+  {
+    import_path: info.import_path,
+    directory: info.directory,
+    files: info.files,
+    dependencies: info.dependencies,
+    imports: info.imports,
+  }
+}
+
+///|
+/// 分析生态源码并把得到的完整绑定写入编译绑定表；错误直接返回，不做摘要回退。
+fn load_ecosystem_source_binding(
+  roots : @proj.PackageRoots,
+  path : String,
+  source : @ecoiface.EcosystemSourcePackage,
+  compiled_bindings : Map[String, @iface.LoadedModuleBinding],
+) -> Result[@iface.LoadedModuleBinding, Array[@pub.Diagnostic]] {
+  let analyzed = match analyze_ecosystem_source(
+    roots, source, compiled_bindings,
+  ) {
+    Ok(value) => value
+    Err(diagnostics) =>
+      return Err(ecosystem_source_failure_diagnostics(path, diagnostics))
+  }
+  let binding = match @iface.load_interface_summary(
+    analyzed.semantic.interface_summary,
+  ) {
+    Ok(value) => value
+    Err(diagnostics) => return Err(diagnostics)
+  }
+  compiled_bindings[path] = binding
+  Ok(binding)
+}
+
+///|
+/// 判断当前包源码是否提及依赖包中 `#doc(hidden)` 的公开函数名。
+/// 未提及时只需按确定顺序消费只读接口摘要；提及时才要求源码装载提供完整符号。
+fn source_mentions_hidden_public_function(
+  info : @ecoiface.EcosystemPackageInfo,
+  source_files : Array[String],
+) -> Bool {
+  let names = source_hidden_public_function_names(info)
+  if names.length() == 0 {
+    return false
+  }
+  for file in source_files {
+    if !@pub.text_ends_with(file, ".mbt") &&
+      !@pub.text_ends_with(file, ".moon") &&
+      !@pub.text_ends_with(file, ".sun") {
+      continue
+    }
+    let text = try {
+      @fs.read_file_to_string(file)
+    } catch {
+      _ => ""
+    }
+    for name in names {
+      if name.length() > 0 && text.contains(name) {
+        return true
+      }
+    }
+  }
+  false
+}
+
+///|
+/// 加载单个生态包导入绑定。
+/// 接口摘要只读元数据按确定顺序直接使用；直接导入且当前包源码提及依赖的 #doc(hidden)
+/// 公开符号时，非编译器内建包必须从源码分析取得完整绑定，源码装载错误就地作为诊断返回。
 fn load_ecosystem_import_binding(
   roots : @proj.PackageRoots,
   path : String,
   compiled_bindings : Map[String, @iface.LoadedModuleBinding],
+  direct_import : Bool,
+  cached : @iface.LoadedModuleBinding?,
+  source_files : Array[String],
 ) -> Result[@iface.LoadedModuleBinding, Array[@pub.Diagnostic]] {
   let info = match @ecoiface.ecosystem_package_info(roots, path) {
     Ok(value) => value
@@ -97,35 +172,39 @@ fn load_ecosystem_import_binding(
   }
   match info.binding {
     Some(binding) if binding_usable => {
-      if info.has_source() && !@lower.生态包使用编译器内建(path) &&
-        source_has_hidden_public_function(info) {
-        // 接口摘要不含 #doc(hidden) 公开符号；优先从本地源码补齐。
-        // 源码含当前前端尚不支持的语法时回退接口摘要，避免破坏既有可消费包。
-        let source : @ecoiface.EcosystemSourcePackage = {
-          import_path: info.import_path,
-          directory: info.directory,
-          files: info.files,
-          dependencies: info.dependencies,
-          imports: info.imports,
-        }
-        match analyze_ecosystem_source(roots, source, compiled_bindings) {
-          Ok(analyzed) =>
-            match @iface.load_interface_summary(
-              analyzed.semantic.interface_summary,
-            ) {
-              Ok(complete) => {
-                compiled_bindings[path] = complete
-                Ok(complete)
-              }
-              Err(_) => Ok(binding)
+      let require_source = direct_import && info.has_source() &&
+        !@lower.生态包使用编译器内建(path) &&
+        source_mentions_hidden_public_function(info, source_files)
+      if require_source {
+        match cached {
+          Some(found) =>
+            match info.binding {
+              Some(interface_binding) =>
+                if found.interface_summary.digest !=
+                  interface_binding.interface_summary.digest {
+                  return Ok(found)
+                } else {
+                  ()
+                }
+              None => return Ok(found)
             }
-          Err(_) => Ok(binding)
+          None => ()
         }
+        load_ecosystem_source_binding(
+          roots,
+          path,
+          ecosystem_source_package_from_info(info),
+          compiled_bindings,
+        )
       } else {
         Ok(binding)
       }
     }
     _ => {
+      match cached {
+        Some(found) => return Ok(found)
+        None => ()
+      }
       if !info.has_source() {
         return Err([
           @driver.config_error(
@@ -133,27 +212,12 @@ fn load_ecosystem_import_binding(
           ),
         ])
       }
-      let source : @ecoiface.EcosystemSourcePackage = {
-        import_path: info.import_path,
-        directory: info.directory,
-        files: info.files,
-        dependencies: info.dependencies,
-        imports: info.imports,
-      }
-      let analyzed = match analyze_ecosystem_source(
-        roots, source, compiled_bindings,
-      ) {
-        Ok(value) => value
-        Err(diagnostics) => return Err(diagnostics)
-      }
-      let binding = match @iface.load_interface_summary(
-        analyzed.semantic.interface_summary,
-      ) {
-        Ok(value) => value
-        Err(diagnostics) => return Err(diagnostics)
-      }
-      compiled_bindings[path] = binding
-      Ok(binding)
+      load_ecosystem_source_binding(
+        roots,
+        path,
+        ecosystem_source_package_from_info(info),
+        compiled_bindings,
+      )
     }
   }
 }
@@ -168,8 +232,10 @@ pub fn load_import_modules(
   let bindings : Array[@iface.LoadedModuleBinding] = []
   let diagnostics : Array[@pub.Diagnostic] = []
   let seen : Map[String, Bool] = Map([])
+  let direct_imports : Map[String, Bool] = Map([])
   let queue : Array[String] = ["moonbitlang/core/builtin"]
   for import_item in pkg.config.imports {
+    direct_imports[import_item.path] = true
     queue.push(import_item.path)
   }
   let mut index = 0
@@ -180,11 +246,24 @@ pub fn load_import_modules(
       continue
     }
     seen[path] = true
+    let direct_import = direct_imports.get(path) is Some(_)
     let binding : @iface.LoadedModuleBinding? = match compiled_bindings.get(path) {
-      Some(found) => Some(found)
+      Some(found) if !direct_import => Some(found)
+      Some(found) =>
+        match load_ecosystem_import_binding(
+          roots, path, compiled_bindings, true, Some(found), pkg.files,
+        ) {
+          Ok(value) => Some(value)
+          Err(items) => {
+            for item in items {
+              diagnostics.push(item)
+            }
+            None
+          }
+        }
       None =>
         match load_ecosystem_import_binding(
-          roots, path, compiled_bindings,
+          roots, path, compiled_bindings, direct_import, None, pkg.files,
         ) {
           Ok(found) => Some(found)
           Err(items) => {

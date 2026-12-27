@@ -44,6 +44,7 @@ CASES = [
     ("核心调用", "核心调用", "-1\n1\n0\n3\n3\n"),
     ("源码调用", "源码调用", "2147483647\n-2147483648\n7\n7\n"),
     ("引用构造", "引用构造", "99\n文本\n"),
+    ("隐藏符号", "隐藏符号", "42\n"),
     ("源码链接", "源码链接", "43\n"),
     ("源码签名", "源码签名", "3\n3\n1\n8\n3\n"),
     ("源码错误", "源码错误", "3\n7\n"),
@@ -486,6 +487,42 @@ def _core_import_case(
     )
 
 
+def _check_hidden_symbol_error(
+    reporter: Reporter, sun: Path, work: Path, root: Path
+) -> None:
+    fixture = FIXTURES / "隐藏符号错误"
+    project = make_project(work / "hidden_symbol_error", fixture / "main.mbt")
+    shutil.copyfile(fixture / "sun.pkg", project / "src" / "sun.pkg")
+    install_vendored_packages(project, fixture / "third_party")
+    completed = run_cmd(
+        [
+            sun,
+            "check",
+            "--backend",
+            "原生",
+            "--target",
+            "windows-x86_64",
+            str(project),
+        ],
+        cwd=root,
+        timeout=120,
+    )
+    diagnostics = parse_diagnostics(completed)
+    syntax_errors = [
+        item
+        for item in diagnostics
+        if item.get("severity") == "error"
+        and item.get("code") == "SL2002"
+        and "broken.mbt" in str(item.get("file", "")).replace("\\", "/")
+    ]
+    reporter.check(
+        completed.returncode != 0 and len(syntax_errors) > 0,
+        "隐藏符号错误 检查不被吞掉",
+        "期望 #doc(hidden) 依赖源码装载失败且保留 SL2002 诊断；"
+        f"实际退出码={completed.returncode} 诊断={detail_of(completed)}",
+    )
+
+
 def _compare_core(reporter: Reporter, sun: Path, work: Path) -> None:
     fixture = FIXTURES / "核心调用"
     project = make_project(work / "core_compare_sun", fixture / "main.mbt")
@@ -631,6 +668,14 @@ def run(reporter: Reporter, sun: Path, work: Path) -> None:
         )
     tasks.append(
         partial(_source_blocker_checks, sun=sun, work=work, root=work.parent)
+    )
+    tasks.append(
+        partial(
+            _check_hidden_symbol_error,
+            sun=sun,
+            work=work,
+            root=work.parent,
+        )
     )
     tasks.append(partial(_simd_interface_case, sun=sun, work=work, root=work.parent))
     tasks.extend(

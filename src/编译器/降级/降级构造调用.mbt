@@ -324,6 +324,150 @@ fn LowerCtx::try_lower_tuple_struct_ctor(
 }
 
 ///|
+/// 从期望布局类型解析同名类型的基础名与类型实参。
+fn LowerCtx::expected_type_base_and_args(
+  self : LowerCtx,
+  type_name : String,
+  expected : Ty?,
+) -> (String, Array[Ty])? {
+  match expected {
+    Some(@ir.TStruct(id)) => {
+      match self.specialized_type_base.get(id) {
+        Some(base) => if base == type_name ||
+          last_type_name_segment(base) == type_name {
+          let args = match self.specialized_type_args.get(id) {
+            Some(found) => found
+            None => []
+          }
+          return Some((base, args))
+        } else {
+          ()
+        }
+        None => ()
+      }
+      let layout_name = self.struct_name_of(id)
+      if layout_name == type_name ||
+        last_type_name_segment(layout_name) == type_name {
+        Some((layout_name, []))
+      } else {
+        None
+      }
+    }
+    _ => None
+  }
+}
+
+///|
+/// 在同包或导入泛型源码中查找类型关联构造方法并按其类型参数单态化。
+fn LowerCtx::lower_generic_type_constructor_call(
+  self : LowerCtx,
+  b : FuncBuilder,
+  env : Array[LowerVar],
+  type_name : String,
+  call : @sem.CallExpr,
+  meta : @sem.NodeMeta,
+  expected : Ty?,
+) -> (@ir.ValueId, Ty)? {
+  let (base, concrete_args) = match self.expected_type_base_and_args(
+    type_name, expected,
+  ) {
+    Some(found) => found
+    None => return None
+  }
+  let candidates : Array[String] = []
+  candidates.push(base + "::" + type_name)
+  if !@pub.text_ends_with(base, "::" + type_name) &&
+    self.current_package_path.length() > 0 {
+    candidates.push(
+      self.current_package_path + "::" + base + "::" + type_name,
+    )
+  }
+  let suffix = "::" + type_name + "::" + type_name
+  let mut found_key = ""
+  let mut required_params = 0
+  for candidate in candidates {
+    if found_key.length() > 0 {
+      continue
+    }
+    match self.generic_sources.get(candidate) {
+      Some(item) => match item.kind {
+        @sem.TopItemKind::Impl(impl_decl) => {
+          let mut found = false
+          let mut params = impl_decl.type_params.length()
+          for method in impl_decl.methods {
+            if method.name == type_name {
+              found = true
+              if params == 0 {
+                params = method.type_params.length()
+              }
+            }
+          }
+          if found && params > 0 {
+            found_key = candidate
+            required_params = params
+          }
+        }
+        _ => ()
+      }
+      None => ()
+    }
+  }
+  if found_key.length() == 0 {
+    for key in self.generic_sources.keys() {
+      if found_key.length() > 0 ||
+        !@pub.text_ends_with(key, suffix) {
+        continue
+      }
+      match self.generic_sources.get(key) {
+        Some(item) => match item.kind {
+          @sem.TopItemKind::Impl(impl_decl) => {
+            let mut found = false
+            let mut params = impl_decl.type_params.length()
+            for method in impl_decl.methods {
+              if method.name == type_name {
+                found = true
+                if params == 0 {
+                  params = method.type_params.length()
+                }
+              }
+            }
+            if found && params > 0 {
+              found_key = key
+              required_params = params
+            }
+          }
+          _ => ()
+        }
+        None => ()
+      }
+    }
+  }
+  if found_key.length() == 0 {
+    return None
+  }
+  let type_args : Array[Ty] = []
+  for i in 0..<required_params {
+    if i < concrete_args.length() {
+      type_args.push(concrete_args[i])
+    } else {
+      type_args.push(@ir.TRawPtr)
+    }
+  }
+  match self.specialize_generic_method(
+    found_key, type_name, type_args, @ir.TRawPtr, meta,
+  ) {
+    Some(sig) => {
+      let (vals, tys) = self.lower_call_sig_arguments(
+        b, env, sig, call.args, call.arg_labels, call.arg_optionals,
+        None, meta,
+      )
+      Some(self.call_named(b, sig.name, vals, tys, meta, expected))
+    }
+    None => None
+  }
+}
+
+///|
 /// 降低内建数组与映射的类型构造调用。
 fn LowerCtx::lower_builtin_container_constructor(
   self : LowerCtx,

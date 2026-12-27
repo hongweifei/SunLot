@@ -82,11 +82,47 @@ fn LowerCtx::bind_generic_type_expr(
               self.bind_generic_type_expr(args[1], v, generics, bindings)
             _ => false
           }
-          _ => match @sem.resolve_builtin_scalar_type(name) {
-            Some(scalar) => ty_equal(self.semantic_ty_to_ir(scalar), concrete)
-            None => {
-              let resolved = self.resolve_type(te)
-              ty_equal(resolved, concrete)
+          _ => match @sem.resolve_builtin_generic(name) {
+            Some(@sem.BuiltinGeneric::FixedArrayKind) => match concrete {
+              @ir.TFixedArray(elem, _) =>
+                args.length() == 1 &&
+                self.bind_generic_type_expr(args[0], elem, generics, bindings)
+              _ => false
+            }
+            Some(_) => false
+            None => match @sem.resolve_builtin_scalar_type(name) {
+              Some(scalar) => ty_equal(self.semantic_ty_to_ir(scalar), concrete)
+              None => {
+                match concrete {
+                  @ir.TStruct(id) | @ir.TEnum(id) =>
+                    match self.specialized_type_base.get(id) {
+                      Some(base) if args.length() > 0 &&
+                        (base == name || last_type_name_segment(base) == name) =>
+                        match self.specialized_type_args.get(id) {
+                          Some(concrete_args) if concrete_args.length() == args.length() => {
+                            let mut ok = true
+                            for i in 0..<args.length() {
+                              if ok && !self.bind_generic_type_expr(
+                                args[i], concrete_args[i], generics, bindings,
+                              ) {
+                                ok = false
+                              }
+                            }
+                            return ok
+                          }
+                          _ => return false
+                        }
+                      _ => ()
+                    }
+                  _ => ()
+                }
+                if args.length() > 0 {
+                  false
+                } else {
+                  let resolved = self.resolve_type(te)
+                  ty_equal(resolved, concrete)
+                }
+              }
             }
           }
         }

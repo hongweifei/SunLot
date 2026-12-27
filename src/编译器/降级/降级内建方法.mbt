@@ -1148,7 +1148,7 @@ fn LowerCtx::lower_builtin_receiver_method(
           b, receiver, "运行库_定长数组取", index, index_ty, len, elem_ty, meta,
         ))
       }
-      if name == "unsafe_get" && call.args.length() >= 1 {
+      if (name == "unsafe_get" || name == "at") && call.args.length() >= 1 {
         let (index, index_ty) = self.lower_expr(b, env, call.args[0], Some(ty_i32()))
         let index64 = lower_coerce(self, b, index, index_ty, ty_i64(), meta)
         let raw = self.runtime_call(
@@ -1156,6 +1156,30 @@ fn LowerCtx::lower_builtin_receiver_method(
         )
         let result = self.ty_from_i64_bits(b, raw, elem_ty, meta)
         return Some((result, elem_ty))
+      }
+      if name == "unsafe_blit" && call.args.length() >= 4 {
+        let (dst_offset, dst_offset_ty) = self.lower_expr(
+          b, env, call.args[0], Some(ty_i32()),
+        )
+        let dst_offset64 = lower_coerce(
+          self, b, dst_offset, dst_offset_ty, ty_i64(), meta,
+        )
+        let (src, _) = self.lower_expr(b, env, call.args[1], None)
+        let (src_offset, src_offset_ty) = self.lower_expr(
+          b, env, call.args[2], Some(ty_i32()),
+        )
+        let src_offset64 = lower_coerce(
+          self, b, src_offset, src_offset_ty, ty_i64(), meta,
+        )
+        let (count, count_ty) = self.lower_expr(
+          b, env, call.args[3], Some(ty_i32()),
+        )
+        let count64 = lower_coerce(self, b, count, count_ty, ty_i64(), meta)
+        let _ = self.runtime_call(
+          b, "运行库_定长数组复制",
+          [receiver, dst_offset64, src, src_offset64, count64], @ir.TUnit, meta,
+        )
+        return Some((-1, @ir.TUnit))
       }
     }
     @ir.TArrayView(elem_ty, mutability) => {
@@ -1215,6 +1239,15 @@ fn LowerCtx::lower_builtin_receiver_method(
         }
         self.report(meta, "只读表视图不支持写入。")
         return Some((-1, @ir.TUnit))
+      }
+      if name == "start_offset" {
+        let view_ptr = b.new_value(@ir.TRawPtr)
+        b.emit(instr_convert(@ir.RefToPtr, view_ptr, receiver))
+        let word = lower_view_word(
+          self, b, view_ptr, self.module.layout.view_start_offset(), meta,
+        )
+        let out = lower_coerce(self, b, word, ty_i64(), ty_i32(), meta)
+        return Some((out, ty_i32()))
       }
     }
     @ir.TStringView => {

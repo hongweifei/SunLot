@@ -294,12 +294,24 @@ fn Checker::check_builtin_call(
       { ty: signed_int(Bits32), effects: effects }
     }
     FixedArrayMake => {
-      self.require_builtin_args(args, 2, "定长数组新建", meta)
-      let len_info = self.check_expr(args[0], Some(signed_int(Bits32)))
-      let value_info = self.check_expr(args[1], None)
-      {
-        ty: FixedArray(self.subst.apply(value_info.ty)),
-        effects: merge_effects(len_info.effects, value_info.effects),
+      if args.length() == 1 {
+        let len_info = self.check_expr(args[0], Some(signed_int(Bits32)))
+        let elem = match expected {
+          Some(exp) => match self.subst.apply(exp) {
+            FixedArray(inner) => inner
+            _ => self.fresh_var()
+          }
+          None => self.fresh_var()
+        }
+        { ty: FixedArray(self.subst.apply(elem)), effects: len_info.effects }
+      } else {
+        self.require_builtin_args(args, 2, "定长数组新建", meta)
+        let len_info = self.check_expr(args[0], Some(signed_int(Bits32)))
+        let value_info = self.check_expr(args[1], None)
+        {
+          ty: FixedArray(self.subst.apply(value_info.ty)),
+          effects: merge_effects(len_info.effects, value_info.effects),
+        }
       }
     }
     FixedArrayMakeAndBlit => {

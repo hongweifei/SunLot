@@ -43,6 +43,21 @@ pub fn builtin_function_rule(func : BuiltinFunction) -> BuiltinTypeRule? {
 }
 
 ///|
+/// 补充目录中尚未登记函数种类、但已有规范原语规则的定长数组别名，
+/// 让 `UninitializedArray` 与 `%fixedarray.unsafe_*` 复用统一定长数组降级。
+pub fn resolve_builtin_function(name : String) -> BuiltinFunction? {
+  match name {
+    "UninitializedArray::make" | "%fixedarray.make_uninit" =>
+      Some(@catalog.BuiltinFunction::FixedArrayMake)
+    "%fixedarray.unsafe_get" | "UninitializedArray::at" =>
+      Some(@catalog.BuiltinFunction::FixedArrayGet)
+    "%fixedarray.unsafe_set" | "UninitializedArray::set" =>
+      Some(@catalog.BuiltinFunction::FixedArraySet)
+    _ => @catalog.resolve_builtin_function(name)
+  }
+}
+
+///|
 /// 复用内建目录的登记数据与分派查询。
 pub using @catalog {
   type BuiltinEntry,
@@ -52,6 +67,5 @@ pub using @catalog {
   builtin_function_rule_name,
   builtin_primitive_entries,
   builtin_type_entries,
-  resolve_builtin_function,
   resolve_builtin_method,
 }

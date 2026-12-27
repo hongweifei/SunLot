@@ -80,7 +80,29 @@ fn LowerCtx::lower_assign(
     @sem.ExprKind::Index(index) => {
       let (obj, obj_ty) = self.lower_expr(b, env, index.object, None)
       let (idx, idx_ty) = self.lower_expr(b, env, index.index, None)
+      let custom_set = self.is_subscript_alias_call(meta, "_[_]=_")
       match obj_ty {
+        @ir.TStruct(_) => if custom_set {
+          match self.resolve_subscript_alias_sig(obj_ty, "_[_]=_", meta) {
+            Some(sig) => {
+              let value_ty = if sig.params.length() > 2 {
+                sig.params[2]
+              } else {
+                @ir.TRawPtr
+              }
+              let (v, vt) = self.lower_assign_value(
+                b, env, assign, binop, value_ty, meta,
+              )
+              let val = lower_coerce(self, b, v, vt, value_ty, meta)
+              let _ = self.call_subscript_alias_sig(
+                b, env, sig, obj, [idx, val], [idx_ty, value_ty], meta, None,
+              )
+            }
+            None => self.report(meta, "找不到下标改写方法“_[_]=_”。")
+          }
+        } else {
+          self.report(meta, "该下标赋值目标类型不受支持。")
+        }
         @ir.TArray(elem) => {
           let len = b.new_value(ty_i32())
           b.emit(instr_array_len(len, obj))

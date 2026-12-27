@@ -364,10 +364,24 @@ fn Checker::enforce_expected(
               }
               { ty: target, effects: info.effects }
             }
-          _ => if !self.subst.unify(actual, target) {
-            raise SemanticError(type_mismatch_diag(meta, target, actual, ""))
-          } else {
-            { ty: self.subst.apply(info.ty), effects: info.effects }
+          _ => {
+            let coerced_iter2 = match (actual, target) {
+              (EnumInst(iter_id, iter_args), StructInst(id, args)) if is_core_iter_type(iter_id) && id.pkg == "moonbitlang/core/builtin" && (id.name == "Iter2" || id.display_name == "Iter2" || id.name == "Iterator2" || id.display_name == "Iterator2") && iter_args.length() > 0 && args.length() == 2 =>
+                if self.subst.unify(iter_args[0], Tuple([args[0], args[1]])) {
+                  Some(target)
+                } else {
+                  None
+                }
+              _ => None
+            }
+            match coerced_iter2 {
+              Some(ty) => { ty: self.subst.apply(ty), effects: info.effects }
+              None => if !self.subst.unify(actual, target) {
+                raise SemanticError(type_mismatch_diag(meta, target, actual, ""))
+              } else {
+                { ty: self.subst.apply(info.ty), effects: info.effects }
+              }
+            }
           }
         }
       }

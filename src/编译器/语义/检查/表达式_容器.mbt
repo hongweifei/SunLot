@@ -1,6 +1,113 @@
 // SunLot 语义层 · 职责：下标、切片、表、映射、记录、枚举与元组表达式检查。
 
 ///|
+/// 实例化实现方法的类型参数并把接收者参数与已确定的接收者类型统一。
+fn Checker::instantiate_impl_method_call(
+  self : Checker,
+  impl_info : ImplMethodInfo,
+  receiver_ty : Type,
+) -> (FuncType, Array[Type]) {
+  let mut func_type = impl_info.func_type
+  let call_type_arguments = impl_info.trait_arguments.copy()
+  let parameters = call_type_arguments
+  if impl_info.type_params.length() > 0 {
+    let type_args = self.fresh_type_args(impl_info.type_params.length())
+    let mapping = build_type_mapping(impl_info.type_params, type_args)
+    let mapped_params : Array[Type] = []
+    for param_ty in func_type.params {
+      mapped_params.push(self.instantiate_generic_type(param_ty, mapping))
+    }
+    func_type = FuncType::{
+      params: mapped_params,
+      ret: self.instantiate_generic_type(func_type.ret, mapping),
+      errors: instantiate_type_array(self, func_type.errors, mapping),
+    }
+    for ty in type_args {
+      parameters.push(self.subst.apply(ty))
+    }
+  }
+  if func_type.params.length() > 0 {
+    let _ = self.subst.unify(func_type.params[0], receiver_ty)
+  }
+  for i in 0..<parameters.length() {
+    parameters[i] = self.subst.apply(parameters[i])
+  }
+  (func_type, parameters)
+}
+
+///|
+/// 记录自定义下标别名方法调用解析结果。
+fn Checker::record_subscript_resolution(
+  self : Checker,
+  impl_info : ImplMethodInfo,
+  method_name : String,
+  type_arguments : Array[Type],
+) -> Unit {
+  self.record_call_resolution({
+    callee_symbol_key: impl_info.symbol_key,
+    callee_display_name: method_name,
+    is_builtin: false,
+    type_arguments,
+    trait_dispatch: impl_info.trait_id is Some(_),
+    trait_id: impl_info.trait_id,
+    trait_method_name: Some(method_name),
+    impl_target: Some(impl_info.symbol_key),
+  })
+}
+
+///|
+/// 按接收者类型上的 `_[_]` 别名方法检查自定义下标取值。
+fn Checker::check_custom_index_get(
+  self : Checker,
+  object_info : ExprInfo,
+  object_ty : Type,
+  index_expr : @ast.Expr,
+) -> ExprInfo? raise SemanticError {
+  let key = type_identity_key(object_ty) + "::_[_]"
+  let impl_info = match self.impl_methods.get(key) {
+    Some(found) => found
+    None => return None
+  }
+  if impl_info.func_type.params.length() < 2 {
+    return None
+  }
+  let (func_type, type_arguments) = self.instantiate_impl_method_call(
+    impl_info, object_ty,
+  )
+  let index_expected = self.subst.apply(func_type.params[1])
+  let index_info = self.check_expr(index_expr, Some(index_expected))
+  let effects = merge_effects(object_info.effects, index_info.effects)
+  self.record_subscript_resolution(impl_info, "_[_]", type_arguments)
+  Some({ ty: self.subst.apply(func_type.ret), effects })
+}
+
+///|
+/// 按接收者类型上的 `_[_]=_` 别名方法检查自定义下标改写目标。
+fn Checker::check_custom_index_set(
+  self : Checker,
+  object_info : ExprInfo,
+  object_ty : Type,
+  index_expr : @ast.Expr,
+) -> (Type, Array[ErrorEffect])? raise SemanticError {
+  let key = type_identity_key(object_ty) + "::_[_]=_"
+  let impl_info = match self.impl_methods.get(key) {
+    Some(found) => found
+    None => return None
+  }
+  if impl_info.func_type.params.length() < 3 {
+    return None
+  }
+  let (func_type, type_arguments) = self.instantiate_impl_method_call(
+    impl_info, object_ty,
+  )
+  let index_expected = self.subst.apply(func_type.params[1])
+  let index_info = self.check_expr(index_expr, Some(index_expected))
+  let effects = merge_effects(object_info.effects, index_info.effects)
+  self.record_subscript_resolution(impl_info, "_[_]=_", type_arguments)
+  Some((self.subst.apply(func_type.params[2]), effects))
+}
+
+///|
 /// 检查下标表达式。
 fn Checker::check_index(
   self : Checker,
@@ -10,38 +117,50 @@ fn Checker::check_index(
   let object_info = self.check_expr(index.object, None)
   let object_ty = self.strip_refined(object_info.ty)
   match object_ty {
-    Struct(id) | StructInst(id, _) =>
+    Struct(id) | StructInst(id, _) => {
+      let info = match self.structs.get(id.key()) {
+        Some(found) => found
+        None => abort("内部错误：记录类型信息缺失")
+      }
+      let fields = match object_ty {
+        StructInst(_, args) => self.instantiate_struct_fields(info, args)
+        _ => info.fields
+      }
+      let mut field_index : Int? = None
       match index.index.kind {
-        @ast.ExprKind::Literal(@ast.Literal::Int(field_index)) => {
-          let info = match self.structs.get(id.key()) {
-            Some(found) => found
-            None => abort("内部错误：记录类型信息缺失")
-          }
-          let fields = match object_ty {
-            StructInst(_, args) => self.instantiate_struct_fields(info, args)
-            _ => info.fields
-          }
-          let field_name = field_index.to_string()
+        @ast.ExprKind::Literal(@ast.Literal::Int(found)) => field_index = Some(found)
+        _ => ()
+      }
+      match field_index {
+        Some(found) => {
+          let field_name = found.to_string()
           for field in fields {
             if field.name == field_name {
               return { ty: self.subst.apply(field.ty), effects: object_info.effects }
             }
           }
-          raise SemanticError(
-            meta_diagnostic(
-              meta, SE_MEMBER_ERROR,
-              "元组结构体“" + id.display_name + "”没有字段“" + field_name + "”",
-            ),
-          )
         }
-        _ =>
-          raise SemanticError(
-            meta_diagnostic(
-              meta, SE_TYPE_MISMATCH,
-              "元组结构体“" + id.display_name + "”只支持常量数字字段下标",
-            ),
-          )
+        None => ()
       }
+      match self.check_custom_index_get(object_info, object_ty, index.index) {
+        Some(result) => return result
+        None => ()
+      }
+      match field_index {
+        Some(found) => raise SemanticError(
+          meta_diagnostic(
+            meta, SE_MEMBER_ERROR,
+            "元组结构体“" + id.display_name + "”没有字段“" + found.to_string() + "”",
+          ),
+        )
+        None => raise SemanticError(
+          meta_diagnostic(
+            meta, SE_TYPE_MISMATCH,
+            "元组结构体“" + id.display_name + "”只支持常量数字字段下标",
+          ),
+        )
+      }
+    }
     _ => ()
   }
   match object_ty {

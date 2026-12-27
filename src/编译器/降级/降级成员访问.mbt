@@ -670,6 +670,76 @@ fn LowerCtx::lower_member(
   }
 }
 
+///|
+/// 解析记录类型上的运算符下标别名方法签名。
+fn LowerCtx::resolve_subscript_alias_sig(
+  self : LowerCtx,
+  receiver_ty : Ty,
+  method_name : String,
+  meta : @sem.NodeMeta,
+) -> LowerSig? {
+  match self.generic_type_origin(receiver_ty) {
+    Some((base, type_args)) =>
+      match self.find_generic_method_key(base, method_name) {
+        Some(generic_key) => match self.specialize_generic_method(
+          generic_key, method_name, type_args, receiver_ty, meta,
+        ) {
+          Some(found) => return Some(found)
+          None => ()
+        }
+        None => ()
+      }
+    None => ()
+  }
+  match self.lower_find_impl_method(receiver_ty, method_name) {
+    Some(symbol) => self.find_sig(symbol)
+    None => None
+  }
+}
+
+///|
+/// 使用已求值的接收者与下标/值实参调用别名下标方法。
+fn LowerCtx::call_subscript_alias_sig(
+  self : LowerCtx,
+  b : FuncBuilder,
+  env : Array[LowerVar],
+  sig : LowerSig,
+  receiver : @ir.ValueId,
+  arg_values : Array[@ir.ValueId],
+  arg_tys : Array[Ty],
+  meta : @sem.NodeMeta,
+  expected : Ty?,
+) -> (@ir.ValueId, Ty) {
+  let temp_env = env.copy()
+  let synthetic_args : Array[@sem.Expr] = []
+  let synthetic_labels : Array[String?] = []
+  for i in 0..<arg_values.length() {
+    let temp_name = self.fresh("下标实参")
+    let slot = b.add_slot(temp_name, arg_tys[i], true, false)
+    b.emit(instr_slot_write(slot, arg_values[i]))
+    temp_env.push({ name: temp_name, slot, ty: arg_tys[i], mutable: true })
+    synthetic_args.push({ kind: @sem.ExprKind::Var(temp_name), meta })
+    synthetic_labels.push(None)
+  }
+  let (vals, tys) = self.lower_call_sig_arguments(
+    b, temp_env, sig, synthetic_args, synthetic_labels, [], Some(receiver), meta,
+  )
+  self.call_named(b, sig.name, vals, tys, meta, expected)
+}
+
+///|
+/// 检查当前下标节点是否绑定了自定义下标别名。
+fn LowerCtx::is_subscript_alias_call(
+  self : LowerCtx,
+  meta : @sem.NodeMeta,
+  method_name : String,
+) -> Bool {
+  match self.checked_calls.get(checked_meta_key(meta)) {
+    Some(resolution) => resolution.callee_display_name == method_name
+    None => false
+  }
+}
+
 fn LowerCtx::lower_index(
   self : LowerCtx,
   b : FuncBuilder,
@@ -742,6 +812,15 @@ fn LowerCtx::lower_index(
       (r, @ir.TInt(@ir.I8, @ir.Unsigned))
     }
     @ir.TStruct(id) => {
+      if self.is_subscript_alias_call(meta, "_[_]") {
+        match self.resolve_subscript_alias_sig(obj_ty, "_[_]", meta) {
+          Some(sig) =>
+            return self.call_subscript_alias_sig(
+              b, env, sig, obj, [idx], [idx_ty], meta, None,
+            )
+          None => ()
+        }
+      }
       let field_index = match index.index.kind {
         @sem.ExprKind::Literal(@sem.Literal::Int(value)) => value
         _ => {

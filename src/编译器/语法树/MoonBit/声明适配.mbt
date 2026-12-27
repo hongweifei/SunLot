@@ -439,10 +439,14 @@ fn mb_alias_names(
         if id.qual is None && id.name == "alias" {
           for prop in props.to_array() {
             match prop {
-              @mb_attribute.Prop::Expr(expr) => match mb_derive_attribute_name(expr) {
+              @mb_attribute.Prop::Expr(expr) => match expr {
                 // `#alias(peek_exn, deprecated)` 中的 `deprecated` 是标记而非别名。
-                Some(name) if name != "deprecated" => result.push(name)
-                _ => ()
+                @mb_attribute.Expr::String(name) if name != "deprecated" &&
+                  name.length() > 0 => result.push(name)
+                _ => match mb_derive_attribute_name(expr) {
+                  Some(name) if name != "deprecated" => result.push(name)
+                  _ => ()
+                }
               }
               @mb_attribute.Prop::Labeled(_, _) => ()
             }

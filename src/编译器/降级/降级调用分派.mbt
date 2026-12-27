@@ -108,6 +108,19 @@ fn LowerCtx::lower_package_type_member_call(
     Some(found) => found
     None => method_name
   }
+  if type_name == "UninitializedArray" && method_name == "make_and_blit" {
+    return Some(self.lower_uninitialized_make_and_blit(
+      b, env, call, meta, expected,
+    ))
+  }
+  if type_name.length() > 0 && method_display.length() > 0 {
+    match self.lower_generic_associated_call(
+      b, env, type_name + "::" + method_display, call, meta, expected,
+    ) {
+      Some(found) => return Some(found)
+      None => ()
+    }
+  }
   match resolution {
     Some(found) => if found.trait_dispatch && found.impl_target is None {
       if call.args.length() == 0 {
@@ -329,6 +342,24 @@ fn LowerCtx::lower_call(
   match self.lower_package_type_member_call(b, env, call, meta, expected) {
     Some(found) => return found
     None => ()
+  }
+  match call.callee.kind {
+    @sem.ExprKind::Var(callee_name) if callee_name == "UninitializedArray::make_and_blit" =>
+      return self.lower_uninitialized_make_and_blit(
+        b, env, call, meta, expected,
+      )
+    @sem.ExprKind::Member(member) if member.member_name == "make_and_blit" => {
+      let is_uninit = match member.object.kind {
+        @sem.ExprKind::Var(type_name) => type_name == "UninitializedArray"
+        _ => false
+      }
+      if is_uninit {
+        return self.lower_uninitialized_make_and_blit(
+          b, env, call, meta, expected,
+        )
+      }
+    }
+    _ => ()
   }
   match call.callee.kind {
     @sem.ExprKind::Var(callee_name) => {
@@ -637,12 +668,39 @@ fn LowerCtx::lower_call(
   if receiver is None && self.ignore_checked_metadata && name.length() > 0 &&
     self.find_sig(name) is None && self.type_context_package.length() > 0 {
     let context_key = self.type_context_package + "::" + name
-    match self.linked_signatures.get(context_key) {
-      Some(decl) =>
-        return self.lower_linked_call(
-          b, env, context_key, decl, call, meta,
-        )
+    let mut handled_context_generic = false
+    match self.generic_sources.get(context_key) {
+      Some(item) => match item.kind {
+        @sem.TopItemKind::Function(decl) => if decl.type_params.length() > 0 {
+          let type_args = self.infer_generic_args_from_call_with_env(
+            decl, call, env, expected, meta,
+          )
+          match self.specialize_generic_function(
+            context_key, type_args, meta,
+          ) {
+            Some(sig) => {
+              let (vals, tys) = self.lower_call_sig_arguments(
+                b, env, sig, call.args, call.arg_labels, call.arg_optionals,
+                None, meta,
+              )
+              return self.call_named(b, sig.name, vals, tys, meta, expected)
+            }
+            None => ()
+          }
+          handled_context_generic = true
+        }
+        _ => ()
+      }
       None => ()
+    }
+    if !handled_context_generic {
+      match self.linked_signatures.get(context_key) {
+        Some(decl) =>
+          return self.lower_linked_call(
+            b, env, context_key, decl, call, meta,
+          )
+        None => ()
+      }
     }
   }
   if name.length() == 0 {
@@ -863,6 +921,14 @@ fn LowerCtx::lower_call(
   }
   if self.try_lower_tuple_struct_ctor(b, env, name, call, meta) is Some(result) {
     return result
+  }
+  if receiver is None {
+    match self.lower_generic_type_constructor_call(
+      b, env, name, call, meta, expected,
+    ) {
+      Some(result) => return result
+      None => ()
+    }
   }
   if name == "设置退出码" {
     if call.args.length() == 1 {

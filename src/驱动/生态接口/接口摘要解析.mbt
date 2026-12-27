@@ -1464,9 +1464,7 @@ fn mbti_attribute_derive_name(expr : @mb_attribute.Expr) -> String? {
 }
 
 ///|
-/// 从 `#alias(...)` 属性中提取兼容名列表。
-///|
-/// 只接受标识符形式的别名；`#alias("_[_]")` 这类运算符别名不进入方法表。
+/// 从 `#alias(...)` 属性中提取兼容名列表，包含 `#alias("_[_]")` 等运算符别名。
 fn mbti_alias_attributes(
   attrs : @list.List[@mb_attribute.Attribute],
 ) -> Array[String] {
@@ -1486,6 +1484,10 @@ fn mbti_alias_attributes(
               @mb_attribute.Expr::Ident(alias) =>
                 if alias.qual is None && alias.name != "deprecated" {
                   result.push(alias.name)
+                }
+              @mb_attribute.Expr::String(alias) =>
+                if alias.length() > 0 && alias != "deprecated" {
+                  result.push(alias)
                 }
               _ => ()
             }

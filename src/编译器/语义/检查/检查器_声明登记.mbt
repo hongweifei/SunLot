@@ -584,6 +584,21 @@ fn Checker::resolve_impl_for_type(
 ) -> Type raise SemanticError {
   match for_type.kind {
     @ast.TypeKind::Named(name, alias, args) if args.length() == 0 => {
+      match resolve_builtin_generic(name) {
+        Some(kind) => {
+          let builtin_arity = builtin_generic_arity(kind)
+          let resolved_args : Array[Type] = []
+          for i in 0..<builtin_arity {
+            if i < type_param_names.length() {
+              resolved_args.push(GenericParam(type_param_names[i]))
+            } else {
+              resolved_args.push(self.fresh_var())
+            }
+          }
+          return make_builtin_generic_type(kind, resolved_args)
+        }
+        None => ()
+      }
       let resolution = self.table.resolve_type(self.current_pkg, name, alias)
       match resolution {
         Found(symbol) => {

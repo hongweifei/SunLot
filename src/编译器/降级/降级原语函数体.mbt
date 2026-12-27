@@ -181,12 +181,42 @@ fn LowerCtx::try_lower_primitive_body(
       }
     }
   }
+  if env.length() == 3 {
+    let second = match find_lower_var(env, decl.params[1].name) {
+      Some((_, item)) => self.read_lower_var(b, item, meta).0
+      None => -1
+    }
+    let second_ty = if sig.params.length() > 1 { sig.params[1] } else { @ir.TRawPtr }
+    let third = match find_lower_var(env, decl.params[2].name) {
+      Some((_, item)) => self.read_lower_var(b, item, meta).0
+      None => -1
+    }
+    let third_ty = if sig.params.length() > 2 { sig.params[2] } else { @ir.TRawPtr }
+    if symbol == "%fixedarray.unsafe_set" || symbol == "%fixedarray.set" {
+      let index64 = lower_coerce(self, b, second, second_ty, ty_i64(), meta)
+      let word = lower_coerce(self, b, third, third_ty, ty_i64(), meta)
+      let _ = self.runtime_call(
+        b, "运行库_定长数组置", [first, index64, word], @ir.TUnit, meta,
+      )
+      b.emit(instr_return_unit())
+      return true
+    }
+  }
   if env.length() == 2 {
     let second = match find_lower_var(env, decl.params[1].name) {
       Some((_, item)) => self.read_lower_var(b, item, meta).0
       None => -1
     }
     let second_ty = if sig.params.length() > 1 { sig.params[1] } else { @ir.TRawPtr }
+    if symbol == "%fixedarray.unsafe_get" || symbol == "%fixedarray.get" {
+      let index64 = lower_coerce(self, b, second, second_ty, ty_i64(), meta)
+      let raw = self.runtime_call(
+        b, "运行库_定长数组取", [first, index64], ty_i64(), meta,
+      )
+      let result = self.ty_from_i64_bits(b, raw, sig.ret, meta)
+      b.emit(instr_return(result))
+      return true
+    }
     match lower_primitive_binary_kind(symbol) {
       Some("v128_make") => {
         let vector = b.new_value(@ir.TVector(@ir.V128Bits))
@@ -239,6 +269,23 @@ fn LowerCtx::try_lower_primitive_body(
     }
   }
   if env.length() == 1 {
+    if symbol == "%fixedarray.length" {
+      let result = self.runtime_call(
+        b, "运行库_定长数组长度", [first], ty_i32(), meta,
+      )
+      let coerced = lower_coerce(self, b, result, ty_i32(), sig.ret, meta)
+      b.emit(instr_return(coerced))
+      return true
+    }
+    if symbol == "%fixedarray.make_uninit" {
+      let length64 = lower_coerce(self, b, first, first_ty, ty_i64(), meta)
+      let raw = self.runtime_call(
+        b, "运行库_定长数组新建", [length64], @ir.TRawPtr, meta,
+      )
+      let result = lower_coerce(self, b, raw, @ir.TRawPtr, sig.ret, meta)
+      b.emit(instr_return(result))
+      return true
+    }
     let unary_kind = lower_primitive_unary_kind(symbol)
     match unary_kind {
       Some("debug") => {

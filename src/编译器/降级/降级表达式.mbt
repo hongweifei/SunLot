@@ -318,6 +318,21 @@ fn LowerCtx::lower_semantic_builtin(
       (result, result_ty)
     }
     @builtin.BuiltinFunction::FixedArrayMake => {
+      if args.length() == 1 {
+        let (length_value, length_ty) = self.lower_expr(b, env, args[0], Some(ty_i32()))
+        let length_value = lower_coerce(self, b, length_value, length_ty, ty_i64(), meta)
+        let elem = match self.checked_type_of(meta) {
+          Some(@ir.TFixedArray(inner, _)) => inner
+          _ => match expected {
+            Some(@ir.TFixedArray(inner, _)) => inner
+            _ => @ir.TRawPtr
+          }
+        }
+        let raw = self.runtime_call(b, "运行库_定长数组新建", [length_value], @ir.TRawPtr, meta)
+        let result_ty = @ir.TFixedArray(elem, 0)
+        let result = lower_coerce(self, b, raw, @ir.TRawPtr, result_ty, meta)
+        return (result, result_ty)
+      }
       if args.length() != 2 {
         self.report(meta, "定长数组新建需要长度与初始值两个实参。")
         return (lower_default_value(self, b, @ir.TFixedArray(@ir.TRawPtr, 0), meta), @ir.TFixedArray(@ir.TRawPtr, 0))

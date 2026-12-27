@@ -685,6 +685,15 @@ fn Checker::check_assign_target(
         let effects = merge_effects(object_info.effects, index_info.effects)
         return (Any, effects)
       }
+      match object_ty {
+        Struct(_) | StructInst(_, _) => {
+          match self.check_custom_index_set(object_info, object_ty, index.index) {
+            Some(result) => return result
+            None => ()
+          }
+        }
+        _ => ()
+      }
       let index_expected : Type = match object_ty {
         Array(_) | FixedArray(_) | ArrayViewMut(_) => signed_int(Bits32)
         Map(key, _) => self.subst.apply(key)

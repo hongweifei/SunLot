@@ -1,4 +1,23 @@
 ///|
+/// 取限定名最后一段之前的前缀。
+fn associated_prefix_segment(name : String) -> String {
+  let chars = name.to_array()
+  let mut cut = -1
+  let mut i = 0
+  while i + 1 < chars.length() {
+    if chars[i] == ':' && chars[i + 1] == ':' {
+      cut = i
+    }
+    i = i + 1
+  }
+  if cut > 0 {
+    String::from_array(chars[0:cut])
+  } else {
+    ""
+  }
+}
+
+///|
 /// 取限定名最后一段。
 fn associated_last_segment(name : String) -> String {
   let chars = name.to_array()
@@ -39,7 +58,13 @@ fn LowerCtx::lower_generic_associated_call(
     Some(found) => found
     None => callee_name
   }
-  let type_name = associated_last_segment(callee_name)
+  let last_segment = associated_last_segment(callee_name)
+  let prefix = associated_prefix_segment(callee_name)
+  let type_name = if last_segment == method_name && prefix.length() > 0 {
+    associated_last_segment(prefix)
+  } else {
+    last_segment
+  }
   let suffix = "::" + type_name + "::" + method_name
   let mut generic_key = ""
   for candidate in self.generic_sources.keys() {
@@ -121,9 +146,48 @@ fn LowerCtx::lower_generic_associated_call(
     }
   }
   if !resolved_all && resolution.type_arguments.length() == type_params.length() {
-    type_args = []
+    let candidate : Array[Ty] = []
+    let mut usable = true
     for ty in resolution.type_arguments {
-      type_args.push(self.semantic_ty_to_ir(ty))
+      let lowered = self.semantic_ty_to_ir(ty)
+      if ty_equal(lowered, @ir.TRawPtr) || ty_equal(lowered, @ir.TAny) {
+        usable = false
+      }
+      candidate.push(lowered)
+    }
+    if usable {
+      type_args = candidate
+    }
+  }
+  if !resolved_all {
+    let mut refined = false
+    for ty in type_args {
+      if ty_equal(ty, @ir.TRawPtr) || ty_equal(ty, @ir.TAny) {
+        refined = true
+      }
+    }
+    if refined {
+      let generics : Map[String, Bool] = Map([])
+      for tp in type_params {
+        generics[tp.name] = true
+      }
+      let bindings : Map[String, Ty] = Map([])
+      match (method_decl.return_type, self.checked_type_of(meta)) {
+        (Some(ret_te), Some(concrete)) => ignore(
+          self.bind_generic_type_expr(ret_te, concrete, generics, bindings),
+        )
+        _ => ()
+      }
+      for i in 0..<type_params.length() {
+        if ty_equal(type_args[i], @ir.TRawPtr) ||
+          ty_equal(type_args[i], @ir.TAny) {
+          match bindings.get(type_params[i].name) {
+            Some(found) if !ty_equal(found, @ir.TRawPtr) &&
+              !ty_equal(found, @ir.TAny) => type_args[i] = found
+            _ => ()
+          }
+        }
+      }
     }
   }
   match self.specialize_generic_method(

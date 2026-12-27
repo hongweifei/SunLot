@@ -2136,3 +2136,143 @@ fn LowerCtx::infer_generic_args_from_call(
   }
   result
 }
+
+///|
+/// 结合当前环境实参类型与期望返回类型推断泛型函数的类型实参。
+fn LowerCtx::infer_generic_args_from_call_with_env(
+  self : LowerCtx,
+  decl : @sem.FunctionDecl,
+  call : @sem.CallExpr,
+  env : Array[LowerVar],
+  expected : Ty?,
+  meta : @sem.NodeMeta,
+) -> Array[Ty] {
+  let _ = meta
+  let generics : Map[String, Bool] = Map([])
+  for param in decl.type_params {
+    generics[param.name] = true
+  }
+  let bindings : Map[String, Ty] = Map([])
+  match (decl.return_type, expected) {
+    (Some(ret_te), Some(concrete)) => ignore(
+      self.bind_generic_type_expr(ret_te, concrete, generics, bindings),
+    )
+    _ => ()
+  }
+  for i in 0..<decl.params.length() {
+    if i >= call.args.length() {
+      continue
+    }
+    let arg_ty = match self.checked_type_of(call.args[i].meta) {
+      Some(found) => Some(found)
+      None => self.infer_expr_type(env, call.args[i])
+    }
+    match (decl.params[i].type_expr, arg_ty) {
+      (Some(te), Some(ty)) => ignore(
+        self.bind_generic_type_expr(te, ty, generics, bindings),
+      )
+      _ => ()
+    }
+  }
+  let result : Array[Ty] = []
+  for param in decl.type_params {
+    let bound = match bindings.get(param.name) {
+      Some(found) if !ty_equal(found, @ir.TRawPtr) &&
+        !ty_equal(found, @ir.TAny) => found
+      _ => match self.specialization_types.get(param.name) {
+        Some(found) => found
+        None => @ir.TRawPtr
+      }
+    }
+    result.push(bound)
+  }
+  result
+}
+
+///|
+/// 降低 `UninitializedArray::make_and_blit`：按标签取参，分配目标缓冲区并复制源区段。
+fn LowerCtx::lower_uninitialized_make_and_blit(
+  self : LowerCtx,
+  b : FuncBuilder,
+  env : Array[LowerVar],
+  call : @sem.CallExpr,
+  meta : @sem.NodeMeta,
+  expected : Ty?,
+) -> (@ir.ValueId, Ty) {
+  let mut src_expr : @sem.Expr? = None
+  for i in 0..<call.args.length() {
+    let label = if i < call.arg_labels.length() {
+      call.arg_labels[i]
+    } else {
+      None
+    }
+    match label {
+      None => if src_expr is None {
+        src_expr = Some(call.args[i])
+      }
+      _ => ()
+    }
+  }
+  let src = match src_expr {
+    Some(expr) => self.lower_expr(b, env, expr, None)
+    None => {
+      self.report(meta, "未初始化定长表分配复制缺少源定长表实参。")
+      (lower_default_value(self, b, @ir.TRawPtr, meta), @ir.TRawPtr)
+    }
+  }
+  let (src_val, src_ty) = src
+  let elem = match src_ty {
+    @ir.TFixedArray(inner, _) => inner
+    _ => match self.checked_type_of(meta) {
+      Some(@ir.TFixedArray(inner, _)) => inner
+      _ => match expected {
+        Some(@ir.TFixedArray(inner, _)) => inner
+        _ => @ir.TRawPtr
+      }
+    }
+  }
+  let allocate_len = match call_optional_arg_label(call, "allocate_len") {
+    Some(expr) => {
+      let (v, vt) = self.lower_expr(b, env, expr, Some(ty_i32()))
+      lower_coerce(self, b, v, vt, ty_i64(), meta)
+    }
+    None => {
+      self.report(meta, "未初始化定长表分配复制缺少 allocate_len 实参。")
+      self.int_const(b, ty_i64(), 0L)
+    }
+  }
+  let copy_len = match call_optional_arg_label(call, "len") {
+    Some(expr) => {
+      let (v, vt) = self.lower_expr(b, env, expr, Some(ty_i32()))
+      lower_coerce(self, b, v, vt, ty_i64(), meta)
+    }
+    None => {
+      self.report(meta, "未初始化定长表分配复制缺少 len 实参。")
+      self.int_const(b, ty_i64(), 0L)
+    }
+  }
+  let src_offset = match call_optional_arg_label(call, "src_offset") {
+    Some(expr) => {
+      let (v, vt) = self.lower_expr(b, env, expr, Some(ty_i32()))
+      lower_coerce(self, b, v, vt, ty_i64(), meta)
+    }
+    None => self.int_const(b, ty_i64(), 0L)
+  }
+  let dst_offset = match call_optional_arg_label(call, "dst_offset") {
+    Some(expr) => {
+      let (v, vt) = self.lower_expr(b, env, expr, Some(ty_i32()))
+      lower_coerce(self, b, v, vt, ty_i64(), meta)
+    }
+    None => self.int_const(b, ty_i64(), 0L)
+  }
+  let raw = self.runtime_call(
+    b, "运行库_定长数组新建", [allocate_len], @ir.TRawPtr, meta,
+  )
+  let _ = self.runtime_call(
+    b, "运行库_定长数组复制",
+    [raw, dst_offset, src_val, src_offset, copy_len], @ir.TUnit, meta,
+  )
+  let result_ty = @ir.TFixedArray(elem, 0)
+  let result = lower_coerce(self, b, raw, @ir.TRawPtr, result_ty, meta)
+  (result, result_ty)
+}

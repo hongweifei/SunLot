@@ -54,34 +54,52 @@ fn LowerCtx::widen_float_for_primitive(
 }
 
 ///|
+/// 一元原语符号到降级类别的静态映射表。
+fn lower_primitive_unary_kind_table() -> Array[(String, String)] {
+  [
+    ("%derive.debug", "debug"),
+    ("%error.to_repr", "error_repr"),
+    ("%v128.lo", "v128_lo"),
+    ("%v128.hi", "v128_hi"),
+    ("%identity", "identity"),
+    ("%f32.neg", "float_neg"),
+    ("%f64.neg", "float_neg"),
+    ("%f32.abs", "float_abs"),
+    ("%f64.abs", "float_abs"),
+    ("%f32.sqrt", "float_sqrt"),
+    ("%f64.sqrt", "float_sqrt"),
+  ]
+}
+
+///|
 /// 一元原语函数体的降级类别表。
 fn lower_primitive_unary_kind(symbol : String) -> String? {
-  if symbol == "%derive.debug" {
-    return Some("debug")
-  }
-  if symbol == "%error.to_repr" {
-    return Some("error_repr")
-  }
-  if symbol == "%v128.lo" {
-    return Some("v128_lo")
-  }
-  if symbol == "%v128.hi" {
-    return Some("v128_hi")
-  }
-  if symbol == "%identity" {
-    return Some("identity")
-  }
-  if symbol == "%f32.neg" || symbol == "%f64.neg" {
-    return Some("float_neg")
-  }
-  if symbol == "%f32.abs" || symbol == "%f64.abs" {
-    return Some("float_abs")
-  }
-  if symbol == "%f32.sqrt" || symbol == "%f64.sqrt" {
-    return Some("float_sqrt")
+  for (name, kind) in lower_primitive_unary_kind_table() {
+    if name == symbol {
+      return Some(kind)
+    }
   }
   if symbol.contains("reinterpret") {
     return Some("bitcast")
+  }
+  None
+}
+
+///|
+/// 二元原语符号到降级类别的静态映射表。
+fn lower_primitive_binary_kind_table() -> Array[(String, String)] {
+  [
+    ("%v128.make", "v128_make"),
+  ]
+}
+
+///|
+/// 二元原语函数体的降级类别表。
+fn lower_primitive_binary_kind(symbol : String) -> String? {
+  for (name, kind) in lower_primitive_binary_kind_table() {
+    if name == symbol {
+      return Some(kind)
+    }
   }
   None
 }
@@ -169,11 +187,14 @@ fn LowerCtx::try_lower_primitive_body(
       None => -1
     }
     let second_ty = if sig.params.length() > 1 { sig.params[1] } else { @ir.TRawPtr }
-    if symbol == "%v128.make" {
-      let vector = b.new_value(@ir.TVector(@ir.V128Bits))
-      b.emit(instr_vector_make(vector, first, second))
-      b.emit(instr_return(vector))
-      return true
+    match lower_primitive_binary_kind(symbol) {
+      Some("v128_make") => {
+        let vector = b.new_value(@ir.TVector(@ir.V128Bits))
+        b.emit(instr_vector_make(vector, first, second))
+        b.emit(instr_return(vector))
+        return true
+      }
+      _ => ()
     }
     let suffix = lower_primitive_member(symbol)
     let op_name = lower_float_binary_op(suffix)

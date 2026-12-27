@@ -1,0 +1,10 @@
+# 包清单
+
+[包]
+类型 = "可执行"
+
+[导入]
+"moonbitlang/core/double" = "double"
+"moonbitlang/core/int16" = "int16"
+"moonbitlang/core/option" = "option"
+"moonbitlang/core/byte" = "byte"

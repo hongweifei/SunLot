@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import re
 import shutil
 from functools import partial
 from pathlib import Path
@@ -35,7 +36,33 @@ CASES = [
         "a,b,c\n3\na\nc\nxy\nbody\nbody\nnone\nheLlo\nheLLo\nbcd\n1\n2\n-1\n42\n255\n1000\n-7\n-8\n1\n0\n3\n100\n-1\n9223372036854775807\n4294967295\n99\n1\n1\n",
         True,
     ),
+    (
+        "核心双精度",
+        "核心双精度",
+        "4\n4\n3\n3\n-3\n1\n1\n1\n1\n1\n42\n4\n8\n1\n-2\n",
+        True,
+    ),
+    (
+        "核心十六位",
+        "核心十六位",
+        "32767\n-32768\n10\n4\n21\n2\n1\n7\n7\n3\n7\n4\n28\n3\n-8\n1\n0\n-1\n0\n13\n3\n7\n3\n3\n7\n7\n7\n1\n1\n0\n1\n",
+        True,
+    ),
+    ("核心选项", "核心选项", "7\n-1\n9\n100\n-1\n11\n-1\n", True),
+    ("核心字节", "核心字节", "255\n0\n127\n1\n1\n1\n", True),
 ]
+
+
+def _fixture_imports(fixture_dir: Path, default: dict[str, str]) -> dict[str, str]:
+    manifest = fixture_dir / "sun.pkg"
+    if not manifest.is_file():
+        return default
+    imports: dict[str, str] = {}
+    for line in manifest.read_text(encoding="utf-8").splitlines():
+        match = re.match(r'\s*"([^"]+)"\s*=\s*"([^"]+)"', line)
+        if match:
+            imports[match.group(1)] = match.group(2)
+    return imports
 
 
 def _moonc_compare(reporter: Reporter, work: Path, label: str, source: Path) -> None:
@@ -79,16 +106,21 @@ def _run_case(
     expected: str,
     compare: bool,
 ) -> None:
-    source = FIXTURES / fixture / "main.mbt"
-    project = write_executable_project(
-        work / f"case_{name}",
-        f"标准{name}",
-        source=source.read_text(encoding="utf-8"),
-        imports={
+    fixture_dir = FIXTURES / fixture
+    source = fixture_dir / "main.mbt"
+    imports = _fixture_imports(
+        fixture_dir,
+        {
             "moonbitlang/core/string": "string",
             "moonbitlang/core/array": "array",
             "moonbitlang/core/builtin": "builtin",
         },
+    )
+    project = write_executable_project(
+        work / f"case_{name}",
+        f"标准{name}",
+        source=source.read_text(encoding="utf-8"),
+        imports=imports,
         source_name="main.mbt",
         description=None,
     )
@@ -112,14 +144,20 @@ def _run_case(
         (moon_project / "moon.mod").write_text(
             'name = "stdlib-compare"\nversion = "0.1.0"\n', encoding="utf-8"
         )
-        import_line = (
-            '"moonbitlang/core/array"' if name == "标准数组"
-            else '"moonbitlang/core/string"'
-        )
-        if name == "标准内建":
-            import_line = '"moonbitlang/core/builtin"'
+        if (fixture_dir / "sun.pkg").is_file():
+            import_lines = "\n".join(
+                f'  "{package}",' for package in imports
+            )
+        else:
+            import_line = (
+                '"moonbitlang/core/array"' if name == "标准数组"
+                else '"moonbitlang/core/string"'
+            )
+            if name == "标准内建":
+                import_line = '"moonbitlang/core/builtin"'
+            import_lines = "  " + import_line + ","
         (moon_project / "src" / "moon.pkg").write_text(
-            'options("is-main": true)\n\nimport {\n  ' + import_line + ',\n}\n',
+            'options("is-main": true)\n\nimport {\n' + import_lines + '\n}\n',
             encoding="utf-8",
         )
         shutil.copyfile(source, moon_project / "src" / "main.mbt")
@@ -199,6 +237,40 @@ def _run_support(reporter, *, sun: Path, work: Path) -> None:
         reporter.fail("中文调用 构建", detail_of(compiled))
 
 
+def _run_chinese_core(reporter, *, sun: Path, work: Path) -> None:
+    fixture = FIXTURES / "中文核心调用"
+    imports = _fixture_imports(
+        fixture,
+        {
+            "moonbitlang/core/double": "double",
+            "moonbitlang/core/int16": "int16",
+            "moonbitlang/core/option": "option",
+            "moonbitlang/core/byte": "byte",
+        },
+    )
+    project = write_executable_project(
+        work / "case_中文核心调用",
+        "中文核心调用",
+        source=(fixture / "main.sun").read_text(encoding="utf-8"),
+        imports=imports,
+        source_name="main.sun",
+        description=None,
+    )
+    shutil.copyfile(fixture / "helper.mbt", project / "src" / "helper.mbt")
+    compiled, artifacts = build_project(sun, project, "windows-x86_64")
+    if compiled.returncode == 0 and artifacts:
+        reporter.ok("中文核心调用 构建")
+        ran = run_cmd([artifacts[0]], timeout=60)
+        out = decode(ran.stdout).replace("\r\n", "\n")
+        reporter.check(
+            ran.returncode == 0 and out == "4\n4\n10\n32767\n9\n255\n",
+            "中文核心调用 运行",
+            f"实际={out!r} 退出码={ran.returncode}",
+        )
+    else:
+        reporter.fail("中文核心调用 构建", detail_of(compiled))
+
+
 def main() -> int:
     sun = resolve_sun()
     reporter = Reporter("生态标准库")
@@ -216,6 +288,7 @@ def main() -> int:
             for name, fixture, expected, compare in CASES
         ]
         tasks.append(partial(_run_support, sun=sun, work=work))
+        tasks.append(partial(_run_chinese_core, sun=sun, work=work))
         并发执行(reporter, tasks)
     return reporter.finish()
 

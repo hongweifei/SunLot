@@ -379,6 +379,7 @@ pub fn lower_ecosystem_source(
   generic_sources : Map[String, @ast.TopItem],
   imported_types : Map[String, @ast.TopItem],
   required_link_symbols : Map[String, Bool],
+  shared_checked_declarations : Array[@sem.CheckedDeclarations],
 ) -> Result[@ir.Module, Array[@pub.Diagnostic]] {
   let lowered = match lower_semantic_with_required_links(
     item.semantic,
@@ -390,6 +391,7 @@ pub fn lower_ecosystem_source(
     imported_types,
     required_link_symbols,
     lower_options,
+    shared_checked_declarations,
   ) {
     Ok(value) => value
     Err(diagnostics) => return Err(diagnostics)

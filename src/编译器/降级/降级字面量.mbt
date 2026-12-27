@@ -88,6 +88,7 @@ fn LowerCtx::lower_array_literal(
   match expected {
     Some(@ir.TArray(t)) => elem_ty = t
     Some(@ir.TFixedArray(t, _)) => elem_ty = t
+    Some(@ir.TArrayView(t, _)) => elem_ty = t
     _ => ()
   }
   if arr.elements.length() > 0 && ty_equal(elem_ty, @ir.TRawPtr) {
@@ -226,62 +227,117 @@ fn LowerCtx::lower_struct_literal(
   meta : @sem.NodeMeta,
   expected : Ty?,
 ) -> (@ir.ValueId, Ty) {
-  let mut type_name = match lit.type_name {
+  let mut base_name = match lit.type_name {
     Some(n) => n
     None => ""
   }
   let mut type_id = @ir.TypeId::from_int(-1)
-  if type_name.length() > 0 {
-    match self.struct_ids.get(type_name) {
+  match expected {
+    Some(@ir.TStruct(id)) => {
+      type_id = id
+      if base_name.length() == 0 {
+        base_name = match self.specialized_type_base.get(id) {
+          Some(base) => base
+          None => self.struct_name_of(id)
+        }
+      }
+    }
+    _ => ()
+  }
+  if type_id < 0 && base_name.length() > 0 {
+    match self.struct_ids.get(base_name) {
       Some(id) => type_id = id
       None => ()
-    }
-  } else {
-    match expected {
-      Some(@ir.TStruct(id)) => {
-        type_id = id
-        type_name = self.struct_name_of(id)
-      }
-      _ => ()
-    }
-  }
-  if type_id < 0 {
-    match expected {
-      Some(@ir.TStruct(id)) => {
-        type_id = id
-        type_name = self.struct_name_of(id)
-      }
-      _ => ()
     }
   }
   if type_id < 0 {
     self.report(meta, "无法确定结构体字面量类型。")
     return (lower_default_value(self, b, @ir.TRawPtr, meta), @ir.TRawPtr)
   }
-  // 泛型结构体字面量按语义检查给出的实例类型实参特化布局，避免沿用泛型占位编号。
-  let mut field_key = type_name
-  if type_name.length() > 0 {
-    match self.checked_semantic_types.get(checked_meta_key(meta)) {
-      Some(@sem.Type::StructInst(_, args)) => if args.length() > 0 {
-        let ir_args : Array[Ty] = []
-        for arg in args {
-          ir_args.push(self.semantic_ty_to_ir(arg))
-        }
-        type_id = self.specialize_struct_type(type_name, ir_args)
-        field_key = self.spec_type_name(type_name, ir_args)
+  // 解析记录字面量的泛型实参，并统一以布局类型名称查询字段表；
+  // 导入布局名称已含包前缀与类型实参，不能再次拼装实参。
+  let mut ir_args : Array[Ty] = []
+  match self.checked_semantic_types.get(checked_meta_key(meta)) {
+    Some(@sem.Type::StructInst(_, args)) => for arg in args {
+      ir_args.push(self.semantic_ty_to_ir(arg))
+    }
+    _ => match self.checked_struct_constructs.get(checked_meta_key(meta)) {
+      Some(resolution) => for arg in resolution.type_arguments {
+        ir_args.push(self.semantic_ty_to_ir(arg))
       }
-      _ => match self.checked_struct_constructs.get(checked_meta_key(meta)) {
-        Some(resolution) => if resolution.type_arguments.length() > 0 {
-          let ir_args : Array[Ty] = []
-          for arg in resolution.type_arguments {
-            ir_args.push(self.semantic_ty_to_ir(arg))
+      None => ()
+    }
+  }
+  let decl : @sem.StructDecl? = match self.struct_decls.get(base_name) {
+    Some(found) => Some(found)
+    None => match self.imported_types.get(base_name) {
+      Some(item) => match item.kind {
+        @sem.TopItemKind::Struct(found) => Some(found)
+        _ => None
+      }
+      None => None
+    }
+  }
+  match decl {
+    Some(found) => if found.type_params.length() > 0 {
+      if ir_args.length() != found.type_params.length() {
+        match expected {
+          Some(@ir.TStruct(expected_id)) => {
+            match self.specialized_type_base.get(expected_id) {
+              Some(base) if base == base_name =>
+                match self.specialized_type_args.get(expected_id) {
+                  Some(args_expected) => ir_args = args_expected
+                  None => ()
+                }
+              _ => ()
+            }
           }
-          type_id = self.specialize_struct_type(type_name, ir_args)
-          field_key = self.spec_type_name(type_name, ir_args)
+          _ => ()
         }
-        None => ()
+      }
+      if ir_args.length() != found.type_params.length() && found.fields.length() > 0 {
+        // 单态化主体缺少调用点元数据时，按字段值类型反推记录泛型实参。
+        let generics : Map[String, Bool] = Map([])
+        for tp in found.type_params {
+          generics[tp.name] = true
+        }
+        let bindings : Map[String, Ty] = Map([])
+        for field in found.fields {
+          for item in lit.fields {
+            if item.name == field.name {
+              let actual = match self.infer_expr_type(env, item.value) {
+                Some(actual_ty) => actual_ty
+                None => @ir.TRawPtr
+              }
+              if !ty_equal(actual, @ir.TRawPtr) {
+                ignore(self.bind_generic_type_expr(field.type_expr, actual, generics, bindings))
+              }
+            }
+          }
+        }
+        ir_args = []
+        for tp in found.type_params {
+          match bindings.get(tp.name) {
+            Some(bound) => ir_args.push(bound)
+            None => ir_args.push(@ir.TRawPtr)
+          }
+        }
+      }
+      if ir_args.length() == found.type_params.length() {
+        if self.struct_ids.get(base_name) is Some(_) &&
+          self.struct_decls.get(base_name) is Some(_) {
+          type_id = self.specialize_struct_type(base_name, ir_args)
+        } else if self.imported_types.get(base_name) is Some(_) {
+          type_id = self.ensure_imported_layout(base_name, ir_args)
+        }
       }
     }
+    None => ()
+  }
+  let field_key = if type_id >= 0 {
+    self.layout_type_name(type_id)
+  } else {
+    base_name
   }
   let fields = match self.struct_fields.get(field_key) {
     Some(f) => f

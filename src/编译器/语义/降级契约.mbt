@@ -116,6 +116,8 @@ pub(all) struct LoweringInput {
   imported_types : Map[String, @ast.TopItem]
   /// 当前编译阶段外部函数链接项实际需要的源码符号全名集合。
   required_link_symbols : Map[String, Bool]
+  /// 同一模块中其他已检查源码包的声明元数据，供跨包泛型单态化查询。
+  shared_checked_declarations : Array[CheckedDeclarations]
 }
 
 ///|
@@ -130,6 +132,7 @@ pub fn lowering_input(semantic : SemanticOutput) -> LoweringInput {
     generic_sources: Map([]),
     imported_types: Map([]),
     required_link_symbols: Map([]),
+    shared_checked_declarations: [],
   }
 }
 
@@ -195,6 +198,15 @@ pub fn LoweringInput::with_required_link_symbols(
   symbols : Map[String, Bool],
 ) -> LoweringInput {
   { ..self, required_link_symbols: symbols }
+}
+
+///|
+/// 附加同一模块中其他已检查源码包的声明元数据，供单态化查询调用点类型。
+pub fn LoweringInput::with_shared_checked_declarations(
+  self : LoweringInput,
+  declarations : Array[CheckedDeclarations],
+) -> LoweringInput {
+  { ..self, shared_checked_declarations: declarations }
 }
 
 ///|

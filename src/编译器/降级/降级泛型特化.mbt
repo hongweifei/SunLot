@@ -170,8 +170,27 @@ fn LowerCtx::specialize_generic_method(
     )
     return None
   }
-  let mut suffix = key
+  let refined_args : Array[Ty] = []
   for ty in type_args {
+    refined_args.push(ty)
+  }
+  let mut origin_args : Array[Ty] = []
+  match self.generic_type_origin(receiver_ty) {
+    Some((_, found)) => origin_args = found
+    None => ()
+  }
+  for i in 0..<refined_args.length() {
+    if (ty_equal(refined_args[i], @ir.TRawPtr) ||
+      ty_equal(refined_args[i], @ir.TAny)) &&
+      i < origin_args.length() &&
+      !ty_equal(origin_args[i], @ir.TRawPtr) &&
+      !ty_equal(origin_args[i], @ir.TAny) {
+      refined_args[i] = origin_args[i]
+    }
+  }
+  let resolved_args = refined_args
+  let mut suffix = key
+  for ty in resolved_args {
     suffix = suffix + "|" + ty_name(ty)
   }
   match self.specialized_functions.get(suffix) {
@@ -182,9 +201,10 @@ fn LowerCtx::specialize_generic_method(
   let saved_spec = self.specialization_types
   let saved_generic = self.generic_params
   let saved_current = self.current_function_name
+  let saved_context = self.type_context_package
   let next_spec : Map[String, Ty] = Map([])
   for i in 0..<impl_type_params.length() {
-    next_spec[impl_type_params[i].name] = type_args[i]
+    next_spec[impl_type_params[i].name] = resolved_args[i]
   }
   self.specialization_types = next_spec
   self.generic_params = Map([])
@@ -233,6 +253,7 @@ fn LowerCtx::specialize_generic_method(
           self.specialization_types = saved_spec
           self.generic_params = saved_generic
           self.current_function_name = saved_current
+          self.type_context_package = saved_context
           return None
         }
       }
@@ -244,6 +265,7 @@ fn LowerCtx::specialize_generic_method(
         self.specialization_types = saved_spec
         self.generic_params = saved_generic
         self.current_function_name = saved_current
+        self.type_context_package = saved_context
         return None
       }
     }
@@ -278,5 +300,6 @@ fn LowerCtx::specialize_generic_method(
   self.specialization_types = saved_spec
   self.generic_params = saved_generic
   self.current_function_name = saved_current
+  self.type_context_package = saved_context
   Some(sig)
 }

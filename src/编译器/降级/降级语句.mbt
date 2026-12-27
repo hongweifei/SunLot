@@ -84,9 +84,17 @@ fn LowerCtx::lower_try_body(
         Some(ty) => ty
         None => @ir.TUnit
       }
-      let error_ids = match self.checked_errors.get(checked_meta_key(expr.meta)) {
+      let error_key = checked_meta_key(expr.meta)
+      let error_ids = match self.checked_errors.get(error_key) {
         Some(found) => found
-        None => []
+        None => match self.checked_semantic_errors.get(error_key) {
+          Some(effects) => {
+            let converted = self.semantic_error_type_ids(effects)
+            self.checked_errors[error_key] = converted
+            converted
+          }
+          None => []
+        }
       }
       let err_ty = if error_ids.length() == 1 {
         self.error_value_ty_for_id(error_ids[0])

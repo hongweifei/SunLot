@@ -345,6 +345,14 @@ fn run_ir_pipeline(
       }
     }
   }
+  let shared_checked : Array[@sem.CheckedDeclarations] = []
+  for node in ordered_nodes {
+    match analyzed_sources.get(node.path) {
+      Some(source_item) =>
+        shared_checked.push(source_item.semantic.checked_declarations)
+      None => ()
+    }
+  }
   let lowered_sources : Map[String, Bool] = Map([])
   for path in source_order {
     let source_item = match analyzed_sources.get(path) {
@@ -362,6 +370,7 @@ fn run_ir_pipeline(
       generic_sources,
       imported_types,
       Map([]),
+      shared_checked,
     ) {
       Ok(value) => value
       Err(diagnostics) => return Err(diagnostics)
@@ -386,97 +395,6 @@ fn run_ir_pipeline(
         ])
     }
     lowered_sources[path] = true
-  }
-  // 核心包按接口消费时，若已编译源码实际链接到其他本地核心包，
-  // 按确定性顺序补充编译这些包并重复到闭包稳定。
-  let mut next_missing = @lower.缺失链接包(merged)
-  while next_missing.length() > 0 {
-    let pending : Array[String] = []
-    for path in sorted_unique_paths(next_missing) {
-      if lowered_sources.get(path) is Some(_) ||
-        compile_sources.get(path) is Some(_) {
-        continue
-      }
-      match nodes.get(path) {
-        Some(node) =>
-          if node.info.has_source() &&
-            !@lower.生态包使用编译器内建(path) {
-            pending.push(path)
-          }
-        None => ()
-      }
-    }
-    if pending.length() == 0 {
-      break
-    }
-    let mut compiled_any = false
-    for path in pending {
-      let node = match nodes.get(path) {
-        Some(found) => found
-        None => continue
-      }
-      let source_item = match analyzed_sources.get(path) {
-        Some(cached) => cached
-        None => {
-          let analyzed_source = match analyze_and_register_ecosystem_source(
-            project.package_roots,
-            node,
-            known_bindings,
-            link_signatures,
-            link_values,
-            generic_sources,
-            imported_types,
-          ) {
-            Ok(value) => value
-            Err(diagnostics) => return Err(diagnostics)
-          }
-          analyzed_sources[path] = analyzed_source
-          // 补充编译成功说明源码语义可用，登记其后源码符号以服务后续链接。
-          match @iface.load_interface_summary(analyzed_source.semantic.interface_summary) {
-            Ok(binding) => known_bindings[path] = binding
-            Err(_) => ()
-          }
-          analyzed_source
-        }
-      }
-      let required_link_symbols : Map[String, Bool] = Map([])
-      let prefix = path + "::"
-      for symbol in @lower.缺失链接符号(merged) {
-        if @pub.text_starts_with(symbol, prefix) {
-          required_link_symbols[symbol] = true
-        }
-      }
-      let source_ir = match lower_ecosystem_source(
-        source_item,
-        runtime_declarations,
-        target_params,
-        lower_options,
-        preserved_names,
-        link_signatures,
-        link_values,
-        generic_sources,
-        imported_types,
-        required_link_symbols,
-      ) {
-        Ok(value) => value
-        Err(diagnostics) => return Err(diagnostics)
-      }
-      let entry_name = "__生态包入口_" + @driver.safe_file_stem(path)
-      source_initializers.push(ecosystem_function_name(path, entry_name))
-      merged = match @ir.合并模块(merged, source_ir) {
-        Ok(value) => value
-        Err(message) =>
-          return Err([
-            @driver.internal_error("SI1001", "中间表示合并失败：" + message, None),
-          ])
-      }
-      lowered_sources[path] = true
-      compiled_any = true
-    }
-    if !compiled_any {
-      break
-    }
-    next_missing = @lower.缺失链接包(merged)
   }
   for item in analyzed {
     let package_key = if item.semantic.interface_summary.package_path.length() > 0 {
@@ -504,6 +422,7 @@ fn run_ir_pipeline(
       generic_sources,
       imported_types,
       lower_options,
+      shared_checked,
     ) {
       Ok(value) => value
       Err(diagnostics) => return Err(diagnostics)
@@ -551,6 +470,7 @@ fn run_ir_pipeline(
       generic_sources,
       imported_types,
       lower_options,
+      shared_checked,
     ) {
       Ok(value) => value
       Err(diagnostics) => return Err(diagnostics)
@@ -573,7 +493,99 @@ fn run_ir_pipeline(
         ])
     }
   }
-  let missing = @lower.缺失链接包(merged)
+  // 核心包按接口消费时，若已编译源码实际链接到其他本地核心包，
+  // 按确定性顺序补充编译这些包并重复到闭包稳定；此轮需覆盖此前
+  // 仅做符号分析或主包已分析但尚未降级的依赖包。
+  let mut missing = @lower.缺失链接包(merged)
+  while missing.length() > 0 {
+    let pending : Array[String] = []
+    for path in sorted_unique_paths(missing) {
+      if lowered_sources.get(path) is Some(_) {
+        continue
+      }
+      match nodes.get(path) {
+        Some(node) =>
+          if node.info.has_source() &&
+            !@lower.生态包使用编译器内建(path) {
+            pending.push(path)
+          }
+        None => ()
+      }
+    }
+    if pending.length() == 0 {
+      break
+    }
+    let mut compiled_any = false
+    for path in pending {
+      let node = match nodes.get(path) {
+        Some(found) => found
+        None => continue
+      }
+      let source_item = match analyzed_sources.get(path) {
+        Some(cached) => cached
+        None => {
+          let analyzed_source = match analyze_and_register_ecosystem_source(
+            project.package_roots,
+            node,
+            known_bindings,
+            link_signatures,
+            link_values,
+            generic_sources,
+            imported_types,
+          ) {
+            Ok(value) => value
+            Err(diagnostics) => return Err(diagnostics)
+          }
+          analyzed_sources[path] = analyzed_source
+          shared_checked.push(analyzed_source.semantic.checked_declarations)
+          // 补充编译成功说明源码语义可用，登记其后源码符号以服务后续链接。
+          match @iface.load_interface_summary(analyzed_source.semantic.interface_summary) {
+            Ok(binding) => known_bindings[path] = binding
+            Err(_) => ()
+          }
+          analyzed_source
+        }
+      }
+      let required_link_symbols : Map[String, Bool] = Map([])
+      let prefix = path + "::"
+      for symbol in @lower.缺失链接符号(merged) {
+        if @pub.text_starts_with(symbol, prefix) {
+          required_link_symbols[symbol] = true
+        }
+      }
+      let source_ir = match lower_ecosystem_source(
+        source_item,
+        runtime_declarations,
+        target_params,
+        lower_options,
+        preserved_names,
+        link_signatures,
+        link_values,
+        generic_sources,
+        imported_types,
+        required_link_symbols,
+        shared_checked,
+      ) {
+        Ok(value) => value
+        Err(diagnostics) => return Err(diagnostics)
+      }
+      let entry_name = "__生态包入口_" + @driver.safe_file_stem(path)
+      source_initializers.push(ecosystem_function_name(path, entry_name))
+      merged = match @ir.合并模块(merged, source_ir) {
+        Ok(value) => value
+        Err(message) =>
+          return Err([
+            @driver.internal_error("SI1001", "中间表示合并失败：" + message, None),
+          ])
+      }
+      lowered_sources[path] = true
+      compiled_any = true
+    }
+    if !compiled_any {
+      break
+    }
+    missing = @lower.缺失链接包(merged)
+  }
   if missing.length() > 0 {
     return Err(interface_only_missing_diagnostics(missing, nodes))
   }

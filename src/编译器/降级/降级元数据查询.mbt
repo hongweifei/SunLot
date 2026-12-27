@@ -10,6 +10,9 @@ fn LowerCtx::populate_checked_types(
     let ty = self.semantic_ty_to_ir(node.ty)
     self.checked_types[key] = ty
     self.checked_semantic_types[key] = node.ty
+    if node.effects.length() > 0 {
+      self.checked_semantic_errors[key] = node.effects
+    }
     let node_errors = self.semantic_error_type_ids(node.effects)
     if node_errors.length() > 0 {
       self.checked_errors[key] = node_errors
@@ -34,6 +37,50 @@ fn LowerCtx::populate_checked_types(
   }
   for body in semantic_output.checked_declarations.functions {
     self.checked_function_types[checked_meta_key(body.meta)] = body.signature
+  }
+}
+
+///|
+/// 装载同一模块其他源码包的检查元数据；同键已有本包结果时不覆盖。
+fn LowerCtx::populate_shared_checked_declarations(
+  self : LowerCtx,
+  declarations : Array[@sem.CheckedDeclarations],
+) -> Unit {
+  for declaration in declarations {
+    for node in declaration.nodes {
+      let key = checked_meta_key(node.meta)
+      if self.checked_semantic_types.get(key) is None {
+        // 只保存原始语义类型与元数据，待实际单态化用到该节点时再转换；
+        // 预先转换其他包的类型会提前建立导入布局并覆盖本包构造子标签。
+        self.checked_semantic_types[key] = node.ty
+        if node.effects.length() > 0 {
+          self.checked_semantic_errors[key] = node.effects
+        }
+        match node.semantic {
+          Some(metadata) => {
+            match metadata.call {
+              Some(resolution) => self.checked_calls[key] = resolution
+              None => ()
+            }
+            match metadata.enum_construct {
+              Some(resolution) => self.checked_enum_constructs[key] = resolution
+              None => ()
+            }
+            match metadata.struct_construct {
+              Some(resolution) => self.checked_struct_constructs[key] = resolution
+              None => ()
+            }
+          }
+          None => ()
+        }
+      }
+    }
+    for body in declaration.functions {
+      let key = checked_meta_key(body.meta)
+      if self.checked_function_types.get(key) is None {
+        self.checked_function_types[key] = body.signature
+      }
+    }
   }
 }
 

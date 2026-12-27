@@ -763,7 +763,13 @@ fn api_build_checked_declarations(
   let nodes : Array[CheckedTypedNode] = []
   for node in checker.typed_nodes {
     if wanted.get(node.node_id) is Some(_) {
-      nodes.push(node)
+      // 节点在检查当期已应用过一次替换，但之后的语句可能继续绑定其类型变量；
+      // 导出已检查声明时以最终替换表收敛类型，避免残留未绑定类型变量。
+      nodes.push({
+        ..node,
+        ty: checker.subst.apply(node.ty),
+        effects: node.effects.map(fn(effect) { checker.subst.apply(effect) }),
+      })
     }
   }
   for i in 1..<nodes.length() {

@@ -52,6 +52,34 @@ CASES = [
     ("核心选项", "核心选项", "7\n-1\n9\n100\n-1\n11\n-1\n", True),
     ("核心字节", "核心字节", "255\n0\n127\n1\n1\n1\n", True),
     ("核心循环", "核心循环", "20\n7\n2\n", True),
+    (
+        "核心队列",
+        "核心队列",
+        "3\n1\n1\n3\n2\n0\n3\n6\n1\n",
+        True,
+        "main.mbt",
+    ),
+    (
+        "核心队列中文",
+        "核心队列",
+        "3\n1\n1\n3\n2\n0\n3\n6\n1\n",
+        True,
+        "main.sun",
+    ),
+    (
+        "核心双端队列",
+        "核心双端队列",
+        "4\n1\n4\n1\n4\n2\n9\n1\n4\n2\n2\n9\n1\n",
+        True,
+        "main.mbt",
+    ),
+    (
+        "核心双端队列中文",
+        "核心双端队列",
+        "4\n1\n4\n1\n4\n2\n9\n1\n4\n2\n2\n9\n1\n",
+        True,
+        "main.sun",
+    ),
 ]
 
 
@@ -107,9 +135,10 @@ def _run_case(
     fixture: str,
     expected: str,
     compare: bool,
+    source_name: str = "main.mbt",
 ) -> None:
     fixture_dir = FIXTURES / fixture
-    source = fixture_dir / "main.mbt"
+    source = fixture_dir / source_name
     imports = _fixture_imports(
         fixture_dir,
         {
@@ -123,9 +152,12 @@ def _run_case(
         f"标准{name}",
         source=source.read_text(encoding="utf-8"),
         imports=imports,
-        source_name="main.mbt",
+        source_name=source_name,
         description=None,
     )
+    helper = fixture_dir / "helper.mbt"
+    if source_name == "main.sun" and helper.is_file():
+        shutil.copyfile(helper, project / "src" / "helper.mbt")
     compiled, artifacts = build_project(sun, project, "windows-x86_64")
     if compiled.returncode != 0 or not artifacts:
         reporter.fail(f"{name} 构建", f"期望生成产物；实际 {detail_of(compiled)}")
@@ -162,7 +194,7 @@ def _run_case(
             'options("is-main": true)\n\nimport {\n' + import_lines + '\n}\n',
             encoding="utf-8",
         )
-        shutil.copyfile(source, moon_project / "src" / "main.mbt")
+        shutil.copyfile(fixture_dir / "main.mbt", moon_project / "src" / "main.mbt")
         moon_ran = run_cmd(
             [moon_executable(), "run", "src", "--target", "native"],
             cwd=moon_project,
@@ -286,8 +318,10 @@ def main() -> int:
                 fixture=fixture,
                 expected=expected,
                 compare=compare,
+                source_name=source_name,
             )
-            for name, fixture, expected, compare in CASES
+            for name, fixture, expected, compare, *rest in CASES
+            for source_name in [rest[0] if rest else "main.mbt"]
         ]
         tasks.append(partial(_run_support, sun=sun, work=work))
         tasks.append(partial(_run_chinese_core, sun=sun, work=work))

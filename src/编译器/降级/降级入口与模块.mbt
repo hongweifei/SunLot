@@ -380,6 +380,7 @@ fn lower_semantic_output(
   ctx.populate_trait_names(semantic_output)
   ctx.collect_types(items)
   ctx.populate_checked_types(semantic_output)
+  ctx.populate_shared_checked_declarations(input.shared_checked_declarations)
   let entry_stmts = ctx.collect_globals_and_entry(items)
   let normal_funcs = ctx.collect_functions(items)
   for (decl, sig) in ctx.collect_refined_types(items) {

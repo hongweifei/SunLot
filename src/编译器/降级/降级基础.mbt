@@ -183,6 +183,7 @@ struct LowerCtx {
   specialized_type_args : Map[@ir.TypeId, Array[Ty]]
   specialized_enum_payload_types : Map[String, Array[Ty]]
   checked_semantic_types : Map[String, @sem.Type]
+  checked_semantic_errors : Map[String, Array[@sem.Type]]
   checked_function_types : Map[String, @sem.FuncType]
   checked_enum_constructs : Map[String, @sem.EnumConstructResolution]
   checked_struct_constructs : Map[String, @sem.StructConstructResolution]
@@ -314,7 +315,19 @@ fn checked_meta_key(meta : @sem.NodeMeta) -> String {
 
 fn LowerCtx::checked_type_of(self : LowerCtx, meta : @sem.NodeMeta) -> Ty? {
   if self.ignore_checked_metadata {
-    None
+    // 单态化函数体沿用声明节点的语义类型，但须按当前类型实参重新映射，
+    // 避免直接采用泛型占位或丢弃已检查类型导致推断回退为原始指针。
+    match self.checked_semantic_types.get(checked_meta_key(meta)) {
+      Some(semantic_ty) => {
+        let mapped = self.semantic_ty_to_ir(semantic_ty)
+        if ty_equal(mapped, @ir.TRawPtr) || ty_equal(mapped, @ir.TAny) {
+          None
+        } else {
+          Some(mapped)
+        }
+      }
+      None => None
+    }
   } else {
     self.checked_types.get(checked_meta_key(meta))
   }

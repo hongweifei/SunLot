@@ -487,6 +487,7 @@ pub fn lower_semantic_with_runtime_links_values(
     Map([]),
     Map([]),
     lower_options,
+    [],
   )
 }
 
@@ -501,6 +502,7 @@ pub fn lower_semantic_with_runtime_links_values_generic(
   generic_sources : Map[String, @ast.TopItem],
   imported_types : Map[String, @ast.TopItem],
   lower_options : @lower.LowerOptions,
+  shared_checked_declarations : Array[@sem.CheckedDeclarations],
 ) -> Result[@ir.Module, Array[@pub.Diagnostic]] {
   lower_semantic_with_required_links(
     semantic_output,
@@ -512,6 +514,7 @@ pub fn lower_semantic_with_runtime_links_values_generic(
     imported_types,
     Map([]),
     lower_options,
+    shared_checked_declarations,
   )
 }
 
@@ -527,6 +530,7 @@ pub fn lower_semantic_with_required_links(
   imported_types : Map[String, @ast.TopItem],
   required_link_symbols : Map[String, Bool],
   lower_options : @lower.LowerOptions,
+  shared_checked_declarations : Array[@sem.CheckedDeclarations],
 ) -> Result[@ir.Module, Array[@pub.Diagnostic]] {
   @lower.降级(
     lowering_input_with_runtime(semantic_output, runtime_declarations)
@@ -534,7 +538,8 @@ pub fn lower_semantic_with_required_links(
     .with_linked_values(linked_values)
     .with_generic_sources(generic_sources)
     .with_imported_types(imported_types)
-    .with_required_link_symbols(required_link_symbols),
+    .with_required_link_symbols(required_link_symbols)
+    .with_shared_checked_declarations(shared_checked_declarations),
     target_params,
     lower_options,
   )

@@ -277,6 +277,15 @@ fn scalar_numeric_method_types(
         Some(scalar_positional_sig([receiver_ty], receiver_ty))
       _ => None
     }
+    "mul_hi" => match receiver_ty {
+      Int(int_type) => if int_type.signedness is Unsigned &&
+        int_type.width is Bits64 {
+        Some(scalar_positional_sig([receiver_ty], receiver_ty))
+      } else {
+        None
+      }
+      _ => None
+    }
     "mod" | "add" | "sub" | "mul" | "div" => match receiver_ty {
       Float(_) => Some(scalar_positional_sig([receiver_ty], receiver_ty))
       _ => None

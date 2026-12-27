@@ -217,6 +217,52 @@ fn LowerCtx::try_lower_primitive_body(
       b.emit(instr_return(result))
       return true
     }
+    if symbol == "%u64.mul_wide" {
+      let left = lower_coerce(self, b, first, first_ty, ty_u64(), meta)
+      let right = lower_coerce(self, b, second, second_ty, ty_u64(), meta)
+      let (lo, hi) = self.lower_uint64_mul_wide_parts(b, left, right)
+      match sig.ret {
+        @ir.TStruct(id) => {
+          let name = self.struct_name_of(id)
+          let fields = match self.struct_fields.get(name) {
+            Some(items) => items
+            None => []
+          }
+          if fields.length() == 2 {
+            let vals : Array[@ir.ValueId] = if fields[0] == "hi" &&
+              fields[1] == "lo" {
+              [hi, lo]
+            } else {
+              [lo, hi]
+            }
+            let result = b.new_value(@ir.TStruct(id))
+            b.emit(instr_struct_new(result, id, vals))
+            b.emit(instr_return(result))
+            return true
+          }
+          self.report(
+            meta,
+            "原语函数“" + decl.name + "”的返回结构体必须包含低位与高位两个字段。",
+          )
+          b.emit(instr_return(lower_default_value(self, b, sig.ret, meta)))
+          return true
+        }
+        @ir.TTuple(items) if items.length() == 2 => {
+          let result = b.new_value(@ir.TTuple(items))
+          b.emit(instr_tuple_new(result, [lo, hi]))
+          b.emit(instr_return(result))
+          return true
+        }
+        _ => {
+          self.report(
+            meta,
+            "原语函数“" + decl.name + "”的返回类型必须是含低位与高位的结构体或二元组。",
+          )
+          b.emit(instr_return(lower_default_value(self, b, sig.ret, meta)))
+          return true
+        }
+      }
+    }
     match lower_primitive_binary_kind(symbol) {
       Some("v128_make") => {
         let vector = b.new_value(@ir.TVector(@ir.V128Bits))

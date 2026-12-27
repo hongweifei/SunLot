@@ -149,12 +149,60 @@ fn Checker::check_call_var(
               })
               result
             }
-            None => raise SemanticError(
-              meta_diagnostic(
-                call.meta, SE_UNDEFINED_NAME,
-                "未定义的函数或构造子：“" + name + "”",
-              ),
-            )
+            None => match resolve_builtin_scalar_type(type_name) {
+              Some(scalar_ty) => match scalar_numeric_method_types(
+                scalar_ty, raw_last,
+              ) {
+                Some(sig) => {
+                  let params : Array[Type] = [scalar_ty]
+                  for param in sig.params {
+                    params.push(param)
+                  }
+                  let specs : Array[ParamSpec] = [scalar_positional_spec()]
+                  for spec in sig.specs {
+                    specs.push(spec)
+                  }
+                  let func_type : FuncType = {
+                    params,
+                    ret: sig.ret,
+                    errors: [],
+                  }
+                  match expected {
+                    Some(expected_ty) => ignore(
+                      self.subst.unify(self.subst.apply(sig.ret), expected_ty),
+                    )
+                    None => ()
+                  }
+                  let result = self.check_function_call(
+                    func_type, call.args, call.arg_labels, Some(specs), [],
+                    call.meta,
+                  )
+                  self.record_call_resolution({
+                    callee_symbol_key: raw_last,
+                    callee_display_name: raw_last,
+                    is_builtin: true,
+                    type_arguments: [],
+                    trait_dispatch: false,
+                    trait_id: None,
+                    trait_method_name: Some(raw_last),
+                    impl_target: None,
+                  })
+                  result
+                }
+                None => raise SemanticError(
+                  meta_diagnostic(
+                    call.meta, SE_UNDEFINED_NAME,
+                    "未定义的函数或构造子：“" + name + "”",
+                  ),
+                )
+              }
+              None => raise SemanticError(
+                meta_diagnostic(
+                  call.meta, SE_UNDEFINED_NAME,
+                  "未定义的函数或构造子：“" + name + "”",
+                ),
+              )
+            }
           }
         }
       }

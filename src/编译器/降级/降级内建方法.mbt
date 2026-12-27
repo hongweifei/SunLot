@@ -108,6 +108,55 @@ fn normalize_text_method_name(name : String) -> String {
 }
 
 ///|
+/// 计算六十四位无符号整数乘积的高低六十四位，返回（低位, 高位）。
+/// 采用 32 位半字拆分，避免依赖宿主 128 位整数；所有中间值均在 UInt64 内回绕语义下成立。
+fn LowerCtx::lower_uint64_mul_wide_parts(
+  self : LowerCtx,
+  b : FuncBuilder,
+  left : @ir.ValueId,
+  right : @ir.ValueId,
+) -> (@ir.ValueId, @ir.ValueId) {
+  let ty = ty_u64()
+  let mask = self.int_const(b, ty, 4294967295L)
+  let shift32 = self.int_const(b, ty, 32L)
+  let a_lo = b.new_value(ty)
+  b.emit(instr_int_bin(@ir.IntAnd, a_lo, left, mask))
+  let a_hi = b.new_value(ty)
+  b.emit(instr_int_bin(@ir.IntShr, a_hi, left, shift32))
+  let b_lo = b.new_value(ty)
+  b.emit(instr_int_bin(@ir.IntAnd, b_lo, right, mask))
+  let b_hi = b.new_value(ty)
+  b.emit(instr_int_bin(@ir.IntShr, b_hi, right, shift32))
+  let x = b.new_value(ty)
+  b.emit(instr_int_bin(@ir.IntMul, x, a_lo, b_lo))
+  let x_hi = b.new_value(ty)
+  b.emit(instr_int_bin(@ir.IntShr, x_hi, x, shift32))
+  let ahi_blo = b.new_value(ty)
+  b.emit(instr_int_bin(@ir.IntMul, ahi_blo, a_hi, b_lo))
+  let y = b.new_value(ty)
+  b.emit(instr_int_bin(@ir.IntAdd, y, ahi_blo, x_hi))
+  let y_lo = b.new_value(ty)
+  b.emit(instr_int_bin(@ir.IntAnd, y_lo, y, mask))
+  let alo_bhi = b.new_value(ty)
+  b.emit(instr_int_bin(@ir.IntMul, alo_bhi, a_lo, b_hi))
+  let z = b.new_value(ty)
+  b.emit(instr_int_bin(@ir.IntAdd, z, alo_bhi, y_lo))
+  let y_hi = b.new_value(ty)
+  b.emit(instr_int_bin(@ir.IntShr, y_hi, y, shift32))
+  let z_hi = b.new_value(ty)
+  b.emit(instr_int_bin(@ir.IntShr, z_hi, z, shift32))
+  let ahi_bhi = b.new_value(ty)
+  b.emit(instr_int_bin(@ir.IntMul, ahi_bhi, a_hi, b_hi))
+  let hi_part = b.new_value(ty)
+  b.emit(instr_int_bin(@ir.IntAdd, hi_part, ahi_bhi, y_hi))
+  let hi = b.new_value(ty)
+  b.emit(instr_int_bin(@ir.IntAdd, hi, hi_part, z_hi))
+  let lo = b.new_value(ty)
+  b.emit(instr_int_bin(@ir.IntMul, lo, left, right))
+  (lo, hi)
+}
+
+///|
 /// 读取位置实参（不存在时回退到最后一个实参，便于安全报错）。
 fn LowerCtx::find_labeled_arg(
   self : LowerCtx,
@@ -1572,6 +1621,17 @@ fn LowerCtx::lower_builtin_receiver_method(
         }
         return Some((receiver, rv_ty))
       }
+      if name == "mul_hi" {
+        if width == @ir.I64 && signedness is @ir.Unsigned &&
+          call.args.length() == 1 {
+          let (arg, arg_ty) = self.lower_expr(b, env, call.args[0], Some(rv_ty))
+          let right = lower_coerce(self, b, arg, arg_ty, rv_ty, meta)
+          let (_, hi) = self.lower_uint64_mul_wide_parts(b, receiver, right)
+          return Some((hi, rv_ty))
+        }
+        self.report(meta, "mul_hi 仅适用于六十四位无符号整数。")
+        return Some((lower_default_value(self, b, rv_ty, meta), rv_ty))
+      }
       if name == "clz" || name == "ctz" || name == "popcnt" {
         // 按接收者实际位宽计算前导零、尾随零和置位数（0 分别返回位宽、位宽、0）。
         let bit_width = match width {
@@ -1752,6 +1812,18 @@ fn LowerCtx::lower_qualified_scalar_call(
   let ty = match target_ty {
     Some(found) => found
     None => return None
+  }
+  if method_name == "mul_hi" {
+    if call.args.length() != 2 || !ty_equal(ty, ty_u64()) {
+      self.report(meta, "UInt64::mul_hi 需要两个六十四位无符号整数实参。")
+      return Some((self.int_const(b, ty_u64(), 0L), ty_u64()))
+    }
+    let (left, left_ty) = self.lower_expr(b, env, call.args[0], Some(ty))
+    let (right, right_ty) = self.lower_expr(b, env, call.args[1], Some(ty))
+    let lv = lower_coerce(self, b, left, left_ty, ty, meta)
+    let rv = lower_coerce(self, b, right, right_ty, ty, meta)
+    let (_, hi) = self.lower_uint64_mul_wide_parts(b, lv, rv)
+    return Some((hi, ty))
   }
   if method_name == "to_hex" && call.args.length() == 1 {
     let (value, value_ty) = self.lower_expr(b, env, call.args[0], Some(ty))

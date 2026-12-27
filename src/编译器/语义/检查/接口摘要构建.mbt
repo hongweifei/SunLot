@@ -268,7 +268,7 @@ fn api_reachable_type_names(
     }
     match symbol.kind {
       Function => {
-        let info = match checker.functions.get(full_key(full_pkg, mapped_name)) {
+        let info = match checker.functions.get(full_key(symbol.pkg, mapped_name)) {
           Some(found) => found
           None => continue
         }
@@ -283,7 +283,7 @@ fn api_reachable_type_names(
         }
       }
       Constant | GlobalVariable(_) => {
-        let info = match checker.globals.get(full_key(full_pkg, mapped_name)) {
+        let info = match checker.globals.get(full_key(symbol.pkg, mapped_name)) {
           Some(found) => found
           None => continue
         }
@@ -400,7 +400,7 @@ fn api_build_interface_summary(
           })
         }
         Constant | GlobalVariable(_) => {
-          let info = match checker.globals.get(full_key(full_pkg, mapped_name)) {
+          let info = match checker.globals.get(full_key(symbol.pkg, mapped_name)) {
             Some(found) => found
             None => abort("内部错误：顶层名称信息缺失")
           }
@@ -415,7 +415,7 @@ fn api_build_interface_summary(
           })
         }
         StructType => {
-          let info = match checker.structs.get(full_key(full_pkg, mapped_name)) {
+          let info = match checker.structs.get(full_key(symbol.pkg, mapped_name)) {
             Some(found) => found
             None => abort("内部错误：记录信息缺失")
           }
@@ -463,7 +463,7 @@ fn api_build_interface_summary(
           })
         }
         EnumType | ErrorType => {
-          let info = match checker.enums.get(full_key(full_pkg, mapped_name)) {
+          let info = match checker.enums.get(full_key(symbol.pkg, mapped_name)) {
             Some(found) => found
             None => abort("内部错误：枚举信息缺失")
           }
@@ -518,7 +518,7 @@ fn api_build_interface_summary(
           }
         }
         TraitType => {
-          let info = match checker.traits.get(full_key(full_pkg, mapped_name)) {
+          let info = match checker.traits.get(full_key(symbol.pkg, mapped_name)) {
             Some(found) => found
             None => abort("内部错误：特质信息缺失（" + full_pkg + "::" + mapped_name + "）")
           }
@@ -550,7 +550,7 @@ fn api_build_interface_summary(
           })
         }
         TypeAlias => {
-          let target = checker.aliases.get(full_key(full_pkg, mapped_name))
+          let target = checker.aliases.get(full_key(symbol.pkg, mapped_name))
           types.push({
             name: symbol.display_name,
             symbol_name: symbol.name,
@@ -569,7 +569,7 @@ fn api_build_interface_summary(
           })
         }
         RefinedType => {
-          let refined = checker.refined_types.get(full_key(full_pkg, mapped_name))
+          let refined = checker.refined_types.get(full_key(symbol.pkg, mapped_name))
           let base_type = match refined {
             Some(Refined(_, base)) => Some(base)
             _ => None

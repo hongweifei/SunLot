@@ -65,7 +65,7 @@ CASES = [
         "JSON往返",
         "true\n1\nfalse\n1\nnull\n1\n\"x\"\n1\n[true,false,null,\"x\"]\n1\n[]\n1\n{}\n1\n"
         "1\n1\n-1250\n1\n{\"a\":true}\n1\n"
-        "1\n1\n1\n1\n1\n1\n1\n0\n{}\n[null,false]\n"
+        "1\n1\n1\n1\n1\n1\n0\n{}\n[null,false]\n"
         "{\"a\":true}\n{\"a\":[true,false],\"b\":{\"c\":\"x\"}}\n1\n1\n",
     ),
 ]

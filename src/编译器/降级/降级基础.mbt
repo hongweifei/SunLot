@@ -330,6 +330,18 @@ fn LowerCtx::ty_from_i64_bits(
 ) -> @ir.ValueId {
   match to_ty {
     @ir.TInt(_, _) => lower_coerce(self, b, value, ty_i64(), to_ty, meta)
+    @ir.TFloat(@ir.F64) => {
+      let out = b.new_value(to_ty)
+      b.emit(instr_convert(@ir.Bitcast, out, value))
+      out
+    }
+    @ir.TFloat(@ir.F32) => {
+      let narrow = b.new_value(ty_i32())
+      b.emit(instr_convert(@ir.IntTrunc, narrow, value))
+      let out = b.new_value(to_ty)
+      b.emit(instr_convert(@ir.Bitcast, out, narrow))
+      out
+    }
     @ir.TChar => lower_coerce(self, b, value, ty_i64(), @ir.TChar, meta)
     @ir.TBool => {
       let out = b.new_value(@ir.TBool)

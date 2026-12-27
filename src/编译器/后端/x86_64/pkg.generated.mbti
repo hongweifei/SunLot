@@ -68,7 +68,9 @@ pub fn Assembler::mov_reg_mem_rbp(Self, Reg, Int32) -> Unit
 pub fn Assembler::mov_reg_reg(Self, Reg, Reg) -> Unit
 pub fn Assembler::movdqa_reg_reg(Self, Int32, Int32) -> Unit
 pub fn Assembler::movdqu_mem_rbp_xmm(Self, Int32, Int32) -> Unit
+pub fn Assembler::movdqu_mem_reg_xmm(Self, Reg, Int32, Int32) -> Unit
 pub fn Assembler::movdqu_xmm_mem_rbp(Self, Int32, Int32) -> Unit
+pub fn Assembler::movdqu_xmm_mem_reg(Self, Int32, Reg, Int32) -> Unit
 pub fn Assembler::movmskpd_eax_xmm(Self, Int32) -> Unit
 pub fn Assembler::movmskps_eax_xmm(Self, Int32) -> Unit
 pub fn Assembler::movq_reg_xmm(Self, Reg, Int32) -> Unit

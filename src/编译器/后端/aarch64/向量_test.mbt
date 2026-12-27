@@ -404,6 +404,58 @@ test "AArch64 向量：新增边界运算生成选通、64 位比较与位型规
   assert_true(a64_has_word(rcompiled.code, 0x0E1F3C0A))
 }
 
+test "AArch64 向量：通道提取与替换生成逐通道读写指令" {
+  let b = @ir.new_func_builder("通道提取替换", "sunlot_通道提取替换", @ir.CInternal)
+  b.set_return_type(@ir.TVector(@ir.I16x8))
+  let p = b.add_param("向量", @ir.TVector(@ir.I16x8))
+  let a = b.new_value(@ir.TVector(@ir.I16x8))
+  b.emit(@ir.instr_slot_read(a, p))
+  let x = b.new_value(@ir.TInt(@ir.I16, @ir.Signed))
+  b.emit(@ir.instr_vector_extract_lane(x, a, @ir.I16x8, 3, true))
+  let scalar = b.new_value(@ir.TInt(@ir.I16, @ir.Signed))
+  b.emit(@ir.instr_const_int(scalar, 7L))
+  let replaced = b.new_value(@ir.TVector(@ir.I16x8))
+  b.emit(@ir.instr_vector_replace_lane(replaced, a, scalar, @ir.I16x8, 5))
+  b.emit(@ir.instr_return(replaced))
+  let m = @ir.new_module("通道提取替换")
+  ignore(m.add_function(b.finish()))
+  let module = m.with_entry(0)
+  let vr = @verify.validate_module(module)
+  if !vr.通过 {
+    abort(vr.诊断列表[0].message)
+  }
+  let compiled = compile_module(module)
+  // ldr q0, [x16]；umov w9, v0.h[3] = 0x0E0E3C09；通道替换写出保持其余通道并写第 5 通道。
+  assert_true(a64_has_word(compiled.code, 0x3DC00200))
+  assert_true(a64_has_word(compiled.code, 0x0E0E3C09))
+  assert_true(a64_has_word(compiled.code, 0x3D800200))
+  // strh w9, [x16]：16 位通道替换写入低 16 位。
+  assert_true(a64_has_word(compiled.code, 0x78000209))
+}
+
+test "AArch64 向量：内存装载与存储使用 ldr/str q 访问地址" {
+  let b = @ir.new_func_builder("向量内存", "sunlot_向量内存", @ir.CInternal)
+  b.set_return_type(@ir.TVector(@ir.I32x4))
+  let p_slot = b.add_param("地址", @ir.TRawPtr)
+  let p = b.new_value(@ir.TRawPtr)
+  b.emit(@ir.instr_slot_read(p, p_slot))
+  let v = b.new_value(@ir.TVector(@ir.I32x4))
+  b.emit(@ir.instr_vector_load(v, p, @ir.I32x4))
+  b.emit(@ir.instr_vector_store(p, v, @ir.I32x4))
+  b.emit(@ir.instr_return(v))
+  let m = @ir.new_module("向量内存")
+  ignore(m.add_function(b.finish()))
+  let module = m.with_entry(0)
+  let vr = @verify.validate_module(module)
+  if !vr.通过 {
+    abort(vr.诊断列表[0].message)
+  }
+  let compiled = compile_module(module)
+  // ldr q0, [x9] = 0x3DC00120；str q0, [x9] = 0x3D800120。
+  assert_true(a64_has_word(compiled.code, 0x3DC00120))
+  assert_true(a64_has_word(compiled.code, 0x3D800120))
+}
+
 fn rb_module_check(m : @ir.Module) -> Unit raise {
   let vr = @verify.validate_module(m)
   if !vr.通过 {

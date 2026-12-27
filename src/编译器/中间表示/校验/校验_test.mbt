@@ -883,3 +883,183 @@ test "校验：向量运算族非法组合与类型错误被明确拒绝" {
   b_red_ty.emit(instr_return(bad_bits))
   assert_invalid(negative_module(b_red_ty), "结果类型必须为 整数32")
 }
+
+test "校验：向量通道提取与替换的形状、下标、类型与符号模式" {
+  let cases : Array[(VecShape, Ty, Ty, Ty)] = [
+    (I8x16, TInt(I8, Unsigned), TInt(I8, Signed), TInt(I8, Signed)),
+    (I16x8, TInt(I16, Unsigned), TInt(I16, Signed), TInt(I16, Unsigned)),
+    (I32x4, ty_u32(), ty_i32(), ty_i32()),
+    (I64x2, ty_u64(), ty_i64(), ty_i64()),
+    (F32x4, TFloat(F32), TFloat(F32), TFloat(F32)),
+    (F64x2, TFloat(F64), TFloat(F64), TFloat(F64)),
+  ]
+  for entry in cases {
+    let shape = entry.0
+    let unsigned_ty = entry.1
+    let signed_ty = entry.2
+    let value_ty = entry.3
+    let is_float = shape is F32x4 || shape is F64x2
+    let b = new_func_builder("通道正例", "sunlot_通道正例", CInternal)
+    let p = b.add_param("向量", TVector(shape))
+    let v = b.new_value(TVector(shape))
+    b.emit(instr_slot_read(v, p))
+    let extracted = b.new_value(unsigned_ty)
+    b.emit(instr_vector_extract_lane(extracted, v, shape, 0, false))
+    let scalar = b.new_value(value_ty)
+    if is_float {
+      b.emit(instr_const_float(scalar, 1.5))
+    } else {
+      b.emit(instr_const_int(scalar, 7L))
+    }
+    let replaced = b.new_value(TVector(shape))
+    b.emit(instr_vector_replace_lane(replaced, v, scalar, shape, 0))
+    let signed_out = if is_float {
+      extracted
+    } else {
+      let out = b.new_value(signed_ty)
+      b.emit(instr_vector_extract_lane(out, replaced, shape, 1, true))
+      out
+    }
+    let _ = signed_out
+    b.set_return_type(TVector(shape))
+    b.emit(instr_return(replaced))
+    let result = validate_module(negative_module(b))
+    if !result.通过 {
+      fail(result.诊断列表[0].message)
+    }
+  }
+
+  let b_bad_lane = new_func_builder("通道越界", "sunlot_通道越界", CInternal)
+  let p = b_bad_lane.add_param("向量", TVector(I32x4))
+  let v = b_bad_lane.new_value(TVector(I32x4))
+  b_bad_lane.emit(instr_slot_read(v, p))
+  let out = b_bad_lane.new_value(ty_i32())
+  b_bad_lane.emit(instr_vector_extract_lane(out, v, I32x4, 4, false))
+  b_bad_lane.set_return_type(ty_i32())
+  b_bad_lane.emit(instr_return(out))
+  assert_invalid(negative_module(b_bad_lane), "通道下标必须在 0 到 3 之间")
+
+  let b_bad_replace = new_func_builder("替换越界", "sunlot_替换越界", CInternal)
+  let p2 = b_bad_replace.add_param("向量", TVector(I16x8))
+  let v2 = b_bad_replace.new_value(TVector(I16x8))
+  b_bad_replace.emit(instr_slot_read(v2, p2))
+  let scalar = b_bad_replace.new_value(TInt(I16, Signed))
+  b_bad_replace.emit(instr_const_int(scalar, 1L))
+  let r = b_bad_replace.new_value(TVector(I16x8))
+  b_bad_replace.emit(instr_vector_replace_lane(r, v2, scalar, I16x8, -1))
+  b_bad_replace.set_return_type(TVector(I16x8))
+  b_bad_replace.emit(instr_return(r))
+  assert_invalid(negative_module(b_bad_replace), "通道下标必须在 0 到 7 之间")
+
+  let b_bad_result = new_func_builder("提取结果类型", "sunlot_提取结果类型", CInternal)
+  let p3 = b_bad_result.add_param("向量", TVector(I8x16))
+  let v3 = b_bad_result.new_value(TVector(I8x16))
+  b_bad_result.emit(instr_slot_read(v3, p3))
+  let wrong = b_bad_result.new_value(TInt(I8, Signed))
+  b_bad_result.emit(instr_vector_extract_lane(wrong, v3, I8x16, 0, false))
+  b_bad_result.set_return_type(TInt(I8, Signed))
+  b_bad_result.emit(instr_return(wrong))
+  assert_invalid(negative_module(b_bad_result), "提取结果类型必须为 无符号整数8")
+
+  let b_bad_scalar = new_func_builder("替换标量类型", "sunlot_替换标量类型", CInternal)
+  let p4 = b_bad_scalar.add_param("向量", TVector(F32x4))
+  let v4 = b_bad_scalar.new_value(TVector(F32x4))
+  b_bad_scalar.emit(instr_slot_read(v4, p4))
+  let wrong_f = b_bad_scalar.new_value(TFloat(F64))
+  b_bad_scalar.emit(instr_const_float(wrong_f, 1.0))
+  let rf = b_bad_scalar.new_value(TVector(F32x4))
+  b_bad_scalar.emit(instr_vector_replace_lane(rf, v4, wrong_f, F32x4, 0))
+  b_bad_scalar.set_return_type(TVector(F32x4))
+  b_bad_scalar.emit(instr_return(rf))
+  assert_invalid(negative_module(b_bad_scalar), "通道替换标量必须为单精度浮点，实际为 双精度浮点数")
+
+  let b_bits = new_func_builder("位型通道拒绝", "sunlot_位型通道拒绝", CInternal)
+  let p5 = b_bits.add_param("向量", TVector(V128Bits))
+  let v5 = b_bits.new_value(TVector(V128Bits))
+  b_bits.emit(instr_slot_read(v5, p5))
+  let out5 = b_bits.new_value(ty_i64())
+  b_bits.emit(instr_vector_extract_lane(out5, v5, V128Bits, 0, false))
+  b_bits.set_return_type(ty_i64())
+  b_bits.emit(instr_return(out5))
+  assert_invalid(negative_module(b_bits), "通道提取“零扩展”不支持形状[v128]")
+
+  let b_signed_float = new_func_builder("浮点符号提取", "sunlot_浮点符号提取", CInternal)
+  let p6 = b_signed_float.add_param("向量", TVector(F64x2))
+  let v6 = b_signed_float.new_value(TVector(F64x2))
+  b_signed_float.emit(instr_slot_read(v6, p6))
+  let out6 = b_signed_float.new_value(TFloat(F64))
+  b_signed_float.emit(instr_vector_extract_lane(out6, v6, F64x2, 0, true))
+  b_signed_float.set_return_type(TFloat(F64))
+  b_signed_float.emit(instr_return(out6))
+  assert_invalid(negative_module(b_signed_float), "通道提取“有符号”不支持形状[f64x2]")
+}
+
+test "校验：向量内存装载与存储的形状、地址与结果类型" {
+  let b = new_func_builder("向量内存正例", "sunlot_向量内存正例", CInternal)
+  let addr_slot = b.add_param("地址", TRawPtr)
+  let addr = b.new_value(TRawPtr)
+  b.emit(instr_slot_read(addr, addr_slot))
+  let v = b.new_value(TVector(I32x4))
+  b.emit(instr_vector_load(v, addr, I32x4))
+  b.emit(instr_vector_store(addr, v, I32x4))
+  b.set_return_type(TVector(I32x4))
+  b.emit(instr_return(v))
+  let result = validate_module(negative_module(b))
+  if !result.通过 {
+    fail(result.诊断列表[0].message)
+  }
+
+  let b_int = new_func_builder("整数地址正例", "sunlot_整数地址正例", CInternal)
+  let addr2_slot = b_int.add_param("地址", ty_i64())
+  let addr2 = b_int.new_value(ty_i64())
+  b_int.emit(instr_slot_read(addr2, addr2_slot))
+  let v2 = b_int.new_value(TVector(F64x2))
+  b_int.emit(instr_vector_load(v2, addr2, F64x2))
+  b_int.emit(instr_vector_store(addr2, v2, F64x2))
+  b_int.set_return_type(TVector(F64x2))
+  b_int.emit(instr_return(v2))
+  let int_result = validate_module(negative_module(b_int))
+  if !int_result.通过 {
+    fail(int_result.诊断列表[0].message)
+  }
+
+  let b_bad_addr = new_func_builder("坏地址", "sunlot_坏地址", CInternal)
+  let bad_addr_slot = b_bad_addr.add_param("地址", TFloat(F64))
+  let bad_addr = b_bad_addr.new_value(TFloat(F64))
+  b_bad_addr.emit(instr_slot_read(bad_addr, bad_addr_slot))
+  let v3 = b_bad_addr.new_value(TVector(I32x4))
+  b_bad_addr.emit(instr_vector_load(v3, bad_addr, I32x4))
+  b_bad_addr.set_return_type(TVector(I32x4))
+  b_bad_addr.emit(instr_return(v3))
+  assert_invalid(negative_module(b_bad_addr), "向量装载地址操作数必须为原始指针或整数")
+
+  let b_bad_store_addr = new_func_builder("坏存储地址", "sunlot_坏存储地址", CInternal)
+  let bad_dst_slot = b_bad_store_addr.add_param("地址", TBool)
+  let bad_dst = b_bad_store_addr.new_value(TBool)
+  b_bad_store_addr.emit(instr_slot_read(bad_dst, bad_dst_slot))
+  let v4 = b_bad_store_addr.new_value(TVector(I32x4))
+  b_bad_store_addr.emit(instr_vector_store(bad_dst, v4, I32x4))
+  b_bad_store_addr.set_return_type(TUnit)
+  b_bad_store_addr.emit(instr_return_unit())
+  assert_invalid(negative_module(b_bad_store_addr), "向量存储地址操作数必须为原始指针或整数")
+
+  let b_bad_result = new_func_builder("装载结果", "sunlot_装载结果", CInternal)
+  let addr5_slot = b_bad_result.add_param("地址", TRawPtr)
+  let addr5 = b_bad_result.new_value(TRawPtr)
+  b_bad_result.emit(instr_slot_read(addr5, addr5_slot))
+  let wrong = b_bad_result.new_value(TVector(F32x4))
+  b_bad_result.emit(instr_vector_load(wrong, addr5, I32x4))
+  b_bad_result.set_return_type(TVector(F32x4))
+  b_bad_result.emit(instr_return(wrong))
+  assert_invalid(negative_module(b_bad_result), "向量装载结果类型必须为向量[i32x4]")
+
+  let b_bad_value = new_func_builder("存储值", "sunlot_存储值", CInternal)
+  let addr6_slot = b_bad_value.add_param("地址", TRawPtr)
+  let addr6 = b_bad_value.new_value(TRawPtr)
+  b_bad_value.emit(instr_slot_read(addr6, addr6_slot))
+  let other = b_bad_value.new_value(TVector(I64x2))
+  b_bad_value.emit(instr_vector_store(addr6, other, I32x4))
+  b_bad_value.set_return_type(TUnit)
+  b_bad_value.emit(instr_return_unit())
+  assert_invalid(negative_module(b_bad_value), "存储值操作数类型必须为向量[i32x4]")
+}

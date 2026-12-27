@@ -263,6 +263,22 @@ pub(all) enum InstrKind {
     src~ : ValueId,
     shape~ : VecShape,
   )
+  VectorExtractLane(
+    result~ : ValueId,
+    vector~ : ValueId,
+    shape~ : VecShape,
+    lane~ : Int,
+    signed~ : Bool,
+  )
+  VectorReplaceLane(
+    result~ : ValueId,
+    vector~ : ValueId,
+    value~ : ValueId,
+    shape~ : VecShape,
+    lane~ : Int,
+  )
+  VectorLoad(result~ : ValueId, addr~ : ValueId, shape~ : VecShape)
+  VectorStore(addr~ : ValueId, vector~ : ValueId, shape~ : VecShape)
   RefIsNull(result~ : ValueId, value~ : ValueId)
   RefNonNull(result~ : ValueId, value~ : ValueId)
   PtrOffset(result~ : ValueId, ptr~ : ValueId, offset~ : ValueId)

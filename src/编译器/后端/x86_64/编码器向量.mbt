@@ -68,6 +68,50 @@ pub fn Assembler::movdqu_mem_rbp_xmm(self : Assembler, disp : Int, xmm : Int) ->
   self.emit_u32(disp)
 }
 
+/// movdqu xmm, [base + disp32]
+pub fn Assembler::movdqu_xmm_mem_reg(
+  self : Assembler,
+  xmm : Int,
+  base : Reg,
+  disp : Int,
+) -> Unit {
+  let b = reg_code(base)
+  let need_sib = (b & 7) == 4
+  self.emit_byte(0xF3)
+  if xmm >= 8 || b >= 8 {
+    self.emit_byte(0x40 | (if xmm >= 8 { 4 } else { 0 }) | (if b >= 8 { 1 } else { 0 }))
+  }
+  self.emit_byte(0x0F)
+  self.emit_byte(0x6F)
+  self.emit_byte(0x80 | ((xmm & 7) << 3) | (b & 7))
+  if need_sib {
+    self.emit_byte(0x24)
+  }
+  self.emit_u32(disp)
+}
+
+/// movdqu [base + disp32], xmm
+pub fn Assembler::movdqu_mem_reg_xmm(
+  self : Assembler,
+  base : Reg,
+  disp : Int,
+  xmm : Int,
+) -> Unit {
+  let b = reg_code(base)
+  let need_sib = (b & 7) == 4
+  self.emit_byte(0xF3)
+  if xmm >= 8 || b >= 8 {
+    self.emit_byte(0x40 | (if xmm >= 8 { 4 } else { 0 }) | (if b >= 8 { 1 } else { 0 }))
+  }
+  self.emit_byte(0x0F)
+  self.emit_byte(0x7F)
+  self.emit_byte(0x80 | ((xmm & 7) << 3) | (b & 7))
+  if need_sib {
+    self.emit_byte(0x24)
+  }
+  self.emit_u32(disp)
+}
+
 /// movdqa xmm, xmm
 pub fn Assembler::movdqa_reg_reg(self : Assembler, dst : Int, src : Int) -> Unit {
   self.sse_vec_bin(0x66, 0x6F, dst, src)

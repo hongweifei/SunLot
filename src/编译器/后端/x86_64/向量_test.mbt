@@ -508,3 +508,107 @@ test "x86_64 向量：64 位整数乘、移位与规约及字节通道移位生�
   // shr rax,cl（字节通道循环中动态移位）= 48 d3 e8。
   assert_true(x86_has_bytes(scompiled.code, [0x48, 0xD3, 0xE8]))
 }
+
+test "x86_64 向量：通道提取与替换按通道宽度读写并生成目标指令" {
+  let b = @ir.new_func_builder("通道提取替换", "sunlot_通道提取替换", @ir.CInternal)
+  b.set_return_type(@ir.ty_i32())
+  let p = b.add_param("向量", @ir.TVector(@ir.I32x4))
+  let a = b.new_value(@ir.TVector(@ir.I32x4))
+  b.emit(@ir.instr_slot_read(a, p))
+  let x = b.new_value(@ir.ty_i32())
+  b.emit(@ir.instr_vector_extract_lane(x, a, @ir.I32x4, 2, true))
+  let one = b.new_value(@ir.ty_i32())
+  b.emit(@ir.instr_const_int(one, 7L))
+  let replaced = b.new_value(@ir.TVector(@ir.I32x4))
+  b.emit(@ir.instr_vector_replace_lane(replaced, a, one, @ir.I32x4, 1))
+  let y = b.new_value(@ir.ty_i32())
+  b.emit(@ir.instr_vector_extract_lane(y, replaced, @ir.I32x4, 1, true))
+  let sum = b.new_value(@ir.ty_i32())
+  b.emit(@ir.instr_int_bin(@ir.IntAdd, sum, x, y))
+  b.emit(@ir.instr_return(sum))
+  let m = @ir.new_module("通道提取替换")
+  ignore(m.add_function(b.finish()))
+  let module = m.with_entry(0)
+  let vr = @verify.validate_module(module)
+  if !vr.通过 {
+    abort(vr.诊断列表[0].message)
+  }
+  let compiled = compile_module(module)
+  // 提取：movsxd rax, [rbp + disp]（48 63 85 ...）；替换：movdqu 16 字节读写与 32 位通道写入。
+  assert_true(x86_has_bytes(compiled.code, [0xF3, 0x0F, 0x6F]))
+  assert_true(x86_has_bytes(compiled.code, [0xF3, 0x0F, 0x7F]))
+  assert_true(x86_has_bytes(compiled.code, [0x48, 0x63, 0x85]))
+  assert_true(x86_has_bytes(compiled.code, [0x40, 0x89, 0x85]))
+  // 有符号 32 位提取按 W32 符号扩展到 64 位；替换通道按 32 位写回结果槽。
+  let mut found_i32_extract = false
+  let mut found_i32_replace = false
+  for i in 0..=(compiled.code.length() - 7) {
+    if compiled.code[i].to_int() == 0x48 && compiled.code[i + 1].to_int() == 0x63 &&
+      compiled.code[i + 2].to_int() == 0x85 {
+      found_i32_extract = true
+    }
+    if compiled.code[i].to_int() == 0x40 && compiled.code[i + 1].to_int() == 0x89 &&
+      compiled.code[i + 2].to_int() == 0x85 {
+      found_i32_replace = true
+    }
+  }
+  assert_true(found_i32_extract)
+  assert_true(found_i32_replace)
+
+  for entry in [
+    (@ir.I8x16, @ir.TInt(@ir.I8, @ir.Signed), 1),
+    (@ir.I64x2, @ir.ty_i64(), 1),
+    (@ir.F32x4, @ir.TFloat(@ir.F32), 1),
+    (@ir.F64x2, @ir.TFloat(@ir.F64), 1),
+  ] {
+    let shape = entry.0
+    let scalar_ty = entry.1
+    let lane = entry.2
+    let fb = @ir.new_func_builder("通道形状", "sunlot_通道形状", @ir.CInternal)
+    fb.set_return_type(@ir.TVector(shape))
+    let fp = fb.add_param("向量", @ir.TVector(shape))
+    let fv = fb.new_value(@ir.TVector(shape))
+    fb.emit(@ir.instr_slot_read(fv, fp))
+    let scalar = fb.new_value(scalar_ty)
+    if scalar_ty is @ir.TFloat(_) {
+      fb.emit(@ir.instr_const_float(scalar, 1.5))
+    } else {
+      fb.emit(@ir.instr_const_int(scalar, 7L))
+    }
+    let replaced = fb.new_value(@ir.TVector(shape))
+    fb.emit(@ir.instr_vector_replace_lane(replaced, fv, scalar, shape, lane))
+    fb.emit(@ir.instr_return(replaced))
+    let fm = @ir.new_module("通道形状")
+    ignore(fm.add_function(fb.finish()))
+    let fmodule = fm.with_entry(0)
+    let fvr = @verify.validate_module(fmodule)
+    if !fvr.通过 {
+      abort(fvr.诊断列表[0].message)
+    }
+    let fcompiled = compile_module(fmodule)
+    assert_true(x86_has_bytes(fcompiled.code, [0xF3, 0x0F, 0x7F]))
+  }
+}
+
+test "x86_64 向量：内存装载与存储使用 movdqu 访问地址" {
+  let b = @ir.new_func_builder("向量内存", "sunlot_向量内存", @ir.CInternal)
+  b.set_return_type(@ir.TVector(@ir.I32x4))
+  let p_slot = b.add_param("地址", @ir.TRawPtr)
+  let p = b.new_value(@ir.TRawPtr)
+  b.emit(@ir.instr_slot_read(p, p_slot))
+  let v = b.new_value(@ir.TVector(@ir.I32x4))
+  b.emit(@ir.instr_vector_load(v, p, @ir.I32x4))
+  b.emit(@ir.instr_vector_store(p, v, @ir.I32x4))
+  b.emit(@ir.instr_return(v))
+  let m = @ir.new_module("向量内存")
+  ignore(m.add_function(b.finish()))
+  let module = m.with_entry(0)
+  let vr = @verify.validate_module(module)
+  if !vr.通过 {
+    abort(vr.诊断列表[0].message)
+  }
+  let compiled = compile_module(module)
+  // movdqu xmm0, [rax+0] = f3 0f 6f 80 00 00 00 00；movdqu [rdx+0], xmm0 = f3 0f 7f 82 00 00 00 00。
+  assert_true(x86_has_bytes(compiled.code, [0xF3, 0x0F, 0x6F, 0x80, 0x00, 0x00, 0x00, 0x00]))
+  assert_true(x86_has_bytes(compiled.code, [0xF3, 0x0F, 0x7F, 0x82, 0x00, 0x00, 0x00, 0x00]))
+}

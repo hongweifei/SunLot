@@ -304,15 +304,23 @@ pub fn instr_vector_binary(VectorBinaryOp, ValueId, ValueId, ValueId, VecShape) 
 
 pub fn instr_vector_compare(VectorCompareOp, ValueId, ValueId, ValueId, VecShape) -> Instr
 
+pub fn instr_vector_extract_lane(ValueId, ValueId, VecShape, Int32, Bool) -> Instr
+
 pub fn instr_vector_half_extract(ValueId, ValueId, VectorHalf) -> Instr
+
+pub fn instr_vector_load(ValueId, ValueId, VecShape) -> Instr
 
 pub fn instr_vector_make(ValueId, ValueId, ValueId) -> Instr
 
 pub fn instr_vector_reduce(VectorReduceOp, ValueId, ValueId, VecShape) -> Instr
 
+pub fn instr_vector_replace_lane(ValueId, ValueId, ValueId, VecShape, Int32) -> Instr
+
 pub fn instr_vector_shift(VectorShiftOp, ValueId, ValueId, Int32, VecShape) -> Instr
 
 pub fn instr_vector_splat(ValueId, ValueId, VecShape) -> Instr
+
+pub fn instr_vector_store(ValueId, ValueId, VecShape) -> Instr
 
 pub fn instr_vector_unary(VectorUnaryOp, ValueId, ValueId, VecShape) -> Instr
 
@@ -437,6 +445,16 @@ pub fn vector_compare_name(VectorCompareOp) -> String
 pub fn vector_compare_supported(VectorCompareOp, VecShape) -> Bool
 
 pub fn vector_int_lane_bits(VecShape) -> Int32
+
+pub fn vector_lane_bits(VecShape) -> Int32
+
+pub fn vector_lane_extract_supported(VecShape, Bool) -> Bool
+
+pub fn vector_lane_replace_supported(VecShape) -> Bool
+
+pub fn vector_lane_result_ty(VecShape, Bool) -> Ty?
+
+pub fn vector_lane_supported(VecShape) -> Bool
 
 pub fn vector_reduce_lane_bits(VecShape) -> Int32
 
@@ -699,6 +717,10 @@ pub(all) enum InstrKind {
   VectorShift(op~ : VectorShiftOp, result~ : ValueId, src~ : ValueId, amount~ : Int32, shape~ : VecShape)
   VectorCompare(op~ : VectorCompareOp, result~ : ValueId, lhs~ : ValueId, rhs~ : ValueId, shape~ : VecShape)
   VectorReduce(op~ : VectorReduceOp, result~ : ValueId, src~ : ValueId, shape~ : VecShape)
+  VectorExtractLane(result~ : ValueId, vector~ : ValueId, shape~ : VecShape, lane~ : Int32, signed~ : Bool)
+  VectorReplaceLane(result~ : ValueId, vector~ : ValueId, value~ : ValueId, shape~ : VecShape, lane~ : Int32)
+  VectorLoad(result~ : ValueId, addr~ : ValueId, shape~ : VecShape)
+  VectorStore(addr~ : ValueId, vector~ : ValueId, shape~ : VecShape)
   RefIsNull(result~ : ValueId, value~ : ValueId)
   RefNonNull(result~ : ValueId, value~ : ValueId)
   PtrOffset(result~ : ValueId, ptr~ : ValueId, offset~ : ValueId)

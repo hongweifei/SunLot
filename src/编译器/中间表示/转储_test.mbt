@@ -404,4 +404,24 @@ test "转储：向量运算族指令名称与形状格式" {
     dump_instr(instr_vector_reduce(VecAllTrue, 16, 1, V128Bits)),
     "向量全真 %16=[%1] 形状v128",
   )
+  assert_eq(
+    dump_instr(instr_vector_extract_lane(17, 1, I8x16, 3, false)),
+    "向量通道提取 %17=[%1] 形状i8x16 通道3 符号无符号",
+  )
+  assert_eq(
+    dump_instr(instr_vector_extract_lane(18, 1, I16x8, 2, true)),
+    "向量通道提取 %18=[%1] 形状i16x8 通道2 符号有符号",
+  )
+  assert_eq(
+    dump_instr(instr_vector_replace_lane(19, 1, 2, I64x2, 1)),
+    "向量通道替换 %19=[%1,%2] 形状i64x2 通道1",
+  )
+  assert_eq(
+    dump_instr(instr_vector_load(20, 1, I32x4)),
+    "向量装载 %20=[%1] 形状i32x4",
+  )
+  assert_eq(
+    dump_instr(instr_vector_store(1, 2, F32x4)),
+    "向量存储[%1,%2] 形状f32x4",
+  )
 }

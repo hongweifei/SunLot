@@ -4,6 +4,92 @@
 /// 需要多指令展开的运算（64 位整数乘除、字节逐通道移位、64 位整数绝对值、
 /// 规约）在此集中实现，生成器分派处只传递操作数与形状。
 
+fn vec_lane_mem_width_x86(bits : Int) -> @ir.MemWidth {
+  match bits {
+    8 => @ir.W8
+    16 => @ir.W16
+    32 => @ir.W32
+    64 => @ir.W64
+    _ => abort("x86_64 后端：向量通道位宽无效。")
+  }
+}
+
+fn emit_vector_extract_lane_x86(
+  asm : Assembler,
+  value_offsets : Array[Int],
+  result : @ir.ValueId,
+  result_ty : @ir.Ty,
+  vector : @ir.ValueId,
+  shape : @ir.VecShape,
+  lane : Int,
+  signed : Bool,
+) -> Unit {
+  if !@ir.vector_lane_extract_supported(shape, signed) {
+    abort("x86_64 后端：向量通道提取与形状/符号组合不在共享合法表中。")
+  }
+  let bits = @ir.vector_lane_bits(shape)
+  let lane_count = @ir.vec_shape_lanes(shape)
+  if lane < 0 || lane >= lane_count {
+    abort("x86_64 后端：向量通道下标越界。")
+  }
+  // 向量值按 16 字节连续槽存放；通道提取即按通道宽度读取对应小端位置。
+  asm.load_mem(
+    RAX, RBP, value_offsets[vector.to_int()] + lane * (bits / 8),
+    vec_lane_mem_width_x86(bits), signed,
+  )
+  canonicalize_ty(asm, result_ty)
+  store_value(asm, value_offsets, result, RAX)
+}
+
+fn emit_vector_load_x86(
+  asm : Assembler,
+  value_offsets : Array[Int],
+  result : @ir.ValueId,
+  addr : @ir.ValueId,
+) -> Unit {
+  load_value(asm, value_offsets, addr)
+  asm.movdqu_xmm_mem_reg(0, RAX, 0)
+  vec_store_x86(asm, value_offsets, result, 0)
+}
+
+fn emit_vector_store_x86(
+  asm : Assembler,
+  value_offsets : Array[Int],
+  addr : @ir.ValueId,
+  vector : @ir.ValueId,
+) -> Unit {
+  load_value(asm, value_offsets, addr)
+  asm.mov_reg_reg(RDX, RAX)
+  vec_load_x86(asm, value_offsets, vector, 0)
+  asm.movdqu_mem_reg_xmm(RDX, 0, 0)
+}
+
+fn emit_vector_replace_lane_x86(
+  asm : Assembler,
+  value_offsets : Array[Int],
+  result : @ir.ValueId,
+  vector : @ir.ValueId,
+  value : @ir.ValueId,
+  shape : @ir.VecShape,
+  lane : Int,
+) -> Unit {
+  if !@ir.vector_lane_replace_supported(shape) {
+    abort("x86_64 后端：向量通道替换不支持该形状。")
+  }
+  let bits = @ir.vector_lane_bits(shape)
+  let lane_count = @ir.vec_shape_lanes(shape)
+  if lane < 0 || lane >= lane_count {
+    abort("x86_64 后端：向量通道下标越界。")
+  }
+  vec_load_x86(asm, value_offsets, vector, 0)
+  vec_store_x86(asm, value_offsets, result, 0)
+  load_value(asm, value_offsets, value)
+  asm.store_mem(
+    RBP, value_offsets[result.to_int()] + lane * (bits / 8), RAX,
+    vec_lane_mem_width_x86(bits),
+  )
+}
+
 fn vec_load_x86(asm : Assembler, offsets : Array[Int], value : @ir.ValueId, xmm : Int) -> Unit {
   asm.movdqu_xmm_mem_rbp(xmm, offsets[value.to_int()])
 }

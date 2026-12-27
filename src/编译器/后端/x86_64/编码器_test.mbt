@@ -163,3 +163,18 @@ test "编码器：字节通道打包、解包与高位寄存器选通编码" {
   assert_true(asm.code[22].to_int() == 0x66 && asm.code[23].to_int() == 0x41)
   assert_true(asm.code[24].to_int() == 0x0F && asm.code[25].to_int() == 0xEB && asm.code[26].to_int() == 0xDF)
 }
+
+test "编码器：向量通用基址内存访问编码" {
+  let asm = new_assembler()
+  asm.movdqu_xmm_mem_reg(0, RAX, 0)
+  asm.movdqu_mem_reg_xmm(RDX, 8, 0)
+  assert_eq(asm.code.length(), 8 + 8)
+  // movdqu xmm0, [rax+0] = f3 0f 6f 80 00 00 00 00
+  assert_true(asm.code[0].to_int() == 0xF3 && asm.code[1].to_int() == 0x0F)
+  assert_true(asm.code[2].to_int() == 0x6F && asm.code[3].to_int() == 0x80)
+  assert_true(asm.code[4].to_int() == 0 && asm.code[7].to_int() == 0)
+  // movdqu [rdx+8], xmm0 = f3 0f 7f 82 08 00 00 00
+  assert_true(asm.code[8].to_int() == 0xF3 && asm.code[9].to_int() == 0x0F)
+  assert_true(asm.code[10].to_int() == 0x7F && asm.code[11].to_int() == 0x82)
+  assert_true(asm.code[12].to_int() == 8 && asm.code[15].to_int() == 0)
+}

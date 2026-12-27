@@ -149,6 +149,34 @@ pub fn instr_vector_reduce(
 ) -> Instr {
   instr_of(InstrKind::VectorReduce(op~, result~, src~, shape~))
 }
+pub fn instr_vector_extract_lane(
+  result : ValueId,
+  vector : ValueId,
+  shape : VecShape,
+  lane : Int,
+  signed : Bool,
+) -> Instr {
+  instr_of(
+    InstrKind::VectorExtractLane(result~, vector~, shape~, lane~, signed~),
+  )
+}
+pub fn instr_vector_replace_lane(
+  result : ValueId,
+  vector : ValueId,
+  value : ValueId,
+  shape : VecShape,
+  lane : Int,
+) -> Instr {
+  instr_of(
+    InstrKind::VectorReplaceLane(result~, vector~, value~, shape~, lane~),
+  )
+}
+pub fn instr_vector_load(result : ValueId, addr : ValueId, shape : VecShape) -> Instr {
+  instr_of(InstrKind::VectorLoad(result~, addr~, shape~))
+}
+pub fn instr_vector_store(addr : ValueId, vector : ValueId, shape : VecShape) -> Instr {
+  instr_of(InstrKind::VectorStore(addr~, vector~, shape~))
+}
 pub fn instr_ref_cell_new(result : ValueId, value : ValueId) -> Instr {
   instr_of(InstrKind::RefCellNew(result~, value~))
 }

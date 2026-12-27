@@ -34,6 +34,16 @@ pub fn Assembler::str_q(self : Assembler, v : Reg) -> Unit {
   self.emit_u32(0x3D800200U | rd_field(v))
 }
 
+/// ldr qN, [xn]
+pub fn Assembler::ldr_q_reg(self : Assembler, v : Reg, rn : Reg) -> Unit {
+  self.emit_u32(0x3DC00000U | rn_field(rn) | rd_field(v))
+}
+
+/// str qN, [xn]
+pub fn Assembler::str_q_reg(self : Assembler, v : Reg, rn : Reg) -> Unit {
+  self.emit_u32(0x3D800000U | rn_field(rn) | rd_field(v))
+}
+
 /// 发出向量二元运算：基址随通道位宽（size）左移填充。
 pub fn Assembler::neon_bin(
   self : Assembler,

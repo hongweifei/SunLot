@@ -334,6 +334,23 @@ fn emit_instruction(
       emit_vector_compare_x86(asm, value_offsets, op, result, lhs, rhs, shape)
     @ir.VectorReduce(op~, result~, src~, shape~) =>
       emit_vector_reduce_x86(asm, value_offsets, op, result, src, shape)
+    @ir.VectorExtractLane(result~, vector~, shape~, lane~, signed~) =>
+      emit_vector_extract_lane_x86(
+        asm, value_offsets, result, func.value_ty_at(result), vector, shape,
+        lane, signed,
+      )
+    @ir.VectorReplaceLane(result~, vector~, value~, shape~, lane~) =>
+      emit_vector_replace_lane_x86(
+        asm, value_offsets, result, vector, value, shape, lane,
+      )
+    @ir.VectorLoad(result~, addr~, shape~) => {
+      let _ = shape
+      emit_vector_load_x86(asm, value_offsets, result, addr)
+    }
+    @ir.VectorStore(addr~, vector~, shape~) => {
+      let _ = shape
+      emit_vector_store_x86(asm, value_offsets, addr, vector)
+    }
     _ => emit_instruction_calls(
       asm,
       module,

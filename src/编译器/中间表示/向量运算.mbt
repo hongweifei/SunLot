@@ -118,6 +118,45 @@ pub fn vector_compare_class(op : VectorCompareOp) -> Int {
   }
 }
 
+/// 返回可提取/替换通道的位宽；位型形状与非通道形状返回 0。
+pub fn vector_lane_bits(shape : VecShape) -> Int {
+  match shape {
+    I8x16 => 8
+    I16x8 => 16
+    I32x4 | F32x4 => 32
+    I64x2 | F64x2 => 64
+    _ => 0
+  }
+}
+
+/// 判断形状是否支持通道提取/替换；位型形状 v128 没有命名通道。
+pub fn vector_lane_supported(shape : VecShape) -> Bool {
+  vector_lane_bits(shape) > 0
+}
+
+/// 返回通道提取结果的标量类型；不受支持或浮点指定符号扩展时返回空。
+pub fn vector_lane_result_ty(shape : VecShape, signed : Bool) -> Ty? {
+  match shape {
+    I8x16 => Some(TInt(I8, if signed { Signed } else { Unsigned }))
+    I16x8 => Some(TInt(I16, if signed { Signed } else { Unsigned }))
+    I32x4 => Some(TInt(I32, if signed { Signed } else { Unsigned }))
+    I64x2 => Some(TInt(I64, if signed { Signed } else { Unsigned }))
+    F32x4 => if signed { None } else { Some(TFloat(F32)) }
+    F64x2 => if signed { None } else { Some(TFloat(F64)) }
+    V128Bits => None
+  }
+}
+
+/// 判断通道提取的符号模式与形状组合是否受支持。
+pub fn vector_lane_extract_supported(shape : VecShape, signed : Bool) -> Bool {
+  vector_lane_result_ty(shape, signed) is Some(_)
+}
+
+/// 判断形状是否支持通道替换。
+pub fn vector_lane_replace_supported(shape : VecShape) -> Bool {
+  vector_lane_supported(shape)
+}
+
 /// 返回规约运算按通道解释的位宽：位型形状按 16 个 8 位字节通道解释。
 pub fn vector_reduce_lane_bits(shape : VecShape) -> Int {
   match shape {

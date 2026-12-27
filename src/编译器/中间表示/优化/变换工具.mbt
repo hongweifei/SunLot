@@ -167,6 +167,18 @@ pub fn map_instr(
       InstrKind::VectorReduce(
         op~, result=rm(result), src=vm(src), shape~,
       )
+    VectorExtractLane(result~, vector~, shape~, lane~, signed~) =>
+      InstrKind::VectorExtractLane(
+        result=rm(result), vector=vm(vector), shape~, lane~, signed~,
+      )
+    VectorReplaceLane(result~, vector~, value~, shape~, lane~) =>
+      InstrKind::VectorReplaceLane(
+        result=rm(result), vector=vm(vector), value=vm(value), shape~, lane~,
+      )
+    VectorLoad(result~, addr~, shape~) =>
+      InstrKind::VectorLoad(result=rm(result), addr=vm(addr), shape~)
+    VectorStore(addr~, vector~, shape~) =>
+      InstrKind::VectorStore(addr=vm(addr), vector=vm(vector), shape~)
     RefCellNew(result~, value~) =>
       InstrKind::RefCellNew(result=rm(result), value=vm(value))
     RefCellGet(result~, cell~) =>

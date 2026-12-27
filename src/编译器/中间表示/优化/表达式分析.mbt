@@ -247,6 +247,18 @@ pub fn expression_key(
         @ir.vec_shape_name(shape) + "|" +
         operand_token(src, func, const_tokens, canonical) + suffix,
       )
+    VectorExtractLane(vector~, shape~, lane~, signed~, ..) =>
+      Some(
+        "veclaneext|" + @ir.vec_shape_name(shape) + "|" + lane.to_string() +
+        "|" + (if signed { "s" } else { "u" }) + "|" +
+        operand_token(vector, func, const_tokens, canonical) + suffix,
+      )
+    VectorReplaceLane(vector~, value~, shape~, lane~, ..) =>
+      Some(
+        "veclanerep|" + @ir.vec_shape_name(shape) + "|" + lane.to_string() +
+        "|" + operand_token(vector, func, const_tokens, canonical) + "|" +
+        operand_token(value, func, const_tokens, canonical) + suffix,
+      )
     RefIsNull(value~, ..) =>
       Some(
         "refnull|" + operand_token(value, func, const_tokens, canonical) + suffix,

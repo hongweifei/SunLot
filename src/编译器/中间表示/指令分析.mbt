@@ -14,6 +14,8 @@ pub fn Instr::result_id(self : Instr) -> ValueId {
     | VectorHalfExtract(result~, ..) | VectorBinary(result~, ..)
     | VectorUnary(result~, ..) | VectorShift(result~, ..)
     | VectorCompare(result~, ..) | VectorReduce(result~, ..)
+    | VectorExtractLane(result~, ..) | VectorReplaceLane(result~, ..)
+    | VectorLoad(result~, ..)
     | RefCellNew(result~, ..) | RefCellGet(result~, ..)
     | RefIsNull(result~, ..) | RefNonNull(result~, ..) | PtrOffset(result~, ..)
     | MemLoad(result~, ..) | AddrOf(result~, ..) | Deref(result~, ..)
@@ -81,6 +83,16 @@ pub fn Instr::uses(self : Instr) -> Array[ValueId] {
     }
     VectorUnary(src~, ..) | VectorShift(src~, ..) | VectorReduce(src~, ..) =>
       push(src)
+    VectorExtractLane(vector~, ..) => push(vector)
+    VectorReplaceLane(vector~, value~, ..) => {
+      push(vector)
+      push(value)
+    }
+    VectorLoad(addr~, ..) => push(addr)
+    VectorStore(addr~, vector~) => {
+      push(addr)
+      push(vector)
+    }
     RefCellGet(cell~, ..) => push(cell)
     PortRead(port~, ..) => push(port)
     PortWrite(port~, value~, ..) => {

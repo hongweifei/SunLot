@@ -19,7 +19,8 @@ pub fn has_side_effect(instr : Instr) -> Bool {
     | FloatNeg(..) | FloatCmp(..) | Convert(..) | VectorMake(..)
     | VectorSplat(..) | VectorHalfExtract(..) | VectorBinary(..)
     | VectorUnary(..) | VectorShift(..) | VectorCompare(..)
-    | VectorReduce(..) | RefCellGet(..)
+    | VectorReduce(..) | VectorExtractLane(..) | VectorReplaceLane(..)
+    | RefCellGet(..)
     | RefIsNull(..) | RefNonNull(..) | PtrOffset(..) | StructGet(..)
     | ArrayLen(..) | FixedArrayLen(..) | TextLen(..)
     | TextCodeUnitAt(..) | BytesLen(..) | BytesByteAt(..)
@@ -44,6 +45,7 @@ pub fn is_pure_deletable(instr : Instr) -> Bool {
     | FloatNeg(..) | FloatCmp(..) | VectorMake(..) | VectorSplat(..)
     | VectorHalfExtract(..) | VectorBinary(..) | VectorUnary(..)
     | VectorShift(..) | VectorCompare(..) | VectorReduce(..)
+    | VectorExtractLane(..) | VectorReplaceLane(..)
     | RefCellGet(..) | RefIsNull(..)
     | RefNonNull(..) | PtrOffset(..) | StructGet(..) | ArrayLen(..)
     | FixedArrayLen(..) | TextLen(..) | TextCodeUnitAt(..)
@@ -71,6 +73,7 @@ pub fn touches_memory(instr : Instr) -> Bool {
     | GetGlobal(..) | SetGlobal(..) | GlobalAddr(..) | RefReplace(..)
     | RefCellGet(..) | RefCellSet(..)
     | RefInc(..) | RefDec(..) | RootPush(..) | RootPop(..)
+    | VectorLoad(..) | VectorStore(..)
     | MemBarrier | PortRead(..) | PortWrite(..) => true
     _ => false
   }
@@ -201,6 +204,10 @@ pub fn kind_name(kind : InstrKind) -> String {
     VectorShift(op~, ..) => vector_shift_name(op)
     VectorCompare(op~, ..) => vector_compare_name(op)
     VectorReduce(op~, ..) => vector_reduce_name(op)
+    VectorExtractLane(..) => "向量通道提取"
+    VectorReplaceLane(..) => "向量通道替换"
+    VectorLoad(..) => "向量装载"
+    VectorStore(..) => "向量存储"
     RefIsNull(..) => "引用为空"
     RefNonNull(..) => "引用非空"
     PtrOffset(..) => "原始指针偏移"

@@ -938,7 +938,8 @@ pub fn is_dead_removable(instr : Instr) -> Bool {
     | FloatBin(..) | FloatNeg(..) | FloatCmp(..) | VectorMake(..)
     | VectorSplat(..) | VectorHalfExtract(..) | VectorBinary(..)
     | VectorUnary(..) | VectorShift(..) | VectorCompare(..)
-    | VectorReduce(..) | RefIsNull(..)
+    | VectorReduce(..) | VectorExtractLane(..) | VectorReplaceLane(..)
+    | RefIsNull(..)
     | RefNonNull(..) | PtrOffset(..) | TupleLen(..) => true
     IntBin(op~, ..) => match op {
       IntDiv | IntRem => false

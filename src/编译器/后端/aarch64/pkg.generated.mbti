@@ -74,6 +74,7 @@ pub fn Assembler::fsub_s(Self, Int32, Int32, Int32) -> Unit
 pub fn Assembler::ldp_post_sp(Self, Int32, Int32, Int32) -> Unit
 pub fn Assembler::ldr_fp(Self, Int32, Int32) -> Unit
 pub fn Assembler::ldr_q(Self, Int32) -> Unit
+pub fn Assembler::ldr_q_reg(Self, Int32, Int32) -> Unit
 pub fn Assembler::ldr_u64(Self, Int32, Int32) -> Unit
 pub fn Assembler::load_mem(Self, Int32, Int32, @中间表示.MemWidth, Bool) -> Unit
 pub fn Assembler::lsl_reg(Self, Int32, Int32, Int32) -> Unit
@@ -103,6 +104,7 @@ pub fn Assembler::store_mem(Self, Int32, Int32, @中间表示.MemWidth) -> Unit
 pub fn Assembler::stp_pre_sp(Self, Int32, Int32, Int32) -> Unit
 pub fn Assembler::str_fp(Self, Int32, Int32) -> Unit
 pub fn Assembler::str_q(Self, Int32) -> Unit
+pub fn Assembler::str_q_reg(Self, Int32, Int32) -> Unit
 pub fn Assembler::str_u64(Self, Int32, Int32) -> Unit
 pub fn Assembler::sub_imm(Self, Int32, Int32, Int32) -> Unit
 pub fn Assembler::sub_reg(Self, Int32, Int32, Int32) -> Unit

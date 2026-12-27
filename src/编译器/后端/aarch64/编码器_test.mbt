@@ -194,3 +194,13 @@ test "编码器：字节乘法、位选通与 64 位无符号比较编码" {
   assert_true(word_at(asm, 3) == 0x6EE13402)
   assert_true(word_at(asm, 4) == 0x6EE13C02)
 }
+
+test "编码器：向量通用基址装载与存储编码" {
+  let asm = new_assembler()
+  asm.ldr_q_reg(0, 9)
+  asm.str_q_reg(0, 9)
+  assert_eq(asm.code.length(), 2 * 4)
+  // ldr q0, [x9] = 0x3DC00120；str q0, [x9] = 0x3D800120。
+  assert_true(word_at(asm, 0) == 0x3DC00120)
+  assert_true(word_at(asm, 1) == 0x3D800120)
+}

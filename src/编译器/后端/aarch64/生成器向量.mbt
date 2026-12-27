@@ -4,6 +4,88 @@
 /// 比较、立即移位与规约，需多指令展开的 64 位整数乘/极值、浮点极值、
 /// 字节与 64 位通道移位、规约逐通道提取在此集中实现。
 
+fn a64_lane_mem_width(bits : Int) -> @ir.MemWidth {
+  match bits {
+    8 => @ir.W8
+    16 => @ir.W16
+    32 => @ir.W32
+    64 => @ir.W64
+    _ => abort("AArch64 后端：向量通道位宽无效。")
+  }
+}
+
+fn emit_vector_extract_lane_a64(
+  asm : Assembler,
+  value_offsets : Array[Int],
+  result : @ir.ValueId,
+  vector : @ir.ValueId,
+  shape : @ir.VecShape,
+  lane : Int,
+  signed : Bool,
+) -> Unit {
+  if !@ir.vector_lane_extract_supported(shape, signed) {
+    abort("AArch64 后端：向量通道提取与形状/符号组合不在共享合法表中。")
+  }
+  let lane_count = @ir.vec_shape_lanes(shape)
+  if lane < 0 || lane >= lane_count {
+    abort("AArch64 后端：向量通道下标越界。")
+  }
+  let expected = match @ir.vector_lane_result_ty(shape, signed) {
+    Some(ty) => ty
+    None => abort("AArch64 后端：向量通道提取结果类型无效。")
+  }
+  a64_vec_load(asm, value_offsets, vector, 0)
+  asm.vec_umov(@ir.vector_lane_bits(shape), lane, 9, 0)
+  canonicalize(asm, expected, 9)
+  store_value(asm, value_offsets, result, 9)
+}
+
+fn emit_vector_load_a64(
+  asm : Assembler,
+  value_offsets : Array[Int],
+  result : @ir.ValueId,
+  addr : @ir.ValueId,
+) -> Unit {
+  load_value(asm, value_offsets, addr, 9)
+  asm.ldr_q_reg(0, 9)
+  a64_vec_store(asm, value_offsets, result, 0)
+}
+
+fn emit_vector_store_a64(
+  asm : Assembler,
+  value_offsets : Array[Int],
+  addr : @ir.ValueId,
+  vector : @ir.ValueId,
+) -> Unit {
+  load_value(asm, value_offsets, addr, 9)
+  a64_vec_load(asm, value_offsets, vector, 0)
+  asm.str_q_reg(0, 9)
+}
+
+fn emit_vector_replace_lane_a64(
+  asm : Assembler,
+  value_offsets : Array[Int],
+  result : @ir.ValueId,
+  vector : @ir.ValueId,
+  value : @ir.ValueId,
+  shape : @ir.VecShape,
+  lane : Int,
+) -> Unit {
+  if !@ir.vector_lane_replace_supported(shape) {
+    abort("AArch64 后端：向量通道替换不支持该形状。")
+  }
+  let bits = @ir.vector_lane_bits(shape)
+  let lane_count = @ir.vec_shape_lanes(shape)
+  if lane < 0 || lane >= lane_count {
+    abort("AArch64 后端：向量通道下标越界。")
+  }
+  a64_vec_load(asm, value_offsets, vector, 0)
+  a64_vec_store(asm, value_offsets, result, 0)
+  load_value(asm, value_offsets, value, 9)
+  emit_addr_x29(asm, value_offsets[result.to_int()] + lane * (bits / 8))
+  asm.store_mem(9, 16, a64_lane_mem_width(bits))
+}
+
 fn a64_vec_load(asm : Assembler, offsets : Array[Int], value : @ir.ValueId, v : Reg) -> Unit {
   emit_addr_x29(asm, offsets[value.to_int()])
   asm.ldr_q(v)

@@ -400,3 +400,76 @@ test "向量表达式键：字节乘法可按形状排序而浮点极值与伪�
   assert_true(keys[10].contains("|v128|"))
   assert_true(keys[11].contains("|v128|"))
 }
+
+test "分析：向量通道提取与替换的表达式键区分形状、下标、符号与载荷" {
+  let b = @ir.new_func_builder("向量通道键", "sunlot_向量通道键", @ir.CInternal)
+  let p = b.add_param("向量", @ir.TVector(@ir.I16x8))
+  let v = b.new_value(@ir.TVector(@ir.I16x8))
+  b.emit(@ir.instr_slot_read(v, p))
+  let e0 = b.new_value(@ir.TInt(@ir.I16, @ir.Unsigned))
+  let e1 = b.new_value(@ir.TInt(@ir.I16, @ir.Unsigned))
+  let e2 = b.new_value(@ir.TInt(@ir.I16, @ir.Signed))
+  b.emit(@ir.instr_vector_extract_lane(e0, v, @ir.I16x8, 0, false))
+  b.emit(@ir.instr_vector_extract_lane(e1, v, @ir.I16x8, 1, false))
+  b.emit(@ir.instr_vector_extract_lane(e2, v, @ir.I16x8, 0, true))
+  let scalar = b.new_value(@ir.TInt(@ir.I16, @ir.Signed))
+  b.emit(@ir.instr_const_int(scalar, 5L))
+  let r0 = b.new_value(@ir.TVector(@ir.I16x8))
+  let r1 = b.new_value(@ir.TVector(@ir.I16x8))
+  let r2 = b.new_value(@ir.TVector(@ir.I16x8))
+  b.emit(@ir.instr_vector_replace_lane(r0, v, scalar, @ir.I16x8, 0))
+  b.emit(@ir.instr_vector_replace_lane(r1, v, scalar, @ir.I16x8, 1))
+  b.emit(@ir.instr_vector_replace_lane(r2, r1, scalar, @ir.I16x8, 1))
+  b.set_return_type(@ir.TVector(@ir.I16x8))
+  b.emit(@ir.instr_return(r0))
+  let func = b.finish()
+  let tokens : Array[String?] = Array::make(func.values.length(), None)
+  let canon : Array[Int] = Array::make(func.values.length(), -1)
+  for i in 0..<func.values.length() {
+    canon[i] = i
+  }
+  let keys : Array[String] = []
+  for instr in func.blocks[0].instrs {
+    keys.push(match expression_key(instr, func, tokens, canon) {
+      Some(key) => key
+      None => ""
+    })
+  }
+  // 位置：0 读槽、1/2/3 提取、4 常量、5/6/7 替换、8 返回。
+  assert_true(keys[1].contains("veclaneext|i16x8|0|u|"))
+  assert_true(keys[1] != keys[2])
+  assert_true(keys[1] != keys[3])
+  assert_true(keys[5].contains("veclanerep|i16x8|0|"))
+  assert_true(keys[5] != keys[6])
+  assert_true(keys[6] != keys[7])
+  assert_true(is_dead_removable(func.blocks[0].instrs[1]))
+  assert_true(is_dead_removable(func.blocks[0].instrs[5]))
+}
+
+test "分析：向量装载与存储具有内存副作用且不生成纯表达式键" {
+  let b = @ir.new_func_builder("向量内存键", "sunlot_向量内存键", @ir.CInternal)
+  let addr_slot = b.add_param("地址", @ir.TRawPtr)
+  let addr = b.new_value(@ir.TRawPtr)
+  b.emit(@ir.instr_slot_read(addr, addr_slot))
+  let v = b.new_value(@ir.TVector(@ir.I32x4))
+  b.emit(@ir.instr_vector_load(v, addr, @ir.I32x4))
+  b.emit(@ir.instr_vector_store(addr, v, @ir.I32x4))
+  b.set_return_type(@ir.TVector(@ir.I32x4))
+  b.emit(@ir.instr_return(v))
+  let func = b.finish()
+  let tokens : Array[String?] = Array::make(func.values.length(), None)
+  let canon : Array[Int] = Array::make(func.values.length(), -1)
+  for i in 0..<func.values.length() {
+    canon[i] = i
+  }
+  let load = func.blocks[0].instrs[1]
+  let store = func.blocks[0].instrs[2]
+  assert_true(@ir.has_side_effect(load))
+  assert_true(@ir.has_side_effect(store))
+  assert_true(@ir.touches_memory(load))
+  assert_true(@ir.touches_memory(store))
+  assert_true(!@ir.is_pure_deletable(load))
+  assert_true(!@ir.is_pure_deletable(store))
+  assert_true(expression_key(load, func, tokens, canon) is None)
+  assert_true(expression_key(store, func, tokens, canon) is None)
+}

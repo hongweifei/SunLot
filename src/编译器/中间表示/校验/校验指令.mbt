@@ -95,6 +95,18 @@ fn check_instr(
       )
     VectorReduce(op~, result~, src~, shape~) =>
       check_vector_reduce(func, op, result.to_int(), src.to_int(), shape, msg)
+    VectorExtractLane(result~, vector~, shape~, lane~, signed~) =>
+      check_vector_extract_lane(
+        func, result.to_int(), vector.to_int(), shape, lane, signed, msg,
+      )
+    VectorReplaceLane(result~, vector~, value~, shape~, lane~) =>
+      check_vector_replace_lane(
+        func, result.to_int(), vector.to_int(), value.to_int(), shape, lane, msg,
+      )
+    VectorLoad(result~, addr~, shape~) =>
+      check_vector_load(func, result.to_int(), addr.to_int(), shape, msg)
+    VectorStore(addr~, vector~, shape~) =>
+      check_vector_store(func, addr.to_int(), vector.to_int(), shape, msg)
     RefCellNew(result~, value~) =>
       check_ref_cell_new(func, result.to_int(), value.to_int(), msg)
     RefCellGet(result~, cell~) =>

@@ -271,3 +271,115 @@ fn check_vector_reduce(
   )
   check_vector_shape_operand(func, src, shape, "源", msg)
 }
+
+fn check_vector_extract_lane(
+  func : Function,
+  result : Int,
+  vector : Int,
+  shape : VecShape,
+  lane : Int,
+  signed : Bool,
+  msg : String,
+) -> Unit raise ValidationError {
+  let expected = match vector_lane_result_ty(shape, signed) {
+    Some(ty) => ty
+    None => {
+      let mode = if signed { "有符号" } else { "零扩展" }
+      raise ValidationError(
+        msg + "：向量通道提取“" + mode + "”不支持形状[" +
+        vec_shape_name(shape) + "]。",
+      )
+    }
+  }
+  let lane_count = vec_shape_lanes(shape)
+  check(
+    lane >= 0 && lane < lane_count,
+    msg + "：向量[" + vec_shape_name(shape) + "]通道下标必须在 0 到 " +
+    (lane_count - 1).to_string() + " 之间，实际为 " + lane.to_string() + "。",
+  )
+  let result_ty = value_type(func, result, msg)
+  check(
+    ty_equal(result_ty, expected),
+    msg + "：向量通道提取结果类型必须为 " + ty_name(expected) + "，实际为 " +
+    ty_name(result_ty) + "。",
+  )
+  check_vector_shape_operand(func, vector, shape, "源", msg)
+}
+
+fn check_vector_load(
+  func : Function,
+  result : Int,
+  addr : Int,
+  shape : VecShape,
+  msg : String,
+) -> Unit raise ValidationError {
+  let addr_ty = value_type(func, addr, msg)
+  check(
+    ty_equal(addr_ty, TRawPtr) || is_integer(addr_ty),
+    msg + "：向量装载地址操作数必须为原始指针或整数，实际为 " + ty_name(addr_ty) + "。",
+  )
+  let result_ty = value_type(func, result, msg)
+  check(
+    ty_equal(result_ty, TVector(shape)),
+    msg + "：向量装载结果类型必须为向量[" + vec_shape_name(shape) +
+    "]，实际为 " + ty_name(result_ty) + "。",
+  )
+}
+
+fn check_vector_store(
+  func : Function,
+  addr : Int,
+  vector : Int,
+  shape : VecShape,
+  msg : String,
+) -> Unit raise ValidationError {
+  let addr_ty = value_type(func, addr, msg)
+  check(
+    ty_equal(addr_ty, TRawPtr) || is_integer(addr_ty),
+    msg + "：向量存储地址操作数必须为原始指针或整数，实际为 " + ty_name(addr_ty) + "。",
+  )
+  check_vector_shape_operand(func, vector, shape, "存储值", msg)
+}
+
+fn check_vector_replace_lane(
+  func : Function,
+  result : Int,
+  vector : Int,
+  value : Int,
+  shape : VecShape,
+  lane : Int,
+  msg : String,
+) -> Unit raise ValidationError {
+  check(
+    vector_lane_replace_supported(shape),
+    msg + "：向量通道替换不支持形状[" + vec_shape_name(shape) + "]。",
+  )
+  let lane_count = vec_shape_lanes(shape)
+  check(
+    lane >= 0 && lane < lane_count,
+    msg + "：向量[" + vec_shape_name(shape) + "]通道下标必须在 0 到 " +
+    (lane_count - 1).to_string() + " 之间，实际为 " + lane.to_string() + "。",
+  )
+  let result_ty = value_type(func, result, msg)
+  check(
+    ty_equal(result_ty, TVector(shape)),
+    msg + "：向量通道替换结果类型必须为向量[" + vec_shape_name(shape) +
+    "]，实际为 " + ty_name(result_ty) + "。",
+  )
+  check_vector_shape_operand(func, vector, shape, "源", msg)
+  let value_ty = value_type(func, value, msg)
+  let (compatible, expected_name) = match shape {
+    I8x16 => (match value_ty { TInt(I8, _) => true; _ => false }, "8 位整数")
+    I16x8 => (match value_ty { TInt(I16, _) => true; _ => false }, "16 位整数")
+    I32x4 => (match value_ty { TInt(I32, _) => true; _ => false }, "32 位整数")
+    I64x2 => (match value_ty { TInt(I64, _) => true; _ => false }, "64 位整数")
+    F32x4 => (ty_equal(value_ty, TFloat(F32)), "单精度浮点")
+    F64x2 => (ty_equal(value_ty, TFloat(F64)), "双精度浮点")
+    V128Bits => (false, "通道标量")
+  }
+  check(
+    compatible,
+    msg + "：向量[" + vec_shape_name(shape) + "]通道替换标量必须为" +
+    expected_name + "，实际为 " + ty_name(value_ty) + "。",
+  )
+}

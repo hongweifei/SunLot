@@ -282,6 +282,17 @@ pub fn dump_instr(instr : Instr) -> String {
       out = out + dump_def(result, [lhs, rhs]) + " 形状" + vec_shape_name(shape)
     VectorReduce(result~, src~, shape~, ..) =>
       out = out + dump_def(result, [src]) + " 形状" + vec_shape_name(shape)
+    VectorExtractLane(result~, vector~, shape~, lane~, signed~) =>
+      out = out + dump_def(result, [vector]) + " 形状" + vec_shape_name(shape) +
+        " 通道" + lane.to_string() + " 符号" +
+        (if signed { "有符号" } else { "无符号" })
+    VectorReplaceLane(result~, vector~, value~, shape~, lane~) =>
+      out = out + dump_def(result, [vector, value]) + " 形状" +
+        vec_shape_name(shape) + " 通道" + lane.to_string()
+    VectorLoad(result~, addr~, shape~) =>
+      out = out + dump_def(result, [addr]) + " 形状" + vec_shape_name(shape)
+    VectorStore(addr~, vector~, shape~) =>
+      out = out + dump_uses([addr, vector]) + " 形状" + vec_shape_name(shape)
     RefIsNull(result~, value~) => out = out + dump_def(result, [value])
     RefNonNull(result~, value~) => out = out + dump_def(result, [value])
     PtrOffset(result~, ptr~, offset~) =>

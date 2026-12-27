@@ -712,6 +712,10 @@ fn Checker::check_conversion(
     let allowed = match (source_ty, target) {
       (Int(_), Int(_)) | (Int(_), Byte) | (Byte, Int(_)) | (Byte, Byte) |
       (Address, Address) | (Address, Int(_)) | (Int(_), Address) => true
+      (Float(Double), Int(int_info)) if int_info.width == Bits64 => true
+      (Int(int_info), Float(Double)) if int_info.width == Bits64 => true
+      (Float(Single), Int(int_info)) if int_info.width == Bits32 => true
+      (Int(int_info), Float(Single)) if int_info.width == Bits32 => true
       _ => false
     }
     if !allowed {

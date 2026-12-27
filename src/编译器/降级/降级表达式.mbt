@@ -1247,6 +1247,16 @@ fn LowerCtx::lower_slice_expr(
   (result, result_ty)
 }
 
+fn matches_float_bitcast(from_ty : Ty, to_ty : Ty) -> Bool {
+  match (from_ty, to_ty) {
+    (@ir.TFloat(@ir.F64), @ir.TInt(@ir.I64, _)) |
+    (@ir.TInt(@ir.I64, _), @ir.TFloat(@ir.F64)) |
+    (@ir.TFloat(@ir.F32), @ir.TInt(@ir.I32, _)) |
+    (@ir.TInt(@ir.I32, _), @ir.TFloat(@ir.F32)) => true
+    _ => false
+  }
+}
+
 fn LowerCtx::lower_expr(
   self : LowerCtx,
   b : FuncBuilder,
@@ -1667,6 +1677,15 @@ fn LowerCtx::lower_expr_inner(
         meta,
       }
       let to = self.resolve_type(fake)
+      if conv.bit_pattern {
+        let result = lower_coerce(self, b, v, from, to, meta)
+        if matches_float_bitcast(from, to) {
+          let cast = b.new_value(to)
+          b.emit(instr_convert(@ir.Bitcast, cast, v))
+          return (cast, to)
+        }
+        return (result, to)
+      }
       let result = lower_coerce(self, b, v, from, to, meta)
       (result, to)
     }

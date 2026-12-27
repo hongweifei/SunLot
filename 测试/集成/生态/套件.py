@@ -330,17 +330,19 @@ def _compare_source_call(reporter: Reporter, sun: Path, work: Path) -> None:
     )
 
 
-def _compare_json_fixture(reporter: Reporter, sun: Path, work: Path) -> None:
-    fixture = FIXTURES / "JSON往返"
-    project = make_project(work / "json_compare_sun", fixture / "main.mbt")
+def _compare_json_fixture(
+    reporter: Reporter, sun: Path, work: Path, fixture_name: str = "JSON往返"
+) -> None:
+    fixture = FIXTURES / fixture_name
+    project = make_project(work / f"json_compare_{fixture_name}_sun", fixture / "main.mbt")
     shutil.copyfile(fixture / "sun.pkg", project / "src" / "sun.pkg")
     compiled, artifacts = build_project(sun, project, "windows-x86_64", timeout=300)
     if compiled.returncode != 0 or not artifacts:
-        reporter.fail("JSON往返 moonc 对照", f"sun 构建失败：{detail_of(compiled)}")
+        reporter.fail(f"{fixture_name} moonc 对照", f"sun 构建失败：{detail_of(compiled)}")
         return
     ran = run_cmd([artifacts[0]], timeout=60)
     actual = decode(ran.stdout).replace("\r\n", "\n")
-    moon_project = work / "json_compare_moon"
+    moon_project = work / f"json_compare_{fixture_name}_moon"
     if moon_project.exists():
         shutil.rmtree(moon_project)
     (moon_project / "src").mkdir(parents=True)
@@ -360,12 +362,12 @@ def _compare_json_fixture(reporter: Reporter, sun: Path, work: Path) -> None:
         env=isolated_moon_env(),
     )
     if completed.returncode != 0:
-        reporter.fail("JSON往返 moonc 对照", f"moonc 运行失败：{detail_of(completed)}")
+        reporter.fail(f"{fixture_name} moonc 对照", f"moonc 运行失败：{detail_of(completed)}")
         return
     expected = decode(completed.stdout).replace("\r\n", "\n")
     reporter.check(
         actual == expected and ran.returncode == completed.returncode,
-        "JSON往返 moonc 对照",
+        f"{fixture_name} moonc 对照",
         f"moonc 输出={expected!r}；sun 输出={actual!r}",
     )
 
@@ -607,7 +609,15 @@ def run(reporter: Reporter, sun: Path, work: Path) -> None:
     tasks.append(partial(_compare_source_call, sun=sun, work=work))
     tasks.append(partial(_compare_source_result, sun=sun, work=work))
     tasks.append(partial(_compare_cross_package_error, sun=sun, work=work))
-    tasks.append(partial(_compare_json_fixture, sun=sun, work=work))
+    for json_fixture in ("JSON往返", "JSON对象"):
+        tasks.append(
+            partial(
+                _compare_json_fixture,
+                sun=sun,
+                work=work,
+                fixture_name=json_fixture,
+            )
+        )
     for label in ("特性扩展", "语法扩展", "局部控制流", "泛型特质", "扩展操作"):
         tasks.append(
             partial(

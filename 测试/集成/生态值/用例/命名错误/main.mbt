@@ -48,4 +48,33 @@ fn main {
   }
   let k : @err.Err = @err.Pair(3, 4)
   match k { @err.Pair(_, _) => println(1); _ => println(0) }
+  let ctx = @err.Context(code=7, message="参数非法")
+  match ctx {
+    @err.Context(code~, message~) => {
+      println(message)
+      println(code)
+    }
+    _ => println(0)
+  }
+  let recovered = try @err.validate(0) catch {
+    @err.Context(code~, message~) => {
+      println(message)
+      100 - code
+    }
+    _ => {
+      println("其他错误")
+      0
+    }
+  }
+  println(recovered)
+  let ok = try @err.validate(9) catch {
+    @err.Context(code~, message~) => {
+      println(message)
+      -code
+    }
+    _ => 0
+  } noraise {
+    value => value + 1
+  }
+  println(ok)
 }

@@ -30,6 +30,7 @@ from 辅助 import (
 HERE = Path(__file__).resolve().parent
 FIXTURES = HERE / "用例"
 REPO_ROOT = HERE.parents[2]
+DEBUG_IMPORT = "moonbitlang/core/debug"
 
 # (用例名, 期望输出, moonc 导入列表, 是否要求 moonc 对照)
 CASES = [
@@ -51,9 +52,23 @@ CASES = [
         [],
         True,
     ),
+    (
+        "派生调试",
+        "{ label: \"unit\", count: 2 }\n"
+        "{ inner: { label: \"unit\", count: 2 }, marker: 5 }\n"
+        "Box(7)\n"
+        "Box(7)\n"
+        "{ inner: { label: \"nested\", count: 3 }, boxed: Box(42) }\n"
+        "Circle(3)\n"
+        "Rect(width=4, height=5)\n"
+        "Labeled(name=\"r\", count=6)\n"
+        "Empty\n"
+        "Wrap(9)\n"
+        "Both(10, 20)\n",
+        [DEBUG_IMPORT],
+        True,
+    ),
 ]
-
-DEBUG_IMPORT = "moonbitlang/core/debug"
 
 
 def _fixture_source(name: str) -> str:

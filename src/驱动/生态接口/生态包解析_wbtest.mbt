@@ -16,13 +16,17 @@ test "mbti 接口摘要解析标签、可选参数与外部特质" {
   assert_eq(function_summary.param_labels[0], Some("x"))
   assert_eq(function_summary.param_labels[1], Some("y"))
   assert_eq(function_summary.param_labels[2], Some("z"))
-  assert_eq(function_summary.param_kinds[0], "default")
+  assert_eq(function_summary.param_kinds[0], "optional")
   assert_eq(function_summary.param_kinds[1], "labelled")
   assert_eq(function_summary.param_kinds[2], "labelled")
-  // `.mbti` 不携带默认表达式；不得伪造 Option 包装或默认值。
+  // `.mbti` 的 `x? : Int32` 是调用点可选参数，形参承载类型为 Option[Int32]。
   match function_summary.param_types[0] {
-    @sem.Type::Int(_) => ()
-    _ => abort("可选参数类型应保留原始 Int32，而不是伪造 Option")
+    @sem.Type::Option(inner) =>
+      match inner {
+        @sem.Type::Int(_) => ()
+        _ => abort("可选参数 Option 的内层类型应为 Int32")
+      }
+    _ => abort("可选参数类型应映射为 Option[Int32]")
   }
   assert_eq(summary.impls.length(), 1)
   assert_eq(summary.impls[0].trait_name, Some("Show"))
@@ -146,7 +150,7 @@ test "mbti 保留派生名、实现类型参数、方法与错误效应" {
   assert_eq(summary.types[0].derives, ["Eq", "debug::Debug"])
   let fetch = summary.functions[0]
   assert_eq(fetch.param_labels, [Some("x"), Some("y")])
-  assert_eq(fetch.param_kinds, ["labelled", "default"])
+  assert_eq(fetch.param_kinds, ["labelled", "optional"])
   assert_eq(fetch.error_effects.length(), 1)
   match fetch.error_effects[0] {
     @sem.Type::ErrorType => ()

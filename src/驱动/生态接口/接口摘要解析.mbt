@@ -313,6 +313,26 @@ fn mbti_builtin_type(
         Some(@sem.Type::Result(args[0], args[1]))
       }
     "Option" => Some(@sem.Type::Option(mbti_require_arg(name, args)))
+    "Iter" | "Iterator" => {
+      let id : @sem.NamedTypeId = {
+        pkg: "moonbitlang/core/builtin",
+        name: "Iter",
+        display_name: "Iter",
+      }
+      Some(@sem.Type::EnumInst(id, [mbti_require_arg(name, args)]))
+    }
+    "Iter2" => {
+      let iter_id : @sem.NamedTypeId = {
+        pkg: "moonbitlang/core/builtin",
+        name: "Iter2",
+        display_name: "Iter2",
+      }
+      if args.length() < 2 {
+        raise MbtiFailure("Iter2 需要两个类型实参")
+      }
+      Some(@sem.Type::StructInst(iter_id, [args[0], args[1]]))
+    }
+    "UninitializedArray" => Some(@sem.Type::FixedArray(mbti_require_arg(name, args)))
     _ => None
   }
 }
@@ -608,12 +628,17 @@ fn MbtiCtx::resolve_params(
           Some(found) => found
           None => raise MbtiFailure("接口摘要参数缺少类型标注：" + binder.name)
         }
-        // `.mbti` 不保存默认表达式；`?` 可能是可选参数或带默认值的标签参数。
-        // 这里只记录“需要默认值才能省略”的显式元数据，不伪造 Option 或默认值。
-        (Some(binder.name), "default", ty)
+        // `.mbti` 中的 `标签? : T` 表示调用点可选参数，形参承载类型为 Option[T]：
+        // 省略时传 None，显式传 `标签?` 时传 Option[T]，普通传值则按 T 包装。
+        (Some(binder.name), "optional", ty)
       }
     }
     let resolved = self.resolve_type(ty, generics, self_type)
+    let resolved = if kind == "optional" {
+      @sem.Type::Option(resolved)
+    } else {
+      resolved
+    }
     types.push(resolved)
     labels.push(label)
     kinds.push(kind)
@@ -977,6 +1002,31 @@ fn mbti_to_summary(
                 Some(group) => group.methods.push(alias_method)
                 None => ()
               }
+            }
+            // `#as_free_fn(...)` 由类型关联函数派生出顶层自由函数别名，
+            // 使依赖方既可用 `@pkg.Type::f` 也可用 `@pkg.f` 调用。
+            for free_name in mbti_as_free_fn_aliases(
+              func.name.name, func.attrs,
+            ) {
+              // 与接收者类型同名的自由别名（如 `Test::Test` 的 `Test`）
+              // 已可由 `@pkg.Type::method` 关联函数路径调用，不重复登记，
+              // 避免与类型符号冲突。
+              if free_name == last_name {
+                continue
+              }
+              functions.push({
+                name: free_name,
+                symbol_name: free_name,
+                type_params,
+                param_types: params.types,
+                param_labels: params.labels,
+                param_kinds: params.kinds,
+                return_type: ret_ty,
+                error_effects: errors,
+                signature: @iface.api_func_signature_text(
+                  free_name, type_params, params.types, ret_ty, errors,
+                ),
+              })
             }
           }
         }
@@ -1434,6 +1484,46 @@ fn mbti_alias_attributes(
             }
           }
         }
+      _ => ()
+    }
+  }
+  result
+}
+
+///|
+/// 从 `#as_free_fn(...)` 属性中提取顶层自由函数别名。
+/// 仅有标签属性（如 `deprecated`）时，默认使用原方法名。
+fn mbti_as_free_fn_aliases(
+  method_name : String,
+  attrs : @list.List[@mb_attribute.Attribute],
+) -> Array[String] {
+  let result : Array[String] = []
+  for attr in attrs.to_array() {
+    match attr.parsed {
+      Some(@mb_attribute.Expr::Ident(id)) if id.qual is None &&
+        id.name == "as_free_fn" => {
+        result.push(method_name)
+      }
+      Some(@mb_attribute.Expr::Apply(id, props)) if id.qual is None &&
+        id.name == "as_free_fn" => {
+        let mut found_name = false
+        for prop in props.to_array() {
+          match prop {
+            @mb_attribute.Prop::Expr(expr) => match expr {
+              @mb_attribute.Expr::Ident(alias) if alias.qual is None &&
+                alias.name != "deprecated" => {
+                result.push(alias.name)
+                found_name = true
+              }
+              _ => ()
+            }
+            @mb_attribute.Prop::Labeled(_, _) => ()
+          }
+        }
+        if !found_name {
+          result.push(method_name)
+        }
+      }
       _ => ()
     }
   }

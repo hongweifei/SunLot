@@ -96,7 +96,35 @@ fn load_ecosystem_import_binding(
     None => false
   }
   match info.binding {
-    Some(binding) if binding_usable => Ok(binding)
+    Some(binding) if binding_usable => {
+      if info.has_source() && !@lower.生态包使用编译器内建(path) &&
+        source_has_hidden_public_function(info) {
+        // 接口摘要不含 #doc(hidden) 公开符号；优先从本地源码补齐。
+        // 源码含当前前端尚不支持的语法时回退接口摘要，避免破坏既有可消费包。
+        let source : @ecoiface.EcosystemSourcePackage = {
+          import_path: info.import_path,
+          directory: info.directory,
+          files: info.files,
+          dependencies: info.dependencies,
+          imports: info.imports,
+        }
+        match analyze_ecosystem_source(roots, source, compiled_bindings) {
+          Ok(analyzed) =>
+            match @iface.load_interface_summary(
+              analyzed.semantic.interface_summary,
+            ) {
+              Ok(complete) => {
+                compiled_bindings[path] = complete
+                Ok(complete)
+              }
+              Err(_) => Ok(binding)
+            }
+          Err(_) => Ok(binding)
+        }
+      } else {
+        Ok(binding)
+      }
+    }
     _ => {
       if !info.has_source() {
         return Err([

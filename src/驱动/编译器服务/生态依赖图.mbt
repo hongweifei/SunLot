@@ -119,12 +119,12 @@ fn source_text_has_hidden_public_function(text : String) -> Bool {
 ///|
 /// 判断本地源码是否声明了接口摘要不可见的公开函数。
 fn source_has_hidden_public_function(
-  node : EcosystemDependencyNode,
+  info : @ecoiface.EcosystemPackageInfo,
 ) -> Bool {
-  if !node.info.has_source() {
+  if !info.has_source() {
     return false
   }
-  for file in node.info.files {
+  for file in info.files {
     if !@pub.text_ends_with(file, ".mbt") &&
       !@pub.text_ends_with(file, ".moon") &&
       !@pub.text_ends_with(file, ".sun") {
@@ -153,7 +153,7 @@ fn node_requires_symbol_analysis(node : EcosystemDependencyNode) -> Bool {
     None => true
     Some(binding) =>
       !interface_binding_has_symbols(binding) ||
-      source_has_hidden_public_function(node)
+      source_has_hidden_public_function(node.info)
   }
 }
 ///|

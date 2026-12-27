@@ -1103,6 +1103,11 @@ fn LowerCtx::lower_builtin_receiver_method(
       }
     }
     @ir.TBytes => {
+      if name == "iter" {
+        return Some(self.make_indexed_iterator_closure(
+          b, receiver, rv_ty, @ir.TInt(@ir.I8, @ir.Unsigned), meta,
+        ))
+      }
       if name == "unsafe_get" && call.args.length() >= 1 {
         let (index, index_ty) = self.lower_expr(b, env, call.args[0], Some(ty_i32()))
         let index32 = lower_coerce(self, b, index, index_ty, ty_i32(), meta)
@@ -1346,6 +1351,11 @@ fn LowerCtx::lower_builtin_receiver_method(
       }
     }
     @ir.TBytesView => {
+      if name == "iter" {
+        return Some(self.make_indexed_iterator_closure(
+          b, receiver, rv_ty, @ir.TInt(@ir.I8, @ir.Unsigned), meta,
+        ))
+      }
       if name == "unsafe_get" && call.args.length() >= 1 {
         let (index, index_ty) = self.lower_expr(b, env, call.args[0], Some(ty_i32()))
         let index32 = lower_coerce(self, b, index, index_ty, ty_i32(), meta)

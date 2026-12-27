@@ -675,6 +675,23 @@ fn LowerCtx::lower_float_narrow(
 }
 
 ///|
+/// 生成布尔值的标准文本：MoonBit Show/Debug 使用 true/false 字面量。
+fn LowerCtx::lower_bool_show_text(
+  self : LowerCtx,
+  b : FuncBuilder,
+  value : @ir.ValueId,
+  meta : @sem.NodeMeta,
+) -> @ir.ValueId {
+  let yes_idx = self.module.add_constant(@ir.CText("true"))
+  let no_idx = self.module.add_constant(@ir.CText("false"))
+  let yes = b.new_value(@ir.TText)
+  let no = b.new_value(@ir.TText)
+  b.emit(instr_const_text(yes, yes_idx))
+  b.emit(instr_const_text(no, no_idx))
+  self.lower_choose_value(b, value, yes, no, @ir.TText, meta)
+}
+
+///|
 /// 处理内建容器、文本与标量接收者方法。
 fn LowerCtx::lower_builtin_receiver_method(
   self : LowerCtx,
@@ -687,6 +704,9 @@ fn LowerCtx::lower_builtin_receiver_method(
   expected : Ty?,
 ) -> (@ir.ValueId, Ty)? {
   let rv_ty = b.value_ty(receiver)
+  if rv_ty is @ir.TBool && name == "to_string" && call.args.length() == 0 {
+    return Some((self.lower_bool_show_text(b, receiver, meta), @ir.TText))
+  }
   // 文本旧版兼容名归一：`#alias` 声明在接口摘要中保留原名，
   // 降级统一按规范方法处理，避免出现第二套实现。
   let name = normalize_text_method_name(name)
@@ -1666,6 +1686,14 @@ fn LowerCtx::lower_qualified_scalar_call(
   }
   let qualifier = String::from_array(chars[0:cut])
   let method_name = String::from_array(chars[(cut + 2):chars.length()])
+  if qualifier == "Bool" || qualifier == "布尔" || qualifier == "真伪" {
+    if method_name == "to_string" && call.args.length() == 1 {
+      let (value, value_ty) = self.lower_expr(b, env, call.args[0], Some(@ir.TBool))
+      let coerced = lower_coerce(self, b, value, value_ty, @ir.TBool, meta)
+      return Some((self.lower_bool_show_text(b, coerced, meta), @ir.TText))
+    }
+    return None
+  }
   let target_ty : Ty? = match qualifier {
     "Int32" | "Int" | "整数" => Some(ty_i32())
     "Int64" | "长整数" => Some(ty_i64())

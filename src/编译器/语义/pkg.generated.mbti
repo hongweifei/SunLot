@@ -82,6 +82,14 @@ pub fn is_builtin_constructor_name(String) -> Bool
 
 pub fn is_builtin_type_name(String) -> Bool
 
+pub fn is_core_hasher_type(NamedTypeId) -> Bool
+
+pub fn is_core_iter_type(NamedTypeId) -> Bool
+
+pub fn is_core_logger_type(NamedTypeId) -> Bool
+
+pub fn is_core_string_builder_type(NamedTypeId) -> Bool
+
 pub fn join_text(Array[String], String) -> String
 
 pub fn load_symbol_table(Array[@语法树.ModuleNode]) -> SymbolTable raise SemanticError

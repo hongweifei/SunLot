@@ -287,8 +287,17 @@ fn mb_array_pattern_into(
         })
       }
     }
-    @mb_ast.ArrayPattern::BytesSpread(loc~, ..) =>
-      unsupported_node(file, source, loc, "字节串展开数组模式")
+    @mb_ast.ArrayPattern::BytesSpread(bytes~, loc~) => {
+      let text = decode_string_escapes(file, source, loc, bytes)
+      for ch in text.to_array() {
+        patterns.push({
+          kind: @ast.PatternKind::Literal(
+            @ast.Literal::Byte(ch.to_int() & 0xFF),
+          ),
+          meta: mb_meta(file, source, loc),
+        })
+      }
+    }
     @mb_ast.ArrayPattern::ConstSpread(binder~, loc~, ..) =>
       patterns.push({
         kind: @ast.PatternKind::Var(binder.name),
@@ -306,8 +315,20 @@ fn mb_array_pattern(
     @mb_ast.ArrayPattern::Pattern(pat) => mb_pattern(file, source, pat)
     @mb_ast.ArrayPattern::StringSpread(loc~, ..) =>
       unsupported_node(file, source, loc, "字符串展开数组模式")
-    @mb_ast.ArrayPattern::BytesSpread(loc~, ..) =>
-      unsupported_node(file, source, loc, "字节串展开数组模式")
+    @mb_ast.ArrayPattern::BytesSpread(bytes~, loc~) => {
+      let text = decode_string_escapes(file, source, loc, bytes)
+      let chars = text.to_array()
+      if chars.length() == 1 {
+        @ast.Pattern::{
+          kind: @ast.PatternKind::Literal(
+            @ast.Literal::Byte(chars[0].to_int() & 0xFF),
+          ),
+          meta: mb_meta(file, source, loc),
+        }
+      } else {
+        unsupported_node(file, source, loc, "多字节字节串展开模式")
+      }
+    }
     @mb_ast.ArrayPattern::ConstSpread(binder~, loc~, ..) => {
       let result : @ast.Pattern = {
         kind: @ast.PatternKind::Var(binder.name),

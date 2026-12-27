@@ -479,8 +479,8 @@ fn Checker::check_pattern(
     @ast.PatternKind::Array(subpatterns, _) => {
       let elem_ty : Type = match self.subst.apply(expected) {
         found if is_json_enum(found) => found
-        Array(elem) | FixedArray(elem) | ArrayView(elem) => elem
-        Bytes => Byte
+        Array(elem) | FixedArray(elem) | ArrayView(elem) | ArrayViewMut(elem) => elem
+        Bytes | BytesView => Byte
         Text | StringView => Char
         TypeVar(_) => {
           let elem = self.fresh_var()
@@ -503,8 +503,8 @@ fn Checker::check_pattern(
     @ast.PatternKind::ArrayRest(before, after, rest_binder) => {
       let subject = self.subst.apply(expected)
       let elem_ty : Type = match subject {
-        Array(elem) | FixedArray(elem) | ArrayView(elem) => elem
-        Bytes => Byte
+        Array(elem) | FixedArray(elem) | ArrayView(elem) | ArrayViewMut(elem) => elem
+        Bytes | BytesView => Byte
         Text | StringView => Char
         TypeVar(_) => {
           let elem = self.fresh_var()
@@ -530,9 +530,10 @@ fn Checker::check_pattern(
       match rest_binder {
         Some(name) => {
           let rest_ty = match subject {
-            Text | StringView => subject
-            Array(elem) | FixedArray(elem) | ArrayView(elem) =>
+            Text | StringView | BytesView => subject
+            Array(elem) | FixedArray(elem) | ArrayView(elem) | ArrayViewMut(elem) =>
               @sem.Type::Array(elem)
+            Bytes => @sem.Type::Bytes
             _ => @sem.Type::Array(self.subst.apply(elem_ty))
           }
           let symbol = self.make_pattern_symbol(name, rest_ty, pattern.meta)

@@ -212,6 +212,40 @@ fn LowerCtx::lower_array_pattern_test(
           let sliced = lower_coerce(self, b, raw, @ir.TRawPtr, sliced_ty, meta)
           binds.push({ name, value: sliced, ty: sliced_ty })
         }
+        @ir.TBytes => {
+          let raw = self.runtime_call(
+            b, "运行库_字节视图构造", [value, start, end], @ir.TRawPtr, meta,
+          )
+          let sliced = lower_coerce(
+            self, b, raw, @ir.TRawPtr, @ir.TBytesView, meta,
+          )
+          binds.push({ name, value: sliced, ty: @ir.TBytesView })
+        }
+        @ir.TBytesView => {
+          let view_ptr = b.new_value(@ir.TRawPtr)
+          b.emit(instr_convert(@ir.RefToPtr, view_ptr, value))
+          let source_word = lower_view_word(
+            self, b, view_ptr, self.module.layout.view_source_offset(), meta,
+          )
+          let base = lower_view_word(
+            self, b, view_ptr, self.module.layout.view_start_offset(), meta,
+          )
+          let source_ptr = b.new_value(@ir.TRawPtr)
+          b.emit(instr_convert(@ir.IntToPtr, source_ptr, source_word))
+          let source = b.new_value(@ir.TBytes)
+          b.emit(instr_convert(@ir.PtrToRef, source, source_ptr))
+          let abs_start = b.new_value(ty_i64())
+          b.emit(instr_int_bin(@ir.IntAdd, abs_start, base, start))
+          let abs_end = b.new_value(ty_i64())
+          b.emit(instr_int_bin(@ir.IntAdd, abs_end, base, end))
+          let raw = self.runtime_call(
+            b, "运行库_字节视图构造", [source, abs_start, abs_end], @ir.TRawPtr, meta,
+          )
+          let sliced = lower_coerce(
+            self, b, raw, @ir.TRawPtr, @ir.TBytesView, meta,
+          )
+          binds.push({ name, value: sliced, ty: @ir.TBytesView })
+        }
         _ => {
           self.report(meta, "当前集合类型不支持展开模式绑定变量。")
         }

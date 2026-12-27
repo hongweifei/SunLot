@@ -8,26 +8,54 @@ fn mb_collect_loop_expr(
 ) -> @ast.Expr? raise @pub.CompileError {
   match expr {
     @mb_ast.Expr::While(loop_cond~, loop_body~, while_else~, label~, loc~) => {
-      if while_else is Some(_) {
-        unsupported_node(file, source, loc, "带否则分支的当型循环")
-      }
       let meta = mb_meta(file, source, loc)
-      let loop_stmt : @ast.LoopStmt = {
-        kind: @ast.LoopStmtKind::While(
-          mb_expr(file, source, loop_cond),
-          mb_block_of_expr(file, source, loop_body),
-        ),
-        label: match label {
-          Some(found) => Some(found.name)
-          None => None
-        },
-        meta: meta,
+      let loop_label : String? = match label {
+        Some(found) => Some(found.name)
+        None => None
       }
-      stmts.push({
-        kind: @ast.StmtKind::Loop(loop_stmt),
-        meta: meta,
-      })
-      None
+      match while_else {
+        Some(else_expr) => {
+          // MoonBit `while ... { ... } nobreak { ... }` 是带结果值的循环表达式：
+          // `break value` 从循环返回，条件自然为假时执行 `nobreak` 块。
+          // 统一语法树的状态循环已有条件、空绑定/步进、否则块与结果槽，直接复用。
+          let loop_expr : @ast.Expr = {
+            kind: @ast.ExprKind::ForLoop({
+              bindings: [],
+              condition: Some(mb_expr(file, source, loop_cond)),
+              steps: [],
+              body: mb_block_of_expr(file, source, loop_body),
+              else_block: Some(mb_block_of_expr(file, source, else_expr)),
+              label: loop_label,
+              meta: meta,
+            }),
+            meta: meta,
+          }
+          if allow_tail {
+            Some(loop_expr)
+          } else {
+            stmts.push({
+              kind: @ast.StmtKind::ExprStmt(loop_expr),
+              meta: meta,
+            })
+            None
+          }
+        }
+        None => {
+          let loop_stmt : @ast.LoopStmt = {
+            kind: @ast.LoopStmtKind::While(
+              mb_expr(file, source, loop_cond),
+              mb_block_of_expr(file, source, loop_body),
+            ),
+            label: loop_label,
+            meta: meta,
+          }
+          stmts.push({
+            kind: @ast.StmtKind::Loop(loop_stmt),
+            meta: meta,
+          })
+          None
+        }
+      }
     }
     @mb_ast.Expr::ForEach(
       patterns~,

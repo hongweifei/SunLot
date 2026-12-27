@@ -335,8 +335,10 @@ fn mb_collect_expr(
       None
     }
     @mb_ast.Expr::While(..) => {
-      ignore(mb_collect_loop_expr(file, source, expr, stmts, false))
-      None
+      match mb_collect_loop_expr(file, source, expr, stmts, allow_tail) {
+        Some(loop_expr) => Some(loop_expr)
+        None => None
+      }
     }
     @mb_ast.Expr::For(..) => {
       match mb_collect_loop_expr(file, source, expr, stmts, allow_tail) {

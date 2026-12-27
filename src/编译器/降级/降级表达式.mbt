@@ -1566,8 +1566,12 @@ fn LowerCtx::lower_expr_inner(
         None => ()
       }
       if self.ctor_owner.get(name) is Some(owner) {
+        let resolved_owner = match self.checked_type_of(meta) {
+          Some(@ir.TEnum(id)) => id
+          _ => owner
+        }
         let tag = self.enum_case_tag(name)
-        if self.is_error_owner(owner) {
+        if self.is_error_owner(resolved_owner) {
           // 零载荷错误构造子必须产出错误对象，不能复用普通枚举标签指令。
           let msg_index = self.module.add_constant(@ir.CText(name))
           let message = b.new_value(@ir.TText)
@@ -1576,16 +1580,16 @@ fn LowerCtx::lower_expr_inner(
           b.emit(instr_const_text(code_text, msg_index))
           let payload = self.int_const(b, ty_i64(), 0L)
           let type_id = @ir.TypeId::from_int(
-            self.error_variant_code(owner, tag),
+            self.error_variant_code(resolved_owner, tag),
           )
-          let rty = @ir.TError(Some(owner))
+          let rty = @ir.TError(Some(resolved_owner))
           let r = b.new_value(rty)
           b.emit(instr_error_new(r, type_id, code_text, message, payload))
           return (r, rty)
         }
-        let rty = @ir.TEnum(owner)
+        let rty = @ir.TEnum(resolved_owner)
         let r = b.new_value(rty)
-        b.emit(instr_enum_new(r, owner, tag, []))
+        b.emit(instr_enum_new(r, resolved_owner, tag, []))
         return (r, rty)
       }
       let target_ty : Ty? = match expected {

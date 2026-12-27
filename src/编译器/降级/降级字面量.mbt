@@ -258,11 +258,36 @@ fn LowerCtx::lower_struct_literal(
     self.report(meta, "无法确定结构体字面量类型。")
     return (lower_default_value(self, b, @ir.TRawPtr, meta), @ir.TRawPtr)
   }
-  let fields = match self.struct_fields.get(type_name) {
+  // 泛型结构体字面量按语义检查给出的实例类型实参特化布局，避免沿用泛型占位编号。
+  let mut field_key = type_name
+  if type_name.length() > 0 {
+    match self.checked_semantic_types.get(checked_meta_key(meta)) {
+      Some(@sem.Type::StructInst(_, args)) => if args.length() > 0 {
+        let ir_args : Array[Ty] = []
+        for arg in args {
+          ir_args.push(self.semantic_ty_to_ir(arg))
+        }
+        type_id = self.specialize_struct_type(type_name, ir_args)
+        field_key = self.spec_type_name(type_name, ir_args)
+      }
+      _ => match self.checked_struct_constructs.get(checked_meta_key(meta)) {
+        Some(resolution) => if resolution.type_arguments.length() > 0 {
+          let ir_args : Array[Ty] = []
+          for arg in resolution.type_arguments {
+            ir_args.push(self.semantic_ty_to_ir(arg))
+          }
+          type_id = self.specialize_struct_type(type_name, ir_args)
+          field_key = self.spec_type_name(type_name, ir_args)
+        }
+        None => ()
+      }
+    }
+  }
+  let fields = match self.struct_fields.get(field_key) {
     Some(f) => f
     None => []
   }
-  let field_types = match self.struct_field_types.get(type_name) {
+  let field_types = match self.struct_field_types.get(field_key) {
     Some(t) => t
     None => []
   }

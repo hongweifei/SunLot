@@ -243,8 +243,16 @@ fn LowerCtx::specialize_struct_type(
   if decl.type_params.length() != args.length() {
     return base_id
   }
-  let id = @ir.TypeId::from_int(self.module.types.length())
+  let id = self.next_layout_type_id()
   let spec_name = self.spec_type_name(base, args)
+  // 先登记占位和缓存，避免字段中的嵌套泛型实例抢占同一编号或递归重复特化。
+  self.struct_ids[spec_name] = id
+  self.specialized_structs[key] = id
+  self.specialized_type_base[id] = base
+  self.specialized_type_args[id] = args
+  ignore(self.module.add_type(struct_type_desc(
+    self.module.layout, id, spec_name, [], "",
+  )))
   let saved = self.specialization_types
   let mapping : Map[String, Ty] = Map([])
   for i in 0..<decl.type_params.length() {
@@ -261,15 +269,12 @@ fn LowerCtx::specialize_struct_type(
     desc_fields.push({ name: field.name, ty, mutable: field.is_mut })
   }
   self.specialization_types = saved
-  self.struct_ids[spec_name] = id
   self.struct_fields[spec_name] = field_names
   self.struct_field_types[spec_name] = field_tys
-  self.specialized_structs[key] = id
-  self.specialized_type_base[id] = base
-  self.specialized_type_args[id] = args
-  ignore(self.module.add_type(struct_type_desc(
-    self.module.layout, id, spec_name, desc_fields, "",
-  )))
+  self.module.replace_type(
+    id,
+    struct_type_desc(self.module.layout, id, spec_name, desc_fields, ""),
+  )
   id
 }
 
@@ -296,8 +301,25 @@ fn LowerCtx::specialize_enum_type(
   if decl.type_params.length() != args.length() {
     return base_id
   }
-  let id = @ir.TypeId::from_int(self.module.types.length())
+  let id = self.next_layout_type_id()
   let spec_name = self.spec_type_name(base, args)
+  // 先登记占位和缓存，避免载荷中的嵌套泛型实例抢占同一编号或递归重复特化。
+  self.enum_ids[spec_name] = id
+  if decl.is_error {
+    self.error_ids[spec_name] = id
+  }
+  self.specialized_enums[key] = id
+  self.specialized_type_base[id] = base
+  self.specialized_type_args[id] = args
+  if decl.is_error {
+    ignore(self.module.add_type(error_type_desc(
+      self.module.layout, id, spec_name, [], "",
+    )))
+  } else {
+    ignore(self.module.add_type(enum_type_desc(
+      self.module.layout, id, spec_name, [], "",
+    )))
+  }
   let saved = self.specialization_types
   let mapping : Map[String, Ty] = Map([])
   for i in 0..<decl.type_params.length() {
@@ -326,22 +348,17 @@ fn LowerCtx::specialize_enum_type(
     case_descs.push({ name: variant.name, tag: i, payload: payload_types })
   }
   self.specialization_types = saved
-  self.enum_ids[spec_name] = id
-  if decl.is_error {
-    self.error_ids[spec_name] = id
-  }
   self.enum_variants[spec_name] = variant_names
-  self.specialized_enums[key] = id
-  self.specialized_type_base[id] = base
-  self.specialized_type_args[id] = args
   if decl.is_error {
-    ignore(self.module.add_type(error_type_desc(
-      self.module.layout, id, spec_name, case_descs, "",
-    )))
+    self.module.replace_type(
+      id,
+      error_type_desc(self.module.layout, id, spec_name, case_descs, ""),
+    )
   } else {
-    ignore(self.module.add_type(enum_type_desc(
-      self.module.layout, id, spec_name, case_descs, "",
-    )))
+    self.module.replace_type(
+      id,
+      enum_type_desc(self.module.layout, id, spec_name, case_descs, ""),
+    )
   }
   id
 }

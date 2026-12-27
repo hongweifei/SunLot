@@ -214,7 +214,7 @@ fn Checker::check_regex_match(
   for binding in rm.bindings {
     match binding.binder {
       Some(name) => {
-        let symbol = self.make_pattern_symbol(name, Text, binding.meta)
+        let symbol = self.make_pattern_symbol(name, @sem.Type::Text, binding.meta)
         if !self.scopes.define(symbol) {
           raise SemanticError(
             meta_diagnostic(

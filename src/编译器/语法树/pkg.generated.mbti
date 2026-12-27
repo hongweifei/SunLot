@@ -692,6 +692,7 @@ pub(all) struct RefinedTypeDecl {
 pub(all) struct RegexBinding {
   label : String
   binder : String?
+  group_index : Int32
   meta : NodeMeta
 }
 
@@ -699,6 +700,7 @@ pub(all) struct RegexBinding {
 pub(all) struct RegexCaptureBinding {
   name : String
   pattern : String
+  group_index : Int32
   meta : NodeMeta
 }
 

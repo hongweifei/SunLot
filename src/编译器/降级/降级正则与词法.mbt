@@ -14,42 +14,28 @@ fn LowerCtx::lower_regex_literal(
   (value, @ir.TText)
 }
 
-fn regex_pattern_unsupported(pattern : String) -> String? {
-  let chars = pattern.to_array()
-  let mut i = 0
-  while i < chars.length() {
-    let ch = chars[i]
-    if ch == '\\' {
-      i = i + 2
-      continue
-    }
-    if ch == '[' {
-      i = i + 1
-      while i < chars.length() && chars[i] != ']' {
-        if chars[i] == '\\' {
-          i = i + 1
-        }
-        i = i + 1
-      }
-      if i < chars.length() {
-        i = i + 1
-      }
-      continue
-    }
-    if ch == '(' || ch == ')' {
-      return Some("分组")
-    }
-    if ch == '|' {
-      return Some("分支选择")
-    }
-    if ch == '{' || ch == '}' {
-      return Some("重复次数")
-    }
-    i = i + 1
-  }
-  None
+fn LowerCtx::bind_text_slot(
+  self : LowerCtx,
+  b : FuncBuilder,
+  env : Array[LowerVar],
+  name : String,
+  value : @ir.ValueId,
+  meta : @sem.NodeMeta,
+) -> Unit {
+  let _ = meta
+  let slot = b.add_slot(name, @ir.TText, true, false)
+  b.emit(instr_slot_write(slot, value))
+  env.push({
+    name: name,
+    slot: slot,
+    ty: @ir.TText,
+    mutable: false,
+  })
 }
 
+///|
+/// 正则匹配 `subject =~ (pattern, before=b, after=a, alias=c)`：
+/// 使用通用正则引擎搜索结果，成功路径写入真实区间绑定的文本变量。
 fn LowerCtx::lower_regex_match(
   self : LowerCtx,
   b : FuncBuilder,
@@ -60,19 +46,65 @@ fn LowerCtx::lower_regex_match(
   let (subject, subject_ty) = self.lower_expr(b, env, rm.expr, Some(@ir.TText))
   let subject_text = lower_coerce(self, b, subject, subject_ty, @ir.TText, meta)
   let pattern = self.lower_regex_literal(b, rm.pattern, meta).0
-  match regex_pattern_unsupported(rm.pattern) {
-    Some(feature) => {
-      self.report(meta, "正则模式包含尚未支持的构造：" + feature + "。")
-    }
-    None => ()
-  }
-  if rm.bindings.length() > 0 {
-    self.report(meta, "正则捕获绑定尚未支持。")
-  }
   let result = self.runtime_call(
-    b, "运行库_正则匹配", [subject_text, pattern], @ir.TBool, meta,
+    b, "运行库_引擎正则搜索结果", [subject_text, pattern], @ir.TRawPtr, meta,
   )
-  (result, @ir.TBool)
+  let found = self.runtime_call(
+    b, "运行库_引擎正则有结果", [result], @ir.TBool, meta,
+  )
+  let empty_index = self.module.add_constant(@ir.CText(""))
+  let empty_text = b.new_value(@ir.TText)
+  b.emit(instr_const_text(empty_text, empty_index))
+  // 先为全部捕获建立槽并写入失败路径默认空文本，命中路径再写真实结果，
+  // 使条件作用域内变量在中间表示各汇合路径都有确定初始值。
+  let pre_slots : Array[(String, String, Int, @ir.SlotId)] = []
+  for binding in rm.bindings {
+    match binding.binder {
+      Some(name) => {
+        let slot = b.add_slot(name, @ir.TText, true, false)
+        b.emit(instr_slot_write(slot, empty_text))
+        env.push({
+          name: name,
+          slot: slot,
+          ty: @ir.TText,
+          mutable: false,
+        })
+        pre_slots.push((binding.label, name, binding.group_index, slot))
+      }
+      None => ()
+    }
+  }
+  let ok_block = b.add_block(b.fresh_label("正则命中"))
+  let fail_block = b.add_block(b.fresh_label("正则未命中"))
+  let merge_block = b.add_block(b.fresh_label("正则合"))
+  b.emit(instr_cond_jump(found, ok_block, [], fail_block, []))
+  b.set_block(ok_block)
+  for entry in pre_slots {
+    let (label, _name, group_index, slot) = entry
+    let text = if label == "before" || label == "after" {
+      if label == "before" {
+        self.runtime_call(
+          b, "运行库_引擎正则结果领先片段", [subject_text, result], @ir.TText, meta,
+        )
+      } else {
+        self.runtime_call(
+          b, "运行库_引擎正则结果尾随片段", [subject_text, result], @ir.TText, meta,
+        )
+      }
+    } else {
+      let group = self.int_const(b, ty_i32(), group_index.to_int64())
+      self.runtime_call(
+        b, "运行库_引擎正则结果取片段",
+        [subject_text, result, group], @ir.TText, meta,
+      )
+    }
+    b.emit(instr_slot_write(slot, text))
+  }
+  b.emit(instr_jump(merge_block, []))
+  b.set_block(fail_block)
+  b.emit(instr_jump(merge_block, []))
+  b.set_block(merge_block)
+  (found, @ir.TBool)
 }
 
 fn LowerCtx::lower_lex_case_body(
@@ -80,6 +112,7 @@ fn LowerCtx::lower_lex_case_body(
   b : FuncBuilder,
   env : Array[LowerVar],
   subject : @ir.ValueId,
+  result : @ir.ValueId,
   prefix_len : @ir.ValueId,
   case : @sem.LexMatchCase,
   result_ty : Ty,
@@ -91,22 +124,18 @@ fn LowerCtx::lower_lex_case_body(
   match case.after_name {
     Some(name) => {
       let suffix = self.runtime_call(
-        b, "运行库_文本后缀", [subject, prefix_len], @ir.TText, meta,
+        b, "运行库_引擎正则结果尾随片段", [subject, result], @ir.TText, meta,
       )
-      let slot = b.add_slot(name, @ir.TText, true, false)
-      b.emit(instr_slot_write(slot, suffix))
-      body_env.push({
-        name: name,
-        slot: slot,
-        ty: @ir.TText,
-        mutable: false,
-      })
+      self.bind_text_slot(b, body_env, name, suffix, meta)
     }
     None => ()
   }
+  let _ = prefix_len
   for capture in case.captures {
+    let group = self.int_const(b, ty_i32(), capture.group_index.to_int64())
     let matched_text = self.runtime_call(
-      b, "运行库_提取片段", [subject, self.int_const(b, ty_i32(), 0L), prefix_len], @ir.TText, meta,
+      b, "运行库_引擎正则结果取片段",
+      [subject, result, group], @ir.TText, meta,
     )
     let slot = b.add_slot(self.fresh(capture.name), @ir.TText, true, false)
     b.emit(instr_slot_write(slot, matched_text))
@@ -183,7 +212,7 @@ fn LowerCtx::lower_scannable_protocol_call(
   }
   self.lower_trait_dispatch_core(
     b, env, receiver, receiver_ty, method_name, arg_exprs, labels,
-    [], meta, None,
+    [], meta, Some(@ir.TUnit),
   )
 }
 
@@ -267,9 +296,12 @@ fn LowerCtx::lower_lex_match_dynamic(
   }
   let best_len_slot = b.add_slot(self.fresh("词法最长"), ty_i32(), true, false)
   let best_case_slot = b.add_slot(self.fresh("词法分支"), ty_i32(), true, false)
+  let best_result_slot = b.add_slot(self.fresh("词法结果"), @ir.TRawPtr, true, false)
   let neg_one = self.int_const(b, ty_i32(), -1L)
+  let null_ptr = lower_default_value(self, b, @ir.TRawPtr, meta)
   b.emit(instr_slot_write(best_len_slot, neg_one))
   b.emit(instr_slot_write(best_case_slot, neg_one))
+  b.emit(instr_slot_write(best_result_slot, null_ptr))
   let mut wildcard : Int? = None
   let mut case_index = 0
   for case in lm.cases {
@@ -277,8 +309,11 @@ fn LowerCtx::lower_lex_match_dynamic(
       None => if wildcard is None { wildcard = Some(case_index) }
       Some(pattern) => {
         let pattern_val = self.lower_regex_literal(b, pattern, meta).0
+        let candidate = self.runtime_call(
+          b, "运行库_引擎正则前缀结果", [rest_text, pattern_val], @ir.TRawPtr, meta,
+        )
         let matched = self.runtime_call(
-          b, "运行库_正则前缀长度", [rest_text, pattern_val], ty_i32(), meta,
+          b, "运行库_引擎正则结果长度", [candidate], ty_i32(), meta,
         )
         let current_best = b.new_value(ty_i32())
         b.emit(instr_slot_read(current_best, best_len_slot))
@@ -290,6 +325,7 @@ fn LowerCtx::lower_lex_match_dynamic(
         b.emit(instr_cond_jump(better, update_block, [], skip_block, []))
         b.set_block(update_block)
         b.emit(instr_slot_write(best_len_slot, matched))
+        b.emit(instr_slot_write(best_result_slot, candidate))
         let idx_val = self.int_const(b, ty_i32(), case_index.to_int64())
         b.emit(instr_slot_write(best_case_slot, idx_val))
         b.emit(instr_jump(merged, []))
@@ -304,6 +340,8 @@ fn LowerCtx::lower_lex_match_dynamic(
   b.emit(instr_slot_read(selected_len, best_len_slot))
   let selected_case = b.new_value(ty_i32())
   b.emit(instr_slot_read(selected_case, best_case_slot))
+  let selected_result = b.new_value(@ir.TRawPtr)
+  b.emit(instr_slot_read(selected_result, best_result_slot))
   let zero = self.int_const(b, ty_i32(), 0L)
   let has_match = b.new_value(@ir.TBool)
   b.emit(instr_int_cmp(@ir.PGreaterEqual, has_match, selected_len, zero))
@@ -345,7 +383,8 @@ fn LowerCtx::lower_lex_match_dynamic(
       b.emit(instr_cond_jump(is_this, this_block, [], next_block, []))
       b.set_block(this_block)
       self.lower_lex_case_body(
-        b, env, rest_text, selected_len, case, result_ty, result_slot, merge, meta,
+        b, env, rest_text, selected_result, selected_len, case, result_ty,
+        result_slot, merge, meta,
       )
       b.set_block(next_block)
     }
@@ -378,8 +417,8 @@ fn LowerCtx::lower_lex_match_dynamic(
         ))
       }
       self.lower_lex_case_body(
-        b, env, rest_text, zero, lm.cases[index], result_ty, result_slot,
-        merge, meta,
+        b, env, rest_text, selected_result, zero, lm.cases[index], result_ty,
+        result_slot, merge, meta,
       )
     }
     None => {

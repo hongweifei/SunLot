@@ -183,6 +183,7 @@ fn Checker::binary_result_type(
     @ast.BinaryOp::Add => match (left, right) {
       (Text, _) | (_, Text) if sun => Text
       (Text, Text) => Text
+      (Regex, Regex) => Regex
       (Byte, Byte) => Byte
       (Address, Int(_)) | (Int(_), Address) => Address
       (Char, Char) => signed_int(Bits32)

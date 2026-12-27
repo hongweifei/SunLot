@@ -728,8 +728,20 @@ fn mb_expr(
     }
     @mb_ast.Expr::RegexMatch(expr~, pat~, bindings~, loc~) => {
       let meta = mb_meta(file, source, loc)
-      let pattern_text = mb_regex_pattern_text(file, source, pat)
+      let captures : Array[@ast.RegexCaptureBinding] = []
+      let counter : Ref[Int] = Ref(0)
+      let pattern_text = mb_regex_pattern_with_captures(
+        file, source, pat, captures, counter,
+      )
       let converted_bindings : Array[@ast.RegexBinding] = []
+      for capture in captures {
+        converted_bindings.push({
+          label: capture.name,
+          binder: Some(capture.name),
+          group_index: capture.group_index,
+          meta: capture.meta,
+        })
+      }
       for binding in bindings.to_array() {
         let (label, binder) = binding
         let binder_name = match binder {
@@ -739,6 +751,7 @@ fn mb_expr(
         converted_bindings.push({
           label: label.name,
           binder: binder_name,
+          group_index: 0,
           meta: mb_meta(file, source, label.loc),
         })
       }
@@ -788,10 +801,11 @@ fn mb_expr(
           }
         }
         let captures : Array[@ast.RegexCaptureBinding] = []
+        let counter : Ref[Int] = Ref(0)
         let pattern : String? = match item.pat {
           @mb_ast.LexScanCasePattern::Pattern(pat) => {
             let text = mb_regex_pattern_with_captures(
-              file, source, pat, captures,
+              file, source, pat, captures, counter,
             )
             Some(text)
           }

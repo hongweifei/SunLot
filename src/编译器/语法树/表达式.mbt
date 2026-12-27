@@ -108,6 +108,7 @@ pub(all) struct ArraySpreadLiteral {
 pub(all) struct RegexBinding {
   label : String
   binder : String?
+  group_index : Int
   meta : NodeMeta
 }
 
@@ -126,6 +127,7 @@ pub(all) struct RegexMatchExpr {
 pub(all) struct RegexCaptureBinding {
   name : String
   pattern : String
+  group_index : Int
   meta : NodeMeta
 }
 

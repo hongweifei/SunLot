@@ -15,6 +15,9 @@ fn main {
     "[true,false,null,\"x\"]",
     "[]",
     "{}",
+    "1",
+    "-12.5e2",
+    "{\"a\":true}",
   ]
   for text in samples {
     let value = try @json.parse(text) catch {
@@ -53,6 +56,14 @@ fn main {
       return
     }
   }
+  println(object.stringify())
+  let nested = try @json.parse("{\"a\":[true,false],\"b\":{\"c\":\"x\"}}") catch {
+    _ => {
+      println("nested-parse-error")
+      return
+    }
+  }
+  println(nested.stringify())
   match object {
     @json.Json::Object(members) => {
       println(members.length())

@@ -60,7 +60,14 @@ CASES = [
     ("局部控制流", "局部控制流", "10\n4\n4\nalpha\n"),
     ("泛型特质", "泛型特质", "Box(7)\n7\n"),
     ("扩展操作", "扩展操作", "新键\n42\n3\n0\n2\n9\n右\n"),
-    ("JSON往返", "JSON往返", "true\n1\nfalse\n1\nnull\n1\n\"x\"\n1\n[true,false,null,\"x\"]\n1\n[]\n1\n{}\n1\n1\n1\n1\n1\n1\n1\n0\n{}\n[null,false]\n1\n1\n"),
+    (
+        "JSON往返",
+        "JSON往返",
+        "true\n1\nfalse\n1\nnull\n1\n\"x\"\n1\n[true,false,null,\"x\"]\n1\n[]\n1\n{}\n1\n"
+        "1\n1\n-1250\n1\n{\"a\":true}\n1\n"
+        "1\n1\n1\n1\n1\n1\n1\n0\n{}\n[null,false]\n"
+        "{\"a\":true}\n{\"a\":[true,false],\"b\":{\"c\":\"x\"}}\n1\n1\n",
+    ),
 ]
 
 CORE_IMPORTS = [

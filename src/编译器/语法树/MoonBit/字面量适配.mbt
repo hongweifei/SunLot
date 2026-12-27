@@ -8,7 +8,7 @@ fn mb_constant_literal(
   match constant {
     @mb_ast.Constant::Bool(value) => @ast.Literal::Bool(value)
     @mb_ast.Constant::Int(text) => {
-      let (negative, magnitude) = parse_integer_magnitude_u64(
+      let (negative, magnitude, _) = parse_integer_magnitude_u64(
         file, source, loc, text,
       )
       if negative {
@@ -88,18 +88,27 @@ fn parse_integer_magnitude_u64(
   source : String,
   loc : @mb_basic.Location,
   text : String,
-) -> (Bool, UInt64) raise @pub.CompileError {
+) -> (Bool, UInt64, Int) raise @pub.CompileError {
   let chars = text.to_array()
+  let mut end = chars.length()
+  if end > 0 && chars[end - 1] == 'L' {
+    end = end - 1
+    if end > 0 && chars[end - 1] == 'U' {
+      end = end - 1
+    }
+  } else if end > 0 && chars[end - 1] == 'U' {
+    end = end - 1
+  }
   let mut negative = false
   let mut index = 0
-  if chars.length() > 0 && chars[0] == '-' {
+  if end > 0 && chars[0] == '-' {
     negative = true
     index = 1
-  } else if chars.length() > 0 && chars[0] == '+' {
+  } else if end > 0 && chars[0] == '+' {
     index = 1
   }
   let mut radix = 10
-  if index + 1 < chars.length() && chars[index] == '0' {
+  if index + 1 < end && chars[index] == '0' {
     let second = chars[index + 1]
     if second == 'x' || second == 'X' {
       radix = 16
@@ -115,7 +124,7 @@ fn parse_integer_magnitude_u64(
   let radix_u = radix.to_uint64()
   let mut value : UInt64 = 0UL
   let mut digits = 0
-  while index < chars.length() {
+  while index < end {
     let ch = chars[index]
     if ch == '_' {
       index = index + 1
@@ -136,7 +145,7 @@ fn parse_integer_magnitude_u64(
   if digits == 0 {
     unsupported_node(file, source, loc, "整数字面量逐位为空")
   }
-  (negative, value)
+  (negative, value, radix)
 }
 
 ///|
@@ -146,10 +155,16 @@ fn parse_int64_text(
   loc : @mb_basic.Location,
   text : String,
 ) -> Int64 raise @pub.CompileError {
-  let (negative, magnitude) = parse_integer_magnitude_u64(
+  let (negative, magnitude, radix) = parse_integer_magnitude_u64(
     file, source, loc, text,
   )
-  if negative {
+  if radix != 10 {
+    if negative {
+      (0UL - magnitude).reinterpret_as_int64()
+    } else {
+      magnitude.reinterpret_as_int64()
+    }
+  } else if negative {
     if magnitude > 9223372036854775808UL {
       unsupported_node(file, source, loc, "长整数字面量超出六十四位范围")
     }
@@ -183,7 +198,7 @@ fn parse_unsigned_base_u64(
   loc : @mb_basic.Location,
   text : String,
 ) -> UInt64 raise @pub.CompileError {
-  let (negative, magnitude) = parse_integer_magnitude_u64(
+  let (negative, magnitude, _) = parse_integer_magnitude_u64(
     file, source, loc, text,
   )
   if negative {

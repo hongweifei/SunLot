@@ -904,3 +904,60 @@ test "MoonBit 十六进制浮点与宽整数字面量转换" {
     _ => assert_true(false)
   }
 }
+
+test "MoonBit 十六进制长整数字面量按位模式解析" {
+  let source =
+    "const INF : Int64 = 0x7FF0000000000000L\n" +
+    "const NEG_INF : Int64 = 0xFFF0000000000000L\n" +
+    "const MIN_BITS : Int64 = 0x8000000000000000L\n" +
+    "const MAX_BITS : Int64 = 0x7FFFFFFFFFFFFFFFL\n" +
+    "const MAX_FINITE : Int64 = 0x7FEFFFFFFFFFFFFFL\n" +
+    "const MIN_FINITE : Int64 = 0xFFEFFFFFFFFFFFFFL\n" +
+    "const ALL_ONES : Int64 = 0xFFFF_FFFF_FFFF_FFFFL\n" +
+    "const NEG_ALL_ONES : Int64 = -0xFFFFFFFFFFFFFFFFL\n" +
+    "const OCTAL_ONES : Int64 = 0o1777777777777777777777L\n" +
+    "const UPPER_HEX : Int64 = 0X7feF_FFFF_FFFF_FFFFL\n" +
+    "const DECIMAL_MIN : Int64 = -9223372036854775808L\n" +
+    "fn reinterpret_infinity() -> Double {\n" +
+    "  0x7FF0000000000000L.reinterpret_as_double()\n" +
+    "}\n"
+  let pkg = mbt_parse_ok("长整数字面量.mbt", source)
+  assert_eq(pkg.items.length(), 12)
+  let expected : Array[Int64] = [
+    0x7FF0000000000000L, -4503599627370496L, -9223372036854775808L,
+    0x7FFFFFFFFFFFFFFFL, 0x7FEFFFFFFFFFFFFFL, -4503599627370497L, -1L, 1L,
+    -1L, 0x7FEFFFFFFFFFFFFFL, -9223372036854775808L,
+  ]
+  for i, value in expected {
+    match pkg.items[i].kind {
+      @ast.TopItemKind::ConstDecl(decl) =>
+        match decl.value.kind {
+          @ast.ExprKind::Literal(@ast.Literal::Int64(actual)) =>
+            assert_eq(actual, value)
+          _ => assert_true(false)
+        }
+      _ => assert_true(false)
+    }
+  }
+  match pkg.items[11].kind {
+    @ast.TopItemKind::Function(decl) =>
+      assert_eq(decl.name, "reinterpret_infinity")
+    _ => assert_true(false)
+  }
+  let too_wide = mbt_parse_error(
+    "fn main {\n  let too_wide = 0x10000000000000000L\n}\n",
+  )
+  match too_wide {
+    Some(diag) => {
+      assert_eq(diag.code, @pub.SL_UNSUPPORTED_SYNTAX)
+      assert_true(diag.message.contains("整数字面量超出六十四位范围"))
+    }
+    None => assert_true(false)
+  }
+  assert_true(
+    mbt_parse_error(
+      "fn main {\n  let too_wide = 9223372036854775808L\n}\n",
+    )
+    is Some(_),
+  )
+}

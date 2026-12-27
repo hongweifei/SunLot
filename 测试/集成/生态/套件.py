@@ -441,7 +441,7 @@ def _simd_interface_case(
     first = diagnostics[0] if diagnostics else {}
     first_code = str(first.get("code", ""))
     first_message = str(first.get("message", ""))
-    # 语义流程已可用；源码降级若再次受阻，允许阻塞随 despec 进展前移，
+    # 语义处理流程已可用；源码降级若再次受阻，允许阻塞随 despec 进展前移，
     # 但必须仍是降级或 IR 校验诊断，不能退化为语义检查错误。
     reporter.check(
         first_code in ("SI1001", "SI1002")

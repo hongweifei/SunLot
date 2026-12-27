@@ -9,7 +9,7 @@ fn lower_test_type(name : String) -> @ast.TypeExpr {
 }
 
 ///|
-/// 测试用最小运行库声明：调用栈插外部函数链接项与诊断钩子。
+/// 测试用最小运行库声明：调用栈跟踪与诊断钩子。
 fn lower_test_runtime_decl(name : String, params : Array[(String, String)], ret : String?) -> @ast.TopItem {
   let meta = lower_test_meta()
   let ast_params : Array[@ast.Param] = []

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""生态调试套件：Debug/Repr 源码流程、视图方法与范围折叠的真实执行对照。
+"""生态调试套件：Debug/Repr 源码编译流程、视图方法与范围折叠的真实执行对照。
 
 用例在 `用例/<名称>` 下给出正式工程布局（sun.mod、src/sun.pkg、src/main.mbt）；
 套件按同一源码生成 sun 工程与 moonc 工程，比较构建产物的运行输出。
@@ -159,7 +159,7 @@ def _check_case(
 
 
 def _check_debug_source_blocker(reporter: Reporter, sun: Path, work: Path) -> None:
-    """校验 core/debug 源码流程：当前定位 pretty_print.mbt 的 render/to_repr 降级阻塞，修复后自动转为正向输出与 moonc 对照。"""
+    """校验 core/debug 源码编译流程：当前定位 pretty_print.mbt 的 render/to_repr 降级阻塞，修复后自动转为正向输出与 moonc 对照。"""
     project = _write_sun_project(
         work / "debug_source",
         "调试输出",

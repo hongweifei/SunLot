@@ -2,7 +2,7 @@
 """运行库核心行为测试（Windows 本机与 Linux WSL）。
 
 覆盖引用计数/对象分配压力、清理钩子逆序执行、错误值捕获、退出码与断言失败路径。
-样例为 `_test.sun` 源文件，经一体化 `sun build` 生成两目标原生产物后运行。
+测试样例为 `_test.sun` 源文件，经一体化 `sun build` 生成两目标原生产物后运行。
 环境：`SUN_BIN` 可选；构建产物位于 `测试/target/sunlot-tests/runtime/`，结束前清理。
 """
 

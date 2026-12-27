@@ -711,7 +711,7 @@ def _test_fake_moon_not_invoked(reporter: Reporter, sun: Path, work: Path) -> No
             fetched.returncode == 0
             and (project / ".mooncakes" / "acme" / "demo" / "moon.mod").is_file()
             and not marker.exists(),
-            "包管理全流程不调用 PATH 中的 fake moon",
+            "包管理完整流程不调用 PATH 中的 fake moon",
             f"实际 {detail_of(fetched)} 假命令标记={marker.exists()}",
         )
 

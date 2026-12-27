@@ -15,7 +15,7 @@ class WorkDir:
 
     def __init__(self, name: str):
         # 并发测试进程共享仓库目标目录，工作目录名必须包含进程标识，
-        # 否则一个测试进程的清理会删除另一个进程正在使用的工程与样例。
+        # 否则一个测试进程的清理会删除另一个进程正在使用的工程与测试样例。
         unique_name = f"{name}-{os.getpid()}"
         self.path = repo_root() / "测试" / "target" / "sunlot-tests" / unique_name
         self.path.mkdir(parents=True, exist_ok=True)
@@ -40,9 +40,9 @@ def write_file(path: Path, text: str) -> None:
 
 
 def install_vendored_packages(project: Path, vendored: Path) -> None:
-    """把样例的 vendored 依赖安装到工程的 `.mooncakes/`。
+    """把测试样例的 vendored 依赖安装到工程的 `.mooncakes/`。
 
-    样例沿用 MoonBit 官方布局：`<所有者>/<模块>` 下带 `moon.mod`。SunLot 与
+    测试样例沿用 MoonBit 官方布局：`<所有者>/<模块>` 下带 `moon.mod`。SunLot 与
     MoonBit 生态只识别 `.mooncakes` 一种依赖目录，不再提供第二套本地包格式。
     """
     if not vendored.is_dir():

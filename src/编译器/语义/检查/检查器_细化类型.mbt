@@ -138,7 +138,7 @@ fn Checker::register_refined_decl(
 }
 
 ///|
-/// 收集细化类型流程中的全部类型键，由外到内。
+/// 收集细化类型链中的全部类型键，由外到内。
 fn refined_chain_keys(ty : Type) -> Array[String] {
   let keys : Array[String] = []
   let mut current = ty

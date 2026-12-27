@@ -201,8 +201,8 @@ test "生成器：聚合、容器、字符串与内存指令全覆盖" {
   b.emit(@ir.instr_call_external(0, [c0], ce2))
   b.emit(@ir.instr_return(c0))
   ignore(m.add_function(b.finish()))
-  // 外部声明与静态外部函数链接项。
-  ignore(m.add_external({ name: "外部函数链接项", library: "", symbol: "运行库_分配对象", params: [@ir.ty_i32()], ret_ty: result_ty, conv: @ir.CExternal, is_syscall: false }))
+  // 外部声明与静态外部声明。
+  ignore(m.add_external({ name: "外部函数声明", library: "", symbol: "运行库_分配对象", params: [@ir.ty_i32()], ret_ty: result_ty, conv: @ir.CExternal, is_syscall: false }))
   make_runtime_stubs(m)
   let module = m.with_entry(1)
   assert_true(@verify.validate_module(module).通过)

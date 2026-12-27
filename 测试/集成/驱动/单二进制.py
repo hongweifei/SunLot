@@ -209,7 +209,7 @@ def test_single_binary_flow(reporter: Reporter, sun: Path, work: Path) -> None:
                 ),
             )
 
-    # 格式化：样例位于工程源目录，重新生成后验证 --check 与格式化。
+    # 格式化：测试样例位于工程源目录，重新生成后验证 --check 与格式化。
     fmt_file = project / "src" / "格式样例.sun"
     fmt_file.parent.mkdir(parents=True, exist_ok=True)
     fmt_file.write_text("如果甲大于零：输出“甲”。\n", encoding="utf-8")

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """优化不变量端到端对照：同一程序在默认配置档与 `--profile release` 下运行结果一致。
 
-对每个样例：
+对每个测试样例：
 - 使用一体化 `sun build` 构建默认（调试）与 `--profile release` 产物，本机运行比较输出、错误与退出码；
 - 再以 `--profile release` 构建一次，比较字节一致性（重复优化确定性）；
 - 构建 `linux-x86_64` 默认/`--profile release` 产物并在 WSL 运行比较；

@@ -149,7 +149,7 @@ fn LowerCtx::try_specialize_linked_generic(
 }
 
 ///|
-/// 确保源码链接函数的调用点实例外部函数链接项存在并返回其签名。
+/// 确保源码链接函数的调用点实例链接项存在并返回其签名。
 fn LowerCtx::ensure_linked_stub(
   self : LowerCtx,
   key : String,

@@ -315,7 +315,7 @@ fn LowerCtx::lower_enum_name(
 }
 
 ///|
-/// 通过取值外部函数链接项读取外部源码包的全局值。
+/// 通过外部取值链接项读取外部源码包的全局值。
 fn LowerCtx::lower_linked_value(
   self : LowerCtx,
   b : FuncBuilder,

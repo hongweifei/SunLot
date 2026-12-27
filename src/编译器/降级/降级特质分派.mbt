@@ -187,9 +187,15 @@ fn LowerCtx::lower_trait_dispatch_core(
       None => ()
     }
   }
-  // 单态调用点缺 checked_calls 时，按具体接收者类型候选键查找当前源码包或
-  // 跨包链接签名中的非泛型 impl 实现（如 Debug::to_repr 的 #impl:Int32::to_repr）。
-  if self.checked_calls.get(checked_meta_key(meta)) is None {
+  // 单态调用点缺 checked_calls，或检查结果仅为未绑定具体实现的抽象特质派发时，
+  // 按具体接收者类型候选键查找当前源码包或跨包链接签名中的非泛型 impl 实现
+  // （如 Debug::to_repr 的 #impl:Int32::to_repr）。
+  let needs_linked_impl = match self.checked_calls.get(checked_meta_key(meta)) {
+    None => true
+    Some(resolution) =>
+      resolution.trait_dispatch && resolution.impl_target is None
+  }
+  if needs_linked_impl {
     for key in candidates {
       if self.find_generic_method_key(key, method_name) is Some(_) {
         continue

@@ -573,11 +573,17 @@ fn LowerCtx::lower_stmts_inner(
         let merge = b.add_block(b.fresh_label("如果合"))
         b.emit(instr_cond_jump(c, then_block, [], else_block, []))
         b.set_block(then_block)
-        self.lower_stmts_inner(b, cond_env, if_stmt.then_block.stmts, loops, depth)
+        let _ = self.lower_block_value(
+          b, cond_env, if_stmt.then_block, None, loops, depth,
+        )
         if !b.current_terminated() { b.emit(instr_jump(merge, [])) }
         b.set_block(else_block)
         match if_stmt.else_block {
-          Some(eb) => self.lower_stmts_inner(b, env.copy(), eb.stmts, loops, depth)
+          Some(eb) => {
+            let _ = self.lower_block_value(
+              b, env.copy(), eb, None, loops, depth,
+            )
+          }
           None => ()
         }
         if !b.current_terminated() { b.emit(instr_jump(merge, [])) }

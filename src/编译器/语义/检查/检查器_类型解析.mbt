@@ -378,6 +378,30 @@ fn Checker::resolve_type_expr(
             )
           }
         } else {
+        if is_builtin_type_name(name) {
+          match self.table.resolve_type(self.current_pkg, name, None) {
+            Found(symbol) => {
+              let resolved_args : Array[Type] = []
+              for arg in args {
+                resolved_args.push(self.resolve_type_expr(arg, allow_infer))
+              }
+              return if args.length() == 0 {
+                self.type_from_resolution(
+                  Found(symbol), name, type_expr.meta,
+                )
+              } else {
+                self.named_type_with_args(symbol, resolved_args, type_expr.meta)
+              }
+            }
+            Invisible(symbol) => raise SemanticError(
+              meta_diagnostic(
+                type_expr.meta, SE_MEMBER_ERROR,
+                "类型“" + symbol.display_name + "”在当前包不可见",
+              ),
+            )
+            _ => ()
+          }
+        }
         match resolve_builtin_generic(name) {
           Some(kind) => if args.length() == 0 {
             let arity = builtin_generic_arity(kind)
@@ -401,40 +425,25 @@ fn Checker::resolve_type_expr(
             )
           }
           None => if args.length() == 0 {
-            let prefer_symbol = if name == "Json" {
-              match self.table.resolve_type(self.current_pkg, name, None) {
-                Found(_) | Invisible(_) => true
-                _ => false
-              }
-            } else {
-              false
-            }
-            if prefer_symbol {
-              let resolution = self.table.resolve_type(
-                self.current_pkg, name, None,
-              )
-              self.type_from_resolution(resolution, name, type_expr.meta)
-            } else {
-              match resolve_builtin_scalar_type(name) {
-                Some(builtin_ty) => builtin_ty
-                None => {
-                  let resolution = self.table.resolve_type(
-                    self.current_pkg, name, None,
-                  )
-                  match resolution {
-                    NotFound => {
-                      let mapped_param = map_type_param_name(name)
-                      match self.current_type_params.get(mapped_param) {
-                        Some(_) => GenericParam(mapped_param)
-                        None => self.type_from_resolution(
-                          resolution, name, type_expr.meta,
-                        )
-                      }
+            match resolve_builtin_scalar_type(name) {
+              Some(builtin_ty) => builtin_ty
+              None => {
+                let resolution = self.table.resolve_type(
+                  self.current_pkg, name, None,
+                )
+                match resolution {
+                  NotFound => {
+                    let mapped_param = map_type_param_name(name)
+                    match self.current_type_params.get(mapped_param) {
+                      Some(_) => GenericParam(mapped_param)
+                      None => self.type_from_resolution(
+                        resolution, name, type_expr.meta,
+                      )
                     }
-                    _ => self.type_from_resolution(
-                      resolution, name, type_expr.meta,
-                    )
                   }
+                  _ => self.type_from_resolution(
+                    resolution, name, type_expr.meta,
+                  )
                 }
               }
             }

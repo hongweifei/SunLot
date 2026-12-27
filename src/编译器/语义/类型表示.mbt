@@ -52,6 +52,14 @@ pub fn is_core_iter_type(id : NamedTypeId) -> Bool {
 }
 
 ///|
+/// 判断包是否属于可声明核心内建同名类型的 MoonBit 核心包。
+/// `core/builtin` 只提供语言内建类型声明，不允许源码覆盖内建类型名。
+pub fn is_core_builtin_shadow_package(pkg : String) -> Bool {
+  pkg != "moonbitlang/core/builtin" &&
+    (pkg == "moonbitlang/core" || pkg.has_prefix("moonbitlang/core/"))
+}
+
+///|
 /// 判断命名类型是否为核心内建字符串构建器类型。
 pub fn is_core_string_builder_type(id : NamedTypeId) -> Bool {
   id.pkg == "moonbitlang/core/builtin" &&

@@ -123,9 +123,8 @@ fn MbtiCtx::register_local_type(
   arity : Int,
 ) -> Unit {
   self.local_arity[name] = arity
-  let keep_core_json = self.package_path == "moonbitlang/core/json" &&
-    name == "Json"
-  if (@sem.is_builtin_type_name(name) && !keep_core_json) ||
+  if (@sem.is_builtin_type_name(name) &&
+    !@sem.is_core_builtin_shadow_package(self.package_path)) ||
     (self.package_path == "moonbitlang/core/builtin" &&
       (name == "Failure" || name == "Option" || name == "Result")) {
     self.skip_types[name] = true

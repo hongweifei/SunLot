@@ -1207,6 +1207,126 @@ test "外部函数 ABI 拒绝向量与函数值" {
   expect_error(module_with([callback_extern]), SE_SIGNATURE_ANNOTATION)
 }
 
+test "核心包可声明内建同名类型并保持本包类型身份" {
+  let meta = sun_meta(1)
+  let ref_struct = @ast.TopItem::{
+    kind: @ast.TopItemKind::Struct(@ast.StructDecl::{
+      name: "Ref",
+      type_params: [
+        @ast.TypeParam::{ name: "T", constraints: [], meta: meta },
+      ],
+      fields: [
+        @ast.FieldDecl::{
+          name: "val",
+          type_expr: type_named("T", meta),
+          is_mut: true,
+          visibility: @ast.Visibility::Public,
+          meta: meta,
+        },
+      ],
+      visibility: @ast.Visibility::PublicAll,
+      derives: [],
+      meta: meta,
+    }),
+    meta: meta,
+  }
+  let ref_int_ty = @ast.TypeExpr::{
+    kind: @ast.TypeKind::Named(
+      "Ref",
+      None,
+      [type_named("整数", meta)],
+    ),
+    meta: meta,
+  }
+  let ref_fn = fn_top(
+    "取引用",
+    @ast.FunctionKind::Normal,
+    [param_typed("值", ref_int_ty, meta)],
+    Some(ref_int_ty),
+    Some(block([stmt_return(Some(expr_var("值", meta)), meta)], meta)),
+    @ast.Visibility::Public,
+    None,
+    meta,
+  )
+  let regex_struct = @ast.TopItem::{
+    kind: @ast.TopItemKind::Struct(@ast.StructDecl::{
+      name: "Regex",
+      type_params: [],
+      fields: [
+        @ast.FieldDecl::{
+          name: "pattern",
+          type_expr: type_named("文本", meta),
+          is_mut: false,
+          visibility: @ast.Visibility::Private,
+          meta: meta,
+        },
+      ],
+      visibility: @ast.Visibility::PublicAll,
+      derives: [],
+      meta: meta,
+    }),
+    meta: meta,
+  }
+  let regex_fn = fn_top(
+    "正则标识",
+    @ast.FunctionKind::Normal,
+    [param_typed("值", type_named("Regex", meta), meta)],
+    Some(type_named("Regex", meta)),
+    Some(block([stmt_return(Some(expr_var("值", meta)), meta)], meta)),
+    @ast.Visibility::Public,
+    None,
+    meta,
+  )
+  let ref_pkg = @ast.PackageNode::{
+    name: Some("ref"),
+    items: [ref_struct, ref_fn],
+    meta: meta,
+  }
+  let string_pkg = @ast.PackageNode::{
+    name: Some("string"),
+    items: [regex_struct, regex_fn],
+    meta: meta,
+  }
+  let core_module = @ast.ModuleNode::{
+    name: Some("moonbitlang/core"),
+    packages: [ref_pkg, string_pkg],
+    meta: meta,
+  }
+  let result = check_ok_result([core_module])
+  match result.functions.get("moonbitlang/core/ref::取引用") {
+    Some(func) => match func.ret {
+      @sem.Type::StructInst(id, args) =>
+        if id.key() != "moonbitlang/core/ref::Ref" || args.length() != 1 {
+          abort("核心包 Ref 应解析为包内泛型记录实例")
+        }
+      _ => abort("核心包 Ref 应解析为包内泛型记录实例")
+    }
+    None => abort("缺少核心包函数检查结果")
+  }
+  match result.functions.get("moonbitlang/core/string::正则标识") {
+    Some(func) => match func.ret {
+      @sem.Type::Struct(id) =>
+        if id.key() != "moonbitlang/core/string::Regex" {
+          abort("核心包 Regex 应解析为包内记录类型")
+        }
+      _ => abort("核心包 Regex 应解析为包内记录类型")
+    }
+    None => abort("缺少核心包函数检查结果")
+  }
+  expect_error(
+    module_with([
+      struct_top("Ref", [], @ast.Visibility::Public, meta),
+    ]),
+    SE_BUILTIN_CONFLICT,
+  )
+  expect_error(
+    module_with([
+      struct_top("Regex", [], @ast.Visibility::Public, meta),
+    ]),
+    SE_BUILTIN_CONFLICT,
+  )
+}
+
 test "模式守卫、元组下标、标量转换与词法扫描语义" {
   let meta = mb_meta(1)
   let guard_arm = @ast.MatchArm::{

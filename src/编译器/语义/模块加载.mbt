@@ -117,9 +117,8 @@ fn register_enum_like(
   visibility : @ast.Visibility,
 ) -> Unit raise SemanticError {
   let mapped = map_type_name(decl.name)
-  let keep_core_json = package_full == "moonbitlang/core/json" &&
-    decl.name == "Json"
-  if is_builtin_type_name(mapped) && !keep_core_json {
+  if is_builtin_type_name(mapped) &&
+    !is_core_builtin_shadow_package(package_full) {
     raise SemanticError(
       meta_diagnostic(
         decl.meta, SE_BUILTIN_CONFLICT,
@@ -468,7 +467,9 @@ pub fn load_symbol_table(
         }
         Struct(decl) => {
           let mapped = map_type_name(decl.name)
-          if is_builtin_type_name(decl.name) || is_builtin_type_name(mapped) {
+          if (is_builtin_type_name(decl.name) ||
+            is_builtin_type_name(mapped)) &&
+            !is_core_builtin_shadow_package(input.full_name) {
             raise SemanticError(
               meta_diagnostic(
                 decl.meta, SE_BUILTIN_CONFLICT,
@@ -508,7 +509,9 @@ pub fn load_symbol_table(
         }
         Trait(decl) => {
           let mapped = map_type_name(decl.name)
-          if is_builtin_type_name(decl.name) || is_builtin_type_name(mapped) {
+          if (is_builtin_type_name(decl.name) ||
+            is_builtin_type_name(mapped)) &&
+            !is_core_builtin_shadow_package(input.full_name) {
             raise SemanticError(
               meta_diagnostic(
                 decl.meta, SE_BUILTIN_CONFLICT,
@@ -556,7 +559,9 @@ pub fn load_symbol_table(
         }
         TypeAlias(decl) => {
           let mapped = map_type_name(decl.name)
-          if is_builtin_type_name(decl.name) || is_builtin_type_name(mapped) {
+          if (is_builtin_type_name(decl.name) ||
+            is_builtin_type_name(mapped)) &&
+            !is_core_builtin_shadow_package(input.full_name) {
             raise SemanticError(
               meta_diagnostic(
                 decl.meta, SE_BUILTIN_CONFLICT,
@@ -580,7 +585,9 @@ pub fn load_symbol_table(
         }
         RefinedType(decl) => {
           let mapped = map_type_name(decl.name)
-          if is_builtin_type_name(decl.name) || is_builtin_type_name(mapped) {
+          if (is_builtin_type_name(decl.name) ||
+            is_builtin_type_name(mapped)) &&
+            !is_core_builtin_shadow_package(input.full_name) {
             raise SemanticError(
               meta_diagnostic(
                 decl.meta, SE_BUILTIN_CONFLICT,

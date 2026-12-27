@@ -40,6 +40,13 @@ pub fn filesystem_path(path : String) -> String {
 }
 
 ///|
+/// 非 Windows 平台路径无需扩展长度前缀，直接按原路径交给文件系统接口。
+#cfg(not(platform="windows"))
+pub fn filesystem_path(path : String) -> String {
+  path
+}
+
+///|
 /// 规范化 Windows 绝对路径中的 `.` 与 `..` 段，返回使用正斜杠的规范路径。
 #cfg(platform="windows")
 fn canonical_windows_absolute(
@@ -93,6 +100,7 @@ fn canonical_windows_absolute(
 
 ///|
 /// 将文本中的反斜杠规范化为斜杠，便于跨平台比较路径。
+#cfg(platform="windows")
 fn normalize_slashes(path : String) -> String {
   let builder = StringBuilder()
   for ch in path.to_array() {
@@ -103,6 +111,7 @@ fn normalize_slashes(path : String) -> String {
 
 ///|
 /// 判断文本前缀。
+#cfg(platform="windows")
 fn text_starts_with(text : String, prefix : String) -> Bool {
   let chars = text.to_array()
   let prefix_chars = prefix.to_array()

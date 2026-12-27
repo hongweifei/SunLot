@@ -52,6 +52,27 @@ pub fn is_core_iter_type(id : NamedTypeId) -> Bool {
 }
 
 ///|
+/// 判断命名类型是否为核心内建字符串构建器类型。
+pub fn is_core_string_builder_type(id : NamedTypeId) -> Bool {
+  id.pkg == "moonbitlang/core/builtin" &&
+    (id.name == "StringBuilder" || id.display_name == "StringBuilder")
+}
+
+///|
+/// 判断命名类型是否为核心内建哈希器类型。
+pub fn is_core_hasher_type(id : NamedTypeId) -> Bool {
+  id.pkg == "moonbitlang/core/builtin" &&
+    (id.name == "Hasher" || id.display_name == "Hasher")
+}
+
+///|
+/// 判断命名类型是否为核心的文本记录器特质。
+pub fn is_core_logger_type(id : NamedTypeId) -> Bool {
+  id.pkg == "moonbitlang/core/builtin" &&
+    (id.name == "Logger" || id.display_name == "Logger")
+}
+
+///|
 /// 命名类型标识的全键，用作类型环境与枚举构造子表的键。
 pub fn NamedTypeId::key(self : NamedTypeId) -> String {
   self.pkg + "::" + self.name

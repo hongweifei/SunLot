@@ -364,10 +364,10 @@ fn LowerCtx::semantic_ty_to_ir(self : LowerCtx, ty : @sem.Type) -> Ty {
       }
     }
     @sem.Type::Enum(id) => {
-      if id.name == "StringBuilder" || id.display_name == "StringBuilder" {
+      if is_builtin_string_builder(id) {
         return @ir.TStruct(self.ensure_string_builder_layout())
       }
-      if id.name == "Hasher" || id.display_name == "Hasher" {
+      if is_builtin_hasher(id) {
         return @ir.TStruct(self.ensure_hasher_layout())
       }
       if id.name == "SourceLoc" || id.display_name == "SourceLoc" {
@@ -436,7 +436,7 @@ fn LowerCtx::semantic_ty_to_ir(self : LowerCtx, ty : @sem.Type) -> Ty {
     @sem.Type::Any => @ir.TAny
     @sem.Type::TraitObject(id) | @sem.Type::TraitObjectInst(id, _) => {
       // Logger 在中间表示中按 StringBuilder 记录器布局承载，可生成可链接源码函数。
-      if id.name == "Logger" || id.display_name == "Logger" {
+      if @sem.is_core_logger_type(id) {
         return @ir.TStruct(self.ensure_string_builder_layout())
       }
       // 其他特质对象以闭包/函数值承载：调用方按实例化现场特化。

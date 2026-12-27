@@ -446,11 +446,9 @@ fn is_builtin_iter(id : @sem.NamedTypeId) -> Bool {
 }
 
 fn is_builtin_hasher(id : @sem.NamedTypeId) -> Bool {
-  id.pkg == "moonbitlang/core/builtin" &&
-    (id.name == "Hasher" || id.display_name == "Hasher")
+  @sem.is_core_hasher_type(id)
 }
 
 fn is_builtin_string_builder(id : @sem.NamedTypeId) -> Bool {
-  id.pkg == "moonbitlang/core/builtin" &&
-    (id.name == "StringBuilder" || id.display_name == "StringBuilder")
+  @sem.is_core_string_builder_type(id)
 }

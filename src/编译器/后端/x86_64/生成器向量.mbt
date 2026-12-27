@@ -126,6 +126,23 @@ fn vec_float_sign_mask_x86(asm : Assembler, shape : @ir.VecShape) -> Unit {
   }
 }
 
+/// 在 xmm2 中构造浮点绝对值掩码：清除符号位、保留其余位。
+fn vec_float_abs_mask_x86(asm : Assembler, shape : @ir.VecShape) -> Unit {
+  match shape {
+    @ir.F32x4 => {
+      asm.mov_reg_imm64(RAX, 0x7FFFFFFFUL)
+      asm.movq_xmm_reg(2, RAX)
+      asm.pshufd_reg_imm(2, 2, 0x00)
+    }
+    @ir.F64x2 => {
+      asm.mov_reg_imm64(RAX, 0x7FFFFFFFFFFFFFFFUL)
+      asm.movq_xmm_reg(2, RAX)
+      asm.pshufd_reg_imm(2, 2, 0x44)
+    }
+    _ => abort("x86_64 后端：浮点绝对值掩码仅支持浮点向量形状。")
+  }
+}
+
 /// 在 xmm2 中构造整数无符号比较前的符号位翻转掩码。
 fn vec_int_sign_mask_x86(asm : Assembler, shape : @ir.VecShape) -> Unit {
   match shape {
@@ -564,7 +581,7 @@ fn emit_vector_unary_x86(
         }
         @ir.F32x4 | @ir.F64x2 => {
           vec_load_x86(asm, value_offsets, src, 0)
-          vec_float_sign_mask_x86(asm, shape)
+          vec_float_abs_mask_x86(asm, shape)
           if shape is @ir.F32x4 {
             asm.vec_and_ps(0, 2)
           } else {

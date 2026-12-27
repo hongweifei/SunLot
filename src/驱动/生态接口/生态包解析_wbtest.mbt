@@ -249,6 +249,55 @@ test "外部嵌套类型保留原始显示名与规范接收者基名" {
   assert_eq(opaque_single_arity, 1)
 }
 
+test "mbti 跳过内建标量抽象声明并保留核心包同名记录类型" {
+  let scalar_text =
+    "package \"moonbitlang/core/int16\"\n" +
+    "pub const MAX_VALUE : Int16 = 32767\n" +
+    "pub type Int16\n"
+  let (scalar_parsed, scalar_reports) = @mbti_parser.parse_string(
+    scalar_text, name="int16.mbti",
+  )
+  assert_eq(scalar_reports.length(), 0)
+  let scalar_summary = try mbti_to_summary(
+    "moonbitlang/core/int16", scalar_parsed,
+  ) catch {
+    _ => abort("核心 int16 接口摘要解析失败")
+  }
+  match scalar_summary.values[0].ty {
+    @sem.Type::Int(int_type) =>
+      if int_type.width == @sem.IntWidth::Bits16 &&
+        int_type.signedness == @sem.IntSignedness::Signed {
+        ()
+      } else {
+        abort("Int16 应保持为有符号十六位内建标量")
+      }
+    _ => abort("Int16 应保持为有符号十六位内建标量")
+  }
+  let mut leaked = false
+  for ty in scalar_summary.types {
+    if ty.name == "Int16" {
+      leaked = true
+    }
+  }
+  assert_true(!leaked)
+  let ref_text =
+    "package \"moonbitlang/core/ref\"\n" +
+    "pub(all) struct Ref[T] {\n  mut val : T\n}\n" +
+    "pub fn[T] Ref::Ref(T) -> Self[T]\n"
+  let (ref_parsed, ref_reports) = @mbti_parser.parse_string(
+    ref_text, name="ref.mbti",
+  )
+  assert_eq(ref_reports.length(), 0)
+  let ref_summary = try mbti_to_summary(
+    "moonbitlang/core/ref", ref_parsed,
+  ) catch {
+    _ => abort("核心 ref 接口摘要解析失败")
+  }
+  assert_eq(ref_summary.types.length(), 1)
+  assert_eq(ref_summary.types[0].name, "Ref")
+  assert_eq(ref_summary.types[0].kind, "记录")
+}
+
 test "mbti 类型再导出登记为类型别名并保留内建容器形状" {
   let text =
     "package \"moonbitlang/core/sample\"\n" +

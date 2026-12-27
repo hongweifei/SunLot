@@ -121,10 +121,14 @@ fn MbtiCtx::register_local_type(
   name : String,
   kind : String,
   arity : Int,
+  is_abstract : Bool,
 ) -> Unit {
   self.local_arity[name] = arity
+  // 接口摘要中的抽象 `pub type 内建名` 是语言内建类型的声明标记（如
+  // core/int16 的 Int16、core/float 的 Float），不是包内新类型；
+  // 核心包中带结构的同名声明（如 core/ref 的 Ref、core/json 的 Json）仍保留包身份。
   if (@sem.is_builtin_type_name(name) &&
-    !@sem.is_core_builtin_shadow_package(self.package_path)) ||
+    (is_abstract || !@sem.is_core_builtin_shadow_package(self.package_path))) ||
     (self.package_path == "moonbitlang/core/builtin" &&
       (name == "Failure" || name == "Option" || name == "Result")) {
     self.skip_types[name] = true
@@ -872,11 +876,15 @@ fn mbti_to_summary(
           @mbti_ast.TypeDefinition::TupleStruct(_) => "struct"
           @mbti_ast.TypeDefinition::Alias(_) => "alias"
         }
-        ctx.register_local_type(ty.name.name, kind, ty.type_params.length())
+        let is_abstract = ty.components is @mbti_ast.TypeDefinition::Abstract
+        ctx.register_local_type(
+          ty.name.name, kind, ty.type_params.length(), is_abstract,
+        )
       }
       @mbti_ast.Sig::Alias(@mbti_ast.AliasSig::TypeAlias(name~, type_params~, ..)) =>
-        ctx.register_local_type(name.name, "alias", type_params.length())
-      @mbti_ast.Sig::Trait(tr) => ctx.register_local_type(tr.name.name, "trait", 0)
+        ctx.register_local_type(name.name, "alias", type_params.length(), false)
+      @mbti_ast.Sig::Trait(tr) =>
+        ctx.register_local_type(tr.name.name, "trait", 0, false)
       _ => ()
     }
   }

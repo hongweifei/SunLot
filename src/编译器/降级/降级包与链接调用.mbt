@@ -590,7 +590,76 @@ fn LowerCtx::lower_package_call(
     let _ = self.runtime_call(b, "写出换行", [], @ir.TUnit, meta)
     return (-1, @ir.TUnit)
   }
-  match self.checked_enum_constructs.get(checked_meta_key(meta)) {
+  let checked_key = checked_meta_key(meta)
+  let resolved_call = self.checked_calls.get(checked_key)
+  let mut key = target + "::" + actual_member
+  let call_type_args : Array[Ty] = []
+  let mut resolved_symbol_key = ""
+  match resolved_call {
+    Some(resolution) => {
+      for ty in resolution.type_arguments {
+        call_type_args.push(self.semantic_ty_to_ir(ty))
+      }
+      if resolution.callee_symbol_key.length() > 0 {
+        resolved_symbol_key = resolution.callee_symbol_key
+        key = resolved_symbol_key
+      }
+    }
+    None => ()
+  }
+  // 语义已解析为源码函数（含 `@ref.Ref` 这类关联构造子）时，精确符号
+  // 优先于同名导入类型；泛型函数按调用点实参单态化，避免把参数退化为原始指针。
+  if resolved_symbol_key.length() > 0 {
+    // 语义对类型关联函数记录 `包::#impl:类型::方法`，泛型源码仓库按
+    // 声明名登记为 `包::类型::方法`；两种键都尝试后再回退链接签名。
+    let generic_keys : Array[String] = [resolved_symbol_key]
+    if resolved_symbol_key.contains("#impl:") {
+      let parts : Array[String] = []
+      for part in resolved_symbol_key.split("#impl:") {
+        parts.push(part.to_string())
+      }
+      if parts.length() == 2 && parts[1].length() > 0 {
+        generic_keys.push(parts[0] + parts[1])
+      }
+    }
+    for generic_key in generic_keys {
+      if self.generic_sources.get(generic_key) is Some(item) {
+        let mut type_args = call_type_args
+        let specialized = match item.kind {
+          @sem.TopItemKind::Function(decl) => {
+            if type_args.length() == 0 && decl.type_params.length() > 0 {
+              type_args = self.infer_generic_args_from_call(decl, call, meta)
+            }
+            self.specialize_generic_function(generic_key, type_args, meta)
+          }
+          @sem.TopItemKind::Impl(_) =>
+            self.specialize_generic_method(
+              generic_key, associated_last_segment(generic_key), type_args,
+              @ir.TRawPtr, meta,
+            )
+          _ => None
+        }
+        match specialized {
+          Some(sig) => {
+            let (vals, tys) = self.lower_call_sig_arguments(
+              b, env, sig, call.args, call.arg_labels, call.arg_optionals,
+              None, meta,
+            )
+            return self.call_named(b, sig.name, vals, tys, meta, expected)
+          }
+          None => ()
+        }
+      }
+    }
+    match self.linked_signatures.get(resolved_symbol_key) {
+      Some(decl) =>
+        return self.lower_linked_call(
+          b, env, resolved_symbol_key, decl, call, meta,
+        )
+      None => ()
+    }
+  }
+  match self.checked_enum_constructs.get(checked_key) {
     Some(resolution) => {
       let base = resolution.enum_type_id.pkg + "::" +
         resolution.enum_type_id.display_name
@@ -629,15 +698,6 @@ fn LowerCtx::lower_package_call(
       )
     None => ()
   }
-  // 再导出声明使成员绑定到定义包的符号：链接键改按符号属包与名称构造。
-  let mut key = target + "::" + actual_member
-  match self.checked_calls.get(checked_meta_key(meta)) {
-    Some(resolution) if resolution.callee_symbol_key.length() > 0 &&
-      !@pub.text_starts_with(resolution.callee_symbol_key, target + "::") => {
-        key = resolution.callee_symbol_key
-      }
-    _ => ()
-  }
   match self.imported_types.get(key) {
     Some(item) => match item.kind {
       @sem.TopItemKind::Struct(decl) => {
@@ -675,26 +735,38 @@ fn LowerCtx::lower_package_call(
     }
     None => ()
   }
-  if self.generic_sources.get(key) is Some(_) {
-    let type_args : Array[Ty] = match self.checked_calls.get(checked_meta_key(meta)) {
-      Some(resolution) => {
-        let converted : Array[Ty] = []
-        for ty in resolution.type_arguments {
-          converted.push(self.semantic_ty_to_ir(ty))
-        }
-        converted
-      }
-      None => []
+  let final_generic_keys : Array[String] = [key]
+  if key.contains("#impl:") {
+    let parts : Array[String] = []
+    for part in key.split("#impl:") {
+      parts.push(part.to_string())
     }
-    match self.specialize_generic_function(key, type_args, meta) {
-      Some(sig) => {
-        let (vals, tys) = self.lower_call_sig_arguments(
-          b, env, sig, call.args, call.arg_labels, call.arg_optionals,
-        None, meta,
-        )
-        return self.call_named(b, sig.name, vals, tys, meta, expected)
+    if parts.length() == 2 && parts[1].length() > 0 {
+      final_generic_keys.push(parts[0] + parts[1])
+    }
+  }
+  for generic_key in final_generic_keys {
+    if self.generic_sources.get(generic_key) is Some(item) {
+      let specialized = match item.kind {
+        @sem.TopItemKind::Function(_) =>
+          self.specialize_generic_function(generic_key, call_type_args, meta)
+        @sem.TopItemKind::Impl(_) =>
+          self.specialize_generic_method(
+            generic_key, associated_last_segment(generic_key), call_type_args,
+            @ir.TRawPtr, meta,
+          )
+        _ => None
       }
-      None => ()
+      match specialized {
+        Some(sig) => {
+          let (vals, tys) = self.lower_call_sig_arguments(
+            b, env, sig, call.args, call.arg_labels, call.arg_optionals,
+            None, meta,
+          )
+          return self.call_named(b, sig.name, vals, tys, meta, expected)
+        }
+        None => ()
+      }
     }
   }
   match self.linked_signatures.get(key) {

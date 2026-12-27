@@ -101,6 +101,17 @@ fn LowerCtx::imported_type_candidate(
 fn LowerCtx::resolve_type(self : LowerCtx, te : @sem.TypeExpr) -> Ty {
   match te.kind {
     @sem.TypeKind::Named(name, surface_alias, args) => {
+      // 内建别名只在内建命名空间生效：包限定的类型（如 `@ref.Ref`）
+      // 与当前包声明的同名命名类型（如 core/ref 的 `Ref` 结构体）
+      // 必须先按包内类型解析，不能按内建同名字典抢占。
+      let local_named_type = self.struct_ids.get(name) is Some(_) ||
+        self.enum_ids.get(name) is Some(_) ||
+        self.error_ids.get(name) is Some(_) ||
+        self.aliases.get(name) is Some(_)
+      let package_type_candidate = self.imported_type_candidate(name, surface_alias)
+      let use_builtin_name = surface_alias is None && !local_named_type &&
+        package_type_candidate is None
+      if use_builtin_name {
       if name == "空" || name == "单元" || name == "Unit" {
         return @ir.TUnit
       }
@@ -211,6 +222,7 @@ fn LowerCtx::resolve_type(self : LowerCtx, te : @sem.TypeExpr) -> Ty {
       if name == "任意" || name == "Any" {
         return @ir.TAny
       }
+      }
       match self.specialization_types.get(name) {
         Some(ty) => return ty
         None => ()
@@ -232,7 +244,7 @@ fn LowerCtx::resolve_type(self : LowerCtx, te : @sem.TypeExpr) -> Ty {
           return @ir.TText
         }
       }
-      match self.imported_type_candidate(name, surface_alias) {
+      match package_type_candidate {
         Some(base) => match self.imported_types.get(base) {
           Some(item) => {
             let resolved_args : Array[Ty] = []

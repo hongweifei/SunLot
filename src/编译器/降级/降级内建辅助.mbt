@@ -457,6 +457,28 @@ fn LowerCtx::lower_option_branch(
 }
 
 ///|
+/// 降低内建按索引生成数组调用：统一处理限定名与语义内建分派。
+fn LowerCtx::lower_array_makei_expr(
+  self : LowerCtx,
+  b : FuncBuilder,
+  env : Array[LowerVar],
+  args : Array[@sem.Expr],
+  meta : @sem.NodeMeta,
+  expected : Ty?,
+) -> (@ir.ValueId, Ty) {
+  let call : @sem.CallExpr = {
+    callee: @sem.Expr::{ kind: @sem.ExprKind::Var(""), meta },
+    args,
+    arg_labels: [],
+    arg_optionals: [],
+    style: @sem.CallStyle::Direct,
+    type_args: [],
+    meta,
+  }
+  self.lower_array_makei_call(b, env, call, meta, expected)
+}
+
+///|
 /// 降低 `Array::makei(length, f)`：按长度分配数组并逐下标调用生成函数。
 fn LowerCtx::lower_array_makei_call(
   self : LowerCtx,

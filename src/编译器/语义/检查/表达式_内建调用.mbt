@@ -253,6 +253,19 @@ fn Checker::check_builtin_call(
         effects: merge_effects(len_info.effects, value_info.effects),
       }
     }
+    ArrayMakei => {
+      self.require_builtin_args(args, 2, "按索引生成数组", meta)
+      let len_info = self.check_expr(args[0], Some(signed_int(Bits32)))
+      let f_info = self.check_expr(args[1], None)
+      let elem = match self.subst.apply(f_info.ty) {
+        Func(func_ty) => func_ty.ret
+        _ => self.fresh_var()
+      }
+      {
+        ty: Array(self.subst.apply(elem)),
+        effects: merge_effects(len_info.effects, f_info.effects),
+      }
+    }
     ArrayGet => {
       self.require_builtin_args(args, 2, "数组取值", meta)
       let (elem, effects0) = self.check_array_arg(args[0], "数组取值")

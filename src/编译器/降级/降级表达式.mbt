@@ -108,6 +108,8 @@ fn LowerCtx::lower_semantic_builtin(
   expected : Ty?,
 ) -> (@ir.ValueId, Ty) {
   match func {
+    @builtin.BuiltinFunction::ArrayMakei =>
+      self.lower_array_makei_expr(b, env, args, meta, expected)
     @builtin.BuiltinFunction::StringParseInt |
     @builtin.BuiltinFunction::StringParseInt64 |
     @builtin.BuiltinFunction::StringParseUint |

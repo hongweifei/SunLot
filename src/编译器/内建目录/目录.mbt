@@ -357,7 +357,7 @@ pub fn builtin_specs() -> Array[BuiltinSpec] {
     mk_spec("%v128.v128_load_i16x8", Some(FVector128), true, None, "运行库_向量载入", "运行库_向量载入", Builtin, "编译器内建原语", "字节串, 整数", "128 位向量", "装载向量", true, false),
     mk_spec("%v128.v128_or", Some(FVector128), true, None, "运行库_向量运算", "运行库_向量运算", Builtin, "编译器内建原语", "128 位向量, 128 位向量", "128 位向量", "向量逻辑运算", false, true),
     mk_spec("%v128.v128_store_i16x8", Some(FVector128), true, None, "运行库_向量存储", "运行库_向量存储", Builtin, "编译器内建原语", "定长表[字节], 整数, 128 位向量", "空", "存储向量", true, false),
-    mk_spec("Array::makei", None, false, None, "运行库_数组分配", "运行库_数组分配", Builtin, "编译器内建原语", "整数, 函数类型接受(整数)，返回 T", "表[T]", "按下标初始化表", false, false),
+    mk_spec("Array::makei", None, false, Some(ArrayMakei), "运行库_数组分配", "运行库_数组分配", Builtin, "编译器内建原语", "整数, 函数类型接受(整数)，返回 T", "表[T]", "按下标初始化表", false, false),
     mk_spec("Array::from_iter", None, false, None, "运行库_数组分配", "运行库_数组分配", Builtin, "编译器内建原语", "迭代器[T]", "表[T]", "由迭代器创建表", false, false),
     mk_spec("String::code_unit_at", None, false, None, "运行库_文本取码元", "运行库_文本取码元", External, "编译器内建原语", "文本, 整数", "十六位无符号整数", "读取文本码元", false, false),
     mk_spec("String::parse_int", None, false, Some(StringParseInt), "运行库_文本转数", "运行库_文本转数", Builtin, "moonbitlang/core 导入", "文本视图, 整数?", "整数", "解析十进制整数并报告语法/范围错误", true, false),

@@ -90,6 +90,7 @@ fn builtin_function_rule_name_table() -> Array[(BuiltinFunction, String)] {
     (ArrayPush, "Array::push"),
     (ArrayPop, "Array::pop"),
     (ArrayMake, "Array::make"),
+    (ArrayMakei, "Array::makei"),
     (ArrayMakeUninit, "%array.make_uninit"),
     (ArrayGet, "%array.get"),
     (ArraySet, "%array.set"),

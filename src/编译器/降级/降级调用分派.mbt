@@ -332,9 +332,6 @@ fn LowerCtx::lower_call(
         Some(found) => return found
         None => ()
       }
-      if callee_name == "Array::makei" {
-        return self.lower_array_makei_call(b, env, call, meta, expected)
-      }
       match self.lower_qualified_scalar_call(
         b, env, callee_name, call, meta,
       ) {
@@ -504,9 +501,6 @@ fn LowerCtx::lower_call(
             b, env, alias, member.member_name, call, meta, expected,
           )
         @sem.ExprKind::Var(type_name) => {
-          if type_name == "Array" && member.member_name == "makei" {
-            return self.lower_array_makei_call(b, env, call, meta, expected)
-          }
           let generic_kind = @sem.resolve_builtin_generic(type_name)
           if generic_kind is Some(@sem.BuiltinGeneric::MapKind) &&
             member.member_name == "from_iter" {

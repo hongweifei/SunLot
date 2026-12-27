@@ -175,11 +175,12 @@ def _interface_only_cases(reporter: Reporter, sun: Path, work: Path) -> None:
     reporter.check(
         omitted_build.returncode != 0
         and any(
-            item.get("code") == "SI1002"
-            and "省略的默认参数" in str(item.get("message", ""))
+            item.get("code") == "SF1000"
+            and "仅提供接口摘要" in str(item.get("message", ""))
+            and "moonbitlang/itest/only" in str(item.get("message", ""))
             for item in omitted_diags
         ),
-        "接口摘要缺少默认表达式时显式诊断",
+        "接口摘要可选参数省略时给出精确缺少源码诊断",
         f"实际 {detail_of(omitted_build)}",
     )
 

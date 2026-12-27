@@ -1234,8 +1234,10 @@ fn LowerCtx::lower_call(
           Some(item) => match item.kind {
             @sem.TopItemKind::Impl(impl_decl) => {
               let mut found = false
+              let impl_has_params = impl_decl.type_params.length() > 0
               for method in impl_decl.methods {
-                if method.name == name && method.type_params.length() > 0 {
+                if method.name == name &&
+                  (impl_has_params || method.type_params.length() > 0) {
                   found = true
                 }
               }

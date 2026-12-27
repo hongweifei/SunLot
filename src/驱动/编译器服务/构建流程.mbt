@@ -479,8 +479,13 @@ fn run_ir_pipeline(
     next_missing = @lower.缺失链接包(merged)
   }
   for item in analyzed {
+    let package_key = if item.semantic.interface_summary.package_path.length() > 0 {
+      item.semantic.interface_summary.package_path
+    } else {
+      item.spec.package_name
+    }
     collect_generic_sources(
-      item.spec.package_name,
+      package_key,
       item.package_node.items,
       item.semantic.interface_summary.impls,
       generic_sources,

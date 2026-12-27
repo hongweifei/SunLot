@@ -1102,6 +1102,111 @@ test "语义错误诊断覆盖" {
   )
 }
 
+fn extern_fn_top(
+  name : String,
+  params : Array[@ast.Param],
+  ret : @ast.TypeExpr?,
+  symbol : String,
+  meta : @ast.NodeMeta,
+) -> @ast.TopItem {
+  let decl = @ast.FunctionDecl::{
+    name: name,
+    kind: @ast.FunctionKind::Extern,
+    type_params: [],
+    params: params,
+    return_type: ret,
+    body: None,
+    visibility: @ast.Visibility::Public,
+    is_async: false,
+    effect: None,
+    extern_platform: None,
+    extern_name: Some({ library: "", symbol: symbol }),
+    meta: meta,
+  }
+  @ast.TopItem::{ kind: @ast.TopItemKind::Function(decl), meta: meta }
+}
+
+fn param_typed(
+  name : String,
+  type_expr : @ast.TypeExpr,
+  meta : @ast.NodeMeta,
+) -> @ast.Param {
+  @ast.Param::{
+    name: name,
+    pattern: None,
+    type_expr: Some(type_expr),
+    is_mut: true,
+    kind: @ast.ParamKind::Positional,
+    label: None,
+    default_value: None,
+    meta: meta,
+  }
+}
+
+test "外部函数 ABI 接受单字标量、引用与聚合类型" {
+  let meta = sun_meta(1)
+  let fixed_bytes = @ast.TypeExpr::{
+    kind: @ast.TypeKind::FixedArray(type_named("字节", meta)),
+    meta: meta,
+  }
+  let fixed_text = @ast.TypeExpr::{
+    kind: @ast.TypeKind::FixedArray(type_named("文本", meta)),
+    meta: meta,
+  }
+  let ref_bool = @ast.TypeExpr::{
+    kind: @ast.TypeKind::Ref(type_named("真伪", meta)),
+    meta: meta,
+  }
+  let path = struct_top(
+    "路径",
+    [field_decl("内容", "文本", false, meta)],
+    @ast.Visibility::Public,
+    meta,
+  )
+  let extern_decl = extern_fn_top(
+    "外部聚合",
+    [
+      param_typed("缓冲", fixed_bytes, meta),
+      param_typed("存在", ref_bool, meta),
+      param_typed("路径参数", type_named("路径", meta), meta),
+      param_typed("键", type_named("文本", meta), meta),
+      param_typed("数据", type_named("字节串", meta), meta),
+    ],
+    Some(fixed_text),
+    "ext_aggregate",
+    meta,
+  )
+  expect_ok(module_with([path, extern_decl]))
+}
+
+test "外部函数 ABI 拒绝向量与函数值" {
+  let meta = sun_meta(1)
+  let vector_extern = extern_fn_top(
+    "外部向量",
+    [param_typed("向量", type_named("128 位向量", meta), meta)],
+    None,
+    "ext_vector",
+    meta,
+  )
+  expect_error(module_with([vector_extern]), SE_SIGNATURE_ANNOTATION)
+  let fn_type = @ast.TypeExpr::{
+    kind: @ast.TypeKind::Function(
+      [type_named("整数", meta)],
+      Some(type_named("整数", meta)),
+      None,
+    ),
+    meta: meta,
+  }
+  let callback_extern = extern_fn_top(
+    "外部回调",
+    [param_typed("回调", fn_type, meta)],
+    None,
+    "ext_callback",
+    meta,
+  )
+  expect_error(module_with([callback_extern]), SE_SIGNATURE_ANNOTATION)
+}
+
 test "模式守卫、元组下标、标量转换与词法扫描语义" {
   let meta = mb_meta(1)
   let guard_arm = @ast.MatchArm::{

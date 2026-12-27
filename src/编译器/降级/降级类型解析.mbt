@@ -103,14 +103,21 @@ fn LowerCtx::resolve_type(self : LowerCtx, te : @sem.TypeExpr) -> Ty {
     @sem.TypeKind::Named(name, surface_alias, args) => {
       // 内建别名只在内建命名空间生效：包限定的类型（如 `@ref.Ref`）
       // 与当前包声明的同名命名类型（如 core/ref 的 `Ref` 结构体）
-      // 必须先按包内类型解析，不能按内建同名字典抢占。
+      // 必须先按包内类型解析，不能按内建同名字典抢占；来自核心内建包
+      // 的容器/迭代器声明（如 `Iter`、`Array`）仍按内建规则解析，
+      // 不能被依赖接口中的同名声明抢占。
       let local_named_type = self.struct_ids.get(name) is Some(_) ||
         self.enum_ids.get(name) is Some(_) ||
         self.error_ids.get(name) is Some(_) ||
         self.aliases.get(name) is Some(_)
       let package_type_candidate = self.imported_type_candidate(name, surface_alias)
+      let candidate_is_builtin = match package_type_candidate {
+        Some(candidate) =>
+          @pub.text_starts_with(candidate, "moonbitlang/core/builtin::")
+        None => false
+      }
       let use_builtin_name = surface_alias is None && !local_named_type &&
-        package_type_candidate is None
+        (package_type_candidate is None || candidate_is_builtin)
       if use_builtin_name {
       if name == "空" || name == "单元" || name == "Unit" {
         return @ir.TUnit

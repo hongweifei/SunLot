@@ -389,17 +389,25 @@ fn LowerCtx::lower_semantic_builtin(
         let result = lower_coerce(self, b, raw, @ir.TRawPtr, @ir.TBytes, meta)
         return (result, @ir.TBytes)
       }
-      let len32 = match arr_ty {
-        @ir.TArray(_) => self.runtime_call(b, "运行库_数组长度", [arr], ty_i32(), meta)
-        @ir.TFixedArray(_, _) => self.runtime_call(b, "运行库_定长数组长度", [arr], ty_i32(), meta)
+      let (array, len32) = match arr_ty {
+        @ir.TArray(elem) =>
+          (arr, self.runtime_call(b, "运行库_数组长度", [arr], ty_i32(), meta))
+        @ir.TFixedArray(elem, _) => {
+          let raw_array = self.runtime_call(
+            b, "运行库_定长数组转数组", [arr], @ir.TRawPtr, meta,
+          )
+          let arr_ty = @ir.TArray(elem)
+          let array = lower_coerce(self, b, raw_array, @ir.TRawPtr, arr_ty, meta)
+          (array, self.runtime_call(b, "运行库_数组长度", [array], ty_i32(), meta))
+        }
         _ => {
           self.report(meta, "字节串自数组参数必须为数组视图。")
-          self.int_const(b, ty_i32(), 0L)
+          (arr, self.int_const(b, ty_i32(), 0L))
         }
       }
       let len64 = lower_coerce(self, b, len32, ty_i32(), ty_i64(), meta)
       let raw = self.runtime_call(
-        b, "运行库_字节串复制自数组", [arr, len64], @ir.TRawPtr, meta,
+        b, "运行库_字节串复制自数组", [array, len64], @ir.TRawPtr, meta,
       )
       let result = lower_coerce(self, b, raw, @ir.TRawPtr, @ir.TBytes, meta)
       (result, @ir.TBytes)
@@ -441,10 +449,12 @@ fn LowerCtx::lower_semantic_builtin(
       let result = match view_ty {
         @ir.TArray(_) =>
           self.runtime_call(b, "运行库_数组长度", [view], ty_i32(), meta)
+        @ir.TFixedArray(_, _) =>
+          self.runtime_call(b, "运行库_定长数组长度", [view], ty_i32(), meta)
         @ir.TArrayView(_, _) =>
           self.runtime_call(b, "运行库_数组视图长度", [view], ty_i32(), meta)
         _ => {
-          self.report(meta, "表视图长度实参必须为表或表视图类型。")
+          self.report(meta, "表视图长度实参必须为表、定长表或表视图类型。")
           self.int_const(b, ty_i32(), 0L)
         }
       }
@@ -455,12 +465,16 @@ fn LowerCtx::lower_semantic_builtin(
         self.report(meta, "表视图取需要一个视图与一个索引实参。")
         return (lower_default_value(self, b, @ir.TRawPtr, meta), @ir.TRawPtr)
       }
-      let (view, view_ty) = self.lower_expr(b, env, args[0], None)
-      let elem_ty = match view_ty {
-        @ir.TArrayView(elem, _) => elem
+      let (raw_view, source_ty) = self.lower_expr(b, env, args[0], None)
+      let (elem_ty, view) = match source_ty {
+        @ir.TArrayView(elem, _) => (elem, raw_view)
+        @ir.TArray(elem) | @ir.TFixedArray(elem, _) => {
+          let target_ty = @ir.TArrayView(elem, @ir.ViewReadOnly)
+          (elem, lower_coerce(self, b, raw_view, source_ty, target_ty, meta))
+        }
         _ => {
-          self.report(meta, "表视图取首实参必须为表视图类型。")
-          @ir.TRawPtr
+          self.report(meta, "表视图取首实参必须为表、定长表或表视图类型。")
+          (@ir.TRawPtr, raw_view)
         }
       }
       let (idx, idx_ty) = self.lower_expr(b, env, args[1], Some(ty_i64()))

@@ -82,7 +82,8 @@ fn Checker::check_array_view_arg(
   let info = self.check_expr(expr, None)
   let ty = self.subst.apply(info.ty)
   match ty {
-    ArrayView(elem) | ArrayViewMut(elem) => (elem, info.effects)
+    Array(elem) | FixedArray(elem) | ArrayView(elem) | ArrayViewMut(elem) =>
+      (elem, info.effects)
     TypeVar(_) => {
       let elem = self.fresh_var()
       let _ = self.subst.unify(ty, ArrayView(elem))

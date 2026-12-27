@@ -203,6 +203,74 @@ test "字节串与文本切片产生只读视图" {
   ]))
 }
 
+test "字节串自数组接受表与定长表实参" {
+  let meta = sun_meta(1)
+  let fixed_type = type_named_args(
+    "FixedArray",
+    [type_named("字节", meta)],
+    meta,
+  )
+  let array_type = type_named_args(
+    "Array",
+    [type_named("字节", meta)],
+    meta,
+  )
+  let array_value = @ast.expr(
+    @ast.ExprKind::ArrayLiteral(@ast.ArrayLiteral::{
+      elements: [
+        expr_lit(@ast.Literal::Byte(65), meta),
+        expr_lit(@ast.Literal::Byte(66), meta),
+      ],
+      is_fixed: false,
+      meta: meta,
+    }),
+    meta,
+  )
+  let body = block(
+    [
+      stmt_var(
+        "定长字节",
+        false,
+        Some(fixed_type),
+        it_static_call(
+          "FixedArray",
+          "make",
+          [expr_int(3, meta), expr_lit(@ast.Literal::Byte(65), meta)],
+          meta,
+        ),
+        meta,
+      ),
+      stmt_var(
+        "定长字节串",
+        false,
+        Some(type_named("字节串", meta)),
+        it_static_call(
+          "Bytes",
+          "from_array",
+          [expr_var("定长字节", meta)],
+          meta,
+        ),
+        meta,
+      ),
+      stmt_var("表字节", false, Some(array_type), array_value, meta),
+      stmt_var(
+        "表字节串",
+        false,
+        Some(type_named("字节串", meta)),
+        it_static_call(
+          "Bytes",
+          "from_array",
+          [expr_var("表字节", meta)],
+          meta,
+        ),
+        meta,
+      ),
+    ],
+    meta,
+  )
+  expect_ok(module_with([it_main_function(body.stmts, meta)]))
+}
+
 test "向量与视图内建调用拒绝错误实参" {
   let meta = sun_meta(1)
   let invalid_vector = fn_top(

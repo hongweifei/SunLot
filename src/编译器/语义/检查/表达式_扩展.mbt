@@ -36,17 +36,13 @@ fn Checker::iterable_binding_types(
     } else {
       [self.subst.apply(inner)]
     }
-    EnumInst(id, args) if id.pkg == "moonbitlang/core/builtin" &&
-      (id.name == "Iter" || id.display_name == "Iter" ||
-        id.name == "Iterator" || id.display_name == "Iterator") =>
+    EnumInst(id, args) if is_core_iter_type(id) =>
       if args.length() > 0 {
         [self.subst.apply(args[0])]
       } else {
         [self.fresh_var()]
       }
-    Enum(id) if id.pkg == "moonbitlang/core/builtin" &&
-      (id.name == "Iter" || id.display_name == "Iter" ||
-        id.name == "Iterator" || id.display_name == "Iterator") =>
+    Enum(id) if is_core_iter_type(id) =>
       [self.fresh_var()]
     TypeVar(_) => {
       let elem = self.fresh_var()
@@ -529,11 +525,9 @@ fn Checker::check_iter_literal(
 ) -> ExprInfo raise SemanticError {
   let elem_ty = match expected {
     Some(found) => match self.subst.apply(found) {
-      EnumInst(id, args) if id.pkg == "moonbitlang/core/builtin" &&
-        (id.name == "Iter" || id.display_name == "Iter") =>
+      EnumInst(id, args) if is_core_iter_type(id) =>
         if args.length() > 0 { args[0] } else { self.fresh_var() }
-      Enum(id) if id.pkg == "moonbitlang/core/builtin" &&
-        (id.name == "Iter" || id.display_name == "Iter") =>
+      Enum(id) if is_core_iter_type(id) =>
         self.fresh_var()
       _ => self.fresh_var()
     }

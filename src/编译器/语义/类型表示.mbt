@@ -44,6 +44,14 @@ pub(all) struct NamedTypeId {
 }
 
 ///|
+/// 判断命名类型是否为核心内建的迭代器类型（按核心包与类型名识别）。
+pub fn is_core_iter_type(id : NamedTypeId) -> Bool {
+  id.pkg == "moonbitlang/core/builtin" &&
+    (id.name == "Iter" || id.display_name == "Iter" ||
+      id.name == "Iterator" || id.display_name == "Iterator")
+}
+
+///|
 /// 命名类型标识的全键，用作类型环境与枚举构造子表的键。
 pub fn NamedTypeId::key(self : NamedTypeId) -> String {
   self.pkg + "::" + self.name

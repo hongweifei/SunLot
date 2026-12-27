@@ -442,9 +442,7 @@ fn LowerCtx::type_args_concrete(self : LowerCtx, args : Array[Ty]) -> Bool {
 }
 
 fn is_builtin_iter(id : @sem.NamedTypeId) -> Bool {
-  id.pkg == "moonbitlang/core/builtin" &&
-    (id.name == "Iter" || id.display_name == "Iter" ||
-      id.name == "Iterator" || id.display_name == "Iterator")
+  @sem.is_core_iter_type(id)
 }
 
 fn is_builtin_hasher(id : @sem.NamedTypeId) -> Bool {

@@ -60,13 +60,9 @@ fn Checker::check_loop_stmt(
         Map(key, value) => Tuple([key, value])
         Text | StringView => Char
         Bytes | BytesView => Byte
-        EnumInst(id, args) if id.pkg == "moonbitlang/core/builtin" &&
-          (id.name == "Iter" || id.display_name == "Iter" ||
-            id.name == "Iterator" || id.display_name == "Iterator") =>
+        EnumInst(id, args) if is_core_iter_type(id) =>
           if args.length() > 0 { args[0] } else { self.fresh_var() }
-        Enum(id) if id.pkg == "moonbitlang/core/builtin" &&
-          (id.name == "Iter" || id.display_name == "Iter" ||
-            id.name == "Iterator" || id.display_name == "Iterator") =>
+        Enum(id) if is_core_iter_type(id) =>
           self.fresh_var()
         _ => raise SemanticError(
           meta_diagnostic(

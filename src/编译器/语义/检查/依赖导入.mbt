@@ -71,6 +71,7 @@ using @sem {
   type TypedSyntaxTree,
   type VariantInfo,
   type VariantPayload,
+  is_core_iter_type,
   SE_ALIAS_CONFLICT,
   SE_ARGUMENT_COUNT,
   SE_ASSIGN_TARGET,

@@ -281,6 +281,22 @@ fn LowerCtx::lower_binary(
       @ir.TFloat(_) => b.emit(instr_float_cmp(lower_pred_of(bin.op), out, lv, rv))
       @ir.TInt(_, _) => b.emit(instr_int_cmp(lower_pred_of(bin.op), out, lv, rv))
       @ir.TChar => b.emit(instr_int_cmp(lower_pred_of(bin.op), out, lv, rv))
+      @ir.TOption(inner) => {
+        match bin.op {
+          @sem.BinaryOp::Eq | @sem.BinaryOp::Ne => {
+            let equal = self.lower_option_value_equal(b, lv, rv, inner, meta)
+            if bin.op == @sem.BinaryOp::Ne {
+              b.emit(instr_bool_not(out, equal))
+              return (out, @ir.TBool)
+            }
+            return (equal, @ir.TBool)
+          }
+          _ => {
+            self.report(meta, "可选值仅支持等于与不等于比较。")
+            b.emit(instr_const_bool(out, false))
+          }
+        }
+      }
       @ir.TStringView => {
         match bin.op {
           @sem.BinaryOp::Eq | @sem.BinaryOp::Ne => {
@@ -487,6 +503,50 @@ fn lower_operator_type_is_user(ty : Ty) -> Bool {
     @ir.TTuple(_) => true
     _ => false
   }
+}
+
+///|
+/// 比较两个可选值是否相等：均无值为真，仅一侧有值为假，均有值时比较载荷。
+fn LowerCtx::lower_option_value_equal(
+  self : LowerCtx,
+  b : FuncBuilder,
+  left : @ir.ValueId,
+  right : @ir.ValueId,
+  inner : Ty,
+  meta : @sem.NodeMeta,
+) -> @ir.ValueId {
+  let left_none = self.lower_error_flag(b, left, meta)
+  let right_none = self.lower_error_flag(b, right, meta)
+  let both_none = b.new_value(@ir.TBool)
+  b.emit(instr_bool_bin(@ir.BoolAnd, both_none, left_none, right_none))
+  let left_present = b.new_value(@ir.TBool)
+  b.emit(instr_bool_not(left_present, left_none))
+  let right_present = b.new_value(@ir.TBool)
+  b.emit(instr_bool_not(right_present, right_none))
+  let both_present = b.new_value(@ir.TBool)
+  b.emit(instr_bool_bin(@ir.BoolAnd, both_present, left_present, right_present))
+  let slot = b.add_slot(self.fresh("可选相等结果"), @ir.TBool, true, false)
+  let false_value = self.bool_const(b, false)
+  b.emit(instr_slot_write(slot, false_value))
+  let some_block = b.add_block(b.fresh_label("可选均有"))
+  let done_block = b.add_block(b.fresh_label("可选相等合"))
+  b.emit(instr_cond_jump(both_present, some_block, [], done_block, []))
+  b.set_block(some_block)
+  let left_inner = b.new_value(inner)
+  b.emit(instr_unwrap_normal(left_inner, left))
+  let right_inner = b.new_value(inner)
+  b.emit(instr_unwrap_normal(right_inner, right))
+  let inner_equal = self.lower_scalar_equal(
+    b, left_inner, right_inner, inner, meta,
+  )
+  b.emit(instr_slot_write(slot, inner_equal))
+  b.emit(instr_jump(done_block, []))
+  b.set_block(done_block)
+  let some_equal = b.new_value(@ir.TBool)
+  b.emit(instr_slot_read(some_equal, slot))
+  let result = b.new_value(@ir.TBool)
+  b.emit(instr_bool_bin(@ir.BoolOr, result, both_none, some_equal))
+  result
 }
 
 ///|

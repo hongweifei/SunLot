@@ -1499,6 +1499,15 @@ fn LowerCtx::lower_builtin_receiver_method(
         let cond = self.lower_error_flag(b, receiver, meta)
         return Some((cond, @ir.TBool))
       }
+      if name == "unwrap" && call.args.length() == 0 {
+        let missing = self.lower_error_flag(b, receiver, meta)
+        ignore(self.guard_runtime_error(
+          b, meta, missing, 2, "R2001", "Option::unwrap 遇到无值。",
+        ))
+        let inner = b.new_value(ok_ty)
+        b.emit(instr_unwrap_normal(inner, receiver))
+        return Some((inner, ok_ty))
+      }
       if name == "map" && call.args.length() >= 1 {
         let mut result_elem = match expected {
           Some(@ir.TOption(inner)) => inner

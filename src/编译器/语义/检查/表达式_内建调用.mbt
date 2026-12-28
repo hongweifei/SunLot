@@ -307,9 +307,20 @@ fn Checker::check_builtin_call(
       } else {
         self.require_builtin_args(args, 2, "定长数组新建", meta)
         let len_info = self.check_expr(args[0], Some(signed_int(Bits32)))
-        let value_info = self.check_expr(args[1], None)
+        let expected_elem = match expected {
+          Some(exp) => match self.subst.apply(exp) {
+            FixedArray(inner) => Some(self.subst.apply(inner))
+            _ => None
+          }
+          None => None
+        }
+        let value_info = self.check_expr(args[1], expected_elem)
+        let elem = match expected_elem {
+          Some(inner) => inner
+          None => self.subst.apply(value_info.ty)
+        }
         {
-          ty: FixedArray(self.subst.apply(value_info.ty)),
+          ty: FixedArray(elem),
           effects: merge_effects(len_info.effects, value_info.effects),
         }
       }

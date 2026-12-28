@@ -725,6 +725,8 @@ fn LowerCtx::lower_scalar_equal(
           b.emit(instr_int_cmp(@ir.PEqual, out, left, right))
           out
         }
+        @ir.TOption(inner) =>
+          self.lower_option_value_equal(b, left, right, inner, meta)
         _ => {
           let lp = lower_coerce(self, b, left, ty, @ir.TRawPtr, meta)
           let rp = lower_coerce(self, b, right, ty, @ir.TRawPtr, meta)

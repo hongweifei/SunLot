@@ -414,6 +414,50 @@ fn LowerCtx::lower_semantic_builtin(
       let result = lower_coerce(self, b, raw, @ir.TRawPtr, result_ty, meta)
       (result, result_ty)
     }
+    @builtin.BuiltinFunction::BytesMake => {
+      if args.length() != 2 {
+        self.report(meta, "创建字节串需要长度与初始字节两个实参。")
+        return (lower_default_value(self, b, @ir.TBytes, meta), @ir.TBytes)
+      }
+      let (len_val, len_ty) = self.lower_expr(b, env, args[0], Some(ty_i32()))
+      let len64 = lower_coerce(self, b, len_val, len_ty, ty_i64(), meta)
+      let (fill_val, fill_ty) = self.lower_expr(
+        b, env, args[1], Some(@ir.TInt(@ir.I8, @ir.Unsigned)),
+      )
+      let fill = lower_coerce(
+        self, b, fill_val, fill_ty, ty_i32(), meta,
+      )
+      let raw = self.runtime_call(
+        b, "运行库_字节串新建", [len64], @ir.TRawPtr, meta,
+      )
+      let bytes = lower_coerce(self, b, raw, @ir.TRawPtr, @ir.TBytes, meta)
+      let zero = self.int_const(b, ty_i64(), 0L)
+      let one = self.int_const(b, ty_i64(), 1L)
+      let header = b.add_block(b.fresh_label("字节串填充头"))
+      let body = b.add_block(b.fresh_label("字节串填充体"))
+      let done = b.add_block(b.fresh_label("字节串填充尾"))
+      let idx_slot = b.add_slot(self.fresh("字节串填充"), ty_i64(), true, false)
+      b.emit(instr_slot_write(idx_slot, zero))
+      b.emit(instr_jump(header, []))
+      b.set_block(header)
+      let current = b.new_value(ty_i64())
+      b.emit(instr_slot_read(current, idx_slot))
+      let cond = b.new_value(@ir.TBool)
+      b.emit(instr_int_cmp(@ir.PLess, cond, current, len64))
+      b.emit(instr_cond_jump(cond, body, [], done, []))
+      b.set_block(body)
+      let index = b.new_value(ty_i64())
+      b.emit(instr_slot_read(index, idx_slot))
+      let _ = self.runtime_call(
+        b, "运行库_字节串设置字节", [bytes, index, fill], @ir.TUnit, meta,
+      )
+      let next = b.new_value(ty_i64())
+      b.emit(instr_int_bin(@ir.IntAdd, next, index, one))
+      b.emit(instr_slot_write(idx_slot, next))
+      b.emit(instr_jump(header, []))
+      b.set_block(done)
+      (bytes, @ir.TBytes)
+    }
     @builtin.BuiltinFunction::BytesFromArray => {
       if args.length() != 1 {
         self.report(meta, "字节串自数组需要一个实参。")

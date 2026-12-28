@@ -80,6 +80,7 @@ pub(all) enum BuiltinFunction {
   BytesLength
   BytesGet
   BytesFromArray
+  BytesMake
   RefNew
   RefGet
   ToInt16

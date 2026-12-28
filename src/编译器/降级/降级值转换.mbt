@@ -239,6 +239,25 @@ fn lower_coerce(
       )
       lower_coerce(ctx, b, raw, @ir.TRawPtr, @ir.TArray(target), meta)
     }
+    (@ir.TFixedArray(elem, _), @ir.TBytes) if ty_equal(
+      elem, @ir.TInt(@ir.I8, @ir.Unsigned),
+    ) => {
+      let len32 = ctx.runtime_call(
+        b, "运行库_定长数组长度", [value], ty_i32(), meta,
+      )
+      let len64 = lower_coerce(ctx, b, len32, ty_i32(), ty_i64(), meta)
+      let raw_array = ctx.runtime_call(
+        b, "运行库_定长数组转数组", [value], @ir.TRawPtr, meta,
+      )
+      let array_ty = @ir.TArray(elem)
+      let array = lower_coerce(
+        ctx, b, raw_array, @ir.TRawPtr, array_ty, meta,
+      )
+      let raw_bytes = ctx.runtime_call(
+        b, "运行库_字节串复制自数组", [array, len64], @ir.TRawPtr, meta,
+      )
+      lower_coerce(ctx, b, raw_bytes, @ir.TRawPtr, @ir.TBytes, meta)
+    }
     (@ir.TText, @ir.TStringView) => {
       let len = ctx.runtime_call(b, "运行库_文本长度", [value], ty_i32(), meta)
       let len64 = lower_coerce(ctx, b, len, ty_i32(), ty_i64(), meta)

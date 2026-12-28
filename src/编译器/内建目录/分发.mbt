@@ -56,6 +56,7 @@ fn builtin_function_aliases() -> Array[(String, BuiltinFunction)] {
     ("数值转长整数", FloatToInt64),
     ("长整数转数值", Int64ToDouble),
     ("physical_equal", PhysicalEqual),
+    ("Bytes::make", BytesMake),
   ]
 }
 
@@ -109,6 +110,7 @@ fn builtin_function_rule_name_table() -> Array[(BuiltinFunction, String)] {
     (BytesLength, "%bytes_length"),
     (BytesFromArray, "Bytes::from_array"),
     (BytesGet, "%bytes_get"),
+    (BytesMake, "%bytes_make"),
     (RefNew, "Ref::Ref"),
     (RefGet, "Ref.val"),
     (ToInt16, "%i32_to_u16"),
@@ -201,6 +203,7 @@ fn builtin_method_table() -> Array[(String, String, BuiltinFunction)] {
     ("文本", "at", TextCharAt),
     ("字节串", "length", BytesLength),
     ("字节串", "unsafe_get", BytesGet),
+    ("Bytes", "make", BytesMake),
     ("整数", "to_int", ToInt32),
     ("整数", "to_int16", ToInt16),
     ("整数", "to_int64", ToInt64),

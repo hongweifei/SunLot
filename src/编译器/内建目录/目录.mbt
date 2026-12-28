@@ -174,7 +174,7 @@ pub fn builtin_specs() -> Array[BuiltinSpec] {
     mk_spec("%bytes_length", Some(FBytes), true, Some(BytesLength), "运行库_字节串长度", "运行库_字节串长度", External, "编译器内建原语", "字节串", "整数", "读取字节串长度", false, true),
     mk_spec("%bytes_get", Some(FBytes), true, Some(BytesGet), "运行库_字节串取字节", "运行库_字节串取字节", External, "编译器内建原语", "字节串, 整数", "字节", "按字节下标读取字节串", true, false),
     mk_spec("%bytes.equal", Some(FBytes), true, None, "运行库_字节串相等", "运行库_字节串相等", Builtin, "编译器内建原语", "字节串, 字节串", "真伪", "字节串相等比较", false, true),
-    mk_spec("%bytes_make", Some(FBytes), true, None, "运行库_字节串新建", "运行库_字节串新建", External, "编译器内建原语", "整数, 字节", "字节串", "创建字节串", false, true),
+    mk_spec("%bytes_make", Some(FBytes), true, Some(BytesMake), "运行库_字节串新建", "运行库_字节串新建", External, "编译器内建原语", "整数, 字节", "字节串", "创建字节串", false, true),
     mk_spec("%array.length", Some(FArrayFixed), true, Some(ArrayLength), "运行库_数组长度", "运行库_数组长度", External, "编译器内建原语", "表[T]", "整数", "读取表长度", false, false),
     mk_spec("%array.get", Some(FArrayFixed), true, Some(ArrayGet), "运行库_数组取", "运行库_数组取", External, "编译器内建原语", "表[T], 整数", "T", "读取表元素", true, false),
     mk_spec("%array.set", Some(FArrayFixed), true, Some(ArraySet), "运行库_数组置", "运行库_数组置", External, "编译器内建原语", "表[T], 整数, T", "空", "写入表元素", true, false),

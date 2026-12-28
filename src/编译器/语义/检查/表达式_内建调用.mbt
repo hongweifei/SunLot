@@ -338,6 +338,12 @@ fn Checker::check_builtin_call(
       }
       { ty: FixedArray(self.subst.apply(elem)), effects: effects }
     }
+    BytesMake => {
+      self.require_builtin_args(args, 2, "创建字节串", meta)
+      let length_info = self.check_expr(args[0], Some(signed_int(Bits32)))
+      let fill_info = self.check_expr(args[1], Some(Byte))
+      { ty: Bytes, effects: merge_effects(length_info.effects, fill_info.effects) }
+    }
     BytesFromArray => {
       self.require_builtin_args(args, 1, "字节串自数组", meta)
       let (_, effects) = self.check_array_view_arg(args[0], "字节串自数组")

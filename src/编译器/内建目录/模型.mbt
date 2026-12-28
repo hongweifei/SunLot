@@ -135,6 +135,7 @@ pub(all) enum BuiltinFunction {
   StringParseDouble
   Int64ToDouble
   IntAbs32
+  PhysicalEqual
 }
 
 ///|

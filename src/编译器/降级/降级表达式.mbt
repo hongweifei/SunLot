@@ -98,6 +98,27 @@ fn builtin_legacy_name(func : @builtin.BuiltinFunction) -> String? {
   }
 }
 
+fn LowerCtx::lower_physical_equal(
+  self : LowerCtx,
+  b : FuncBuilder,
+  env : Array[LowerVar],
+  args : Array[@sem.Expr],
+  meta : @sem.NodeMeta,
+) -> (@ir.ValueId, Ty) {
+  if args.length() != 2 {
+    self.report(meta, "物理相等比较需要两个实参。")
+    return (self.bool_const(b, false), @ir.TBool)
+  }
+  let (left, left_ty) = self.lower_expr(b, env, args[0], None)
+  let (right, right_ty) = self.lower_expr(b, env, args[1], Some(left_ty))
+  let right = lower_coerce(self, b, right, right_ty, left_ty, meta)
+  let lw = self.value_to_word(b, left, left_ty, meta)
+  let rw = self.value_to_word(b, right, left_ty, meta)
+  let result = b.new_value(@ir.TBool)
+  b.emit(instr_int_cmp(@ir.PEqual, result, lw, rw))
+  (result, @ir.TBool)
+}
+
 fn LowerCtx::lower_semantic_builtin(
   self : LowerCtx,
   b : FuncBuilder,
@@ -108,6 +129,8 @@ fn LowerCtx::lower_semantic_builtin(
   expected : Ty?,
 ) -> (@ir.ValueId, Ty) {
   match func {
+    @builtin.BuiltinFunction::PhysicalEqual =>
+      self.lower_physical_equal(b, env, args, meta)
     @builtin.BuiltinFunction::ArrayMakei =>
       self.lower_array_makei_expr(b, env, args, meta, expected)
     @builtin.BuiltinFunction::StringParseInt |

@@ -715,6 +715,26 @@ fn Checker::check_builtin_call(
       let info = self.check_expr(args[0], Some(signed_int(Bits64)))
       { ty: Float(Double), effects: info.effects }
     }
+    PhysicalEqual => {
+      self.require_builtin_args(args, 2, "物理相等比较", meta)
+      let first = self.check_expr(args[0], None)
+      let common = self.subst.apply(first.ty)
+      let second = self.check_expr(args[1], Some(common))
+      let actual = self.subst.apply(second.ty)
+      if !self.subst.unify(common, actual) {
+        raise SemanticError(
+          meta_diagnostic(
+            args[1].meta, SE_TYPE_MISMATCH,
+            "物理相等比较要求两侧类型一致，实际为“" + type_text(common) +
+            "”与“" + type_text(actual) + "”",
+          ),
+        )
+      }
+      {
+        ty: Bool,
+        effects: merge_effects(first.effects, second.effects),
+      }
+    }
     IntAbs32 => {
       self.require_builtin_args(args, 1, "整数绝对值", meta)
       let info = self.check_expr(args[0], Some(signed_int(Bits32)))

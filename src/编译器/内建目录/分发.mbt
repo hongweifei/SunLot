@@ -55,6 +55,7 @@ fn builtin_function_aliases() -> Array[(String, BuiltinFunction)] {
     ("长整数转整数", ToInt32),
     ("数值转长整数", FloatToInt64),
     ("长整数转数值", Int64ToDouble),
+    ("physical_equal", PhysicalEqual),
   ]
 }
 
@@ -159,6 +160,7 @@ fn builtin_function_rule_name_table() -> Array[(BuiltinFunction, String)] {
     (StringParseDouble, "moonbitlang/core/string::parse_double"),
     (Int64ToDouble, "长整数转数值"),
     (IntAbs32, "%i32.abs"),
+    (PhysicalEqual, "physical_equal"),
   ]
 }
 

@@ -1057,7 +1057,7 @@ fn LowerCtx::infer_expr_type(
         @ir.TRawPtr
       }
       if arr.is_fixed {
-        Some(@ir.TFixedArray(elem, arr.elements.length()))
+        Some(@ir.TFixedArray(elem, 0))
       } else {
         Some(@ir.TArray(elem))
       }

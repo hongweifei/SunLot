@@ -358,18 +358,14 @@ fn LowerCtx::lower_array_literal(
     }
     return (result, rty)
   }
-  let expected_fixed = if arr.elements.length() == 0 {
-    match expected {
-      Some(@ir.TFixedArray(_, _)) => true
-      _ => false
-    }
-  } else {
-    false
+  let expected_fixed = match expected {
+    Some(@ir.TFixedArray(_, _)) => true
+    _ => false
   }
   let use_fixed = arr.is_fixed || expected_fixed
   let len = self.int_const(b, ty_i64(), arr.elements.length().to_int64())
   let rty = if use_fixed {
-    @ir.TFixedArray(elem_ty, arr.elements.length())
+    @ir.TFixedArray(elem_ty, 0)
   } else {
     @ir.TArray(elem_ty)
   }

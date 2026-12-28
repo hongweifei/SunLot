@@ -361,8 +361,7 @@ fn Checker::check_array_literal(
     Some(found) => found
     None => if expected_is_bytes {
       Type::Bytes
-    } else if array_lit.is_fixed ||
-      (array_lit.elements.length() == 0 && expected_fixed) {
+    } else if array_lit.is_fixed || expected_fixed {
       Type::FixedArray(elem_ty)
     } else {
       Type::Array(elem_ty)

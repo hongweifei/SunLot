@@ -1015,8 +1015,9 @@ fn LowerCtx::lower_call(
               "to_double" => ty_f64()
               _ => @ir.TFloat(@ir.F32)
             }
-            let converted = if rv_ty is @ir.TBool && name == "to_int" {
-              self.lower_bool_int(b, rv)
+            let converted = if rv_ty is @ir.TBool {
+              let as_int = self.lower_bool_int(b, rv)
+              lower_coerce(self, b, as_int, ty_i32(), target, meta)
             } else {
               lower_coerce(self, b, rv, rv_ty, target, meta)
             }

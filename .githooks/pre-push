@@ -31,8 +31,8 @@ fi
 suite=${SUNLOT_PRE_PUSH_SUITE:-全部}
 case "$suite" in
   全部)
-    echo "推送前运行完整测试：python 测试/run.py --全部"
-    "$python_cmd" 测试/run.py --全部
+    echo "推送前运行完整测试：python 测试/run.py --全部 --并发 2"
+    "$python_cmd" 测试/run.py --全部 --并发 2
     ;;
   基本)
     echo "推送前运行基本测试：根检查、根测试与单元套件"

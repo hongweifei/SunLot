@@ -559,6 +559,21 @@ fn LowerCtx::lower_call(
             member.member_name == "from_iter" {
             return self.lower_map_from_iter_call(b, env, call, meta, expected)
           }
+          if member.member_name == "from_array" {
+            if type_name == "String" {
+              return self.lower_static_string_from_array(b, env, call, meta)
+            }
+            if type_name == "ReadOnlyArray" || type_name == "ArrayView" ||
+              type_name == "MutArrayView" || type_name == "ArrayViewMut" {
+              return self.lower_static_view_from_array(
+                b, env, call, meta, expected,
+              )
+            }
+          }
+          if (member.member_name == "from_iter" ||
+            member.member_name == "from_iterator") && type_name == "String" {
+            return self.lower_static_string_from_iter(b, env, call, meta)
+          }
           match @builtin.resolve_builtin_function(type_name + "::" + member.member_name) {
             Some(func) =>
               return self.lower_semantic_builtin(b, env, func, call.args, meta, expected)

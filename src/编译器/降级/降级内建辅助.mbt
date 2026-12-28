@@ -740,6 +740,259 @@ fn LowerCtx::lower_scalar_equal(
 }
 
 ///|
+/// 将字符序列按顺序拼接为文本。
+fn LowerCtx::lower_char_sequence_to_text(
+  self : LowerCtx,
+  b : FuncBuilder,
+  value : @ir.ValueId,
+  value_ty : Ty,
+  meta : @sem.NodeMeta,
+) -> (@ir.ValueId, Ty) {
+  let len64 = self.collection_len_i64(b, value, value_ty, meta)
+  let empty_idx = self.module.add_constant(@ir.CText(""))
+  let empty = b.new_value(@ir.TText)
+  b.emit(instr_const_text(empty, empty_idx))
+  let acc_slot = b.add_slot(self.fresh("字符拼接"), @ir.TText, true, false)
+  b.emit(instr_slot_write(acc_slot, empty))
+  let idx_slot = b.add_slot(self.fresh("字符下标"), ty_i64(), true, false)
+  let zero64 = self.int_const(b, ty_i64(), 0L)
+  b.emit(instr_slot_write(idx_slot, zero64))
+  let cond_block = b.add_block(b.fresh_label("字符条件"))
+  let body_block = b.add_block(b.fresh_label("字符体"))
+  let step_block = b.add_block(b.fresh_label("字符步"))
+  let exit_block = b.add_block(b.fresh_label("字符出"))
+  b.emit(instr_jump(cond_block, []))
+  b.set_block(cond_block)
+  let cur = b.new_value(ty_i64())
+  b.emit(instr_slot_read(cur, idx_slot))
+  let cond = b.new_value(@ir.TBool)
+  b.emit(instr_int_cmp(@ir.PLess, cond, cur, len64))
+  b.emit(instr_cond_jump(cond, body_block, [], exit_block, []))
+  b.set_block(body_block)
+  let index = b.new_value(ty_i64())
+  b.emit(instr_slot_read(index, idx_slot))
+  let item = self.collection_item_at(
+    b, value, value_ty, index, @ir.TChar, meta,
+  )
+  let piece = self.runtime_call(
+    b, "运行库_字符转文本", [item], @ir.TText, meta,
+  )
+  let acc = b.new_value(@ir.TText)
+  b.emit(instr_slot_read(acc, acc_slot))
+  let next_text = self.runtime_call(
+    b, "运行库_文本连接", [acc, piece], @ir.TText, meta,
+  )
+  b.emit(instr_slot_write(acc_slot, next_text))
+  b.emit(instr_jump(step_block, []))
+  b.set_block(step_block)
+  let cur_step = b.new_value(ty_i64())
+  b.emit(instr_slot_read(cur_step, idx_slot))
+  let one64 = self.int_const(b, ty_i64(), 1L)
+  let next_idx = b.new_value(ty_i64())
+  b.emit(instr_int_bin(@ir.IntAdd, next_idx, cur_step, one64))
+  b.emit(instr_slot_write(idx_slot, next_idx))
+  b.emit(instr_jump(cond_block, []))
+  b.set_block(exit_block)
+  let out = b.new_value(@ir.TText)
+  b.emit(instr_slot_read(out, acc_slot))
+  (out, @ir.TText)
+}
+
+///|
+/// 把文本视图按 Unicode 码点解码为字符数组。
+fn LowerCtx::lower_string_view_to_char_array(
+  self : LowerCtx,
+  b : FuncBuilder,
+  receiver : @ir.ValueId,
+  meta : @sem.NodeMeta,
+) -> (@ir.ValueId, Ty) {
+  let len32 = self.runtime_call(
+    b, "运行库_文本视图长度", [receiver], ty_i32(), meta,
+  )
+  let len64 = lower_coerce(self, b, len32, ty_i32(), ty_i64(), meta)
+  let out_ty = @ir.TArray(@ir.TChar)
+  let zero64 = self.int_const(b, ty_i64(), 0L)
+  let out = b.new_value(out_ty)
+  b.emit(instr_array_new(out, zero64))
+  let idx_slot = b.add_slot(self.fresh("字符下标"), ty_i64(), true, false)
+  b.emit(instr_slot_write(idx_slot, zero64))
+  let cond_block = b.add_block(b.fresh_label("解码条件"))
+  let body_block = b.add_block(b.fresh_label("解码体"))
+  let exit_block = b.add_block(b.fresh_label("解码出"))
+  b.emit(instr_jump(cond_block, []))
+  b.set_block(cond_block)
+  let cur = b.new_value(ty_i64())
+  b.emit(instr_slot_read(cur, idx_slot))
+  let cond = b.new_value(@ir.TBool)
+  b.emit(instr_int_cmp(@ir.PLess, cond, cur, len64))
+  b.emit(instr_cond_jump(cond, body_block, [], exit_block, []))
+  b.set_block(body_block)
+  let index = b.new_value(ty_i64())
+  b.emit(instr_slot_read(index, idx_slot))
+  let raw = self.runtime_call(
+    b, "运行库_文本视图迭代字符", [receiver, index], ty_i64(), meta,
+  )
+  let code = lower_coerce(self, b, raw, ty_i64(), @ir.TChar, meta)
+  let word = self.value_to_word(b, code, @ir.TChar, meta)
+  let _ = self.runtime_call(
+    b, "运行库_数组压入", [out, word], @ir.TRawPtr, meta,
+  )
+  let limit = self.int_const(b, ty_i64(), 65535L)
+  let pair = b.new_value(@ir.TBool)
+  b.emit(instr_int_cmp(@ir.PGreater, pair, raw, limit))
+  let one64 = self.int_const(b, ty_i64(), 1L)
+  let two64 = self.int_const(b, ty_i64(), 2L)
+  let step = self.lower_choose_value(
+    b, pair, two64, one64, ty_i64(), meta,
+  )
+  let next = b.new_value(ty_i64())
+  b.emit(instr_int_bin(@ir.IntAdd, next, index, step))
+  b.emit(instr_slot_write(idx_slot, next))
+  b.emit(instr_jump(cond_block, []))
+  b.set_block(exit_block)
+  (out, out_ty)
+}
+
+///|
+/// 在序列中查找首个相等元素，返回其下标可选值。
+fn LowerCtx::lower_sequence_search(
+  self : LowerCtx,
+  b : FuncBuilder,
+  env : Array[LowerVar],
+  receiver : @ir.ValueId,
+  rv_ty : Ty,
+  call : @sem.CallExpr,
+  meta : @sem.NodeMeta,
+) -> (@ir.ValueId, Ty) {
+  let elem_ty = self.iterator_elem_type(rv_ty)
+  if call.args.length() < 1 {
+    self.report(meta, "搜索方法需要一个目标实参。")
+    return (lower_default_value(self, b, @ir.TOption(ty_i32()), meta), @ir.TOption(ty_i32()))
+  }
+  let (rhs, rhs_ty) = self.lower_expr(b, env, call.args[0], Some(elem_ty))
+  let target = lower_coerce(self, b, rhs, rhs_ty, elem_ty, meta)
+  let len64 = self.collection_len_i64(b, receiver, rv_ty, meta)
+  let option_ty = @ir.TOption(ty_i32())
+  let result_slot = b.add_slot(self.fresh("搜索下标"), option_ty, true, false)
+  let idx_slot = b.add_slot(self.fresh("搜索索引"), ty_i64(), true, false)
+  let zero64 = self.int_const(b, ty_i64(), 0L)
+  b.emit(instr_slot_write(idx_slot, zero64))
+  let cond_block = b.add_block(b.fresh_label("搜索条件"))
+  let body_block = b.add_block(b.fresh_label("搜索体"))
+  let hit_block = b.add_block(b.fresh_label("搜索命中"))
+  let step_block = b.add_block(b.fresh_label("搜索步"))
+  let miss_block = b.add_block(b.fresh_label("搜索未命中"))
+  let exit_block = b.add_block(b.fresh_label("搜索出"))
+  b.emit(instr_jump(cond_block, []))
+  b.set_block(cond_block)
+  let idx = b.new_value(ty_i64())
+  b.emit(instr_slot_read(idx, idx_slot))
+  let cond = b.new_value(@ir.TBool)
+  b.emit(instr_int_cmp(@ir.PLess, cond, idx, len64))
+  b.emit(instr_cond_jump(cond, body_block, [], miss_block, []))
+  b.set_block(body_block)
+  let cur = b.new_value(ty_i64())
+  b.emit(instr_slot_read(cur, idx_slot))
+  let item = self.collection_item_at(
+    b, receiver, rv_ty, cur, elem_ty, meta,
+  )
+  let eq = self.lower_scalar_equal(b, item, target, elem_ty, meta)
+  b.emit(instr_cond_jump(eq, hit_block, [], step_block, []))
+  b.set_block(hit_block)
+  let cur_hit = b.new_value(ty_i64())
+  b.emit(instr_slot_read(cur_hit, idx_slot))
+  let idx32 = lower_coerce(self, b, cur_hit, ty_i64(), ty_i32(), meta)
+  let found = self.lower_option_some(b, idx32, option_ty, meta)
+  b.emit(instr_slot_write(result_slot, found))
+  b.emit(instr_jump(exit_block, []))
+  b.set_block(step_block)
+  let cur_step = b.new_value(ty_i64())
+  b.emit(instr_slot_read(cur_step, idx_slot))
+  let one64 = self.int_const(b, ty_i64(), 1L)
+  let next = b.new_value(ty_i64())
+  b.emit(instr_int_bin(@ir.IntAdd, next, cur_step, one64))
+  b.emit(instr_slot_write(idx_slot, next))
+  b.emit(instr_jump(cond_block, []))
+  b.set_block(miss_block)
+  let none = self.lower_option_none(b, option_ty, meta)
+  b.emit(instr_slot_write(result_slot, none))
+  b.emit(instr_jump(exit_block, []))
+  b.set_block(exit_block)
+  let out = b.new_value(option_ty)
+  b.emit(instr_slot_read(out, result_slot))
+  (out, option_ty)
+}
+
+///|
+/// 降低 String::from_array 字符视图转文本。
+fn LowerCtx::lower_static_string_from_array(
+  self : LowerCtx,
+  b : FuncBuilder,
+  env : Array[LowerVar],
+  call : @sem.CallExpr,
+  meta : @sem.NodeMeta,
+) -> (@ir.ValueId, Ty) {
+  if call.args.length() != 1 {
+    self.report(meta, "String::from_array 需要一个字符序列实参。")
+    return (lower_default_value(self, b, @ir.TText, meta), @ir.TText)
+  }
+  let view_ty = @ir.TArrayView(@ir.TChar, @ir.ViewReadOnly)
+  let (arg, arg_ty) = self.lower_expr(b, env, call.args[0], Some(view_ty))
+  let view = lower_coerce(self, b, arg, arg_ty, view_ty, meta)
+  self.lower_char_sequence_to_text(b, view, view_ty, meta)
+}
+
+///|
+/// 降低 String::from_iter 字符迭代器转文本。
+fn LowerCtx::lower_static_string_from_iter(
+  self : LowerCtx,
+  b : FuncBuilder,
+  env : Array[LowerVar],
+  call : @sem.CallExpr,
+  meta : @sem.NodeMeta,
+) -> (@ir.ValueId, Ty) {
+  if call.args.length() != 1 {
+    self.report(meta, "String::from_iter 需要一个字符迭代器实参。")
+    return (lower_default_value(self, b, @ir.TText, meta), @ir.TText)
+  }
+  let iter_ty = @ir.TFunc([], @ir.TOption(@ir.TChar), [])
+  let (arg, arg_ty) = self.lower_expr(b, env, call.args[0], Some(iter_ty))
+  let iter_val = lower_coerce(self, b, arg, arg_ty, iter_ty, meta)
+  match self.lower_iter_collect(b, iter_val, iter_ty, meta, Some(@ir.TArray(@ir.TChar))) {
+    Some((array, array_ty)) =>
+      self.lower_char_sequence_to_text(b, array, array_ty, meta)
+    None => (lower_default_value(self, b, @ir.TText, meta), @ir.TText)
+  }
+}
+
+///|
+/// 降低 ReadOnlyArray/ArrayView 的 from_array 视图构造。
+fn LowerCtx::lower_static_view_from_array(
+  self : LowerCtx,
+  b : FuncBuilder,
+  env : Array[LowerVar],
+  call : @sem.CallExpr,
+  meta : @sem.NodeMeta,
+  expected : Ty?,
+) -> (@ir.ValueId, Ty) {
+  if call.args.length() != 1 {
+    self.report(meta, "ArrayView::from_array 需要一个数组实参。")
+    return (lower_default_value(self, b, @ir.TArrayView(@ir.TRawPtr, @ir.ViewReadOnly), meta), @ir.TArrayView(@ir.TRawPtr, @ir.ViewReadOnly))
+  }
+  let (arg, arg_ty) = self.lower_expr(b, env, call.args[0], None)
+  let elem_ty = match arg_ty {
+    @ir.TArray(elem) | @ir.TFixedArray(elem, _) | @ir.TArrayView(elem, _) => elem
+    _ => match expected {
+      Some(@ir.TArrayView(elem, _)) => elem
+      _ => @ir.TRawPtr
+    }
+  }
+  let view_ty = @ir.TArrayView(elem_ty, @ir.ViewReadOnly)
+  let view = lower_coerce(self, b, arg, arg_ty, view_ty, meta)
+  (view, view_ty)
+}
+
+///|
 /// 降低序列包含判定：逐个比较元素，命中即真。
 fn LowerCtx::lower_sequence_contains(
   self : LowerCtx,

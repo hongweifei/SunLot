@@ -1255,6 +1255,9 @@ fn LowerCtx::lower_builtin_receiver_method(
       if name == "map" {
         return Some(self.lower_sequence_map(b, env, receiver, rv_ty, call, meta, expected))
       }
+      if name == "search" {
+        return Some(self.lower_sequence_search(b, env, receiver, rv_ty, call, meta))
+      }
       if name == "filter" {
         return Some(self.lower_array_filter(b, env, receiver, elem_ty, call, meta, expected))
       }
@@ -1388,6 +1391,9 @@ fn LowerCtx::lower_builtin_receiver_method(
         let view_ty = @ir.TArrayView(elem_ty, @ir.ViewReadOnly)
         let view = lower_coerce(self, b, view_raw, @ir.TRawPtr, view_ty, meta)
         return Some((view, view_ty))
+      }
+      if name == "to_array" {
+        return Some(self.lower_string_view_to_char_array(b, receiver, meta))
       }
       if name == "map" {
         return Some(self.lower_sequence_map(b, env, receiver, rv_ty, call, meta, expected))
@@ -1617,6 +1623,21 @@ fn LowerCtx::lower_builtin_receiver_method(
         let code = lower_coerce(self, b, receiver, rv_ty, ty_i32(), meta)
         let out = self.runtime_call(b, "运行库_字节转十六进制", [code], @ir.TText, meta)
         return Some((out, @ir.TText))
+      }
+      if name == "is_leading_surrogate" || name == "is_trailing_surrogate" ||
+        name == "is_surrogate" {
+        let code = lower_coerce(self, b, receiver, rv_ty, ty_i32(), meta)
+        let lo_value = if name == "is_trailing_surrogate" { 0xDC00L } else { 0xD800L }
+        let hi_value = if name == "is_leading_surrogate" { 0xDBFFL } else { 0xDFFFL }
+        let lo = self.int_const(b, ty_i32(), lo_value)
+        let hi = self.int_const(b, ty_i32(), hi_value)
+        let ge = b.new_value(@ir.TBool)
+        b.emit(instr_int_cmp(@ir.PGreaterEqual, ge, code, lo))
+        let le = b.new_value(@ir.TBool)
+        b.emit(instr_int_cmp(@ir.PLessEqual, le, code, hi))
+        let out = b.new_value(@ir.TBool)
+        b.emit(instr_bool_bin(@ir.BoolAnd, out, ge, le))
+        return Some((out, @ir.TBool))
       }
       if name == "abs" {
         if signedness is @ir.Signed && width != @ir.I8 {

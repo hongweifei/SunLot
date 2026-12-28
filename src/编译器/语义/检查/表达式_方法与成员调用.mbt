@@ -75,6 +75,86 @@ fn Checker::check_trait_qualified_method_call(
 }
 
 ///|
+/// 降低以当前泛型类型参数限定、由 trait 约束提供的方法调用，例如 `A::from_json(...)`。
+fn Checker::check_type_param_method_call(
+  self : Checker,
+  qualifier : String,
+  method_name : String,
+  call : @ast.CallExpr,
+  meta : @ast.NodeMeta,
+  expected : Type?,
+) -> ExprInfo? raise SemanticError {
+  let mapped_param = map_type_param_name(qualifier)
+  if self.current_type_params.get(mapped_param) is None {
+    return None
+  }
+  let constraints : Array[NamedTypeId] = match self.functions.get(
+    self.current_function_symbol,
+  ) {
+    Some(info) => match info.type_param_constraints.get(mapped_param) {
+      Some(items) => items
+      None => []
+    }
+    None => []
+  }
+  let receiver_ty = Type::GenericParam(mapped_param)
+  for trait_id in constraints {
+    match self.traits.get(trait_id.key()) {
+      Some(trait_info) => {
+        let mut found_method : TraitMethodInfo? = None
+        for method in trait_info.methods {
+          if method.name == method_name {
+            found_method = Some(method)
+          }
+        }
+        match found_method {
+          Some(method) => {
+            let param_types : Array[Type] = []
+            for param_ty in method.func_type.params {
+              param_types.push(substitute_self_type(param_ty, receiver_ty))
+            }
+            let ret_ty = substitute_self_type(method.func_type.ret, receiver_ty)
+            let errors : Array[Type] = []
+            for err in method.func_type.errors {
+              errors.push(substitute_self_type(err, receiver_ty))
+            }
+            let instantiated = FuncType::{
+              params: param_types,
+              ret: ret_ty,
+              errors: errors,
+            }
+            match expected {
+              Some(expected_ty) => ignore(
+                self.subst.unify(self.subst.apply(ret_ty), expected_ty),
+              )
+              None => ()
+            }
+            let result = self.check_function_call(
+              instantiated, call.args, call.arg_labels, None, [], meta,
+            )
+            let trait_method_key = trait_id.key() + "::" + method_name
+            self.record_call_resolution({
+              callee_symbol_key: trait_method_key,
+              callee_display_name: trait_id.display_name + "·" + method_name,
+              is_builtin: false,
+              type_arguments: [],
+              trait_dispatch: true,
+              trait_id: Some(trait_id),
+              trait_method_name: Some(method_name),
+              impl_target: None,
+            })
+            return Some(result)
+          }
+          None => ()
+        }
+      }
+      None => ()
+    }
+  }
+  None
+}
+
+///|
 /// 检查包限定类型上的关联方法调用，例如 `@float.Float::from_double`。
 fn Checker::check_package_type_method_call(
   self : Checker,
@@ -312,6 +392,12 @@ fn Checker::check_call_member(
       }
     }
     @ast.ExprKind::Var(qualifier) => if !self.name_is_value(qualifier) {
+      match self.check_type_param_method_call(
+        qualifier, member_expr.member_name, call, call.meta, expected,
+      ) {
+        Some(result) => return result
+        None => ()
+      }
       match self.table.resolve_type(self.current_pkg, qualifier, None) {
         Found(type_symbol) => {
           let impl_key = type_symbol.pkg + "::" + type_symbol.name + "::" +

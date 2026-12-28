@@ -387,7 +387,8 @@ fn canonical_package_of(base : String) -> String {
 /// 分配下一个类型布局编号：按现有最大编号递增，避免从 0 起跳时与
 /// 已分配的布局编号冲突（例如导入布局延迟创建）。
 fn LowerCtx::next_layout_type_id(self : LowerCtx) -> @ir.TypeId {
-  let mut next_id = 0
+  // 零号类型编号保留给错误哨兵；首个导入/特化布局从 1 开始。
+  let mut next_id = 1
   for desc in self.module.types {
     if desc.id.to_int() >= next_id {
       next_id = desc.id.to_int() + 1

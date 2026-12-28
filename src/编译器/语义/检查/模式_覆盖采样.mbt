@@ -7,7 +7,66 @@ enum CovSample {
   CovInt(Int64)
   CovChar(Char)
   CovList(Array[CovSample])
+  CovCtor(String, Array[String], Array[CovSample])
   CovOther
+}
+
+///|
+/// 取内置构造子在覆盖采样中的规范名称。
+fn cov_builtin_ctor_sample_name(ctor : BuiltinConstructor) -> String {
+  match ctor {
+    OptionSome => "Some"
+    OptionNone => "None"
+    ResultOk => "Ok"
+    ResultErr => "Err"
+    FailureCtor => "报错"
+  }
+}
+
+///|
+/// 取构造子模式在覆盖采样中的规范名称。
+fn cov_pattern_ctor_name(name : String) -> String {
+  match resolve_builtin_constructor(name) {
+    Some(ctor) => cov_builtin_ctor_sample_name(ctor)
+    None => map_constructor_name(name)
+  }
+}
+
+///|
+/// 判断模式子列表是否以单个通配模式匹配整个多字段载荷。
+fn cov_wildcard_payload_matches(
+  patterns : Array[@ast.Pattern],
+  payload_length : Int,
+) -> Bool {
+  patterns.length() == 1 && payload_length > 1 &&
+  patterns[0].kind is @ast.PatternKind::Wildcard
+}
+
+///|
+/// 按字段名列表匹配记录字段模式。
+fn cov_field_patterns_match(
+  field_patterns : Array[@ast.FieldPattern],
+  field_names : Array[String],
+  payload : Array[CovSample],
+) -> Bool {
+  for field_pattern in field_patterns {
+    let mut index = -1
+    for i in 0..<field_names.length() {
+      if field_names[i] == field_pattern.name {
+        index = i
+      }
+    }
+    if index < 0 || index >= payload.length() {
+      return false
+    }
+    match field_pattern.pattern {
+      Some(inner) => if !cov_sample_matches(inner, payload[index]) {
+        return false
+      }
+      None => ()
+    }
+  }
+  true
 }
 
 fn cov_contains_int(items : Array[Int64], value : Int64) -> Bool {
@@ -160,7 +219,8 @@ fn cov_sample_matches(
 ) -> Bool {
   match pattern.kind {
     @ast.PatternKind::Wildcard | @ast.PatternKind::Var(_) => true
-    @ast.PatternKind::As(inner, _) | @ast.PatternKind::Typed(inner, _) =>
+    @ast.PatternKind::As(inner, _) | @ast.PatternKind::Typed(inner, _) |
+    @ast.PatternKind::With(inner, _) =>
       cov_sample_matches(inner, sample)
     @ast.PatternKind::Or(left, right) =>
       cov_sample_matches(left, sample) || cov_sample_matches(right, sample)
@@ -238,10 +298,62 @@ fn cov_sample_matches(
         )
       _ => false
     }
+    @ast.PatternKind::Constructor(name, _, subpatterns) => match sample {
+      CovCtor(sample_name, _, payload) =>
+        cov_pattern_ctor_name(name) == sample_name &&
+        (cov_wildcard_payload_matches(subpatterns, payload.length()) ||
+          (subpatterns.length() == payload.length() &&
+            cov_match_list_elements(subpatterns, payload, 0)))
+      _ => false
+    }
+    @ast.PatternKind::ConstructorFields(name, _, field_patterns) => match sample {
+      CovCtor(sample_name, field_names, payload) =>
+        cov_pattern_ctor_name(name) == sample_name &&
+        (field_patterns_all_irrefutable(field_patterns) ||
+          cov_field_patterns_match(field_patterns, field_names, payload))
+      _ => false
+    }
+    @ast.PatternKind::ConstructorFieldsOpen(name, _, field_patterns) => match sample {
+      CovCtor(sample_name, field_names, payload) =>
+        cov_pattern_ctor_name(name) == sample_name &&
+        cov_field_patterns_match(field_patterns, field_names, payload)
+      _ => false
+    }
+    @ast.PatternKind::Record(field_patterns, _) => match sample {
+      CovCtor(_, field_names, payload) =>
+        cov_field_patterns_match(field_patterns, field_names, payload)
+      _ => false
+    }
+    @ast.PatternKind::RecordTyped(name, field_patterns) => match sample {
+      CovCtor(sample_name, field_names, payload) =>
+        cov_pattern_ctor_name(name) == sample_name &&
+        cov_field_patterns_match(field_patterns, field_names, payload)
+      _ => false
+    }
     _ => false
   }
 }
 
+///|
+/// 展开顶层或模式，便于元组覆盖按分支收集分量模式。
+fn flatten_or_patterns(pattern : @ast.Pattern) -> Array[@ast.Pattern] {
+  let result : Array[@ast.Pattern] = []
+  match pattern.kind {
+    @ast.PatternKind::Or(left, right) => {
+      for item in flatten_or_patterns(left) {
+        result.push(item)
+      }
+      for item in flatten_or_patterns(right) {
+        result.push(item)
+      }
+    }
+    _ => result.push(pattern)
+  }
+  result
+}
+
+///|
+/// 展开顶层或模式，便于元组覆盖按分支收集分量模式。
 fn cov_tuple_components(
   pattern : @ast.Pattern,
   count : Int,
@@ -253,7 +365,8 @@ fn cov_tuple_components(
       } else {
         None
       }
-    @ast.PatternKind::As(inner, _) | @ast.PatternKind::Typed(inner, _) =>
+    @ast.PatternKind::As(inner, _) | @ast.PatternKind::Typed(inner, _) |
+    @ast.PatternKind::With(inner, _) =>
       cov_tuple_components(inner, count)
     _ => None
   }
@@ -264,7 +377,143 @@ fn Checker::cov_samples_for_type(
   ty : Type,
   patterns : Array[@ast.Pattern],
 ) -> Array[CovSample] {
+  self.cov_samples_for_type_depth(ty, patterns, 0)
+}
+
+///|
+/// 带递归深度上限的类型样本生成；递归泛型类型在达到上限后以未知样本占位。
+fn Checker::cov_samples_for_type_depth(
+  self : Checker,
+  ty : Type,
+  patterns : Array[@ast.Pattern],
+  depth : Int,
+) -> Array[CovSample] {
   let resolved = self.subst.apply(ty)
+  match resolved {
+    Refined(_, base) => return self.cov_samples_for_type_depth(base, patterns, depth)
+    TypeVar(_) | GenericParam(_) => return [CovOther]
+    Option(inner) => {
+      let result : Array[CovSample] = [CovCtor("None", [], [])]
+      let inner_samples = if depth < 4 {
+        self.cov_samples_for_type_depth(inner, [], depth + 1)
+      } else {
+        []
+      }
+      let chosen : Array[CovSample] = if inner_samples.length() > 0 {
+        inner_samples
+      } else {
+        [CovOther]
+      }
+      for item in chosen {
+        result.push(CovCtor("Some", ["0"], [item]))
+      }
+      return result
+    }
+    Result(ok, err) => {
+      let result : Array[CovSample] = []
+      let ok_samples = if depth < 4 {
+        self.cov_samples_for_type_depth(ok, [], depth + 1)
+      } else {
+        []
+      }
+      let chosen_ok : Array[CovSample] = if ok_samples.length() > 0 {
+        ok_samples
+      } else {
+        [CovOther]
+      }
+      for item in chosen_ok {
+        result.push(CovCtor("Ok", ["0"], [item]))
+      }
+      let err_samples = if depth < 4 {
+        self.cov_samples_for_type_depth(err, [], depth + 1)
+      } else {
+        []
+      }
+      let chosen_err : Array[CovSample] = if err_samples.length() > 0 {
+        err_samples
+      } else {
+        [CovOther]
+      }
+      for item in chosen_err {
+        result.push(CovCtor("Err", ["0"], [item]))
+      }
+      return result
+    }
+    Enum(id) | EnumInst(id, _) | NamedError(id) | NamedErrorInst(id, _) => {
+      let info = match self.enums.get(id.key()) {
+        Some(found) => found
+        None => return [CovOther]
+      }
+      let args = match resolved {
+        EnumInst(_, found) | NamedErrorInst(_, found) => found
+        _ => []
+      }
+      let result : Array[CovSample] = []
+      for variant in info.variants {
+        let payload = self.instantiate_variant_payload(info, variant, args)
+        let names : Array[String] = []
+        let payload_tys : Array[Type] = []
+        match payload {
+          TuplePayload(types) => for index, ty in types {
+            names.push(index.to_string())
+            payload_tys.push(ty)
+          }
+          RecordPayload(fields) => for field in fields {
+            names.push(field.name)
+            payload_tys.push(field.ty)
+          }
+          UnitPayload => ()
+        }
+        let samples : Array[CovSample] = []
+        for payload_ty in payload_tys {
+          let nested = if depth < 4 {
+            self.cov_samples_for_type_depth(payload_ty, [], depth + 1)
+          } else {
+            []
+          }
+          if nested.length() > 0 {
+            samples.push(nested[0])
+          } else {
+            samples.push(CovOther)
+          }
+        }
+        result.push(CovCtor(map_constructor_name(variant.name), names, samples))
+      }
+      return if result.length() > 0 {
+        result
+      } else {
+        [CovOther]
+      }
+    }
+    Struct(id) | StructInst(id, _) => {
+      let info = match self.structs.get(id.key()) {
+        Some(found) => found
+        None => return [CovOther]
+      }
+      let args = match resolved {
+        StructInst(_, found) => found
+        _ => []
+      }
+      let fields = self.instantiate_struct_fields(info, args)
+      let names : Array[String] = []
+      let samples : Array[CovSample] = []
+      for field in fields {
+        names.push(field.name)
+        let nested = if depth < 4 {
+          self.cov_samples_for_type_depth(field.ty, [], depth + 1)
+        } else {
+          []
+        }
+        if nested.length() > 0 {
+          samples.push(nested[0])
+        } else {
+          samples.push(CovOther)
+        }
+      }
+      return [CovCtor(map_constructor_name(info.id.name), names, samples)]
+    }
+    _ => ()
+  }
   let ints : Array[Int64] = [0L, 1L, -1L]
   let chars : Array[Char] = ['x']
   let lengths : Array[Int] = [0, 1, 2]
@@ -369,23 +618,30 @@ fn Checker::cov_samples_for_type(
       for _ in 0..<elements.length() {
         component_patterns.push([])
       }
-      for pattern in patterns {
-        match cov_tuple_components(pattern, elements.length()) {
-          Some(parts) => for index in 0..<parts.length() {
-            component_patterns[index].push(parts[index])
+      for raw_pattern in patterns {
+        for pattern in flatten_or_patterns(raw_pattern) {
+          match cov_tuple_components(pattern, elements.length()) {
+            Some(parts) => for index in 0..<parts.length() {
+              component_patterns[index].push(parts[index])
+            }
+            None => ()
           }
-          None => ()
         }
       }
       let sample_sets : Array[Array[CovSample]] = []
       for index in 0..<elements.length() {
-        let samples = self.cov_samples_for_type(
-          elements[index], component_patterns[index],
-        )
-        if samples.length() == 0 {
-          return []
+        let samples = if depth < 4 {
+          self.cov_samples_for_type_depth(
+            elements[index], component_patterns[index], depth + 1,
+          )
+        } else {
+          []
         }
-        sample_sets.push(samples)
+        if samples.length() == 0 {
+          sample_sets.push([CovOther])
+        } else {
+          sample_sets.push(samples)
+        }
       }
       let mut current : Array[Array[CovSample]] = [[]]
       for samples in sample_sets {
@@ -407,6 +663,6 @@ fn Checker::cov_samples_for_type(
       }
       result
     }
-    _ => []
+    _ => [CovOther]
   }
 }

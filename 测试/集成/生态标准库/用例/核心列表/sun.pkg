@@ -1,0 +1,7 @@
+# 包清单
+
+[包]
+类型 = "可执行"
+
+[导入]
+"moonbitlang/core/list" = "list"

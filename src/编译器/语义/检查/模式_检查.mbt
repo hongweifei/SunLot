@@ -432,13 +432,13 @@ fn Checker::check_pattern(
               Some(ty) => self.subst.apply(ty)
               None => abort("内部错误：模式绑定缺少类型")
             }
-            if !type_equal(left_ty, right_ty) {
+            if !self.subst.unify(left_ty, right_ty) {
               raise SemanticError(
                 meta_diagnostic(
                   pattern.meta, SE_PATTERN_BINDING,
                   "或模式两侧名称“" + left_symbol.display_name +
-                  "”的类型不一致：" + type_text(left_ty) + " 与 " +
-                  type_text(right_ty),
+                  "”的类型不一致：" + type_text(self.subst.apply(left_ty)) +
+                  " 与 " + type_text(self.subst.apply(right_ty)),
                 ),
               )
             }

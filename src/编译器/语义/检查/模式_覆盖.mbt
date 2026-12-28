@@ -295,15 +295,17 @@ fn Checker::tuple_coverage_missing(
     component_patterns.push([])
   }
   let tuple_patterns : Array[@ast.Pattern] = []
-  for pattern in patterns {
-    match cov_tuple_components(pattern, elements.length()) {
-      Some(parts) => {
-        tuple_patterns.push(pattern)
-        for index in 0..<parts.length() {
-          component_patterns[index].push(parts[index])
+  for raw_pattern in patterns {
+    for pattern in flatten_or_patterns(raw_pattern) {
+      match cov_tuple_components(pattern, elements.length()) {
+        Some(parts) => {
+          tuple_patterns.push(pattern)
+          for index in 0..<parts.length() {
+            component_patterns[index].push(parts[index])
+          }
         }
+        None => ()
       }
-      None => ()
     }
   }
   if tuple_patterns.length() == 0 {

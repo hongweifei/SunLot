@@ -204,7 +204,8 @@ fn Checker::check_loop_break(
       let info = self.check_expr(expr, Some(target))
       let actual = self.subst.apply(info.ty)
       let expected_ty = self.subst.apply(target)
-      if !self.subst.unify(actual, expected_ty) {
+      if !type_equal(actual, Type::Bottom) &&
+        !self.subst.unify(actual, expected_ty) {
         raise SemanticError(
           type_mismatch_diag(expr.meta, expected_ty, actual, ""),
         )

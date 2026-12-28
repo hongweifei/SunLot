@@ -113,25 +113,28 @@ fn LowerCtx::decl_effect_info_with_key(
   decl : @sem.FunctionDecl,
   key : String,
 ) -> (Bool, Array[@ir.TypeId]) {
-  match decl.effect {
-    Some(@sem.EffectSpec::RaisePolymorphic) =>
-      if self.linked_signature_is_error_polymorphic(key) {
-        (false, [])
-      } else {
-        self.decl_effect_info(decl)
-      }
-    _ => self.decl_effect_info(decl)
-  }
+  self.decl_effect_info_impl(decl, Some(key))
 }
 
 fn LowerCtx::decl_effect_info(
   self : LowerCtx,
   decl : @sem.FunctionDecl,
 ) -> (Bool, Array[@ir.TypeId]) {
+  self.decl_effect_info_impl(decl, None)
+}
+
+fn LowerCtx::decl_effect_info_impl(
+  self : LowerCtx,
+  decl : @sem.FunctionDecl,
+  explicit_key : String?,
+) -> (Bool, Array[@ir.TypeId]) {
+  let meta_key = checked_meta_key(decl.meta)
+  let has_checked_function = !self.ignore_checked_metadata &&
+    self.checked_function_types.get(meta_key) is Some(_)
   let semantic_errors : Array[@ir.TypeId]? = if self.ignore_checked_metadata {
     None
   } else {
-    match self.checked_function_types.get(checked_meta_key(decl.meta)) {
+    match self.checked_function_types.get(meta_key) {
       Some(sig) => Some(self.semantic_error_type_ids(sig.errors))
       None => None
     }
@@ -142,8 +145,17 @@ fn LowerCtx::decl_effect_info(
       None => []
     })
     Some(@sem.EffectSpec::RaisePolymorphic) =>
-      if self.linked_signature_is_error_polymorphic(
-          self.current_package_path + "::" + decl.name,
+      if has_checked_function {
+        match self.checked_semantic_errors.get(meta_key) {
+          Some(effects) if effects.length() > 0 =>
+            (true, self.semantic_error_type_ids(effects))
+          _ => (false, [])
+        }
+      } else if self.linked_signature_is_error_polymorphic(
+          match explicit_key {
+            Some(key) => key
+            None => self.current_package_path + "::" + decl.name
+          },
         ) {
         (false, [])
       } else {
@@ -319,14 +331,34 @@ fn LowerCtx::ctor_resolution_owner(
   match self.checked_enum_constructs.get(checked_meta_key(meta)) {
     Some(resolution) => {
       let id = resolution.enum_type_id
+      let args : Array[Ty] = []
+      for arg in resolution.type_arguments {
+        args.push(self.semantic_ty_to_ir(arg))
+      }
       if id.pkg == self.current_package_path || id.pkg.length() == 0 {
-        match self.enum_ids.get(id.name) {
-          Some(found) => return Some(found)
-          None => ()
+        let local_key = match self.enum_ids.get(id.display_name) {
+          Some(_) => id.display_name
+          None => match self.enum_ids.get(id.name) {
+            Some(_) => id.name
+            None => ""
+          }
         }
-        match self.enum_ids.get(id.display_name) {
-          Some(found) => return Some(found)
-          None => ()
+        if local_key.length() > 0 {
+          if args.length() > 0 {
+            match self.enum_decls.get(local_key) {
+              Some(decl) => if decl.type_params.length() == args.length() {
+                let layout = self.specialize_enum_type(local_key, args)
+                if layout.to_int() > 0 {
+                  return Some(layout)
+                }
+              }
+              None => ()
+            }
+          }
+          match self.enum_ids.get(local_key) {
+            Some(found) => return Some(found)
+            None => ()
+          }
         }
       }
       let base = match self.imported_base_for_semantic(id) {
@@ -335,7 +367,7 @@ fn LowerCtx::ctor_resolution_owner(
       }
       match self.imported_types.get(base) {
         Some(_) => {
-          let layout = self.ensure_imported_layout(base, [])
+          let layout = self.ensure_imported_layout(base, args)
           if layout.to_int() > 0 {
             Some(layout)
           } else {

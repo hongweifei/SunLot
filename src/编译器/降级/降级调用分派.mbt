@@ -747,8 +747,11 @@ fn LowerCtx::lower_call(
             }
           }
           if resolved_key.length() > 0 {
+            let completed_args = self.complete_generic_method_type_args(
+              resolved_key, name, type_args, call.args, meta, expected,
+            )
             match self.specialize_generic_method(
-              resolved_key, name, type_args, rv_ty, meta,
+              resolved_key, name, completed_args, rv_ty, meta,
             ) {
               Some(sig) => {
                 let (vals, tys) = self.lower_call_sig_arguments(
@@ -1318,8 +1321,11 @@ fn LowerCtx::lower_call(
             generic_key, name, call.args, meta, expected,
           ) {
             Some(type_args) => if !generic_type_args_unresolved(type_args) {
+              let completed_args = self.complete_generic_method_type_args(
+                generic_key, name, type_args, call.args, meta, expected,
+              )
               match self.specialize_generic_method(
-                generic_key, name, type_args, rv_ty, meta,
+                generic_key, name, completed_args, rv_ty, meta,
               ) {
                 Some(sig) => {
                   let (vals, tys) = self.lower_call_sig_arguments(

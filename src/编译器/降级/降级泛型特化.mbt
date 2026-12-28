@@ -129,6 +129,72 @@ fn base_of_method_key(key : String) -> String {
 }
 
 ///|
+/// 取泛型实现方法声明的类型参数数量。
+fn LowerCtx::generic_method_type_param_count(
+  self : LowerCtx,
+  key : String,
+  method_name : String,
+) -> Int {
+  let item = match self.generic_sources.get(key) {
+    Some(found) => found
+    None => return 0
+  }
+  let impl_decl = match item.kind {
+    @sem.TopItemKind::Impl(found) => found
+    _ => return 0
+  }
+  for method in impl_decl.methods {
+    if method.name == method_name {
+      if impl_decl.type_params.length() > 0 {
+        return impl_decl.type_params.length()
+      }
+      return method.type_params.length()
+    }
+  }
+  0
+}
+
+///|
+/// 在已知接收者类型实参基础上，按调用点信息补全实现方法其余类型实参。
+fn LowerCtx::complete_generic_method_type_args(
+  self : LowerCtx,
+  key : String,
+  method_name : String,
+  known_args : Array[Ty],
+  args : Array[@sem.Expr],
+  meta : @sem.NodeMeta,
+  expected : Ty?,
+) -> Array[Ty] {
+  let count = self.generic_method_type_param_count(key, method_name)
+  if count == 0 {
+    return known_args
+  }
+  let inferred = match self.infer_generic_method_call_args(
+    key, method_name, args, meta, expected,
+  ) {
+    Some(found) => found
+    None => []
+  }
+  let result : Array[Ty] = []
+  for i in 0..<count {
+    let candidate : Ty = if i < known_args.length() {
+      known_args[i]
+    } else {
+      @ir.TRawPtr
+    }
+    if (ty_equal(candidate, @ir.TRawPtr) || ty_equal(candidate, @ir.TAny)) &&
+      i < inferred.length() &&
+      !ty_equal(inferred[i], @ir.TRawPtr) &&
+      !ty_equal(inferred[i], @ir.TAny) {
+      result.push(inferred[i])
+    } else {
+      result.push(candidate)
+    }
+  }
+  result
+}
+
+///|
 /// 为泛型实现方法按具体类型实参生成单态函数。
 fn LowerCtx::specialize_generic_method(
   self : LowerCtx,
@@ -270,7 +336,7 @@ fn LowerCtx::specialize_generic_method(
       }
     }
   }
-  let (fallible, errors) = self.decl_effect_info(bound)
+  let (fallible, errors) = self.decl_effect_info_with_key(bound, key)
   let ir_ret = if fallible { @ir.TErrorResult(ret, errors) } else { ret }
   let stub = { ..new_function(spec_name, "sunlot_" + spec_name, @ir.CInternal), ret_ty: ir_ret, error_types: errors }
   for i in 0..<params.length() {

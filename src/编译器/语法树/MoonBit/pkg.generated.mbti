@@ -7,7 +7,7 @@ import {
 }
 
 // Values
-pub fn parse_mbt(String, String) -> @语法树.PackageNode raise @公共.CompileError
+pub fn parse_mbt(String, String, include_tests? : Bool) -> @语法树.PackageNode raise @公共.CompileError
 
 // Errors
 

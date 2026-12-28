@@ -204,6 +204,7 @@ fn mb_impl_items(
   file : String,
   source : String,
   impl_ : @mb_ast.Impl,
+  include_tests : Bool,
 ) -> Array[@ast.TopItem] raise @pub.CompileError {
   let items : Array[@ast.TopItem] = []
   match impl_ {
@@ -427,6 +428,11 @@ fn mb_impl_items(
       loc~,
       ..
     ) => {
+      // 外部依赖包只做库分析，模块加载阶段本就会丢弃测试声明；
+      // 在适配前跳过测试体，避免测试专用语法节点阻塞生态包源码装载。
+      if !include_tests {
+        return []
+      }
       if is_async is Some(_) {
         unsupported_node(file, source, loc, "异步测试声明")
       }

@@ -170,6 +170,7 @@ test "空包名与未知扩展名错误路径" {
   let config : ParseConfig = {
     max_diagnostics_per_file: 0,
     continue_on_error: true,
+    include_tests: true,
   }
   let many = parse_package(
     "无上限包",

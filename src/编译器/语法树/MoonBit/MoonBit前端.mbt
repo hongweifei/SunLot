@@ -4,6 +4,7 @@
 pub fn parse_mbt(
   file : String,
   source : String,
+  include_tests? : Bool = true,
 ) -> @ast.PackageNode raise @pub.CompileError {
   let (impls, reports) = @parser.parse_string(source, name=file)
   if reports.length() > 0 {
@@ -11,7 +12,7 @@ pub fn parse_mbt(
   }
   let items : Array[@ast.TopItem] = []
   for impl_ in impls.to_array() {
-    let converted = mb_impl_items(file, source, impl_)
+    let converted = mb_impl_items(file, source, impl_, include_tests)
     for item in converted {
       items.push(item)
     }

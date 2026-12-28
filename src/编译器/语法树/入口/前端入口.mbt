@@ -19,11 +19,16 @@ pub(all) struct ParsedSource {
 pub(all) struct ParseConfig {
   max_diagnostics_per_file : Int
   continue_on_error : Bool
+  include_tests : Bool
 }
 
 ///|
 pub fn default_parse_config() -> ParseConfig {
-  { max_diagnostics_per_file: 200, continue_on_error: true }
+  {
+    max_diagnostics_per_file: 200,
+    continue_on_error: true,
+    include_tests: true,
+  }
 }
 
 ///|
@@ -85,17 +90,27 @@ fn unsupported_extension_diagnostic(
 
 ///|
 /// 解析单个源文件，返回统一语法树包节点；失败时抛出统一诊断错误。
-pub fn parse_source(
+fn parse_source_with_tests(
   file : String,
   source : String,
+  include_tests : Bool,
 ) -> @ast.PackageNode raise @pub.CompileError {
   if path_has_suffix(file, ".sun") {
     @parse.parse_program(file, source)
   } else if is_moonbit_file(file) {
-    @mbt.parse_mbt(file, source)
+    @mbt.parse_mbt(file, source, include_tests=include_tests)
   } else {
     raise @pub.CompileError(unsupported_extension_diagnostic(file, source))
   }
+}
+
+///|
+/// 解析单个源文件，返回统一语法树包节点；失败时抛出统一诊断错误。
+pub fn parse_source(
+  file : String,
+  source : String,
+) -> @ast.PackageNode raise @pub.CompileError {
+  parse_source_with_tests(file, source, true)
 }
 
 ///|
@@ -151,7 +166,7 @@ pub fn parse_package(
       }
     }
     let result : Result[@ast.PackageNode, @pub.Diagnostic] = try {
-      Ok(parse_source(input.file, input.source))
+      Ok(parse_source_with_tests(input.file, input.source, config.include_tests))
     } catch {
       @pub.CompileError(diag) => Err(diag)
     }

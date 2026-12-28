@@ -21,6 +21,7 @@ pub fn source_lang_of(String) -> @语法树.SourceLang?
 pub(all) struct ParseConfig {
   max_diagnostics_per_file : Int32
   continue_on_error : Bool
+  include_tests : Bool
 }
 
 pub(all) struct ParseOutput {

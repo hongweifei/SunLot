@@ -18,10 +18,11 @@ pub fn read_source_contents(
 
 ///|
 /// 调用双前端统一入口解析全部源文件，返回统一语法树包节点。
-pub fn parse_package_node(
+fn parse_package_node_with_options(
   package_name : String,
   files : Array[String],
   contents : Map[String, String],
+  include_tests : Bool,
 ) -> Result[@ast.PackageNode, Array[@pub.Diagnostic]] {
   if files.length() == 0 {
     return Err([@driver.config_error("源文件清单为空：至少需要一个 .sun、.mbt 或 .moon 源文件。")])
@@ -34,16 +35,30 @@ pub fn parse_package_node(
     }
     inputs.push({ file, source })
   }
+  let config : @entry.ParseConfig = {
+    ..@entry.default_parse_config(),
+    include_tests,
+  }
   let output = @entry.parse_package(
     @pub.path_last_segment(package_name),
     inputs,
-    @entry.default_parse_config(),
+    config,
   )
   if !output.success || output.diagnostics.length() > 0 {
     Err(output.diagnostics)
   } else {
     Ok(output.package)
   }
+}
+
+///|
+/// 调用双前端统一入口解析全部源文件，返回统一语法树包节点。
+pub fn parse_package_node(
+  package_name : String,
+  files : Array[String],
+  contents : Map[String, String],
+) -> Result[@ast.PackageNode, Array[@pub.Diagnostic]] {
+  parse_package_node_with_options(package_name, files, contents, true)
 }
 
 ///|
@@ -311,7 +326,12 @@ pub fn analyze_project_package(
       None => ()
     }
   }
-  let package_node = match parse_package_node(pkg.package_name, pkg.files, contents) {
+  let package_node = match parse_package_node_with_options(
+    pkg.package_name,
+    pkg.files,
+    contents,
+    !pkg.external,
+  ) {
     Ok(node) => node
     Err(diagnostics) => return Err(diagnostics)
   }

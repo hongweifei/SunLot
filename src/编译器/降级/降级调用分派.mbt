@@ -1139,7 +1139,8 @@ fn LowerCtx::lower_call(
       }
       match rv_ty {
         @ir.TStruct(id) => if id == self.hasher_layout &&
-          (name.starts_with("combine_") || name == "finalize") {
+          (name.starts_with("combine_") || name == "combine" ||
+            name == "finalize") {
           let current = b.new_value(ty_i64())
           b.emit(instr_struct_get(current, rv, 0))
           if name == "finalize" {
@@ -1152,10 +1153,7 @@ fn LowerCtx::lower_call(
             piece = match arg_ty {
               @ir.TInt(_, _) | @ir.TChar =>
                 lower_coerce(self, b, arg, arg_ty, ty_i64(), meta)
-              @ir.TBool => {
-                let extended = lower_coerce(self, b, arg, @ir.TBool, ty_i64(), meta)
-                extended
-              }
+              @ir.TBool => self.lower_bool_int64(b, arg)
               @ir.TFloat(_) => {
                 let bits = b.new_value(ty_i64())
                 b.emit(instr_convert(@ir.Bitcast, bits, arg))

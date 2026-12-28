@@ -90,6 +90,7 @@ fn literal_text(literal : @ast.Literal) -> String {
     @ast.Literal::String(value) =>
       "“" + quote_text_content(value, true) + "”"
     @ast.Literal::Bytes(value) => string_plain_literal(value)
+    @ast.Literal::BigInt(value) => value + "N"
   }
 }
 
@@ -396,6 +397,8 @@ fn pattern_text(
       }
       "表：" + rendered.join("、")
     }
+    @ast.PatternKind::BitString(name, inner) =>
+      name + "(" + pattern_text(ctx, inner, indent) + ")"
     @ast.PatternKind::ArrayRest(before, after, binder) => {
       let rendered : Array[String] = []
       for item in before {

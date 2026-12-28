@@ -586,6 +586,25 @@ fn Checker::check_method_call(
           Byte => Some(("to_char", scalar_unary_sig(Char)))
           _ => None
         }
+        "unsafe_get" => match receiver_ty {
+          BytesView =>
+            Some(
+              (
+                "unsafe_get",
+                scalar_positional_sig([signed_int(Bits32)], Byte),
+              ),
+            )
+          StringView =>
+            Some(
+              (
+                "unsafe_get",
+                scalar_positional_sig(
+                  [signed_int(Bits32)], unsigned_int(Bits16),
+                ),
+              ),
+            )
+          _ => None
+        }
         _ => match scalar_numeric_method_types(receiver_ty, method_name) {
           Some(sig) => Some((method_name, sig))
           None => None

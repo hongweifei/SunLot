@@ -252,13 +252,41 @@ fn Checker::check_return_stmt(
 }
 
 ///|
+/// 按当前函数声明的错误效应查找与未限定构造子名匹配的错误类型。
+fn Checker::current_raise_error_type(self : Checker, name : String) -> Type? {
+  match self.functions.get(self.current_function_symbol) {
+    Some(info) => {
+      for error_ty in info.func_type.errors {
+        let resolved = self.subst.apply(error_ty)
+        match resolved {
+          NamedError(id) | NamedErrorInst(id, _) =>
+            if id.display_name == name || id.name == name {
+              return Some(resolved)
+            }
+          _ => ()
+        }
+      }
+      None
+    }
+    None => None
+  }
+}
+
+///|
 /// 检查报错语句。
 fn Checker::check_raise_stmt(
   self : Checker,
   expr : @ast.Expr,
   meta : @ast.NodeMeta,
 ) -> ExprInfo raise SemanticError {
-  let info = self.check_expr(expr, None)
+  let expected = match expr.kind {
+    @ast.ExprKind::Call(call) => match call.callee.kind {
+      @ast.ExprKind::Var(name) => self.current_raise_error_type(name)
+      _ => None
+    }
+    _ => None
+  }
+  let info = self.check_expr(expr, expected)
   let ty = self.subst.apply(info.ty)
   let error_ty = match ty {
     ErrorType | NamedError(_) | NamedErrorInst(_, _) => ty

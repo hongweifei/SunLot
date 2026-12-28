@@ -90,6 +90,122 @@ fn LowerCtx::resolve_pattern_variant(
   }
 }
 
+///|
+/// 位串构造子模式的字节宽度、有无符号与大端序标志。
+fn lower_bitstring_pattern_spec(
+  name : String,
+) -> (Int, Bool, Bool) {
+  match name {
+    "u8" | "u8be" | "u8le" => (1, false, true)
+    "i8" | "i8be" | "i8le" => (1, true, true)
+    "u16" | "u16be" | "u16le" => (2, false, !name.has_suffix("le"))
+    "i16" | "i16be" | "i16le" => (2, true, !name.has_suffix("le"))
+    "u32" | "u32be" | "u32le" => (4, false, !name.has_suffix("le"))
+    "i32" | "i32be" | "i32le" => (4, true, !name.has_suffix("le"))
+    "u64" | "u64be" | "u64le" => (8, false, !name.has_suffix("le"))
+    "i64" | "i64be" | "i64le" => (8, true, !name.has_suffix("le"))
+    _ => (1, false, true)
+  }
+}
+
+///|
+/// 模式在字节序列中占用的字节数；普通元素模式占一个字节。
+fn array_pattern_byte_width(pattern : @sem.Pattern) -> Int {
+  match pattern.kind {
+    @sem.PatternKind::BitString(name, _) => {
+      let (width, _, _) = lower_bitstring_pattern_spec(name)
+      width
+    }
+    _ => 1
+  }
+}
+
+///|
+/// 数组前后模式合计占用的字节数。
+fn array_patterns_byte_width(patterns : Array[@sem.Pattern]) -> Int {
+  let mut total = 0
+  for pattern in patterns {
+    total = total + array_pattern_byte_width(pattern)
+  }
+  total
+}
+
+///|
+/// 位串构造子模式读取后绑定的标量类型。
+fn bitstring_scalar_type(
+  width : Int,
+  signed : Bool,
+) -> Ty {
+  match width {
+    1 => if signed {
+      @ir.TInt(@ir.I8, @ir.Signed)
+    } else {
+      @ir.TInt(@ir.I8, @ir.Unsigned)
+    }
+    2 => if signed {
+      @ir.TInt(@ir.I16, @ir.Signed)
+    } else {
+      @ir.TInt(@ir.I16, @ir.Unsigned)
+    }
+    4 => if signed {
+      @ir.TInt(@ir.I32, @ir.Signed)
+    } else {
+      @ir.TInt(@ir.I32, @ir.Unsigned)
+    }
+    _ => if signed {
+      @ir.TInt(@ir.I64, @ir.Signed)
+    } else {
+      @ir.TInt(@ir.I64, @ir.Unsigned)
+    }
+  }
+}
+
+///|
+/// 从字节序列的指定起始下标按端序读取位串构造子模式对应的整数。
+fn LowerCtx::lower_bitstring_scalar(
+  self : LowerCtx,
+  b : FuncBuilder,
+  value : @ir.ValueId,
+  value_ty : Ty,
+  start : @ir.ValueId,
+  width : Int,
+  big_endian : Bool,
+  signed : Bool,
+  meta : @sem.NodeMeta,
+) -> (@ir.ValueId, Ty) {
+  let byte_ty = @ir.TInt(@ir.I8, @ir.Unsigned)
+  let wide_ty = @ir.TInt(@ir.I64, @ir.Unsigned)
+  let result_ty = bitstring_scalar_type(width, signed)
+  let mut acc = self.int_const(b, wide_ty, 0L)
+  for i in 0..<width {
+    let offset = self.int_const(b, ty_i64(), i.to_int64())
+    let index = b.new_value(ty_i64())
+    b.emit(instr_int_bin(@ir.IntAdd, index, start, offset))
+    let byte_val = self.collection_item_at(
+      b, value, value_ty, index, byte_ty, meta,
+    )
+    let widened = lower_coerce(self, b, byte_val, byte_ty, wide_ty, meta)
+    let shifted = if big_endian {
+      let left = b.new_value(wide_ty)
+      let eight = self.int_const(b, wide_ty, 8L)
+      b.emit(instr_int_bin(@ir.IntShl, left, acc, eight))
+      let next = b.new_value(wide_ty)
+      b.emit(instr_int_bin(@ir.IntOr, next, left, widened))
+      next
+    } else {
+      let amount = self.int_const(b, wide_ty, (i * 8).to_int64())
+      let placed = b.new_value(wide_ty)
+      b.emit(instr_int_bin(@ir.IntShl, placed, widened, amount))
+      let next = b.new_value(wide_ty)
+      b.emit(instr_int_bin(@ir.IntOr, next, acc, placed))
+      next
+    }
+    acc = shifted
+  }
+  let scalar = lower_coerce(self, b, acc, wide_ty, result_ty, meta)
+  (scalar, result_ty)
+}
+
 fn LowerCtx::lower_array_pattern_test(
   self : LowerCtx,
   b : FuncBuilder,
@@ -98,6 +214,7 @@ fn LowerCtx::lower_array_pattern_test(
   before : Array[@sem.Pattern],
   after : Array[@sem.Pattern],
   rest_binder : String?,
+  is_open : Bool,
   meta : @sem.NodeMeta,
 ) -> (@ir.ValueId, Array[PatternBind]) {
   let binds : Array[PatternBind] = []
@@ -113,9 +230,11 @@ fn LowerCtx::lower_array_pattern_test(
     }
   }
   let len64 = self.collection_len_i64(b, value, value_ty, meta)
-  let needed = before.length() + after.length()
+  let before_width = array_patterns_byte_width(before)
+  let after_width = array_patterns_byte_width(after)
+  let needed = before_width + after_width
   let needed64 = self.int_const(b, ty_i64(), needed.to_int64())
-  let predicate = if rest_binder is Some(_) || after.length() > 0 {
+  let predicate = if is_open {
     @ir.PGreaterEqual
   } else {
     @ir.PEqual
@@ -153,8 +272,8 @@ fn LowerCtx::lower_array_pattern_test(
   }
   match rest_binder {
     Some(name) => {
-      let start = self.int_const(b, ty_i64(), before.length().to_int64())
-      let after_len = self.int_const(b, ty_i64(), after.length().to_int64())
+      let start = self.int_const(b, ty_i64(), before_width.to_int64())
+      let after_len = self.int_const(b, ty_i64(), after_width.to_int64())
       let end = b.new_value(ty_i64())
       b.emit(instr_int_bin(@ir.IntSub, end, len64, after_len))
       let length = b.new_value(ty_i64())
@@ -362,12 +481,28 @@ fn LowerCtx::lower_array_element_conditions(
   slots : Array[PatternSlotBind],
 ) -> Unit {
   let mut cond = self.bool_const(b, true)
+  let mut before_cursor = 0
   for i in 0..<before.length() {
-    let idx = self.int_const(b, ty_i64(), i.to_int64())
-    let elem = self.collection_item_at(b, value, value_ty, idx, elem_ty, meta)
-    let (sub_cond, sub_binds) = self.lower_pattern_test(
-      b, elem, elem_ty, before[i], meta,
-    )
+    let pattern = before[i]
+    let (sub_cond, sub_binds) = match pattern.kind {
+      @sem.PatternKind::BitString(name, inner) => {
+        let (width, signed, big_endian) = lower_bitstring_pattern_spec(name)
+        let start = self.int_const(b, ty_i64(), before_cursor.to_int64())
+        let (scalar, scalar_ty) = self.lower_bitstring_scalar(
+          b, value, value_ty, start, width, big_endian, signed, meta,
+        )
+        before_cursor = before_cursor + width
+        self.lower_pattern_test(b, scalar, scalar_ty, inner, meta)
+      }
+      _ => {
+        let idx = self.int_const(b, ty_i64(), before_cursor.to_int64())
+        let elem = self.collection_item_at(
+          b, value, value_ty, idx, elem_ty, meta,
+        )
+        before_cursor = before_cursor + 1
+        self.lower_pattern_test(b, elem, elem_ty, pattern, meta)
+      }
+    }
     let combined = b.new_value(@ir.TBool)
     b.emit(instr_bool_bin(@ir.BoolAnd, combined, cond, sub_cond))
     cond = combined
@@ -375,16 +510,37 @@ fn LowerCtx::lower_array_element_conditions(
       slots.push(self.bind_pattern_slot_read(b, item))
     }
   }
+  let total_after_width = array_patterns_byte_width(after)
+  let mut after_consumed = 0
   for j in 0..<after.length() {
-    let offset = self.int_const(
-      b, ty_i64(), (after.length() - j).to_int64(),
-    )
-    let idx = b.new_value(ty_i64())
-    b.emit(instr_int_bin(@ir.IntSub, idx, len64, offset))
-    let elem = self.collection_item_at(b, value, value_ty, idx, elem_ty, meta)
-    let (sub_cond, sub_binds) = self.lower_pattern_test(
-      b, elem, elem_ty, after[j], meta,
-    )
+    let pattern = after[j]
+    let (sub_cond, sub_binds) =
+      match pattern.kind {
+        @sem.PatternKind::BitString(name, inner) => {
+          let (width, signed, big_endian) = lower_bitstring_pattern_spec(name)
+          let start_offset = total_after_width - after_consumed
+          let offset = self.int_const(b, ty_i64(), start_offset.to_int64())
+          let idx = b.new_value(ty_i64())
+          b.emit(instr_int_bin(@ir.IntSub, idx, len64, offset))
+          after_consumed = after_consumed + width
+          let (scalar, scalar_ty) = self.lower_bitstring_scalar(
+            b, value, value_ty, idx, width, big_endian, signed, meta,
+          )
+          self.lower_pattern_test(b, scalar, scalar_ty, inner, meta)
+        }
+        _ => {
+          let width = array_pattern_byte_width(pattern)
+          let start_offset = total_after_width - after_consumed
+          let offset = self.int_const(b, ty_i64(), start_offset.to_int64())
+          let idx = b.new_value(ty_i64())
+          b.emit(instr_int_bin(@ir.IntSub, idx, len64, offset))
+          after_consumed = after_consumed + width
+          let elem = self.collection_item_at(
+            b, value, value_ty, idx, elem_ty, meta,
+          )
+          self.lower_pattern_test(b, elem, elem_ty, pattern, meta)
+        }
+      }
     let combined = b.new_value(@ir.TBool)
     b.emit(instr_bool_bin(@ir.BoolAnd, combined, cond, sub_cond))
     cond = combined
@@ -455,7 +611,7 @@ fn LowerCtx::lower_json_array_pattern(
   }
   let local : Array[PatternBind] = []
   let inner_cond = self.lower_array_pattern_test(
-    b, payload, payload_ty, subpatterns, [], None, meta,
+    b, payload, payload_ty, subpatterns, [], None, false, meta,
   )
   let combined = b.new_value(@ir.TBool)
   b.emit(instr_bool_bin(@ir.BoolAnd, combined, tag_cond, inner_cond.0))
@@ -1157,7 +1313,7 @@ fn LowerCtx::lower_pattern_test(
         self.lower_json_array_pattern(b, value, value_ty, subpatterns, pat.meta, binds)
       } else {
         self.lower_array_pattern_test(
-          b, value, value_ty, subpatterns, [], None, pat.meta,
+          b, value, value_ty, subpatterns, [], None, false, pat.meta,
         )
       }
     @sem.PatternKind::ArrayRest(before, after, rest_binder) =>
@@ -1165,9 +1321,40 @@ fn LowerCtx::lower_pattern_test(
         self.lower_json_array_pattern(b, value, value_ty, before, pat.meta, binds)
       } else {
         self.lower_array_pattern_test(
-          b, value, value_ty, before, after, rest_binder, pat.meta,
+          b, value, value_ty, before, after, rest_binder, true, pat.meta,
         )
       }
+    @sem.PatternKind::BitString(name, inner) => {
+      let (width, signed, big_endian) = lower_bitstring_pattern_spec(name)
+      let subject_ok = match value_ty {
+        @ir.TBytes | @ir.TBytesView => true
+        @ir.TArray(@ir.TInt(@ir.I8, @ir.Unsigned)) |
+        @ir.TFixedArray(@ir.TInt(@ir.I8, @ir.Unsigned), _) |
+        @ir.TArrayView(@ir.TInt(@ir.I8, @ir.Unsigned), _) => true
+        _ => false
+      }
+      if !subject_ok {
+        self.report(meta, "位串构造子模式需要字节串、字节视图或字节数组类型。")
+        return (self.bool_const(b, true), binds)
+      }
+      let len64 = self.collection_len_i64(b, value, value_ty, meta)
+      let needed = self.int_const(b, ty_i64(), width.to_int64())
+      let len_cond = b.new_value(@ir.TBool)
+      b.emit(instr_int_cmp(@ir.PGreaterEqual, len_cond, len64, needed))
+      let start = self.int_const(b, ty_i64(), 0L)
+      let (scalar, scalar_ty) = self.lower_bitstring_scalar(
+        b, value, value_ty, start, width, big_endian, signed, meta,
+      )
+      let (inner_cond, inner_binds) = self.lower_pattern_test(
+        b, scalar, scalar_ty, inner, meta,
+      )
+      let combined = b.new_value(@ir.TBool)
+      b.emit(instr_bool_bin(@ir.BoolAnd, combined, len_cond, inner_cond))
+      for item in inner_binds {
+        binds.push(item)
+      }
+      (combined, binds)
+    }
   }
 }
 

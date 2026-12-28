@@ -10,6 +10,7 @@ enum ConstValue {
   CChar(Int)
   CText(String)
   CBytes(String)
+  CBigInt(String)
   CArray(Array[ConstValue])
   CMap(Array[(ConstValue, ConstValue)])
   CRecord(String, Map[String, ConstValue])
@@ -260,6 +261,7 @@ fn const_values_equal(left : ConstValue, right : ConstValue) -> Bool {
     (CChar(a), CChar(b)) => a == b
     (CText(a), CText(b)) => const_text_equal(a, b)
     (CBytes(a), CBytes(b)) => a == b
+    (CBigInt(a), CBigInt(b)) => a == b
     (CArray(a), CArray(b)) => {
       if a.length() != b.length() {
         false
@@ -525,6 +527,7 @@ fn ConstEvalContext::eval_expr(
       @ast.Literal::Char(value) => CChar(value.to_int())
       @ast.Literal::String(value) => CText(value)
       @ast.Literal::Bytes(value) => CBytes(value)
+      @ast.Literal::BigInt(value) => CBigInt(value)
     }
     @ast.ExprKind::Var(name) => match env.get(name) {
       Some(value) => value

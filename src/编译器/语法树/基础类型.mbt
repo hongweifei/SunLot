@@ -77,6 +77,7 @@ pub(all) enum Literal {
   Char(Char)
   String(String)
   Bytes(String)
+  BigInt(String)
 }
 
 ///|
@@ -216,6 +217,7 @@ pub(all) enum PatternKind {
   Tuple(Array[Pattern])
   Array(Array[Pattern], Bool)
   ArrayRest(Array[Pattern], Array[Pattern], String?)
+  BitString(String, Pattern)
   Record(Array[FieldPattern], Bool)
   Map(Array[MapPatternElem], Bool)
   Range(Expr?, Expr?, RangeKind)
@@ -223,6 +225,39 @@ pub(all) enum PatternKind {
   As(Pattern, String)
   Typed(Pattern, TypeExpr)
   With(Pattern, Array[PatternWithBinding])
+}
+
+///|
+/// 位串构造子模式的读取规格：字节宽度、有无符号与大端序标志。
+#derive(Eq, Debug)
+pub(all) struct BitStringPatternSpec {
+  width_bytes : Int
+  signed : Bool
+  big_endian : Bool
+}
+
+///|
+/// 解析 MoonBit 位串构造子模式名称（如 `u32be`、`i64le`、`u8`）。
+pub fn bitstring_pattern_spec(name : String) -> BitStringPatternSpec? {
+  match name {
+    "u8" | "u8be" | "u8le" =>
+      Some({ width_bytes: 1, signed: false, big_endian: true })
+    "i8" | "i8be" | "i8le" =>
+      Some({ width_bytes: 1, signed: true, big_endian: true })
+    "u16" | "u16be" | "u16le" =>
+      Some({ width_bytes: 2, signed: false, big_endian: !name.has_suffix("le") })
+    "i16" | "i16be" | "i16le" =>
+      Some({ width_bytes: 2, signed: true, big_endian: !name.has_suffix("le") })
+    "u32" | "u32be" | "u32le" =>
+      Some({ width_bytes: 4, signed: false, big_endian: !name.has_suffix("le") })
+    "i32" | "i32be" | "i32le" =>
+      Some({ width_bytes: 4, signed: true, big_endian: !name.has_suffix("le") })
+    "u64" | "u64be" | "u64le" =>
+      Some({ width_bytes: 8, signed: false, big_endian: !name.has_suffix("le") })
+    "i64" | "i64be" | "i64le" =>
+      Some({ width_bytes: 8, signed: true, big_endian: !name.has_suffix("le") })
+    _ => None
+  }
 }
 
 ///|

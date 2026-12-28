@@ -901,6 +901,7 @@ fn LowerCtx::infer_expr_type(
       @sem.Literal::Char(_) => Some(@ir.TChar)
       @sem.Literal::String(_) => Some(@ir.TText)
       @sem.Literal::Bytes(_) => Some(@ir.TBytes)
+      @sem.Literal::BigInt(_) => self.checked_type_of(expr.meta)
     }
     @sem.ExprKind::StringInterp(_) => Some(@ir.TText)
     @sem.ExprKind::Var(name) => {
@@ -1489,6 +1490,7 @@ fn LowerCtx::lower_expr_inner(
           (r, @ir.TText)
         }
       }
+      @sem.Literal::BigInt(text) => self.lower_bigint_literal(b, text, expected, meta)
       @sem.Literal::Bytes(text) => {
         let data : Array[Byte] = []
         for i in 0..<text.length() {

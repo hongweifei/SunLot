@@ -296,53 +296,58 @@ fn Checker::check_call_var(
           symbol, call.args, call.arg_labels, call.meta, expected,
         )
       }
-      NotFound => match self.check_expected_type_associated_call(
-        name, call, expected,
-      ) {
-        Some(result) => result
-        None => match self.check_builtin_generic_constructor_call(
-          name, call, expected, true,
-        ) {
+      NotFound => {
+        match self.check_expected_constructor_call(name, call, expected) {
           Some(result) => result
-          None => match resolve_builtin_scalar_type(name) {
-            Some(target_ty) if call.args.length() == 1 &&
-              scalar_conversion_allowed(target_ty) => {
-              let info = self.check_expr(call.args[0], None)
-              let actual = self.subst.apply(info.ty)
-              let ok = match actual {
-                Int(_) | Float(_) | Char | Byte | Bool => true
-                _ => false
-              }
-              if !ok {
-                raise SemanticError(
-                  meta_diagnostic(
-                    call.meta, SE_TYPE_MISMATCH,
-                    "标量类型转换不能接受类型“" + type_text(actual) + "”",
-                  ),
-                )
-              }
-              { ty: target_ty, effects: info.effects }
-            }
-            _ => match resolve_builtin_constructor(name) {
-              Some(ctor) => self.check_prelude_constructor_call(
-                ctor, call.args, call.meta, expected,
-              )
-              None => match resolve_builtin_function(name) {
-                Some(func) => {
-                  let callee_key = match lookup_builtin_type_rule(name) {
-                    Some(_) => name
-                    None => builtin_function_rule_name(func)
+          None => match self.check_expected_type_associated_call(
+            name, call, expected,
+          ) {
+            Some(result) => result
+            None => match self.check_builtin_generic_constructor_call(
+              name, call, expected, true,
+            ) {
+              Some(result) => result
+              None => match resolve_builtin_scalar_type(name) {
+                Some(target_ty) if call.args.length() == 1 &&
+                  scalar_conversion_allowed(target_ty) => {
+                  let info = self.check_expr(call.args[0], None)
+                  let actual = self.subst.apply(info.ty)
+                  let ok = match actual {
+                    Int(_) | Float(_) | Char | Byte | Bool => true
+                    _ => false
                   }
-                  self.check_builtin_call(
-                    func, callee_key, call.args, call.meta, expected,
-                  )
+                  if !ok {
+                    raise SemanticError(
+                      meta_diagnostic(
+                        call.meta, SE_TYPE_MISMATCH,
+                        "标量类型转换不能接受类型“" + type_text(actual) + "”",
+                      ),
+                    )
+                  }
+                  { ty: target_ty, effects: info.effects }
                 }
-                None => raise SemanticError(
-                  meta_diagnostic(
-                    call.meta, SE_UNDEFINED_NAME,
-                    "未定义的函数或构造子：“" + name + "”",
-                  ),
-                )
+                _ => match resolve_builtin_constructor(name) {
+                  Some(ctor) => self.check_prelude_constructor_call(
+                    ctor, call.args, call.meta, expected,
+                  )
+                  None => match resolve_builtin_function(name) {
+                    Some(func) => {
+                      let callee_key = match lookup_builtin_type_rule(name) {
+                        Some(_) => name
+                        None => builtin_function_rule_name(func)
+                      }
+                      self.check_builtin_call(
+                        func, callee_key, call.args, call.meta, expected,
+                      )
+                    }
+                    None => raise SemanticError(
+                      meta_diagnostic(
+                        call.meta, SE_UNDEFINED_NAME,
+                        "未定义的函数或构造子：“" + name + "”",
+                      ),
+                    )
+                  }
+                }
               }
             }
           }
@@ -350,6 +355,45 @@ fn Checker::check_call_var(
       }
     }
   }
+}
+
+///|
+/// 在期望类型为枚举或错误类型时，按变体名定向解析未限定构造子调用。
+fn Checker::check_expected_constructor_call(
+  self : Checker,
+  name : String,
+  call : @ast.CallExpr,
+  expected : Type?,
+) -> ExprInfo? raise SemanticError {
+  let expected_ty = match expected {
+    Some(found) => self.subst.apply(found)
+    None => return None
+  }
+  let id = match expected_ty {
+    Enum(id) | EnumInst(id, _) | NamedError(id) | NamedErrorInst(id, _) => id
+    _ => return None
+  }
+  let info = match self.enums.get(id.key()) {
+    Some(found) => found
+    None => return None
+  }
+  let mapped = map_constructor_name(name)
+  for variant in info.variants {
+    if variant.name == mapped || variant.display_name == name {
+      let ctor : ConstructorRef = {
+        pkg: id.pkg,
+        enum_id: id,
+        name: variant.name,
+        display_name: variant.display_name,
+        visibility: @ast.Visibility::PublicAll,
+        meta: variant.meta,
+      }
+      return Some(
+        self.check_user_constructor_call(ctor, call.args, call.arg_labels, call.meta),
+      )
+    }
+  }
+  None
 }
 
 ///|

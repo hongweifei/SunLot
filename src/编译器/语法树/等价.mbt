@@ -151,6 +151,10 @@ fn eq_pattern(left : Pattern, right : Pattern) -> Bool {
       eq_pattern_array(li, ri)
     (PatternKind::Array(li, lr), PatternKind::Array(ri, rr)) =>
       lr == rr && eq_pattern_array(li, ri)
+    (PatternKind::ArrayRest(lb, la, lr), PatternKind::ArrayRest(rb, ra, rr)) =>
+      lr == rr && eq_pattern_array(lb, rb) && eq_pattern_array(la, ra)
+    (PatternKind::BitString(ln, lp), PatternKind::BitString(rn, rp)) =>
+      ln == rn && eq_pattern(lp, rp)
     (PatternKind::Record(lf, lr), PatternKind::Record(rf, rr)) =>
       lr == rr && eq_field_patterns(lf, rf)
     (PatternKind::Map(le, lo), PatternKind::Map(re, ro)) => {

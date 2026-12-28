@@ -7,6 +7,8 @@ import {
 }
 
 // Values
+pub fn bitstring_pattern_spec(String) -> BitStringPatternSpec?
+
 pub fn equal_package_ignoring_meta(PackageNode, PackageNode) -> Bool
 
 pub fn expr(ExprKind, NodeMeta) -> Expr
@@ -459,6 +461,7 @@ pub(all) enum Literal {
   Char(Char)
   String(String)
   Bytes(String)
+  BigInt(String)
 }
 
 #derive(Eq, @debug.Debug)
@@ -632,6 +635,7 @@ pub(all) enum PatternKind {
   Tuple(Array[Pattern])
   Array(Array[Pattern], Bool)
   ArrayRest(Array[Pattern], Array[Pattern], String?)
+  BitString(String, Pattern)
   Record(Array[FieldPattern], Bool)
   Map(Array[MapPatternElem], Bool)
   Range(Expr?, Expr?, RangeKind)
@@ -639,6 +643,13 @@ pub(all) enum PatternKind {
   As(Pattern, String)
   Typed(Pattern, TypeExpr)
   With(Pattern, Array[PatternWithBinding])
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct BitStringPatternSpec {
+  width_bytes : Int32
+  signed : Bool
+  big_endian : Bool
 }
 
 #derive(Eq, @debug.Debug)

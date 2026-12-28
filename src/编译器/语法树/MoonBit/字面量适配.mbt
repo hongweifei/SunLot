@@ -76,9 +76,11 @@ fn mb_constant_literal(
     }
     @mb_ast.Constant::Bytes(text) =>
       @ast.Literal::Bytes(decode_string_escapes(file, source, loc, text))
+    @mb_ast.Constant::BigInt(text) =>
+      @ast.Literal::BigInt(text)
     @mb_ast.Constant::Regex(_) |
-    @mb_ast.Constant::BytesRegex(_) |
-    @mb_ast.Constant::BigInt(_) => unsupported_node(file, source, loc, "正则或大整数字面量")
+    @mb_ast.Constant::BytesRegex(_) =>
+      unsupported_node(file, source, loc, "正则字面量")
   }
 }
 

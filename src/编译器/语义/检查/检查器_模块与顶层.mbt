@@ -40,6 +40,7 @@ fn infer_const_literal_type(decl : @ast.ConstDecl) -> Type? {
     @ast.ExprKind::Literal(@ast.Literal::Char(_)) => Some(Char)
     @ast.ExprKind::Literal(@ast.Literal::String(_)) => Some(Text)
     @ast.ExprKind::Literal(@ast.Literal::Bytes(_)) => Some(Bytes)
+    @ast.ExprKind::Literal(@ast.Literal::BigInt(_)) => Some(BigInt)
     _ => None
   }
 }

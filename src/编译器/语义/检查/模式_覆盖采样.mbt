@@ -272,6 +272,8 @@ fn cov_sample_matches(
       }
       _ => false
     }
+    @ast.PatternKind::BitString(_, inner) =>
+      cov_sample_matches(inner, sample)
     @ast.PatternKind::Tuple(subpatterns) => match sample {
       CovList(elements) =>
         elements.length() == subpatterns.length() &&

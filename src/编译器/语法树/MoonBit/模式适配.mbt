@@ -263,8 +263,23 @@ fn mb_pattern(
       unsupported_node(file, source, loc, "构造子通配模式")
     @mb_ast.Pattern::ConstrUnknown(loc~, ..) =>
       unsupported_node(file, source, loc, "构造子未知模式")
-    @mb_ast.Pattern::SpecialConstr(loc~, ..) =>
-      unsupported_node(file, source, loc, "特殊构造子模式")
+    @mb_ast.Pattern::SpecialConstr(binder~, args~, loc~) => {
+      let items = args.to_array()
+      if items.length() != 1 {
+        unsupported_node(file, source, loc, "多载荷或带标签的位串构造子模式")
+      }
+      match items[0].kind {
+        @mb_ast.ArgumentKind::Positional => ()
+        _ =>
+          unsupported_node(file, source, loc, "多载荷或带标签的位串构造子模式")
+      }
+      let inner = mb_pattern(file, source, items[0].pat)
+      let result : @ast.Pattern = {
+        kind: @ast.PatternKind::BitString(binder.name, inner),
+        meta: mb_meta(file, source, loc),
+      }
+      result
+    }
   }
 }
 

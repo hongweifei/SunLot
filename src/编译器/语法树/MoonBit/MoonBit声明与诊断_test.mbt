@@ -271,3 +271,87 @@ test "MoonBit 标签、默认与可选参数转换" {
     _ => assert_true(false)
   }
 }
+
+test "MoonBit 大整数字面量与位串构造子模式转换" {
+  let source =
+    "fn read(x : BytesView) -> Bool {\n" +
+    "  x is [u64be(word), ..]\n" +
+    "}\n" +
+    "fn big() -> BigInt {\n" +
+    "  12345678901234567890N\n" +
+    "}\n"
+  let pkg = mbt_parse_ok("大整数与位串.mbt", source)
+  assert_eq(pkg.items.length(), 2)
+  match pkg.items[0].kind {
+    @ast.TopItemKind::Function(decl) => match decl.body {
+      Some(body) => match body.tail {
+        Some(expr) => match expr.kind {
+          @ast.ExprKind::IsExpr(is_expr) => match is_expr.pattern.kind {
+            @ast.PatternKind::ArrayRest(before, after, binder) => {
+              assert_eq(before.length(), 1)
+              assert_eq(after.length(), 0)
+              assert_eq(binder is None, true)
+              match before[0].kind {
+                @ast.PatternKind::BitString(name, inner) => {
+                  assert_eq(name, "u64be")
+                  match inner.kind {
+                    @ast.PatternKind::Var(bound) =>
+                      assert_eq(bound, "word")
+                    _ => assert_true(false)
+                  }
+                }
+                _ => assert_true(false)
+              }
+            }
+            _ => assert_true(false)
+          }
+          _ => assert_true(false)
+        }
+        None => assert_true(false)
+      }
+      None => assert_true(false)
+    }
+    _ => assert_true(false)
+  }
+  match pkg.items[1].kind {
+    @ast.TopItemKind::Function(decl) => match decl.body {
+      Some(body) => match body.tail {
+        Some(expr) => match expr.kind {
+          @ast.ExprKind::Literal(@ast.Literal::BigInt(text)) =>
+            assert_eq(text, "12345678901234567890")
+          _ => assert_true(false)
+        }
+        None => assert_true(false)
+      }
+      None => assert_true(false)
+    }
+    _ => assert_true(false)
+  }
+}
+
+test "外部源码包跳过测试体中的未支持节点" {
+  let source =
+    "test \"内部\" {\n" +
+    "  match value { Foo::_ => () }\n" +
+    "}\n" +
+    "fn answer() -> Int32 {\n" +
+    "  42\n" +
+    "}\n"
+  let pkg = try {
+    parse_mbt("外部.mbt", source, include_tests=false)
+  } catch {
+    @pub.CompileError(diag) => abort(@pub.format_diagnostic(diag))
+  }
+  assert_eq(pkg.items.length(), 1)
+  match pkg.items[0].kind {
+    @ast.TopItemKind::Function(decl) => assert_eq(decl.name, "answer")
+    _ => assert_true(false)
+  }
+  let error = try {
+    ignore(parse_mbt("项目.mbt", source))
+    None
+  } catch {
+    @pub.CompileError(diag) => Some(diag)
+  }
+  assert_true(error is Some(_))
+}

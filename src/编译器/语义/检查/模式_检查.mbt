@@ -72,6 +72,24 @@ fn Checker::check_literal_pattern(
     }
     @ast.Literal::String(_) => self.expect_pattern_type(expected, Text, meta, "文本模式")
     @ast.Literal::Bytes(_) => self.expect_pattern_type(expected, Bytes, meta, "字节串模式")
+    @ast.Literal::BigInt(_) => {
+      let e = self.subst.apply(expected)
+      match e {
+        Type::BigInt => ()
+        TypeVar(_) => {
+          let ty = self.bigint_literal_type(meta)
+          let _ = self.subst.unify(e, ty)
+        }
+        _ => if !is_bigint_literal_named_type(e) {
+          raise SemanticError(
+            meta_diagnostic(
+              meta, SE_PATTERN_TYPE,
+              "模式类型不匹配：大整数模式不能匹配类型“" + type_text(e) + "”",
+            ),
+          )
+        }
+      }
+    }
     @ast.Literal::Float(_) => {
       let e = self.subst.apply(expected)
       match e {
@@ -204,6 +222,73 @@ fn Checker::check_literal_pattern(
       }
     }
   }
+}
+
+///|
+/// 位串构造子模式读取的结果类型。
+fn bitstring_pattern_type(
+  name : String,
+  meta : @ast.NodeMeta,
+) -> Type raise SemanticError {
+  match @ast.bitstring_pattern_spec(name) {
+    Some(spec) => match spec.width_bytes {
+      1 => if spec.signed { signed_int(Bits8) } else { Byte }
+      2 => if spec.signed {
+        signed_int(Bits16)
+      } else {
+        unsigned_int(Bits16)
+      }
+      4 => if spec.signed {
+        signed_int(Bits32)
+      } else {
+        unsigned_int(Bits32)
+      }
+      _ => if spec.signed {
+        signed_int(Bits64)
+      } else {
+        unsigned_int(Bits64)
+      }
+    }
+    None =>
+      raise SemanticError(
+        meta_diagnostic(
+          meta, SE_PATTERN_TYPE,
+          "未知的位串构造子模式：“" + name + "”",
+        ),
+      )
+  }
+}
+
+///|
+/// 检查位串构造子模式的主体是否为字节序列并核对载荷模式绑定。
+fn Checker::check_bitstring_pattern(
+  self : Checker,
+  name : String,
+  inner : @ast.Pattern,
+  expected : Type,
+  meta : @ast.NodeMeta,
+  bindings : Array[Symbol],
+) -> Unit raise SemanticError {
+  let subject = self.subst.apply(expected)
+  let subject_ok = match subject {
+    Bytes | BytesView => true
+    Array(Byte) | FixedArray(Byte) | ArrayView(Byte) | ArrayViewMut(Byte) =>
+      true
+    TypeVar(_) => true
+    _ => false
+  }
+  if !subject_ok {
+    raise SemanticError(
+      meta_diagnostic(
+        meta, SE_PATTERN_TYPE,
+        "位串构造子模式需要字节串、字节视图或字节数组类型，实际为“" +
+        type_text(subject) + "”",
+      ),
+    )
+  }
+  let scalar_ty = bitstring_pattern_type(name, meta)
+  let sub_bindings = self.check_pattern(inner, scalar_ty)
+  merge_pattern_bindings(bindings, sub_bindings)
 }
 
 ///|
@@ -476,6 +561,8 @@ fn Checker::check_pattern(
       let inner_bindings = self.check_pattern(inner, annotated)
       merge_pattern_bindings(bindings, inner_bindings)
     }
+    @ast.PatternKind::BitString(name, inner) =>
+      self.check_bitstring_pattern(name, inner, expected, pattern.meta, bindings)
     @ast.PatternKind::Array(subpatterns, _) => {
       let elem_ty : Type = match self.subst.apply(expected) {
         found if is_json_enum(found) => found
@@ -496,8 +583,16 @@ fn Checker::check_pattern(
         )
       }
       for subpattern in subpatterns {
-        let sub = self.check_pattern(subpattern, self.subst.apply(elem_ty))
-        merge_pattern_bindings(bindings, sub)
+        match subpattern.kind {
+          @ast.PatternKind::BitString(name, inner) =>
+            self.check_bitstring_pattern(
+              name, inner, expected, subpattern.meta, bindings,
+            )
+          _ => {
+            let sub = self.check_pattern(subpattern, self.subst.apply(elem_ty))
+            merge_pattern_bindings(bindings, sub)
+          }
+        }
       }
     }
     @ast.PatternKind::ArrayRest(before, after, rest_binder) => {
@@ -520,12 +615,28 @@ fn Checker::check_pattern(
         )
       }
       for subpattern in before {
-        let sub = self.check_pattern(subpattern, self.subst.apply(elem_ty))
-        merge_pattern_bindings(bindings, sub)
+        match subpattern.kind {
+          @ast.PatternKind::BitString(name, inner) =>
+            self.check_bitstring_pattern(
+              name, inner, subject, subpattern.meta, bindings,
+            )
+          _ => {
+            let sub = self.check_pattern(subpattern, self.subst.apply(elem_ty))
+            merge_pattern_bindings(bindings, sub)
+          }
+        }
       }
       for subpattern in after {
-        let sub = self.check_pattern(subpattern, self.subst.apply(elem_ty))
-        merge_pattern_bindings(bindings, sub)
+        match subpattern.kind {
+          @ast.PatternKind::BitString(name, inner) =>
+            self.check_bitstring_pattern(
+              name, inner, subject, subpattern.meta, bindings,
+            )
+          _ => {
+            let sub = self.check_pattern(subpattern, self.subst.apply(elem_ty))
+            merge_pattern_bindings(bindings, sub)
+          }
+        }
       }
       match rest_binder {
         Some(name) => {

@@ -529,7 +529,8 @@ fn Checker::binary_result_type(
 fn expr_is_flexible_number_literal(expr : @ast.Expr) -> Bool {
   match expr.kind {
     @ast.ExprKind::Literal(@ast.Literal::Int(_)) |
-    @ast.ExprKind::Literal(@ast.Literal::Float(_)) => true
+    @ast.ExprKind::Literal(@ast.Literal::Float(_)) |
+    @ast.ExprKind::Literal(@ast.Literal::BigInt(_)) => true
     _ => false
   }
 }
@@ -548,9 +549,13 @@ fn Checker::check_binary(
   let (left_info, right_info) = if left_literal && !right_literal {
     let right_info = self.check_expr(binary.right, None)
     let right_ty = self.subst.apply(right_info.ty)
-    let expected_left = match right_ty {
+      let expected_left = match right_ty {
       Int(_) | Float(_) | Byte => Some(right_ty)
-      _ => None
+      _ => if is_bigint_literal_named_type(right_ty) {
+        Some(right_ty)
+      } else {
+        None
+      }
     }
     let left_info = self.check_expr(binary.left, expected_left)
     (left_info, right_info)
@@ -559,7 +564,11 @@ fn Checker::check_binary(
     let left_ty = self.subst.apply(left_info.ty)
     let expected_right = match left_ty {
       Int(_) | Float(_) | Byte => Some(left_ty)
-      _ => None
+      _ => if is_bigint_literal_named_type(left_ty) {
+        Some(left_ty)
+      } else {
+        None
+      }
     }
     let right_info = self.check_expr(binary.right, expected_right)
     (left_info, right_info)

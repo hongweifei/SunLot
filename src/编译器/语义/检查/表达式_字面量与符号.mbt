@@ -12,6 +12,35 @@ fn is_json_enum(ty : Type) -> Bool {
 }
 
 ///|
+/// 判断类型是否为可承载大整数字面量的命名类型。
+fn is_bigint_literal_named_type(ty : Type) -> Bool {
+  match ty {
+    Struct(id) | StructInst(id, _) | Enum(id) | EnumInst(id, _) =>
+      id.name == "BigInt" || id.display_name == "BigInt"
+    _ => false
+  }
+}
+
+///|
+/// 解析大整数字面量在当前包可见的 BigInt 类型；未声明时回退到内建大整数类型。
+fn Checker::bigint_literal_type(
+  self : Checker,
+  meta : @ast.NodeMeta,
+) -> Type raise SemanticError {
+  match self.table.resolve_type(self.current_pkg, "BigInt", None) {
+    Found(symbol) =>
+      self.type_from_resolution(Found(symbol), "BigInt", meta)
+    Invisible(symbol) => raise SemanticError(
+      meta_diagnostic(
+        meta, SE_MEMBER_ERROR,
+        "类型“" + symbol.display_name + "”在当前包不可见",
+      ),
+    )
+    _ => Type::BigInt
+  }
+}
+
+///|
 /// 检查字面量类型。数字字面量按期望类型重载，默认整数；数值字面量默认数值。
 fn Checker::check_literal(
   self : Checker,
@@ -73,6 +102,18 @@ fn Checker::check_literal(
       _ => Text
     }
     @ast.Literal::Bytes(_) => Bytes
+    @ast.Literal::BigInt(_) => match expected {
+      Some(expected_ty) => match self.subst.apply(expected_ty) {
+        found if is_bigint_literal_named_type(found) => found
+        TypeVar(_) => {
+          let ty = self.bigint_literal_type(meta)
+          let _ = self.subst.unify(expected_ty, ty)
+          ty
+        }
+        _ => self.bigint_literal_type(meta)
+      }
+      None => self.bigint_literal_type(meta)
+    }
     @ast.Literal::Float(_) => match expected {
       Some(expected_ty) if is_json_enum(self.subst.apply(expected_ty)) =>
         self.subst.apply(expected_ty)

@@ -535,13 +535,116 @@ fn Checker::check_tuple_expr(
 }
 
 ///|
-/// 检查记录字面量。
+/// 判断记录类型字段集合与字面量提供字段名集合是否完整且一一对应。
+fn struct_fields_match_literal(
+  info : StructInfo,
+  fields : Array[@ast.FieldInit],
+) -> Bool {
+  if info.fields.length() != fields.length() {
+    return false
+  }
+  for field in info.fields {
+    let mut found = false
+    for provided in fields {
+      if provided.name == field.name {
+        found = true
+      }
+    }
+    if !found {
+      return false
+    }
+  }
+  for provided in fields {
+    let mut found = false
+    for field in info.fields {
+      if field.name == provided.name {
+        found = true
+      }
+    }
+    if !found {
+      return false
+    }
+  }
+  true
+}
+
+///|
+/// 在可见记录类型中按完整字段集合查找唯一候选。
+fn Checker::infer_struct_by_fields(
+  self : Checker,
+  fields : Array[@ast.FieldInit],
+  meta : @ast.NodeMeta,
+) -> StructInfo? raise SemanticError {
+  let mut found : StructInfo? = None
+  let mut count = 0
+  for key in self.structs.keys() {
+    match self.structs.get(key) {
+      Some(info) => if struct_fields_match_literal(info, fields) {
+        count = count + 1
+        found = Some(info)
+      } else {
+        ()
+      }
+      None => ()
+    }
+  }
+  if count > 1 {
+    raise SemanticError(
+      meta_diagnostic(
+        meta,
+        SE_CONSTRUCT_ERROR,
+        "无法唯一推断记录字面量类型：多个记录类型拥有相同字段集合",
+      ),
+    )
+  }
+  found
+}
+
 fn Checker::check_struct_literal(
   self : Checker,
   struct_lit : @ast.StructLiteral,
   expected : Type?,
   meta : @ast.NodeMeta,
 ) -> ExprInfo raise SemanticError {
+  let mut pre_spread : ExprInfo? = None
+  let expected_concrete = match expected {
+    Some(exp) => match self.subst.apply(exp) {
+      Refined(_, inner) => match self.subst.apply(inner) {
+        Struct(_) | StructInst(_, _) => true
+        _ => false
+      }
+      Struct(_) | StructInst(_, _) => true
+      _ => false
+    }
+    None => false
+  }
+  let effective_expected : Type? = if struct_lit.type_name is None &&
+    !expected_concrete {
+    match struct_lit.spread {
+      Some(base) => {
+        let base_info = self.check_expr(base, None)
+        let subject = match self.subst.apply(base_info.ty) {
+          Refined(_, inner) => self.subst.apply(inner)
+          other => other
+        }
+        match subject {
+          Struct(_) | StructInst(_, _) => {
+            pre_spread = Some(base_info)
+            Some(subject)
+          }
+          _ => raise SemanticError(
+            meta_diagnostic(
+              meta, SE_CONSTRUCT_ERROR,
+              "记录字面量缺少类型名时必须能从期望类型推断记录类型",
+            ),
+          )
+        }
+      }
+      None => None
+    }
+  } else {
+    expected
+  }
   let info : StructInfo = match struct_lit.type_name {
     Some(name) => {
       let resolution = self.table.resolve_type(
@@ -587,7 +690,7 @@ fn Checker::check_struct_literal(
         )
       }
     }
-    None => match expected {
+    None => match effective_expected {
       Some(exp) => {
         let subject = match self.subst.apply(exp) {
           Refined(_, base) => self.subst.apply(base)
@@ -610,15 +713,18 @@ fn Checker::check_struct_literal(
           )
         }
       }
-      None => raise SemanticError(
-        meta_diagnostic(
-          meta, SE_CONSTRUCT_ERROR,
-          "记录字面量缺少类型名时必须能从期望类型推断记录类型",
-        ),
-      )
+      None => match self.infer_struct_by_fields(struct_lit.fields, meta) {
+        Some(found) => found
+        None => raise SemanticError(
+          meta_diagnostic(
+            meta, SE_CONSTRUCT_ERROR,
+            "记录字面量缺少类型名时必须能从期望类型推断记录类型",
+          ),
+        )
+      }
     }
   }
-  let type_args : Array[Type] = match self.expected_named_args(expected, info.id) {
+  let type_args : Array[Type] = match self.expected_named_args(effective_expected, info.id) {
     Some(found) => found
     None => self.fresh_type_args(info.type_params.length())
   }
@@ -638,9 +744,15 @@ fn Checker::check_struct_literal(
   }
   let mut effects : Array[ErrorEffect] = []
   match struct_lit.spread {
-    Some(base) => {
-      let base_info = self.check_expr(base, Some(result_ty))
-      effects = merge_effects(effects, base_info.effects)
+    Some(base) => match pre_spread {
+      Some(base_info) => {
+        let _ = self.subst.unify(base_info.ty, result_ty)
+        effects = merge_effects(effects, base_info.effects)
+      }
+      None => {
+        let base_info = self.check_expr(base, Some(result_ty))
+        effects = merge_effects(effects, base_info.effects)
+      }
     }
     None => ()
   }

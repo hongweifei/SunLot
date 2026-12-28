@@ -2,6 +2,240 @@
 /// 降级字面量：数组、映射、结构体与枚举字面量构造。
 
 ///|
+/// 查找结构体字段名在布局中的下标。
+fn lower_field_index(names : Array[String], target : String) -> Int {
+  let mut found = -1
+  for i in 0..<names.length() {
+    if names[i] == target {
+      found = i
+    }
+  }
+  found
+}
+
+///|
+/// 解析大整数字面量文本为 2^32 进制低位在前幅值数组；支持十进制与 0x/0o/0b 前缀。
+fn bigint_literal_limbs32(text : String) -> Array[UInt64]? {
+  let chars = text.to_array()
+  let mut radix = 10
+  let mut start = 0
+  if chars.length() >= 2 && chars[0] == '0' {
+    match chars[1] {
+      'x' | 'X' => {
+        radix = 16
+        start = 2
+      }
+      'o' | 'O' => {
+        radix = 8
+        start = 2
+      }
+      'b' | 'B' => {
+        radix = 2
+        start = 2
+      }
+      _ => ()
+    }
+  }
+  let limbs : Array[UInt64] = [0UL]
+  let mut digits = 0
+  let mut index = start
+  while index < chars.length() {
+    let ch = chars[index]
+    index = index + 1
+    if ch == '_' {
+      continue
+    }
+    let digit = match ch {
+      '0'..='9' => ch.to_int() - '0'.to_int()
+      'a'..='f' => ch.to_int() - 'a'.to_int() + 10
+      'A'..='F' => ch.to_int() - 'A'.to_int() + 10
+      _ => -1
+    }
+    if digit < 0 || digit >= radix {
+      return None
+    }
+    digits = digits + 1
+    let radix_u = radix.to_uint64()
+    let mut carry = digit.to_uint64()
+    for i in 0..<limbs.length() {
+      let current = limbs[i] * radix_u + carry
+      limbs[i] = current & 0xFFFF_FFFFUL
+      carry = current >> 32
+    }
+    while carry > 0UL {
+      limbs.push(carry & 0xFFFF_FFFFUL)
+      carry = carry >> 32
+    }
+  }
+  if digits == 0 {
+    return None
+  }
+  let mut last = limbs.length() - 1
+  while last > 0 && limbs[last] == 0UL {
+    last = last - 1
+  }
+  let trimmed : Array[UInt64] = []
+  for i in 0..=last {
+    trimmed.push(limbs[i])
+  }
+  Some(trimmed)
+}
+
+///|
+/// 把大整数字面量按当前 BigInt 记录布局构造为真实结构体值。
+fn LowerCtx::lower_bigint_literal(
+  self : LowerCtx,
+  b : FuncBuilder,
+  text : String,
+  expected : Ty?,
+  meta : @sem.NodeMeta,
+) -> (@ir.ValueId, Ty) {
+  let target = match expected {
+    Some(found) => found
+    None => match self.checked_type_of(meta) {
+      Some(found) => found
+      None => @ir.TRawPtr
+    }
+  }
+  let id = match target {
+    @ir.TStruct(found) => found
+    _ => {
+      self.report(meta, "无法确定大整数字面量的结构体类型布局。")
+      return (lower_default_value(self, b, target, meta), target)
+    }
+  }
+  let field_key = self.layout_type_name(id)
+  let field_names = match self.struct_fields.get(field_key) {
+    Some(found) => found
+    None => match self.struct_fields.get(self.struct_name_of(id)) {
+      Some(found) => found
+      None => []
+    }
+  }
+  let field_types = match self.struct_field_types.get(field_key) {
+    Some(found) => found
+    None => match self.struct_field_types.get(self.struct_name_of(id)) {
+      Some(found) => found
+      None => []
+    }
+  }
+  let limbs32 = match bigint_literal_limbs32(text) {
+    Some(found) => found
+    None => {
+      self.report(meta, "大整数字面量“" + text + "”不是有效数字文本。")
+      return (lower_default_value(self, b, target, meta), target)
+    }
+  }
+  let limbs_index = lower_field_index(field_names, "limbs")
+  let sign_index = lower_field_index(field_names, "sign")
+  let len_index = lower_field_index(field_names, "len")
+  if limbs_index < 0 || sign_index < 0 || len_index < 0 ||
+    field_names.length() != field_types.length() {
+    self.report(
+      meta,
+      "当前 BigInt 类型缺少 limbs、sign、len 字段，无法构造大整数字面量。",
+    )
+    return (lower_default_value(self, b, target, meta), target)
+  }
+  let values : Array[@ir.ValueId] = []
+  for field_index in 0..<field_names.length() {
+    let field_ty = field_types[field_index]
+    let value = if field_index == limbs_index {
+      match field_ty {
+        @ir.TFixedArray(elem_ty, _) => {
+          let width = match elem_ty {
+            @ir.TInt(@ir.I64, _) => 64
+            @ir.TInt(@ir.I32, _) => 32
+            _ => 0
+          }
+          if width == 0 {
+            self.report(meta, "BigInt 的 limbs 字段元素类型必须为三十二位或六十四位整数。")
+            lower_default_value(self, b, field_ty, meta)
+          } else {
+            let count = if width == 64 {
+              (limbs32.length() + 1) / 2
+            } else {
+              limbs32.length()
+            }
+            let len_val = self.int_const(b, ty_i64(), count.to_int64())
+            let array = b.new_value(@ir.TFixedArray(elem_ty, count))
+            b.emit(instr_fixed_array_new(array, len_val))
+            for i in 0..<count {
+              let limb_value = if width == 64 {
+                let low = limbs32[i * 2]
+                let high = if i * 2 + 1 < limbs32.length() {
+                  limbs32[i * 2 + 1] << 32
+                } else {
+                  0UL
+                }
+                low | high
+              } else {
+                limbs32[i]
+              }
+              let element = self.int_const(
+                b, elem_ty, limb_value.reinterpret_as_int64(),
+              )
+              let index_val = self.int_const(b, ty_i64(), i.to_int64())
+              b.emit(instr_fixed_array_set(array, index_val, element))
+            }
+            array
+          }
+        }
+        _ => {
+          self.report(meta, "BigInt 的 limbs 字段必须为定长整数表。")
+          lower_default_value(self, b, field_ty, meta)
+        }
+      }
+    } else if field_index == sign_index {
+      match field_ty {
+        @ir.TEnum(enum_id) => {
+          let variants = self.variant_names_for(enum_id)
+          let mut tag = 0
+          for i in 0..<variants.length() {
+            if variants[i] == "Positive" || variants[i] == "正" {
+              tag = i
+            }
+          }
+          let sign = b.new_value(field_ty)
+          b.emit(instr_enum_new(sign, enum_id, tag, []))
+          sign
+        }
+        _ => {
+          self.report(meta, "BigInt 的 sign 字段必须为符号枚举。")
+          lower_default_value(self, b, field_ty, meta)
+        }
+      }
+    } else if field_index == len_index {
+      let count = if width_of_limbs_ty(field_types[limbs_index]) == 64 {
+        (limbs32.length() + 1) / 2
+      } else {
+        limbs32.length()
+      }
+      self.int_const(b, field_ty, count.to_int64())
+    } else {
+      lower_default_value(self, b, field_ty, meta)
+    }
+    values.push(value)
+  }
+  let result = b.new_value(@ir.TStruct(id))
+  b.emit(instr_struct_new(result, id, values))
+  (result, @ir.TStruct(id))
+}
+
+///|
+/// 读取 limbs 字段元素宽度。
+fn width_of_limbs_ty(ty : Ty) -> Int {
+  match ty {
+    @ir.TFixedArray(elem_ty, _) => match elem_ty {
+      @ir.TInt(@ir.I64, _) => 64
+      @ir.TInt(@ir.I32, _) => 32
+      _ => 0
+    }
+    _ => 0
+  }
+}
+
+///|
 /// 把任意值按 ToJson 特质转换为 core/json 的 Json 值。
 fn LowerCtx::lower_json_value(
   self : LowerCtx,

@@ -99,6 +99,34 @@ test "入口合并双前端测试声明并保留过滤信息" {
   }
 }
 
+test "外部源码包角色同时跳过双前端测试声明" {
+  let result = parse_package(
+    "外部依赖",
+    [
+      {
+        file: "中文.sun",
+        source: "测试“外部中文测试”如下：输出“不应分析”。\n输出“保留”。\n",
+      },
+      {
+        file: "英文.mbt",
+        source: "test \"external_english\" {\n  match x { Foo::_ => () }\n}\nfn keep_value() -> Int32 {\n  7\n}\n",
+      },
+    ],
+    { ..default_parse_config(), include_tests: false },
+  )
+  assert_eq(result.success, true)
+  assert_eq(result.diagnostics.length(), 0)
+  assert_eq(result.package.items.length(), 2)
+  match result.package.items[0].kind {
+    @ast.TopItemKind::Test(_) => assert_true(false)
+    _ => assert_true(true)
+  }
+  match result.package.items[1].kind {
+    @ast.TopItemKind::Function(decl) => assert_eq(decl.name, "keep_value")
+    _ => assert_true(false)
+  }
+}
+
 test "空源文件、未知扩展名与解析错误均返回诊断列表" {
   let empty = parse_package("空包", [], default_parse_config())
   assert_eq(empty.success, false)
@@ -140,7 +168,11 @@ test "配置控制出错停止与诊断上限" {
       { file: "错误.sun", source: "输出“缺少句号”" },
       { file: "第二.mbt", source: "let value = 1\n" },
     ],
-    { max_diagnostics_per_file: 200, continue_on_error: false },
+    {
+      max_diagnostics_per_file: 200,
+      continue_on_error: false,
+      include_tests: true,
+    },
   )
   assert_eq(stopped.success, false)
   assert_eq(stopped.diagnostics.length(), 1)
@@ -153,7 +185,11 @@ test "配置控制出错停止与诊断上限" {
       { file: "重复.sun", source: "输出“缺少句号”" },
       { file: "重复.sun", source: "输出“缺少句号”" },
     ],
-    { max_diagnostics_per_file: 1, continue_on_error: true },
+    {
+      max_diagnostics_per_file: 1,
+      continue_on_error: true,
+      include_tests: true,
+    },
   )
   assert_eq(limited.success, false)
   assert_eq(limited.diagnostics.length(), 2)

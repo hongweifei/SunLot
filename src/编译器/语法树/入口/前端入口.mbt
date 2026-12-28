@@ -96,7 +96,19 @@ fn parse_source_with_tests(
   include_tests : Bool,
 ) -> @ast.PackageNode raise @pub.CompileError {
   if path_has_suffix(file, ".sun") {
-    @parse.parse_program(file, source)
+    let package_node = @parse.parse_program(file, source)
+    if include_tests {
+      package_node
+    } else {
+      let kept : Array[@ast.TopItem] = []
+      for item in package_node.items {
+        match item.kind {
+          @ast.TopItemKind::Test(_) => ()
+          _ => kept.push(item)
+        }
+      }
+      { ..package_node, items: kept }
+    }
   } else if is_moonbit_file(file) {
     @mbt.parse_mbt(file, source, include_tests=include_tests)
   } else {

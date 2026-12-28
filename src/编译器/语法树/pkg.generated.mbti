@@ -115,6 +115,13 @@ pub(all) enum BinaryOp {
 }
 
 #derive(Eq, @debug.Debug)
+pub(all) struct BitStringPatternSpec {
+  width_bytes : Int32
+  signed : Bool
+  big_endian : Bool
+}
+
+#derive(Eq, @debug.Debug)
 pub(all) struct Block {
   stmts : Array[Stmt]
   tail : Expr?
@@ -643,13 +650,6 @@ pub(all) enum PatternKind {
   As(Pattern, String)
   Typed(Pattern, TypeExpr)
   With(Pattern, Array[PatternWithBinding])
-}
-
-#derive(Eq, @debug.Debug)
-pub(all) struct BitStringPatternSpec {
-  width_bytes : Int32
-  signed : Bool
-  big_endian : Bool
 }
 
 #derive(Eq, @debug.Debug)

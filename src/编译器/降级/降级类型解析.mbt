@@ -251,81 +251,83 @@ fn LowerCtx::resolve_type(self : LowerCtx, te : @sem.TypeExpr) -> Ty {
           return @ir.TText
         }
       }
-      match package_type_candidate {
-        Some(base) => match self.imported_types.get(base) {
-          Some(item) => {
-            let resolved_args : Array[Ty] = []
-            for arg in args {
-              resolved_args.push(self.resolve_type(arg))
-            }
-            match item.kind {
-              @sem.TopItemKind::Struct(_) =>
-                return @ir.TStruct(
-                  self.ensure_imported_layout(base, resolved_args),
-                )
-              @sem.TopItemKind::Enum(_) =>
-                return @ir.TEnum(
-                  self.ensure_imported_layout(base, resolved_args),
-                )
-              @sem.TopItemKind::ErrorType(_) =>
-                return @ir.TError(Some(
-                  self.ensure_imported_layout(base, resolved_args),
-                ))
-              @sem.TopItemKind::RefinedType(decl) => {
-                // 细化谓词属于声明包实现，消费包没有可调用的校验函数；
-                // 静态检查已按接口摘要完成，运行时校验无法跨包，明确拒绝。
-                self.report(
-                  te.meta,
-                  "跨包细化类型“" + decl.name + "”的运行时校验尚未支持",
-                )
-                return self.resolve_type(decl.base_type)
+      if !local_named_type {
+        match package_type_candidate {
+          Some(base) => match self.imported_types.get(base) {
+            Some(item) => {
+              let resolved_args : Array[Ty] = []
+              for arg in args {
+                resolved_args.push(self.resolve_type(arg))
               }
-              _ => ()
+              match item.kind {
+                @sem.TopItemKind::Struct(_) =>
+                  return @ir.TStruct(
+                    self.ensure_imported_layout(base, resolved_args),
+                  )
+                @sem.TopItemKind::Enum(_) =>
+                  return @ir.TEnum(
+                    self.ensure_imported_layout(base, resolved_args),
+                  )
+                @sem.TopItemKind::ErrorType(_) =>
+                  return @ir.TError(Some(
+                    self.ensure_imported_layout(base, resolved_args),
+                  ))
+                @sem.TopItemKind::RefinedType(decl) => {
+                  // 细化谓词属于声明包实现，消费包没有可调用的校验函数；
+                  // 静态检查已按接口摘要完成，运行时校验无法跨包，明确拒绝。
+                  self.report(
+                    te.meta,
+                    "跨包细化类型“" + decl.name + "”的运行时校验尚未支持",
+                  )
+                  return self.resolve_type(decl.base_type)
+                }
+                _ => ()
+              }
             }
+            None => ()
           }
           None => ()
         }
-        None => ()
-      }
-      match @sem.resolve_builtin_scalar_type(name) {
-        Some(ty) => return self.semantic_ty_to_ir(ty)
-        None => ()
-      }
-      match @sem.resolve_builtin_generic(name) {
-        Some(@sem.BuiltinGeneric::ArrayKind) => {
-          let elem = if args.length() > 0 { self.resolve_type(args[0]) } else { @ir.TAny }
-          return @ir.TArray(elem)
+        match @sem.resolve_builtin_scalar_type(name) {
+          Some(ty) => return self.semantic_ty_to_ir(ty)
+          None => ()
         }
-        Some(@sem.BuiltinGeneric::FixedArrayKind) => {
-          let elem = if args.length() > 0 { self.resolve_type(args[0]) } else { @ir.TAny }
-          return @ir.TFixedArray(elem, 0)
+        match @sem.resolve_builtin_generic(name) {
+          Some(@sem.BuiltinGeneric::ArrayKind) => {
+            let elem = if args.length() > 0 { self.resolve_type(args[0]) } else { @ir.TAny }
+            return @ir.TArray(elem)
+          }
+          Some(@sem.BuiltinGeneric::FixedArrayKind) => {
+            let elem = if args.length() > 0 { self.resolve_type(args[0]) } else { @ir.TAny }
+            return @ir.TFixedArray(elem, 0)
+          }
+          Some(@sem.BuiltinGeneric::ArrayViewKind) => {
+            let elem = if args.length() > 0 { self.resolve_type(args[0]) } else { @ir.TAny }
+            return @ir.TArrayView(elem, @ir.ViewReadOnly)
+          }
+          Some(@sem.BuiltinGeneric::ArrayViewMutKind) => {
+            let elem = if args.length() > 0 { self.resolve_type(args[0]) } else { @ir.TAny }
+            return @ir.TArrayView(elem, @ir.ViewMutable)
+          }
+          Some(@sem.BuiltinGeneric::MapKind) => {
+            let key = if args.length() > 0 { self.resolve_type(args[0]) } else { @ir.TAny }
+            let value = if args.length() > 1 { self.resolve_type(args[1]) } else { @ir.TAny }
+            return @ir.TMap(key, value)
+          }
+          Some(@sem.BuiltinGeneric::OptionKind) => {
+            let elem = if args.length() > 0 { self.resolve_type(args[0]) } else { @ir.TRawPtr }
+            return @ir.TOption(elem)
+          }
+          Some(@sem.BuiltinGeneric::ResultKind) => {
+            let ok = if args.length() > 0 { self.resolve_type(args[0]) } else { @ir.TRawPtr }
+            return @ir.TErrorResult(ok, [])
+          }
+          Some(@sem.BuiltinGeneric::RefKind) => {
+            let elem = if args.length() > 0 { self.resolve_type(args[0]) } else { @ir.TRawPtr }
+            return @ir.TRefCell(elem)
+          }
+          None => ()
         }
-        Some(@sem.BuiltinGeneric::ArrayViewKind) => {
-          let elem = if args.length() > 0 { self.resolve_type(args[0]) } else { @ir.TAny }
-          return @ir.TArrayView(elem, @ir.ViewReadOnly)
-        }
-        Some(@sem.BuiltinGeneric::ArrayViewMutKind) => {
-          let elem = if args.length() > 0 { self.resolve_type(args[0]) } else { @ir.TAny }
-          return @ir.TArrayView(elem, @ir.ViewMutable)
-        }
-        Some(@sem.BuiltinGeneric::MapKind) => {
-          let key = if args.length() > 0 { self.resolve_type(args[0]) } else { @ir.TAny }
-          let value = if args.length() > 1 { self.resolve_type(args[1]) } else { @ir.TAny }
-          return @ir.TMap(key, value)
-        }
-        Some(@sem.BuiltinGeneric::OptionKind) => {
-          let elem = if args.length() > 0 { self.resolve_type(args[0]) } else { @ir.TRawPtr }
-          return @ir.TOption(elem)
-        }
-        Some(@sem.BuiltinGeneric::ResultKind) => {
-          let ok = if args.length() > 0 { self.resolve_type(args[0]) } else { @ir.TRawPtr }
-          return @ir.TErrorResult(ok, [])
-        }
-        Some(@sem.BuiltinGeneric::RefKind) => {
-          let elem = if args.length() > 0 { self.resolve_type(args[0]) } else { @ir.TRawPtr }
-          return @ir.TRefCell(elem)
-        }
-        None => ()
       }
       if name == "ArrayViewMut" || name == "可变数组视图" || name == "可变表视图" {
         return @ir.TArrayView(@ir.TRawPtr, @ir.ViewMutable)

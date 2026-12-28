@@ -478,6 +478,18 @@ fn LowerCtx::lower_struct_literal(
     }
     _ => ()
   }
+  if type_id < 0 && base_name.length() == 0 {
+    match self.checked_type_of(meta) {
+      Some(@ir.TStruct(found)) => {
+        type_id = found
+        base_name = match self.specialized_type_base.get(found) {
+          Some(base) => base
+          None => self.layout_type_name(found)
+        }
+      }
+      _ => ()
+    }
+  }
   if type_id < 0 && base_name.length() > 0 {
     match self.struct_ids.get(base_name) {
       Some(id) => type_id = id

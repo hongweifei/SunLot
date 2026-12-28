@@ -336,8 +336,11 @@ fn LowerCtx::lower_trait_dispatch_core(
             None => ()
           }
         }
+        let completed_args = self.complete_generic_method_type_args(
+          generic_key, method_name, type_args, rest_args, meta, expected,
+        )
         match self.specialize_generic_method(
-          generic_key, method_name, type_args, receiver_ty, meta,
+          generic_key, method_name, completed_args, receiver_ty, meta,
         ) {
           Some(sig) => {
             let (vals, tys) = self.lower_call_sig_arguments(

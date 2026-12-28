@@ -331,6 +331,88 @@ fn api_reachable_type_names(
 }
 
 ///|
+/// 记录公开接口类型引用到的外部包，供接口摘要装载时建立对应导入别名。
+fn api_note_interface_dependency(
+  pkg : String,
+  full_pkg : String,
+  dependencies : Array[String],
+) -> Unit {
+  if pkg.length() == 0 || pkg == full_pkg {
+    return
+  }
+  for existing in dependencies {
+    if existing == pkg {
+      return
+    }
+  }
+  dependencies.push(pkg)
+}
+
+///|
+fn api_collect_interface_type_dependency(
+  ty : Type,
+  full_pkg : String,
+  dependencies : Array[String],
+) -> Unit {
+  match ty {
+    NamedError(id) | Struct(id) | Enum(id) | TraitObject(id) => {
+      api_note_interface_dependency(id.pkg, full_pkg, dependencies)
+    }
+    StructInst(id, args) | EnumInst(id, args) |
+    NamedErrorInst(id, args) | TraitObjectInst(id, args) => {
+      api_note_interface_dependency(id.pkg, full_pkg, dependencies)
+      for arg in args {
+        api_collect_interface_type_dependency(arg, full_pkg, dependencies)
+      }
+    }
+    Ref(inner) | Array(inner) | FixedArray(inner) | ArrayView(inner) |
+    ArrayViewMut(inner) | Option(inner) | Range(inner) => {
+      api_collect_interface_type_dependency(inner, full_pkg, dependencies)
+    }
+    Map(key, value) | Result(key, value) => {
+      api_collect_interface_type_dependency(key, full_pkg, dependencies)
+      api_collect_interface_type_dependency(value, full_pkg, dependencies)
+    }
+    Tuple(items) => for item in items {
+      api_collect_interface_type_dependency(item, full_pkg, dependencies)
+    }
+    Func(func_type) => {
+      for param in func_type.params {
+        api_collect_interface_type_dependency(param, full_pkg, dependencies)
+      }
+      api_collect_interface_type_dependency(
+        func_type.ret, full_pkg, dependencies,
+      )
+      for err in func_type.errors {
+        api_collect_interface_type_dependency(err, full_pkg, dependencies)
+      }
+    }
+    Refined(id, base) => {
+      api_note_interface_dependency(id.pkg, full_pkg, dependencies)
+      api_collect_interface_type_dependency(base, full_pkg, dependencies)
+    }
+    _ => ()
+  }
+}
+
+///|
+fn api_collect_interface_method_dependencies(
+  method : InterfaceMethodSummary,
+  full_pkg : String,
+  dependencies : Array[String],
+) -> Unit {
+  for ty in method.param_types {
+    api_collect_interface_type_dependency(ty, full_pkg, dependencies)
+  }
+  api_collect_interface_type_dependency(
+    method.return_type, full_pkg, dependencies,
+  )
+  for ty in method.error_effects {
+    api_collect_interface_type_dependency(ty, full_pkg, dependencies)
+  }
+}
+
+///|
 /// 构建包公开接口摘要。
 fn api_build_interface_summary(
   checker : Checker,
@@ -668,13 +750,125 @@ fn api_build_interface_summary(
       }
     }
   }
+  let final_dependencies = dependencies.copy()
+  for func_summary in functions {
+    for ty in func_summary.param_types {
+      api_collect_interface_type_dependency(
+        ty, full_pkg, final_dependencies,
+      )
+    }
+    api_collect_interface_type_dependency(
+      func_summary.return_type, full_pkg, final_dependencies,
+    )
+    for ty in func_summary.error_effects {
+      api_collect_interface_type_dependency(
+        ty, full_pkg, final_dependencies,
+      )
+    }
+  }
+  for value_summary in values {
+    api_collect_interface_type_dependency(
+      value_summary.ty, full_pkg, final_dependencies,
+    )
+  }
+  for type_summary in types {
+    for field in type_summary.fields {
+      api_collect_interface_type_dependency(
+        field.ty, full_pkg, final_dependencies,
+      )
+    }
+    for variant in type_summary.variants {
+      match variant.payload {
+        PayloadUnit => ()
+        PayloadTuple(items) => for item in items {
+          api_collect_interface_type_dependency(
+            item, full_pkg, final_dependencies,
+          )
+        }
+        PayloadRecord(fields) => for field in fields {
+          api_collect_interface_type_dependency(
+            field.ty, full_pkg, final_dependencies,
+          )
+        }
+      }
+    }
+    match type_summary.base_type {
+      Some(base) => api_collect_interface_type_dependency(
+        base, full_pkg, final_dependencies,
+      )
+      None => ()
+    }
+    match type_summary.alias_target {
+      Some(target) => api_collect_interface_type_dependency(
+        target, full_pkg, final_dependencies,
+      )
+      None => ()
+    }
+  }
+  for type_summary in error_types {
+    for field in type_summary.fields {
+      api_collect_interface_type_dependency(
+        field.ty, full_pkg, final_dependencies,
+      )
+    }
+    for variant in type_summary.variants {
+      match variant.payload {
+        PayloadUnit => ()
+        PayloadTuple(items) => for item in items {
+          api_collect_interface_type_dependency(
+            item, full_pkg, final_dependencies,
+          )
+        }
+        PayloadRecord(fields) => for field in fields {
+          api_collect_interface_type_dependency(
+            field.ty, full_pkg, final_dependencies,
+          )
+        }
+      }
+    }
+    match type_summary.base_type {
+      Some(base) => api_collect_interface_type_dependency(
+        base, full_pkg, final_dependencies,
+      )
+      None => ()
+    }
+    match type_summary.alias_target {
+      Some(target) => api_collect_interface_type_dependency(
+        target, full_pkg, final_dependencies,
+      )
+      None => ()
+    }
+  }
+  for trait_summary in traits {
+    for method in trait_summary.methods {
+      api_collect_interface_method_dependencies(
+        method, full_pkg, final_dependencies,
+      )
+    }
+  }
+  for impl_summary in impls {
+    for ty in impl_summary.trait_arguments {
+      api_collect_interface_type_dependency(
+        ty, full_pkg, final_dependencies,
+      )
+    }
+    api_collect_interface_type_dependency(
+      impl_summary.for_type, full_pkg, final_dependencies,
+    )
+    for method in impl_summary.methods {
+      api_collect_interface_method_dependencies(
+        method, full_pkg, final_dependencies,
+      )
+    }
+  }
+  api_sort_strings(final_dependencies)
   let interface_version = "2"
   let digest = api_stable_digest(api_summary_canonical(
     module_name,
     package_name,
     full_pkg,
     interface_version,
-    dependencies,
+    final_dependencies,
     functions,
     values,
     types,
@@ -687,7 +881,7 @@ fn api_build_interface_summary(
     package_name: package_name,
     package_path: full_pkg,
     interface_version: interface_version,
-    dependencies: dependencies,
+    dependencies: final_dependencies,
     functions: functions,
     values: values,
     types: types,

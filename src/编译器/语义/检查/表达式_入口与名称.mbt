@@ -236,7 +236,7 @@ fn Checker::check_expr_inner(
       effects: [],
     }
     @ast.ExprKind::StringInterp(interp) => self.check_string_interp(interp)
-    @ast.ExprKind::Var(name) => self.check_var_expr(name, expr.meta)
+    @ast.ExprKind::Var(name) => self.check_var_expr(name, expr.meta, expected)
     @ast.ExprKind::PackageRef(_) => raise SemanticError(
       meta_diagnostic(
         expr.meta, SE_UNDEFINED_NAME,

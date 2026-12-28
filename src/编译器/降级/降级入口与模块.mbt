@@ -371,6 +371,24 @@ fn lower_semantic_output(
       ctx.imported_types[key] = value
     }
   }
+  for pkg, scope in semantic_output.symbol_table.packages {
+    for local_name, symbol in scope.symbols {
+      let is_type = match symbol.kind {
+        @sem.SymbolKind::StructType | @sem.SymbolKind::EnumType |
+        @sem.SymbolKind::ErrorType | @sem.SymbolKind::TypeAlias |
+        @sem.SymbolKind::RefinedType => true
+        _ => false
+      }
+      if is_type {
+        let local_key = pkg + "::" + local_name
+        let canonical = symbol.pkg + "::" + symbol.name
+        if local_key != canonical &&
+          ctx.imported_types.get(canonical) is Some(_) {
+          ctx.type_reexports[local_key] = canonical
+        }
+      }
+    }
+  }
   for key in input.required_link_symbols.keys() {
     if input.required_link_symbols.get(key) is Some(value) {
       ctx.required_link_symbols[key] = value

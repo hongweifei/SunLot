@@ -1,6 +1,52 @@
 ///|
 /// 降级类型解析：类型表达式求值、导入类型候选与命名类型标识。
 
+fn LowerCtx::canonical_imported_type_key(
+  self : LowerCtx,
+  key : String,
+) -> String? {
+  let mut current = key
+  for _ in 0..<8 {
+    if self.imported_types.get(current) is Some(_) {
+      return Some(current)
+    }
+    match self.type_reexports.get(current) {
+      Some(next) => current = next
+      None => return None
+    }
+  }
+  None
+}
+
+fn LowerCtx::find_imported_type_by_path_alias(
+  self : LowerCtx,
+  name : String,
+  alias : String,
+) -> String? {
+  let suffix = "::" + name
+  for key in self.imported_types.keys() {
+    if @pub.text_ends_with(key, suffix) {
+      let chars = key.to_array()
+      let path = String::from_array(chars[0:chars.length() - suffix.length()])
+      if @pub.path_last_segment(path) == alias {
+        return self.canonical_imported_type_key(key)
+      }
+    }
+  }
+  for key in self.type_reexports.keys() {
+    if @pub.text_ends_with(key, suffix) {
+      let chars = key.to_array()
+      let path = String::from_array(chars[0:chars.length() - suffix.length()])
+      if @pub.path_last_segment(path) == alias {
+        if self.canonical_imported_type_key(key) is Some(found) {
+          return Some(found)
+        }
+      }
+    }
+  }
+  None
+}
+
 fn LowerCtx::imported_type_candidate(
   self : LowerCtx,
   name : String,
@@ -9,90 +55,67 @@ fn LowerCtx::imported_type_candidate(
   let local_visible = self.type_context_package.length() == 0 ||
     (self.current_package_path.length() > 0 &&
       self.type_context_package == self.current_package_path)
-  if local_visible &&
-    (self.struct_ids.get(name) is Some(_) ||
-      self.enum_ids.get(name) is Some(_) ||
-      self.error_ids.get(name) is Some(_) ||
-      self.aliases.get(name) is Some(_)) {
+  let local_declared = self.struct_ids.get(name) is Some(_) ||
+    self.enum_ids.get(name) is Some(_) ||
+    self.error_ids.get(name) is Some(_) ||
+    self.aliases.get(name) is Some(_)
+  if surface_alias is None && local_visible && local_declared {
     return None
   }
   match surface_alias {
-    Some(alias) => match self.package_aliases.get(alias) {
-      Some(target) => {
-        let candidate = target + "::" + name
-        if self.imported_types.get(candidate) is Some(_) {
-          Some(candidate)
-        } else {
-          None
-        }
+    Some(alias) => {
+      let candidate = match self.package_aliases.get(alias) {
+        Some(target) => Some(target + "::" + name)
+        None => Some(alias + "::" + name)
       }
-      None => {
-        // 导入类型的字段中可能引用声明包自己的导入别名（如 queue 的字段
-        // 写 `@deque.Deque[A]`）；消费包的别名表没有该别名时，按导入类型
-        // 仓库中包路径末段匹配别名。
-        let mut found : String? = None
-        let suffix = "::" + name
-        for key in self.imported_types.keys() {
-          if @pub.text_ends_with(key, suffix) {
-            let chars = key.to_array()
-            let path = String::from_array(chars[0:chars.length() - suffix.length()])
-            if @pub.path_last_segment(path) == alias {
-              found = Some(key)
-              break
-            }
-          }
+      match candidate {
+        Some(found) => match self.canonical_imported_type_key(found) {
+          Some(key) => Some(key)
+          None => self.find_imported_type_by_path_alias(name, alias)
         }
-        found
+        None => None
       }
     }
-    None => if self.struct_ids.get(name) is Some(_) ||
-      self.enum_ids.get(name) is Some(_) ||
-      self.error_ids.get(name) is Some(_) ||
-      self.aliases.get(name) is Some(_) {
+    None => if local_visible && local_declared {
       None
     } else if self.type_context_package.length() > 0 {
       let candidate = self.type_context_package + "::" + name
-      if self.imported_types.get(candidate) is Some(_) {
-        Some(candidate)
-      } else {
-        None
-      }
+      self.canonical_imported_type_key(candidate)
     } else {
-      let mut local = false
-      if self.struct_ids.get(name) is Some(_) || self.enum_ids.get(name) is Some(_) ||
-        self.error_ids.get(name) is Some(_) || self.aliases.get(name) is Some(_) {
-        local = true
+      if self.current_package_path.length() > 0 {
+        let local_key = self.current_package_path + "::" + name
+        match self.canonical_imported_type_key(local_key) {
+          Some(found) => return Some(found)
+          None => ()
+        }
       }
-      if local {
-        None
-      } else {
-        let mut found : String? = None
-        let mut builtin_found : String? = None
-        for key in self.imported_types.keys() {
-          if @pub.text_ends_with(key, "::" + name) {
-            let accepted = match self.imported_types.get(key) {
-              Some(item) => match item.kind {
-                @sem.TopItemKind::Struct(_) | @sem.TopItemKind::Enum(_) |
-                @sem.TopItemKind::ErrorType(_) => true
-                _ => false
-              }
-              None => false
+      let mut found : String? = None
+      let mut builtin_found : String? = None
+      for key in self.imported_types.keys() {
+        if @pub.text_ends_with(key, "::" + name) {
+          let accepted = match self.imported_types.get(key) {
+            Some(item) => match item.kind {
+              @sem.TopItemKind::Struct(_) | @sem.TopItemKind::Enum(_) |
+              @sem.TopItemKind::ErrorType(_) | @sem.TopItemKind::TypeAlias(_) =>
+                true
+              _ => false
             }
-            if accepted {
-              if @pub.text_starts_with(key, "moonbitlang/core/builtin::") {
-                if builtin_found is None {
-                  builtin_found = Some(key)
-                }
-              } else if found is None {
-                found = Some(key)
+            None => false
+          }
+          if accepted {
+            if @pub.text_starts_with(key, "moonbitlang/core/builtin::") {
+              if builtin_found is None {
+                builtin_found = Some(key)
               }
+            } else if found is None {
+              found = Some(key)
             }
           }
         }
-        match builtin_found {
-          Some(key) => Some(key)
-          None => found
-        }
+      }
+      match builtin_found {
+        Some(key) => Some(key)
+        None => found
       }
     }
   }
@@ -106,10 +129,10 @@ fn LowerCtx::resolve_type(self : LowerCtx, te : @sem.TypeExpr) -> Ty {
       // 必须先按包内类型解析，不能按内建同名字典抢占；来自核心内建包
       // 的容器/迭代器声明（如 `Iter`、`Array`）仍按内建规则解析，
       // 不能被依赖接口中的同名声明抢占。
-      let local_named_type = self.struct_ids.get(name) is Some(_) ||
+      let local_named_type = surface_alias is None && (self.struct_ids.get(name) is Some(_) ||
         self.enum_ids.get(name) is Some(_) ||
         self.error_ids.get(name) is Some(_) ||
-        self.aliases.get(name) is Some(_)
+        self.aliases.get(name) is Some(_))
       let package_type_candidate = self.imported_type_candidate(name, surface_alias)
       let candidate_is_builtin = match package_type_candidate {
         Some(candidate) =>
@@ -280,6 +303,13 @@ fn LowerCtx::resolve_type(self : LowerCtx, te : @sem.TypeExpr) -> Ty {
                     "跨包细化类型“" + decl.name + "”的运行时校验尚未支持",
                   )
                   return self.resolve_type(decl.base_type)
+                }
+                @sem.TopItemKind::TypeAlias(decl) => {
+                  let saved_context = self.type_context_package
+                  self.type_context_package = canonical_package_of(base)
+                  let ty = self.resolve_type(decl.target)
+                  self.type_context_package = saved_context
+                  return ty
                 }
                 _ => ()
               }

@@ -25,6 +25,18 @@ fn LowerCtx::collect_types(self : LowerCtx, items : Array[@sem.TopItem]) -> Unit
       @sem.TopItemKind::RefinedType(decl) => {
         self.aliases[decl.name] = decl.base_type
       }
+      @sem.TopItemKind::Using(decl) => {
+        let alias_name = match decl.package_alias {
+          Some(found) => found
+          None => decl.path
+        }
+        for type_name in decl.types {
+          self.aliases[type_name] = {
+            kind: @sem.TypeKind::Named(type_name, Some(alias_name), []),
+            meta: decl.meta,
+          }
+        }
+      }
       _ => ()
     }
   }

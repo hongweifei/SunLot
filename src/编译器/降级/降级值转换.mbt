@@ -544,7 +544,15 @@ fn LowerCtx::lower_find_impl_method(
     }
     _ => ()
   }
+  let skip_short = key != short &&
+    (self.struct_ids.get(short) is Some(_) ||
+      self.enum_ids.get(short) is Some(_) ||
+      self.error_ids.get(short) is Some(_) ||
+      self.aliases.get(short) is Some(_))
   for candidate in candidates {
+    if skip_short && candidate == short {
+      continue
+    }
     match self.impl_methods.get(candidate + "::" + method) {
       Some(found) => return Some(found)
       None => ()

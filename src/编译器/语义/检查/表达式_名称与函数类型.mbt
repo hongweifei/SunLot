@@ -47,10 +47,36 @@ fn builtin_function_value_type(func : BuiltinFunction) -> Type? {
 
 ///|
 /// 检查名称引用表达式。
+fn Checker::expected_enum_constructor_type(
+  self : Checker,
+  expected : Type?,
+  name : String,
+) -> Type? {
+  match expected {
+    None => None
+    Some(expected_ty) => match self.subst.apply(expected_ty) {
+      Enum(id) | EnumInst(id, _) | NamedError(id) | NamedErrorInst(id, _) =>
+        match self.enums.get(id.key()) {
+          Some(info) => match find_variant(info, name) {
+            Some(variant) => match variant.payload {
+              UnitPayload => Some(self.subst.apply(expected_ty))
+              _ => None
+            }
+            None => None
+          }
+          None => None
+        }
+      _ => None
+    }
+  }
+}
+
+///|
 fn Checker::check_var_expr(
   self : Checker,
   name : String,
   meta : @ast.NodeMeta,
+  expected : Type?,
 ) -> ExprInfo raise SemanticError {
   let segments = split_text(name, "::")
   if segments.length() > 1 {
@@ -130,12 +156,15 @@ fn Checker::check_var_expr(
               "构造子“" + name + "”需要参数，不能直接作为值使用",
             ),
           )
-        None => raise SemanticError(
-          meta_diagnostic(
-            meta, SE_UNDEFINED_NAME,
-            "未定义名称：“" + name + "”",
-          ),
-        )
+        None => match self.expected_enum_constructor_type(expected, name) {
+          Some(ty) => { ty, effects: [] }
+          None => raise SemanticError(
+            meta_diagnostic(
+              meta, SE_UNDEFINED_NAME,
+              "未定义名称：“" + name + "”",
+            ),
+          )
+        }
       }
     }
   }

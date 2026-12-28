@@ -99,6 +99,7 @@ struct LowerVar {
 ///|
 /// 降级层的参数调用布局。
 struct LowerParamSpec {
+  name : String
   label : String?
   kind : @sem.ParamKind
   default_value : @sem.Expr?
@@ -110,6 +111,7 @@ fn lower_param_specs(params : Array[@sem.Param]) -> Array[LowerParamSpec] {
   let result : Array[LowerParamSpec] = []
   for param in params {
     result.push({
+      name: param.name,
       label: @sem.param_label(param),
       kind: param.kind,
       default_value: param.default_value,
@@ -189,6 +191,7 @@ struct LowerCtx {
   checked_struct_constructs : Map[String, @sem.StructConstructResolution]
   generic_sources : Map[String, @sem.TopItem]
   imported_types : Map[String, @sem.TopItem]
+  type_reexports : Map[String, String]
   required_link_symbols : Map[String, Bool]
   mut type_context_package : String
   mut specialization_types : Map[String, Ty]

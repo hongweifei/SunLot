@@ -185,7 +185,25 @@ fn LowerCtx::lower_call_sig_arguments(
         @sem.ParamKind::Default => {
           match (if j < specs.length() { specs[j].default_value } else { None }) {
             Some(default_expr) => {
-              let (v, vt) = self.lower_expr(b, env, default_expr, Some(param_ty))
+              let default_env = env.copy()
+              for k in 0..<values.length() {
+                if k < specs.length() && specs[k].name.length() > 0 {
+                  let pname = specs[k].name
+                  let slot = b.add_slot(
+                    self.fresh("默认参数_" + pname), sig.params[k], true, false,
+                  )
+                  b.emit(instr_slot_write(slot, values[k]))
+                  default_env.push({
+                    name: pname,
+                    slot,
+                    ty: sig.params[k],
+                    mutable: false,
+                  })
+                }
+              }
+              let (v, vt) = self.lower_expr(
+                b, default_env, default_expr, Some(param_ty),
+              )
               values.push(lower_coerce(self, b, v, vt, param_ty, meta))
               tys.push(param_ty)
             }

@@ -252,10 +252,24 @@ pub fn collect_imported_types(
   items : Array[@ast.TopItem],
   imported_types : Map[String, @ast.TopItem],
 ) -> Unit {
+  let import_paths : Map[String, String] = Map([])
+  for item in items {
+    match item.kind {
+      @ast.TopItemKind::Import(decl) => {
+        let alias = match decl.package_alias {
+          Some(found) => found
+          None => @pub.path_last_segment(decl.path)
+        }
+        import_paths[alias] = decl.path
+      }
+      _ => ()
+    }
+  }
   for item in items {
     match item.kind {
       @ast.TopItemKind::Struct(_) | @ast.TopItemKind::Enum(_) |
-      @ast.TopItemKind::ErrorType(_) | @ast.TopItemKind::RefinedType(_) =>
+      @ast.TopItemKind::ErrorType(_) | @ast.TopItemKind::RefinedType(_) |
+      @ast.TopItemKind::TypeAlias(_) =>
         match item.kind {
           @ast.TopItemKind::Struct(decl) =>
             imported_types[package_path + "::" + decl.name] = item
@@ -265,8 +279,37 @@ pub fn collect_imported_types(
             imported_types[package_path + "::" + decl.name] = item
           @ast.TopItemKind::RefinedType(decl) =>
             imported_types[package_path + "::" + decl.name] = item
+          @ast.TopItemKind::TypeAlias(decl) =>
+            imported_types[package_path + "::" + decl.name] = item
           _ => ()
         }
+      @ast.TopItemKind::Using(decl) => {
+        let alias = match decl.package_alias {
+          Some(found) => found
+          None => decl.path
+        }
+        let target_path = match import_paths.get(alias) {
+          Some(found) => found
+          None => alias
+        }
+        for type_name in decl.types {
+          let target : @ast.TypeExpr = {
+            kind: @ast.TypeKind::Named(type_name, Some(target_path), []),
+            meta: decl.meta,
+          }
+          let alias_decl : @ast.TypeAliasDecl = {
+            name: type_name,
+            type_params: [],
+            target: target,
+            visibility: decl.visibility,
+            meta: decl.meta,
+          }
+          imported_types[package_path + "::" + type_name] = {
+            kind: @ast.TopItemKind::TypeAlias(alias_decl),
+            meta: decl.meta,
+          }
+        }
+      }
       _ => ()
     }
   }

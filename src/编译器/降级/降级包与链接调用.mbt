@@ -323,7 +323,12 @@ fn LowerCtx::lower_linked_call(
         let mut found = -1
         let mut index = positional
         while index < params.length() {
-          if !provided[index] {
+          let kind = if index < decl.param_kinds.length() {
+            decl.param_kinds[index]
+          } else {
+            "positional"
+          }
+          if !provided[index] && (kind == "positional" || kind.length() == 0) {
             found = index
             positional = index + 1
             break
@@ -405,7 +410,30 @@ fn LowerCtx::lower_linked_call(
         }
         None => match default_expr {
           Some(expr) => {
-            let (raw, raw_ty) = self.lower_expr(b, env, expr, Some(param_ty))
+            let default_env = env.copy()
+            for k in 0..<index {
+              if k < decl.param_labels.length() &&
+                values_by_param[k].to_int() >= 0 {
+                match decl.param_labels[k] {
+                  Some(pname) if pname.length() > 0 => {
+                    let slot = b.add_slot(
+                      self.fresh("默认参数_" + pname), params[k], true, false,
+                    )
+                    b.emit(instr_slot_write(slot, values_by_param[k]))
+                    default_env.push({
+                      name: pname,
+                      slot,
+                      ty: params[k],
+                      mutable: false,
+                    })
+                  }
+                  _ => ()
+                }
+              }
+            }
+            let (raw, raw_ty) = self.lower_expr(
+              b, default_env, expr, Some(param_ty),
+            )
             values_by_param[index] = lower_coerce(self, b, raw, raw_ty, param_ty, meta)
             tys_by_param[index] = param_ty
           }

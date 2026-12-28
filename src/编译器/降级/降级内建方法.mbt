@@ -1870,6 +1870,32 @@ fn LowerCtx::lower_qualified_scalar_call(
       _ => return Some((coerced, ty))
     }
   }
+  if method_name == "compare" && call.args.length() == 2 {
+    let (left, left_ty) = self.lower_expr(b, env, call.args[0], Some(ty))
+    let (right, right_ty) = self.lower_expr(b, env, call.args[1], Some(ty))
+    let lv = lower_coerce(self, b, left, left_ty, ty, meta)
+    let rv = lower_coerce(self, b, right, right_ty, ty, meta)
+    let less = b.new_value(@ir.TBool)
+    let greater = b.new_value(@ir.TBool)
+    match ty {
+      @ir.TFloat(_) => {
+        b.emit(instr_float_cmp(@ir.PLess, less, lv, rv))
+        b.emit(instr_float_cmp(@ir.PGreater, greater, lv, rv))
+      }
+      _ => {
+        b.emit(instr_int_cmp(@ir.PLess, less, lv, rv))
+        b.emit(instr_int_cmp(@ir.PGreater, greater, lv, rv))
+      }
+    }
+    let one = self.int_const(b, ty_i32(), 1L)
+    let zero = self.int_const(b, ty_i32(), 0L)
+    let negative = self.int_const(b, ty_i32(), -1L)
+    let positive = self.lower_choose_value(b, greater, one, zero, ty_i32(), meta)
+    let result = self.lower_choose_value(
+      b, less, negative, positive, ty_i32(), meta,
+    )
+    return Some((result, ty_i32()))
+  }
   if (method_name == "max" || method_name == "min") && call.args.length() == 2 {
     let (left, left_ty) = self.lower_expr(b, env, call.args[0], Some(ty))
     let (right, right_ty) = self.lower_expr(b, env, call.args[1], Some(ty))

@@ -572,6 +572,7 @@ def _compare_cmp_source_case(
     work: Path,
     fixture_name: str,
     label: str,
+    moon_import: str = "moonbitlang/core/cmp",
 ) -> None:
     fixture = FIXTURES / fixture_name
     project = make_project(work / f"{fixture_name}_sun", fixture / "main.mbt")
@@ -591,7 +592,7 @@ def _compare_cmp_source_case(
     )
     (moon_project / "src" / "moon.pkg").write_text(
         'options("is-main": true)\n\n'
-        'import {\n  "moonbitlang/core/cmp",\n}\n',
+        f'import {{\n  "{moon_import}",\n}}\n',
         encoding="utf-8",
     )
     (moon_project / "src" / "main.mbt").write_text(
@@ -644,6 +645,16 @@ def run(reporter: Reporter, sun: Path, work: Path) -> None:
             ),
         )
         for fixture_name in ("cmp调用", "cmp回调", "cmp类型")
+    )
+    tasks.append(
+        partial(
+            _compare_cmp_source_case,
+            sun=sun,
+            work=work,
+            fixture_name="BigInt运算",
+            label="BigInt 运算 moonc 对照",
+            moon_import="moonbitlang/core/bigint",
+        )
     )
     tasks.append(partial(_compare_source_call, sun=sun, work=work))
     tasks.append(partial(_compare_source_result, sun=sun, work=work))

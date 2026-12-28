@@ -36,7 +36,26 @@ fn Checker::bigint_literal_type(
         "类型“" + symbol.display_name + "”在当前包不可见",
       ),
     )
-    _ => Type::BigInt
+    _ => {
+      // 外部包常通过 `@bigint` 等别名导入核心大整数包，字面量不带类型标注时
+      // 也应定向到该包真实的 BigInt 记录类型，避免退化为无布局的内建占位。
+      match self.table.package_scope(self.current_pkg) {
+        Some(scope) =>
+          for alias, target in scope.imports {
+            if target == "moonbitlang/core/bigint" {
+              match self.table.resolve_type(
+                self.current_pkg, "BigInt", Some(alias),
+              ) {
+                Found(symbol) =>
+                  return self.type_from_resolution(Found(symbol), "BigInt", meta)
+                _ => ()
+              }
+            }
+          }
+        None => ()
+      }
+      Type::BigInt
+    }
   }
 }
 

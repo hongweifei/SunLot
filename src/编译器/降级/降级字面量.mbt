@@ -99,11 +99,25 @@ fn LowerCtx::lower_bigint_literal(
   }
   let id = match target {
     @ir.TStruct(found) => found
-    _ => {
-      self.report(meta, "无法确定大整数字面量的结构体类型布局。")
-      return (lower_default_value(self, b, target, meta), target)
+    _ => match self.imported_types.get("moonbitlang/core/bigint::BigInt") {
+      Some(item) => match item.kind {
+        @sem.TopItemKind::Struct(_) =>
+          self.ensure_imported_layout(
+            "moonbitlang/core/bigint::BigInt", [],
+          )
+        _ => {
+          self.report(meta, "无法确定大整数字面量的结构体类型布局。")
+          return (lower_default_value(self, b, target, meta), target)
+        }
+      }
+      None => {
+        self.report(meta, "无法确定大整数字面量的结构体类型布局。")
+        return (lower_default_value(self, b, target, meta), target)
+      }
     }
   }
+  let target_ty = @ir.TStruct(id)
+  let target = target_ty
   let field_key = self.layout_type_name(id)
   let field_names = match self.struct_fields.get(field_key) {
     Some(found) => found

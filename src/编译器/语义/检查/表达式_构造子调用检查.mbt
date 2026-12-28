@@ -327,6 +327,60 @@ fn Checker::select_user_constructor_call(
 }
 
 ///|
+/// 根据期望的枚举或具名错误类型解析未限定构造子调用。
+fn Checker::check_expected_type_constructor_call(
+  self : Checker,
+  name : String,
+  call : @ast.CallExpr,
+  expected : Type?,
+) -> ExprInfo? raise SemanticError {
+  let expected_ty = match expected {
+    Some(found) => self.subst.apply(found)
+    None => return None
+  }
+  let (id, type_args) = match expected_ty {
+    Enum(id) | NamedError(id) => (id, ([] : Array[Type]))
+    EnumInst(id, args) | NamedErrorInst(id, args) => (id, args)
+    _ => return None
+  }
+  let info = match self.enums.get(id.key()) {
+    Some(found) => found
+    None => return None
+  }
+  let mapped = map_constructor_name(name)
+  let mut matched : VariantInfo? = None
+  for variant in info.variants {
+    if variant.name == mapped || variant.display_name == name {
+      matched = Some(variant)
+    }
+  }
+  match matched {
+    None => None
+    Some(variant) => {
+      let ctor : ConstructorRef = {
+        pkg: info.id.pkg,
+        enum_id: info.id,
+        name: variant.name,
+        display_name: variant.display_name,
+        visibility: info.visibility,
+        meta: variant.meta,
+      }
+      let saved_pending = self.pending_type_args
+      if type_args.length() > 0 {
+        self.pending_type_args = Some(type_args)
+      } else {
+        self.pending_type_args = None
+      }
+      let result = self.check_user_constructor_call(
+        ctor, call.args, call.arg_labels, call.meta,
+      )
+      self.pending_type_args = saved_pending
+      Some(result)
+    }
+  }
+}
+
+///|
 /// 检查内建泛型类型构造调用，例如 `Array(capacity=...)` 与 `Map(entries)`。
 fn Checker::check_builtin_generic_constructor_call(
   self : Checker,

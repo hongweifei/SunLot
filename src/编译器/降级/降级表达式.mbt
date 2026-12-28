@@ -363,7 +363,7 @@ fn LowerCtx::lower_semantic_builtin(
       let (length_value, length_ty) = self.lower_expr(b, env, args[0], Some(ty_i32()))
       let length_value = lower_coerce(self, b, length_value, length_ty, ty_i64(), meta)
       let (initial_value, initial_ty) = self.lower_expr(b, env, args[1], None)
-      let initial_word = lower_coerce(self, b, initial_value, initial_ty, ty_i64(), meta)
+      let initial_word = self.value_to_word(b, initial_value, initial_ty, meta)
       let raw = self.runtime_call(b, "运行库_定长数组新建", [length_value], @ir.TRawPtr, meta)
       let zero = self.int_const(b, ty_i64(), 0L)
       let _ = self.runtime_call(
@@ -1714,15 +1714,52 @@ fn LowerCtx::lower_expr_inner(
           b.emit(instr_get_global(r, gi))
           (r, ty)
         }
-        None => match self.find_sig(name) {
-          Some(sig) if sig.params.length() == 0 => self.call_named(b, name, [], [], meta, expected)
-          _ => {
-            self.report(meta, "未定义的变量“" + name + "”。")
-            let ty = match expected {
-              Some(t) => t
-              None => @ir.TRawPtr
+        None => {
+          let mut context_found : (String, Ty)? = None
+          if self.ignore_checked_metadata &&
+            self.type_context_package.length() > 0 {
+            let context_name = self.type_context_package + "::" + name
+            match self.globals.get(context_name) {
+              Some(found) => context_found = Some((context_name, found))
+              None => match self.checked_type_of(meta) {
+                Some(found) if !ty_equal(found, @ir.TRawPtr) &&
+                  !ty_equal(found, @ir.TAny) => {
+                  ignore(self.module.add_global({
+                    name: context_name,
+                    ty: found,
+                    mutable: true,
+                    root: is_managed(found),
+                    has_init: false,
+                    init_int: 0L,
+                    line: meta.span.start.line,
+                    col: meta.span.start.column,
+                  }))
+                  self.globals[context_name] = found
+                  context_found = Some((context_name, found))
+                }
+                _ => ()
+              }
             }
-            (lower_default_value(self, b, ty, meta), ty)
+          }
+          match context_found {
+            Some((context_name, ty)) => {
+              let gi = self.module.find_global(context_name)
+              let r = b.new_value(ty)
+              b.emit(instr_get_global(r, gi))
+              (r, ty)
+            }
+            None => match self.find_sig(name) {
+              Some(sig) if sig.params.length() == 0 =>
+                self.call_named(b, name, [], [], meta, expected)
+              _ => {
+                self.report(meta, "未定义的变量“" + name + "”。")
+                let ty = match expected {
+                  Some(t) => t
+                  None => @ir.TRawPtr
+                }
+                (lower_default_value(self, b, ty, meta), ty)
+              }
+            }
           }
         }
       }

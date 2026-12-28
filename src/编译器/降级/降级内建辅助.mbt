@@ -309,6 +309,56 @@ fn LowerCtx::lower_sequence_map(
 }
 
 ///|
+/// 对序列逐元素调用回调并丢弃结果。
+fn LowerCtx::lower_sequence_each(
+  self : LowerCtx,
+  b : FuncBuilder,
+  env : Array[LowerVar],
+  receiver : @ir.ValueId,
+  input_ty : Ty,
+  call : @sem.CallExpr,
+  meta : @sem.NodeMeta,
+) -> (@ir.ValueId, Ty) {
+  let elem_ty = self.sequence_elem_type(input_ty)
+  let closure_expected : Ty = @ir.TFunc([elem_ty], @ir.TUnit, [])
+  let (closure_val, closure_ty) = if call.args.length() > 0 {
+    self.lower_expr(b, env, call.args[0], Some(closure_expected))
+  } else {
+    self.report(meta, "遍历回调方法需要一个函数实参。")
+    (lower_default_value(self, b, @ir.TRawPtr, meta), @ir.TRawPtr)
+  }
+  let len64 = self.collection_len_i64(b, receiver, input_ty, meta)
+  let idx_slot = b.add_slot(self.fresh("遍历回调索引"), ty_i64(), true, false)
+  let zero = self.int_const(b, ty_i64(), 0L)
+  b.emit(instr_slot_write(idx_slot, zero))
+  let cond_block = b.add_block(b.fresh_label("遍历回调条件"))
+  let body_block = b.add_block(b.fresh_label("遍历回调体"))
+  let step_block = b.add_block(b.fresh_label("遍历回调步"))
+  let exit_block = b.add_block(b.fresh_label("遍历回调出"))
+  b.emit(instr_jump(cond_block, []))
+  b.set_block(cond_block)
+  let idx = b.new_value(ty_i64())
+  b.emit(instr_slot_read(idx, idx_slot))
+  let cond = b.new_value(@ir.TBool)
+  b.emit(instr_int_cmp(@ir.PLess, cond, idx, len64))
+  b.emit(instr_cond_jump(cond, body_block, [], exit_block, []))
+  b.set_block(body_block)
+  let elem = self.collection_item_at(b, receiver, input_ty, idx, elem_ty, meta)
+  let (_, _) = self.call_closure_value(
+    b, closure_val, closure_ty, [elem], meta,
+  )
+  b.emit(instr_jump(step_block, []))
+  b.set_block(step_block)
+  let one = self.int_const(b, ty_i64(), 1L)
+  let next = b.new_value(ty_i64())
+  b.emit(instr_int_bin(@ir.IntAdd, next, idx, one))
+  b.emit(instr_slot_write(idx_slot, next))
+  b.emit(instr_jump(cond_block, []))
+  b.set_block(exit_block)
+  (-1, @ir.TUnit)
+}
+
+///|
 /// 对数组执行 filter。
 fn LowerCtx::lower_array_filter(
   self : LowerCtx,

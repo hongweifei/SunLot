@@ -42,6 +42,7 @@ fn Checker::check_loop_stmt(
 ) -> ExprInfo raise SemanticError {
   self.active_loop_labels.push(loop_stmt.label)
   self.active_loop_result_indices.push(-1)
+  self.active_loop_state_types.push([])
   let result = match loop_stmt.kind {
     @ast.LoopStmtKind::While(condition, body) => {
       let cond_effects = self.check_condition(condition)
@@ -144,6 +145,7 @@ fn Checker::check_loop_stmt(
   }
   ignore(self.active_loop_labels.pop())
   ignore(self.active_loop_result_indices.pop())
+  ignore(self.active_loop_state_types.pop())
   result
 }
 
@@ -252,40 +254,13 @@ fn Checker::check_return_stmt(
 }
 
 ///|
-/// 按当前函数声明的错误效应查找与未限定构造子名匹配的错误类型。
-fn Checker::current_raise_error_type(self : Checker, name : String) -> Type? {
-  match self.functions.get(self.current_function_symbol) {
-    Some(info) => {
-      for error_ty in info.func_type.errors {
-        let resolved = self.subst.apply(error_ty)
-        match resolved {
-          NamedError(id) | NamedErrorInst(id, _) =>
-            if id.display_name == name || id.name == name {
-              return Some(resolved)
-            }
-          _ => ()
-        }
-      }
-      None
-    }
-    None => None
-  }
-}
-
-///|
 /// 检查报错语句。
 fn Checker::check_raise_stmt(
   self : Checker,
   expr : @ast.Expr,
   meta : @ast.NodeMeta,
 ) -> ExprInfo raise SemanticError {
-  let expected = match expr.kind {
-    @ast.ExprKind::Call(call) => match call.callee.kind {
-      @ast.ExprKind::Var(name) => self.current_raise_error_type(name)
-      _ => None
-    }
-    _ => None
-  }
+  let expected = self.raise_constructor_expected_type(expr)
   let info = self.check_expr(expr, expected)
   let ty = self.subst.apply(info.ty)
   let error_ty = match ty {
@@ -303,6 +278,53 @@ fn Checker::check_raise_stmt(
     self.make_error_flow_resolution(effects, ErrorPropagateToCaller),
   )
   { ty: Bottom, effects: effects }
+}
+
+///|
+/// 若报错表达式是未限定的构造子调用，尝试从当前函数声明的错误类型中选取匹配项。
+fn Checker::raise_constructor_expected_type(
+  self : Checker,
+  expr : @ast.Expr,
+) -> Type? {
+  let callee_name = match expr.kind {
+    @ast.ExprKind::Call(call) => match call.callee.kind {
+      @ast.ExprKind::Var(name) => {
+        if @sem.split_text(name, "::").length() > 1 {
+          return None
+        }
+        name
+      }
+      _ => return None
+    }
+    _ => return None
+  }
+  let info = match self.functions.get(self.current_function_symbol) {
+    Some(found) => found
+    None => return None
+  }
+  let mapped = @sem.map_constructor_name(callee_name)
+  for error_ty in info.func_type.errors {
+    let resolved = self.subst.apply(error_ty)
+    let id = match resolved {
+      NamedError(found) | NamedErrorInst(found, _) => found
+      _ => continue
+    }
+    let matches_type = id.display_name == callee_name ||
+      @sem.map_type_name(callee_name) == id.name
+    let mut matches_variant = false
+    match self.enums.get(id.key()) {
+      Some(enum_info) => for variant in enum_info.variants {
+        if variant.name == mapped || variant.display_name == callee_name {
+          matches_variant = true
+        }
+      }
+      None => ()
+    }
+    if matches_type || matches_variant {
+      return Some(resolved)
+    }
+  }
+  None
 }
 
 ///|

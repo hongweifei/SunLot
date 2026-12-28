@@ -332,6 +332,12 @@ fn run_ir_pipeline(
     match analysis {
       Ok(source_item) => {
         analyzed_sources[node.path] = source_item
+        match @iface.load_interface_summary(
+          source_item.semantic.interface_summary,
+        ) {
+          Ok(binding) => known_bindings[node.path] = binding
+          Err(_) => ()
+        }
         if selected_for_compile {
           source_order.push(node.path)
         }

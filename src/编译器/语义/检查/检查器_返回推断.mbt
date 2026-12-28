@@ -512,6 +512,7 @@ fn Checker::make_probe_checker(self : Checker) -> Checker {
     break_value_flags: [],
     active_loop_labels: [],
     active_loop_result_indices: [],
+    active_loop_state_types: [],
     scopes: ScopeStack::new(),
     typed_nodes: [],
     current_parent: None,

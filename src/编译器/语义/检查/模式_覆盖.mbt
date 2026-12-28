@@ -113,7 +113,8 @@ fn pattern_prelude_coverage(pattern : @ast.Pattern) -> Array[BuiltinConstructor]
         Some(_) => ()
       }
     }
-    @ast.PatternKind::ConstructorFields(name, qualifier, field_patterns) => {
+    @ast.PatternKind::ConstructorFields(name, qualifier, field_patterns) |
+    @ast.PatternKind::ConstructorFieldsOpen(name, qualifier, field_patterns) => {
       match qualifier {
         None => if field_patterns_all_irrefutable(field_patterns) {
           match resolve_builtin_constructor(name) {
@@ -185,7 +186,8 @@ fn Checker::collect_enum_coverage(
         }
       }
     }
-    @ast.PatternKind::ConstructorFields(name, qualifier, field_patterns) => {
+    @ast.PatternKind::ConstructorFields(name, qualifier, field_patterns) |
+    @ast.PatternKind::ConstructorFieldsOpen(name, qualifier, field_patterns) => {
       if field_patterns_all_irrefutable(field_patterns) {
         let mapped = map_constructor_name(name)
         match self.enums.get(enum_key) {

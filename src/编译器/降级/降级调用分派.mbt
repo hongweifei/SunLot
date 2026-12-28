@@ -533,7 +533,9 @@ fn LowerCtx::lower_call(
       match member.object.kind {
         @sem.ExprKind::Var(type_name) => {
           let is_trait = self.trait_names.get(type_name) is Some(_) ||
-            type_name == "Debug" || type_name == "Show"
+            type_name == "Debug" || type_name == "Show" ||
+            type_name == "Eq" || type_name == "Compare" ||
+            type_name == "Hash" || type_name == "Default"
           if is_trait && call.args.length() > 0 {
             let (rv, rv_ty) = self.lower_expr(b, env, call.args[0], None)
             match self.lower_trait_method_dispatch(
@@ -1193,7 +1195,7 @@ fn LowerCtx::lower_call(
             let (index, index_ty) = self.lower_expr(b, env, call.args[0], Some(ty_i32()))
             let index64 = lower_coerce(self, b, index, index_ty, ty_i64(), meta)
             let (value, value_ty) = self.lower_expr(b, env, call.args[1], Some(elem_ty))
-            let word = lower_coerce(self, b, value, value_ty, ty_i64(), meta)
+            let word = self.value_to_word(b, value, value_ty, meta)
             let _ = self.runtime_call(
               b, "运行库_定长数组置", [rv, index64, word], @ir.TUnit, meta,
             )

@@ -453,10 +453,12 @@ fn Checker::check_fold_loop(
   )
   self.scopes.push()
   let mut effects = source_info.effects
+  let accumulator_types : Array[Type] = []
   for acc in fold.accumulators {
     let init_info = self.check_expr(acc.init, None)
     effects = merge_effects(effects, init_info.effects)
     let init_ty = self.subst.apply(init_info.ty)
+    accumulator_types.push(init_ty)
     let symbol = make_symbol(
       self.current_pkg,
       acc.name,
@@ -493,6 +495,7 @@ fn Checker::check_fold_loop(
   self.break_value_flags.push(false)
   self.active_loop_labels.push(None)
   self.active_loop_result_indices.push(self.loop_result_types.length() - 1)
+  self.active_loop_state_types.push(accumulator_types)
   self.loop_depth = self.loop_depth + 1
   let body_info = self.check_block(fold.body, Some(Unit))
   self.loop_depth = self.loop_depth - 1
@@ -530,6 +533,7 @@ fn Checker::check_fold_loop(
   ignore(self.loop_result_types.pop())
   ignore(self.active_loop_labels.pop())
   ignore(self.active_loop_result_indices.pop())
+  ignore(self.active_loop_state_types.pop())
   self.scopes.pop()
   { ty: result_ty, effects }
 }
@@ -549,10 +553,12 @@ fn Checker::check_for_loop(
 ) -> ExprInfo raise SemanticError {
   self.scopes.push()
   let mut effects : Array[ErrorEffect] = []
+  let state_types : Array[Type] = []
   for binding in state_loop.bindings {
     let init_info = self.check_expr(binding.init, None)
     effects = merge_effects(effects, init_info.effects)
     let init_ty = self.subst.apply(init_info.ty)
+    state_types.push(init_ty)
     let symbol = make_symbol(
       self.current_pkg,
       binding.name,
@@ -586,6 +592,7 @@ fn Checker::check_for_loop(
   self.break_value_flags.push(false)
   self.active_loop_labels.push(state_loop.label)
   self.active_loop_result_indices.push(self.loop_result_types.length() - 1)
+  self.active_loop_state_types.push(state_types)
   self.loop_depth = self.loop_depth + 1
   let body_info = self.check_block(state_loop.body, Some(Unit))
   self.loop_depth = self.loop_depth - 1
@@ -594,31 +601,39 @@ fn Checker::check_for_loop(
     None => false
   }
   ignore(self.loop_result_types.pop())
+  let body_ty = self.subst.apply(body_info.ty)
   effects = merge_effects(effects, body_info.effects)
+  let mut final_ty = self.subst.apply(result_ty)
   match state_loop.else_block {
     Some(block) => {
       let else_info = self.check_block(block, Some(result_ty))
       effects = merge_effects(effects, else_info.effects)
       let actual = self.subst.apply(else_info.ty)
       let target = self.subst.apply(result_ty)
-      if !self.subst.unify(actual, target) {
+      if !type_equal(actual, Bottom) && !self.subst.unify(actual, target) {
         raise SemanticError(
           type_mismatch_diag(block.meta, target, actual, "无跳出分支"),
         )
       }
+      final_ty = self.subst.apply(result_ty)
     }
     None => if !saw_break {
-      let target = self.subst.apply(result_ty)
-      if !self.subst.unify(target, Unit) {
-        raise SemanticError(
-          type_mismatch_diag(state_loop.meta, target, Unit, "循环结果"),
-        )
+      if type_equal(body_ty, Bottom) {
+        final_ty = Bottom
+      } else {
+        let target = self.subst.apply(result_ty)
+        if !self.subst.unify(target, Unit) {
+          raise SemanticError(
+            type_mismatch_diag(state_loop.meta, target, Unit, "循环结果"),
+          )
+        }
+        final_ty = self.subst.apply(result_ty)
       }
     }
   }
-  let final_ty = self.subst.apply(result_ty)
   ignore(self.active_loop_labels.pop())
   ignore(self.active_loop_result_indices.pop())
+  ignore(self.active_loop_state_types.pop())
   self.scopes.pop()
   { ty: final_ty, effects }
 }

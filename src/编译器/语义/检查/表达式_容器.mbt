@@ -705,6 +705,8 @@ fn Checker::check_struct_literal(
             Some(found) => found
             None => abort("内部错误：记录信息缺失")
           }
+          TypeVar(_) | GenericParam(_) | Any =>
+            self.infer_struct_from_fields(struct_lit)
           _ => raise SemanticError(
             meta_diagnostic(
               meta, SE_CONSTRUCT_ERROR,
@@ -818,6 +820,63 @@ fn Checker::check_struct_literal(
     fields: field_mappings,
   })
   { ty: self.subst.apply(result_ty), effects: effects }
+}
+
+///|
+/// 按记录字面量提供的字段集合查找当前包中唯一匹配的记录类型。
+fn Checker::infer_struct_from_fields(
+  self : Checker,
+  struct_lit : @ast.StructLiteral,
+) -> StructInfo raise SemanticError {
+  let provided_names : Array[String] = []
+  for field_init in struct_lit.fields {
+    provided_names.push(field_init.name)
+  }
+  let matches : Array[StructInfo] = []
+  for _, info in self.structs {
+    let visible = info.id.pkg == self.current_pkg ||
+      info.visibility == @ast.Visibility::PublicAll
+    if !visible {
+      continue
+    }
+    let fields = self.instantiate_struct_fields(
+      info, self.fresh_type_args(info.type_params.length()),
+    )
+    if struct_lit.spread is None && fields.length() != provided_names.length() {
+      continue
+    }
+    let mut matched = true
+    for provided in provided_names {
+      if find_field_info(fields, provided) is None {
+        matched = false
+      }
+    }
+    if matched {
+      matches.push(info)
+    }
+  }
+  match matches.length() {
+    1 => matches[0]
+    0 => raise SemanticError(
+      meta_diagnostic(
+        struct_lit.meta, SE_CONSTRUCT_ERROR,
+        "记录字面量缺少类型名时必须能从期望类型推断记录类型",
+      ),
+    )
+    _ => {
+      let names : Array[String] = []
+      for found in matches {
+        names.push(found.id.display_name)
+      }
+      raise SemanticError(
+        meta_diagnostic(
+          struct_lit.meta, SE_CONSTRUCT_ERROR,
+          "记录字面量的字段同时匹配多个记录类型：" + join_text(names, "、") +
+          "，请补充类型标注",
+        ),
+      )
+    }
+  }
 }
 
 ///|

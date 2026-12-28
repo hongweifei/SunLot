@@ -222,8 +222,8 @@ fn Checker::check_loop_continue(
   values : Array[@ast.Expr],
   meta : @ast.NodeMeta,
 ) -> ExprInfo raise SemanticError {
-  match self.find_active_loop(label) {
-    Some(_) => ()
+  let loop_index = match self.find_active_loop(label) {
+    Some(found) => found
     None => raise SemanticError(
       meta_diagnostic(
         meta, SE_LOOP_CONTROL,
@@ -231,10 +231,32 @@ fn Checker::check_loop_continue(
       ),
     )
   }
+  let state_types = if loop_index < self.active_loop_state_types.length() {
+    self.active_loop_state_types[loop_index]
+  } else {
+    []
+  }
+  if values.length() != state_types.length() {
+    raise SemanticError(
+      meta_diagnostic(
+        meta, SE_LOOP_CONTROL,
+        "继续语句需要更新 " + state_types.length().to_string() +
+        " 个循环状态值，实际为 " + values.length().to_string() + " 个",
+      ),
+    )
+  }
   let mut effects : Array[ErrorEffect] = []
-  for value in values {
-    let info = self.check_expr(value, None)
+  for i in 0..<values.length() {
+    let target = state_types[i]
+    let info = self.check_expr(values[i], Some(target))
     effects = merge_effects(effects, info.effects)
+    let actual = self.subst.apply(info.ty)
+    let expected_ty = self.subst.apply(target)
+    if !type_equal(actual, Bottom) && !self.subst.unify(actual, expected_ty) {
+      raise SemanticError(
+        type_mismatch_diag(values[i].meta, expected_ty, actual, "继续状态值"),
+      )
+    }
   }
   { ty: Bottom, effects: effects }
 }

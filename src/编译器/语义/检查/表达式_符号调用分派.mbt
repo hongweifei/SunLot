@@ -297,7 +297,7 @@ fn Checker::check_call_var(
         )
       }
       NotFound => {
-        match self.check_expected_constructor_call(name, call, expected) {
+        match self.check_expected_type_constructor_call(name, call, expected) {
           Some(result) => result
           None => match self.check_expected_type_associated_call(
             name, call, expected,
@@ -355,45 +355,6 @@ fn Checker::check_call_var(
       }
     }
   }
-}
-
-///|
-/// 在期望类型为枚举或错误类型时，按变体名定向解析未限定构造子调用。
-fn Checker::check_expected_constructor_call(
-  self : Checker,
-  name : String,
-  call : @ast.CallExpr,
-  expected : Type?,
-) -> ExprInfo? raise SemanticError {
-  let expected_ty = match expected {
-    Some(found) => self.subst.apply(found)
-    None => return None
-  }
-  let id = match expected_ty {
-    Enum(id) | EnumInst(id, _) | NamedError(id) | NamedErrorInst(id, _) => id
-    _ => return None
-  }
-  let info = match self.enums.get(id.key()) {
-    Some(found) => found
-    None => return None
-  }
-  let mapped = map_constructor_name(name)
-  for variant in info.variants {
-    if variant.name == mapped || variant.display_name == name {
-      let ctor : ConstructorRef = {
-        pkg: id.pkg,
-        enum_id: id,
-        name: variant.name,
-        display_name: variant.display_name,
-        visibility: @ast.Visibility::PublicAll,
-        meta: variant.meta,
-      }
-      return Some(
-        self.check_user_constructor_call(ctor, call.args, call.arg_labels, call.meta),
-      )
-    }
-  }
-  None
 }
 
 ///|

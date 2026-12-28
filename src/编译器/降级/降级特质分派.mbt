@@ -296,6 +296,21 @@ fn LowerCtx::lower_trait_dispatch_core(
     }
     _ => ()
   }
+  if method_name == "hash" && rest_args.length() == 0 {
+    let hashed : @ir.ValueId? = match receiver_ty {
+      @ir.TInt(_, _) | @ir.TChar =>
+        Some(lower_coerce(self, b, receiver, receiver_ty, ty_i32(), meta))
+      @ir.TBool => Some(self.lower_bool_int(b, receiver))
+      @ir.TText => Some(self.runtime_call(
+        b, "运行库_文本哈希", [receiver], ty_i32(), meta,
+      ))
+      _ => None
+    }
+    match hashed {
+      Some(value) => return Some((value, ty_i32()))
+      None => ()
+    }
+  }
   for attempt in generic_attempts {
     let base = attempt.0
     let mut type_args = attempt.1

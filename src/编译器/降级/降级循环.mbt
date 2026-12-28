@@ -274,10 +274,19 @@ fn LowerCtx::lower_loop(
         }
         _ => ()
       }
-      let var_slot = b.add_slot(var_name, elem_ty, true, false)
-      b.emit(instr_slot_write(var_slot, elem_val))
       let body_env = env.copy()
-      body_env.push({ name: var_name, slot: var_slot, ty: elem_ty, mutable: true })
+      let pat_test = self.lower_pattern_test(b, elem_val, elem_ty, pattern, meta)
+      for bind in pat_test.1 {
+        body_env.push({
+          name: bind.name,
+          slot: self.bind_pattern_slot(b, bind),
+          ty: bind.ty,
+          mutable: false,
+        })
+      }
+      let body_ok = b.add_block(b.fresh_label("遍历匹配"))
+      b.emit(instr_cond_jump(pat_test.0, body_ok, [], step_block, []))
+      b.set_block(body_ok)
       let inner_loops = loops.copy()
       inner_loops.push({ break_block: exit_block, continue_block: step_block, cleanup_depth: depth, result_slot: -1, result_ty: @ir.TUnit, label: loop_stmt.label })
       self.lower_stmts_inner(b, body_env, body.stmts, inner_loops, depth)

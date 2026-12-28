@@ -860,6 +860,19 @@ fn mbti_to_summary(
     imports[@pub.path_last_segment(item.name)] = item.name
     dependencies.push(item.name)
   }
+  if package_path != "moonbitlang/core/builtin" &&
+    imports.get("builtin") is None {
+    imports["builtin"] = "moonbitlang/core/builtin"
+    let mut has_builtin = false
+    for dependency in dependencies {
+      if dependency == "moonbitlang/core/builtin" {
+        has_builtin = true
+      }
+    }
+    if !has_builtin {
+      dependencies.push("moonbitlang/core/builtin")
+    }
+  }
   let ctx = new_mbti_ctx(package_path, imports)
   // 第一遍：登记本包类型名称与种类。
   for (sig, _) in parsed.sigs {

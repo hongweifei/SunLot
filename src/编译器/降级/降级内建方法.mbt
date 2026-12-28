@@ -920,6 +920,9 @@ fn LowerCtx::lower_builtin_receiver_method(
   }
   match rv_ty {
     @ir.TArray(elem_ty) => {
+      if name == "each" {
+        return Some(self.lower_sequence_each(b, env, receiver, rv_ty, call, meta))
+      }
       if name == "map" {
         return Some(self.lower_sequence_map(b, env, receiver, rv_ty, call, meta, expected))
       }
@@ -1180,6 +1183,9 @@ fn LowerCtx::lower_builtin_receiver_method(
       }
     }
     @ir.TFixedArray(elem_ty, _) => {
+      if name == "each" {
+        return Some(self.lower_sequence_each(b, env, receiver, rv_ty, call, meta))
+      }
       if name == "contains" {
         return Some(self.lower_sequence_contains(b, env, receiver, rv_ty, call, meta, expected).unwrap())
       }
@@ -1237,6 +1243,9 @@ fn LowerCtx::lower_builtin_receiver_method(
       }
     }
     @ir.TArrayView(elem_ty, mutability) => {
+      if name == "each" {
+        return Some(self.lower_sequence_each(b, env, receiver, rv_ty, call, meta))
+      }
       if name == "contains" {
         return Some(self.lower_sequence_contains(b, env, receiver, rv_ty, call, meta, expected).unwrap())
       }
@@ -1620,6 +1629,51 @@ fn LowerCtx::lower_builtin_receiver_method(
           return Some((chosen, rv_ty))
         }
         return Some((receiver, rv_ty))
+      }
+      if name == "next_power_of_two" && signedness is @ir.Signed {
+        let zero = self.int_const(b, rv_ty, 0L)
+        let one = self.int_const(b, rv_ty, 1L)
+        let max_power = self.int_const(b, rv_ty, 1073741824L)
+        let negative = b.new_value(@ir.TBool)
+        b.emit(instr_int_cmp(@ir.PLess, negative, receiver, zero))
+        ignore(self.guard_runtime_error(
+          b, meta, negative, 2, "R2001", "next_power_of_two 参数不能为负数",
+        ))
+        let le_one = b.new_value(@ir.TBool)
+        b.emit(instr_int_cmp(@ir.PLessEqual, le_one, receiver, one))
+        let gt_max = b.new_value(@ir.TBool)
+        b.emit(instr_int_cmp(@ir.PGreater, gt_max, receiver, max_power))
+        let result_slot = b.add_slot(self.fresh("次幂结果"), rv_ty, true, false)
+        b.emit(instr_slot_write(result_slot, one))
+        let loop_block = b.add_block(b.fresh_label("次幂循环"))
+        let body_block = b.add_block(b.fresh_label("次幂体"))
+        let exit_block = b.add_block(b.fresh_label("次幂出"))
+        b.emit(instr_jump(loop_block, []))
+        b.set_block(loop_block)
+        let current = b.new_value(rv_ty)
+        b.emit(instr_slot_read(current, result_slot))
+        let below_input = b.new_value(@ir.TBool)
+        b.emit(instr_int_cmp(@ir.PLess, below_input, current, receiver))
+        let below_max = b.new_value(@ir.TBool)
+        b.emit(instr_int_cmp(@ir.PLess, below_max, current, max_power))
+        let keep_going = b.new_value(@ir.TBool)
+        b.emit(instr_bool_bin(@ir.BoolAnd, keep_going, below_input, below_max))
+        b.emit(instr_cond_jump(keep_going, body_block, [], exit_block, []))
+        b.set_block(body_block)
+        let doubled = b.new_value(rv_ty)
+        b.emit(instr_int_bin(@ir.IntAdd, doubled, current, current))
+        b.emit(instr_slot_write(result_slot, doubled))
+        b.emit(instr_jump(loop_block, []))
+        b.set_block(exit_block)
+        let final = b.new_value(rv_ty)
+        b.emit(instr_slot_read(final, result_slot))
+        let normalized = self.lower_choose_value(
+          b, le_one, one, final, rv_ty, meta,
+        )
+        let clamped = self.lower_choose_value(
+          b, gt_max, max_power, normalized, rv_ty, meta,
+        )
+        return Some((clamped, rv_ty))
       }
       if name == "mul_hi" {
         if width == @ir.I64 && signedness is @ir.Unsigned &&

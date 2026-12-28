@@ -139,6 +139,76 @@ fn Checker::has_named_trait_impl(self : Checker, ty : Type, trait_name : String)
 }
 
 ///|
+/// 取二元运算符对应的内置特质名；非算术/位运算符返回 None。
+fn binary_operator_trait_name(op : @ast.BinaryOp) -> String? {
+  match op {
+    @ast.BinaryOp::Add => Some("Add")
+    @ast.BinaryOp::Sub => Some("Sub")
+    @ast.BinaryOp::Mul => Some("Mul")
+    @ast.BinaryOp::Div => Some("Div")
+    @ast.BinaryOp::Mod => Some("Mod")
+    @ast.BinaryOp::BitAnd => Some("BitAnd")
+    @ast.BinaryOp::BitOr => Some("BitOr")
+    @ast.BinaryOp::BitXor => Some("BitXOr")
+    @ast.BinaryOp::Shl => Some("Shl")
+    @ast.BinaryOp::Shr => Some("Shr")
+    _ => None
+  }
+}
+
+///|
+/// 按运算符对应内置特质的实现推导结果类型；无实现时返回 None。
+fn Checker::binary_operator_trait_result(
+  self : Checker,
+  op : @ast.BinaryOp,
+  left : Type,
+  right : Type,
+) -> Type? {
+  match binary_operator_trait_name(op) {
+    None => None
+    Some(trait_name) => match op {
+      @ast.BinaryOp::Shl | @ast.BinaryOp::Shr =>
+        if type_equal(right, signed_int(Bits32)) {
+          match left {
+            GenericParam(param_name) =>
+              if self.generic_param_has_trait(param_name, trait_name) {
+                Some(left)
+              } else {
+                None
+              }
+            _ =>
+              if self.has_named_trait_impl(left, trait_name) {
+                Some(left)
+              } else {
+                None
+              }
+          }
+        } else {
+          None
+        }
+      _ => if type_equal(left, right) {
+        match left {
+          GenericParam(param_name) =>
+            if self.generic_param_has_trait(param_name, trait_name) {
+              Some(left)
+            } else {
+              None
+            }
+          _ =>
+            if self.has_named_trait_impl(left, trait_name) {
+              Some(left)
+            } else {
+              None
+            }
+        }
+      } else {
+        None
+      }
+    }
+  }
+}
+
+///|
 /// 二元运算类型规则。
 fn Checker::binary_result_type(
   self : Checker,
@@ -213,16 +283,16 @@ fn Checker::binary_result_type(
           "整数与数值不能直接相加，请显式转换",
         ),
       )
-      _ => if type_equal(left, right) && self.has_named_trait_impl(left, "Add") {
-        left
-      } else {
-        raise SemanticError(
-          meta_diagnostic(
-            meta, SE_OPERATOR_TYPE,
-            "运算符“" + op_text + "”不适用于类型“" + type_text(left) + "”与“" +
-            type_text(right) + "”",
-          ),
-        )
+      _ => match self.binary_operator_trait_result(op, left, right) {
+        Some(ty) => ty
+        None =>
+          raise SemanticError(
+            meta_diagnostic(
+              meta, SE_OPERATOR_TYPE,
+              "运算符“" + op_text + "”不适用于类型“" + type_text(left) + "”与“" +
+              type_text(right) + "”",
+            ),
+          )
       }
     }
     @ast.BinaryOp::Sub | @ast.BinaryOp::Mul | @ast.BinaryOp::Div |
@@ -257,13 +327,17 @@ fn Checker::binary_result_type(
           "整数与数值不能直接运算，请显式转换",
         ),
       )
-      _ => raise SemanticError(
-        meta_diagnostic(
-          meta, SE_OPERATOR_TYPE,
-          "运算符“" + op_text + "”不适用于类型“" + type_text(left) + "”与“" +
-          type_text(right) + "”",
-        ),
-      )
+      _ => match self.binary_operator_trait_result(op, left, right) {
+        Some(ty) => ty
+        None =>
+          raise SemanticError(
+            meta_diagnostic(
+              meta, SE_OPERATOR_TYPE,
+              "运算符“" + op_text + "”不适用于类型“" + type_text(left) + "”与“" +
+              type_text(right) + "”",
+            ),
+          )
+      }
     }
     @ast.BinaryOp::BitAnd | @ast.BinaryOp::BitOr |
     @ast.BinaryOp::BitXor => match (left, right) {
@@ -277,25 +351,33 @@ fn Checker::binary_result_type(
           ),
         )
       }
-      _ => raise SemanticError(
-        meta_diagnostic(
-          meta, SE_OPERATOR_TYPE,
-          "位运算符“" + op_text + "”的操作数必须为整数类型，实际为“" +
-          type_text(left) + "”与“" + type_text(right) + "”",
-        ),
-      )
+      _ => match self.binary_operator_trait_result(op, left, right) {
+        Some(ty) => ty
+        None =>
+          raise SemanticError(
+            meta_diagnostic(
+              meta, SE_OPERATOR_TYPE,
+              "位运算符“" + op_text + "”的操作数必须为整数类型，实际为“" +
+              type_text(left) + "”与“" + type_text(right) + "”",
+            ),
+          )
+      }
     }
     @ast.BinaryOp::Shl | @ast.BinaryOp::Shr => match (left, right) {
       (Byte, Int(_)) => Byte
       (Byte, Byte) => Byte
       (Int(a), Int(_)) => Int(a)
-      _ => raise SemanticError(
-        meta_diagnostic(
-          meta, SE_OPERATOR_TYPE,
-          "移位运算符“" + op_text + "”的操作数必须为整数类型，实际为“" +
-          type_text(left) + "”与“" + type_text(right) + "”",
-        ),
-      )
+      _ => match self.binary_operator_trait_result(op, left, right) {
+        Some(ty) => ty
+        None =>
+          raise SemanticError(
+            meta_diagnostic(
+              meta, SE_OPERATOR_TYPE,
+              "移位运算符“" + op_text + "”的操作数必须为整数类型，实际为“" +
+              type_text(left) + "”与“" + type_text(right) + "”",
+            ),
+          )
+      }
     }
     @ast.BinaryOp::And | @ast.BinaryOp::Or => {
       let left_ok = self.subst.unify(left, Bool)
@@ -514,12 +596,23 @@ fn Checker::check_unary(
     @ast.UnaryOp::Neg => match operand_ty {
       Type::Any => Type::Any
       Int(_) | Float(_) => operand_ty
-      _ => raise SemanticError(
-        meta_diagnostic(
-          meta, SE_OPERATOR_TYPE,
-          "一元运算符“－”不适用于类型“" + type_text(operand_ty) + "”",
-        ),
-      )
+      _ => {
+        let has_trait = match operand_ty {
+          GenericParam(param_name) =>
+            self.generic_param_has_trait(param_name, "Neg")
+          _ => self.has_named_trait_impl(operand_ty, "Neg")
+        }
+        if has_trait {
+          operand_ty
+        } else {
+          raise SemanticError(
+            meta_diagnostic(
+              meta, SE_OPERATOR_TYPE,
+              "一元运算符“－”不适用于类型“" + type_text(operand_ty) + "”",
+            ),
+          )
+        }
+      }
     }
     @ast.UnaryOp::Pos => match operand_ty {
       Type::Any => Type::Any

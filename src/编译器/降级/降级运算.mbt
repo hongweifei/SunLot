@@ -172,33 +172,33 @@ fn LowerCtx::lower_binary(
       operand_ty = lt
     }
   }
+  let user_left_operand = lower_operator_type_is_user(operand_ty)
+  let right_operand_ty = if user_left_operand &&
+    (bin.op == @sem.BinaryOp::Shl || bin.op == @sem.BinaryOp::Shr) {
+    ty_i32()
+  } else {
+    operand_ty
+  }
   let lv = lower_coerce(self, b, l, lt, operand_ty, meta)
-  let rv = lower_coerce(self, b, r, rt, operand_ty, meta)
+  let rv = lower_coerce(self, b, r, rt, right_operand_ty, meta)
   match self.lower_binary_user_compare(
     b, bin.op, lv, rv, operand_ty, meta,
   ) {
     Some(found) => return found
     None => ()
   }
-  if bin.op == @sem.BinaryOp::Add {
-    let type_key = match operand_ty {
-      @ir.TStruct(id) => self.struct_name_of(id)
-      @ir.TEnum(id) => self.enum_name_of(id)
-      _ => ""
-    }
-    if type_key.length() > 0 {
-      match self.impl_methods.get(type_key + "::add") {
-        Some(symbol) => match self.find_sig(symbol) {
-          Some(sig) => {
-            let result = self.call_named(
-              b, sig.name, [lv, rv], [operand_ty, operand_ty], meta, Some(operand_ty),
-            )
-            return result
-          }
+  if user_left_operand {
+    match lower_binary_operator_method_name(bin.op) {
+      Some(method_name) => {
+        let arg_tys : Array[Ty] = [operand_ty, right_operand_ty]
+        match self.lower_user_operator_call(
+          b, method_name, [lv, rv], arg_tys, operand_ty, operand_ty, meta,
+        ) {
+          Some(found) => return found
           None => ()
         }
-        None => ()
       }
+      None => ()
     }
   }
   if ty_equal(operand_ty, @ir.TText) {
@@ -452,6 +452,123 @@ fn LowerCtx::lower_binary(
   }
 }
 
+///|
+/// 取二元运算符对应的特质方法名。
+fn lower_binary_operator_method_name(op : @sem.BinaryOp) -> String? {
+  match op {
+    @sem.BinaryOp::Add => Some("add")
+    @sem.BinaryOp::Sub => Some("sub")
+    @sem.BinaryOp::Mul => Some("mul")
+    @sem.BinaryOp::Div => Some("div")
+    @sem.BinaryOp::Mod => Some("mod")
+    @sem.BinaryOp::BitAnd => Some("land")
+    @sem.BinaryOp::BitOr => Some("lor")
+    @sem.BinaryOp::BitXor => Some("lxor")
+    @sem.BinaryOp::Shl => Some("shl")
+    @sem.BinaryOp::Shr => Some("shr")
+    _ => None
+  }
+}
+
+///|
+/// 判断中间表示类型是否可能携带用户定义的方法实现，避免抢占整数/浮点/文本等内建运算。
+fn lower_operator_type_is_user(ty : Ty) -> Bool {
+  match ty {
+    @ir.TStruct(_) | @ir.TEnum(_) => true
+    @ir.TError(Some(_)) => true
+    @ir.TTuple(_) => true
+    _ => false
+  }
+}
+
+///|
+/// 构造类型对应实现方法键的候选名（短名、全名与原位类型键）。
+fn LowerCtx::lower_operator_type_candidates(self : LowerCtx, ty : Ty) -> Array[String] {
+  let candidates = lower_impl_key_candidates(ty)
+  match ty {
+    @ir.TStruct(id) => {
+      let full = self.struct_name_of(id)
+      if full.length() > 0 {
+        candidates.push(full)
+        candidates.push(last_type_name_segment(full))
+      }
+    }
+    @ir.TEnum(id) => {
+      let full = self.enum_name_of(id)
+      if full.length() > 0 {
+        candidates.push(full)
+        candidates.push(last_type_name_segment(full))
+      }
+    }
+    @ir.TError(Some(id)) => {
+      let full = self.error_owner_name(id)
+      if full.length() > 0 {
+        candidates.push(full)
+        candidates.push(last_type_name_segment(full))
+      }
+    }
+    _ => ()
+  }
+  candidates
+}
+
+///|
+/// 在具体类型实现或跨包链接签名中查找并调用运算符对应的特质方法。
+fn LowerCtx::lower_user_operator_call(
+  self : LowerCtx,
+  b : FuncBuilder,
+  method_name : String,
+  args : Array[@ir.ValueId],
+  arg_tys : Array[Ty],
+  operand_ty : Ty,
+  result_ty : Ty,
+  meta : @sem.NodeMeta,
+) -> (@ir.ValueId, Ty)? {
+  let candidates = self.lower_operator_type_candidates(operand_ty)
+  for key in candidates {
+    match self.impl_methods.get(key + "::" + method_name) {
+      Some(symbol) => match self.find_sig(symbol) {
+        Some(sig) =>
+          return Some(
+            self.call_named(b, sig.name, args, arg_tys, meta, Some(result_ty)),
+          )
+        None => ()
+      }
+      None => ()
+    }
+  }
+  for key in candidates {
+    let mut linked_key = ""
+    if self.type_context_package.length() > 0 {
+      let preferred = self.type_context_package + "::#impl:" + key + "::" +
+        method_name
+      if self.linked_signatures.get(preferred) is Some(_) {
+        linked_key = preferred
+      }
+    }
+    if linked_key.length() == 0 {
+      let suffix = "::#impl:" + key + "::" + method_name
+      for candidate in self.linked_signatures.keys() {
+        if linked_key.length() == 0 && @pub.text_ends_with(candidate, suffix) {
+          linked_key = candidate
+        }
+      }
+    }
+    if linked_key.length() > 0 {
+      match self.linked_signatures.get(linked_key) {
+        Some(decl) =>
+          return Some(
+            self.call_linked_values(
+              b, linked_key, decl, args, arg_tys, result_ty, meta,
+            ),
+          )
+        None => ()
+      }
+    }
+  }
+  None
+}
+
 fn LowerCtx::lower_binary_user_compare(
   self : LowerCtx,
   b : FuncBuilder,
@@ -552,7 +669,17 @@ fn LowerCtx::lower_unary(
         b.emit(instr_float_neg(out, v))
         (out, ty)
       }
-      _ => {
+      _ => if lower_operator_type_is_user(ty) {
+        match self.lower_user_operator_call(
+          b, "neg", [v], [ty], ty, ty, meta,
+        ) {
+          Some(found) => found
+          None => {
+            self.report(meta, "取负需要整数或浮点类型。")
+            (v, ty)
+          }
+        }
+      } else {
         self.report(meta, "取负需要整数或浮点类型。")
         (v, ty)
       }

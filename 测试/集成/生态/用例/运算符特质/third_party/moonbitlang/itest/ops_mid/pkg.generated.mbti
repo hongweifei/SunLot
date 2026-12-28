@@ -1,0 +1,18 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "moonbitlang/itest/ops_mid"
+
+import {
+  "moonbitlang/core/builtin",
+  "moonbitlang/itest/ops",
+}
+
+// Values
+
+// Errors
+
+// Types and methods
+
+// Type aliases
+pub using @ops {type Box}
+
+// Traits

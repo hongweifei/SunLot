@@ -1,0 +1,16 @@
+fn main {
+  let a = @ops_use.Box::make(10)
+  let b = @ops_use.Box::make(4)
+  let c = @ops_use.Box::make(3)
+  println((a - b).value())
+  println((c + b).value())
+  println((a * c).value())
+  println((-a).value())
+  println((a & c).value())
+  println((a << 2).value())
+  println((a / b).value())
+  println((a % c).value())
+  println((a | c).value())
+  println((a ^ c).value())
+  println((b >> 1).value())
+}

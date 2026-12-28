@@ -1,0 +1,30 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "moonbitlang/itest/ops"
+
+import {
+  "moonbitlang/core/builtin",
+}
+
+// Values
+
+// Errors
+
+// Types and methods
+type Box
+pub fn Box::make(Int32) -> Box
+pub fn Box::value(Box) -> Int32
+pub impl Add for Box
+pub impl BitAnd for Box
+pub impl BitOr for Box
+pub impl BitXOr for Box
+pub impl Div for Box
+pub impl Mod for Box
+pub impl Mul for Box
+pub impl Neg for Box
+pub impl Shl for Box
+pub impl Shr for Box
+pub impl Sub for Box
+
+// Type aliases
+
+// Traits

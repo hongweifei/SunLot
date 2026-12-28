@@ -544,6 +544,23 @@ fn Checker::check_binary(
     (binary.op == @ast.BinaryOp::And || binary.op == @ast.BinaryOp::Or) {
     return self.check_sun_logic(binary.left, binary.right, meta)
   }
+  if binary.op == @ast.BinaryOp::Or {
+    // 逻辑或任一侧为真即可满足条件，两侧模式绑定都不保证在后续分支成立，
+    // 各自在独立作用域内检查，避免同名绑定遮蔽外层变量。
+    self.scopes.push()
+    let left_info = self.check_expr(binary.left, None)
+    self.scopes.pop()
+    self.scopes.push()
+    let right_info = self.check_expr(binary.right, None)
+    self.scopes.pop()
+    let result_ty = self.binary_result_type(
+      binary.op, left_info.ty, right_info.ty, meta,
+    )
+    return {
+      ty: result_ty,
+      effects: merge_effects(left_info.effects, right_info.effects),
+    }
+  }
   let left_literal = expr_is_flexible_number_literal(binary.left)
   let right_literal = expr_is_flexible_number_literal(binary.right)
   let (left_info, right_info) = if left_literal && !right_literal {

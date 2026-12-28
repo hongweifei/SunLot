@@ -43,8 +43,16 @@ fn LowerCtx::lower_binary(
     return self.lower_any_binary(b, env, bin, expected, meta)
   }
   if bin.op == @sem.BinaryOp::And || bin.op == @sem.BinaryOp::Or {
-    let (l, lt) = self.lower_expr(b, env, bin.left, Some(@ir.TBool))
-    let (r, rt) = self.lower_expr(b, env, bin.right, Some(@ir.TBool))
+    let (l, lt) = if bin.op == @sem.BinaryOp::Or {
+      self.lower_expr(b, env.copy(), bin.left, Some(@ir.TBool))
+    } else {
+      self.lower_expr(b, env, bin.left, Some(@ir.TBool))
+    }
+    let (r, rt) = if bin.op == @sem.BinaryOp::Or {
+      self.lower_expr(b, env.copy(), bin.right, Some(@ir.TBool))
+    } else {
+      self.lower_expr(b, env, bin.right, Some(@ir.TBool))
+    }
     let lv = lower_coerce(self, b, l, lt, @ir.TBool, meta)
     let rv = lower_coerce(self, b, r, rt, @ir.TBool, meta)
     let out = b.new_value(@ir.TBool)

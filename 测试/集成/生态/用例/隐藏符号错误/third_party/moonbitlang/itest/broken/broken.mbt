@@ -1,6 +1,6 @@
 #doc(hidden)
 pub fn hidden_broken() -> Int {
-  1N
+  0x1_0000_0000_0000_0000
 }
 
 pub fn visible() -> Int {

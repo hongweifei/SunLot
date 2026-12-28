@@ -5,7 +5,11 @@ fn LowerCtx::populate_checked_types(
   self : LowerCtx,
   semantic_output : @sem.SemanticOutput,
 ) -> Unit {
-  for node in semantic_output.checked_declarations.nodes {
+  // 语义节点按节点标识升序导出，外层表达式先于合成子节点登记标识；
+  // 合成子节点可能与外层共享同一源码位置，因此逆序装载让外层类型最终生效。
+  let nodes = semantic_output.checked_declarations.nodes
+  for offset in 0..<nodes.length() {
+    let node = nodes[nodes.length() - 1 - offset]
     let key = checked_meta_key(node.meta)
     let ty = self.semantic_ty_to_ir(node.ty)
     self.checked_types[key] = ty

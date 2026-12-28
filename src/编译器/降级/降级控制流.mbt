@@ -14,9 +14,11 @@ fn LowerCtx::lower_if_expr(
     b, cond_env, ifexpr.condition, Some(@ir.TBool),
   )
   let cond_val = lower_coerce(self, b, cond, cond_ty, @ir.TBool, meta)
+  let checked_result = self.checked_type_of(meta)
+  let has_declared_result = expected is Some(_) || checked_result is Some(_)
   let mut result_ty = match expected {
     Some(t) => t
-    None => match self.checked_type_of(meta) {
+    None => match checked_result {
       Some(t) => t
       None => match ifexpr.then_block.tail {
         Some(e) => match self.infer_expr_type(env, e) {
@@ -27,7 +29,8 @@ fn LowerCtx::lower_if_expr(
       }
     }
   }
-  if ty_equal(result_ty, @ir.TUnit) && ifexpr.else_block is Some(eb) {
+  if !has_declared_result && ty_equal(result_ty, @ir.TUnit) &&
+    ifexpr.else_block is Some(eb) {
     if eb.tail is Some(e) {
       match self.infer_expr_type(env, e) {
         Some(t) => if !ty_equal(t, @ir.TUnit) { result_ty = t }

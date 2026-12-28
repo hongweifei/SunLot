@@ -425,6 +425,93 @@ fn LowerCtx::collection_item_at(
   }
 }
 
+///|
+/// 把范围表达式按正反向与开闭区间边界展开为运行时数组，供列表推导复用统一遍历路径。
+fn LowerCtx::lower_range_to_array(
+  self : LowerCtx,
+  b : FuncBuilder,
+  env : Array[LowerVar],
+  range : @sem.RangeExpr,
+  meta : @sem.NodeMeta,
+) -> (@ir.ValueId, Ty) {
+  let start_expr = match range.start {
+    Some(found) => found
+    None => {
+      self.report(meta, "范围推导需要起始边界。")
+      return (lower_default_value(self, b, @ir.TArray(@ir.TRawPtr), meta), @ir.TArray(@ir.TRawPtr))
+    }
+  }
+  let end_expr = match range.end {
+    Some(found) => found
+    None => {
+      self.report(meta, "范围推导需要结束边界。")
+      return (lower_default_value(self, b, @ir.TArray(@ir.TRawPtr), meta), @ir.TArray(@ir.TRawPtr))
+    }
+  }
+  let elem_ty = match self.infer_expr_type(env, start_expr) {
+    Some(@ir.TInt(_, _) as t) => t
+    _ => ty_i32()
+  }
+  let (sv, st) = self.lower_expr(b, env, start_expr, Some(elem_ty))
+  let start_val = lower_coerce(self, b, sv, st, elem_ty, meta)
+  let (ev, et) = self.lower_expr(b, env, end_expr, Some(elem_ty))
+  let end_val = lower_coerce(self, b, ev, et, elem_ty, meta)
+  let reverse = range.kind == @sem.RangeKind::ReverseExclusive ||
+    range.kind == @sem.RangeKind::ReverseInclusive
+  let initial = if range.kind == @sem.RangeKind::ReverseExclusive {
+    let one = self.int_const(b, elem_ty, 1L)
+    let shifted = b.new_value(elem_ty)
+    b.emit(instr_int_bin(@ir.IntSub, shifted, start_val, one))
+    shifted
+  } else {
+    start_val
+  }
+  let out_ty = @ir.TArray(elem_ty)
+  let zero_len = self.int_const(b, ty_i64(), 0L)
+  let out = b.new_value(out_ty)
+  b.emit(instr_array_new(out, zero_len))
+  let idx_slot = b.add_slot(self.fresh("范围索引"), elem_ty, true, false)
+  b.emit(instr_slot_write(idx_slot, initial))
+  let cond_block = b.add_block(b.fresh_label("范围条件"))
+  let body_block = b.add_block(b.fresh_label("范围体"))
+  let step_block = b.add_block(b.fresh_label("范围步"))
+  let exit_block = b.add_block(b.fresh_label("范围出"))
+  b.emit(instr_jump(cond_block, []))
+  b.set_block(cond_block)
+  let cur = b.new_value(elem_ty)
+  b.emit(instr_slot_read(cur, idx_slot))
+  let pred = if reverse {
+    @ir.PGreaterEqual
+  } else if range.kind == @sem.RangeKind::Inclusive {
+    @ir.PLessEqual
+  } else {
+    @ir.PLess
+  }
+  let cmp = b.new_value(@ir.TBool)
+  b.emit(instr_int_cmp(pred, cmp, cur, end_val))
+  b.emit(instr_cond_jump(cmp, body_block, [], exit_block, []))
+  b.set_block(body_block)
+  let item = b.new_value(elem_ty)
+  b.emit(instr_slot_read(item, idx_slot))
+  let word = self.value_to_word(b, item, elem_ty, meta)
+  let _ = self.runtime_call(b, "运行库_数组压入", [out, word], @ir.TRawPtr, meta)
+  b.emit(instr_jump(step_block, []))
+  b.set_block(step_block)
+  let cur_step = b.new_value(elem_ty)
+  b.emit(instr_slot_read(cur_step, idx_slot))
+  let one = self.int_const(b, elem_ty, 1L)
+  let next = b.new_value(elem_ty)
+  if reverse {
+    b.emit(instr_int_bin(@ir.IntSub, next, cur_step, one))
+  } else {
+    b.emit(instr_int_bin(@ir.IntAdd, next, cur_step, one))
+  }
+  b.emit(instr_slot_write(idx_slot, next))
+  b.emit(instr_jump(cond_block, []))
+  b.set_block(exit_block)
+  (out, out_ty)
+}
+
 fn LowerCtx::lower_list_comprehension(
   self : LowerCtx,
   b : FuncBuilder,
@@ -433,7 +520,11 @@ fn LowerCtx::lower_list_comprehension(
   meta : @sem.NodeMeta,
   expected : Ty?,
 ) -> (@ir.ValueId, Ty) {
-  let (src, src_ty) = self.lower_expr(b, env, comp.source, None)
+  let (src, src_ty) = match comp.source.kind {
+    @sem.ExprKind::Range(range) =>
+      self.lower_range_to_array(b, env, range, meta)
+    _ => self.lower_expr(b, env, comp.source, None)
+  }
   let (elem_ty, bind_key_value) = match src_ty {
     @ir.TArray(elem) | @ir.TFixedArray(elem, _) |
     @ir.TArrayView(elem, _) => (elem, false)

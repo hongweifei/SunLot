@@ -51,6 +51,7 @@ pub using @ast {
   type ParamKind,
   type Pattern,
   type PatternKind,
+  type RangeExpr,
   type RangeKind,
   type RegexMatchExpr,
   type RefinedTypeDecl,

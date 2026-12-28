@@ -1008,6 +1008,8 @@ pub using @语法树 {type Pattern}
 
 pub using @语法树 {type PatternKind}
 
+pub using @语法树 {type RangeExpr}
+
 pub using @语法树 {type RangeKind}
 
 pub using @语法树 {type RefinedTypeDecl}

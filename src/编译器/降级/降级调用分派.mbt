@@ -200,7 +200,7 @@ fn LowerCtx::lower_package_type_member_call(
         _ => false
       }
       if matches_shape {
-        match self.specialize_generic_function(key, type_args, meta) {
+        match self.specialize_generic_function(key, type_args, meta, call=Some(call), env=Some(env)) {
           Some(sig) => {
             let (vals, tys) = self.lower_call_sig_arguments(
               b, env, sig, call.args, call.arg_labels, call.arg_optionals,
@@ -251,7 +251,7 @@ fn LowerCtx::lower_package_type_member_call(
         _ => false
       }
       if matches_shape {
-        match self.specialize_generic_function(key, type_args, meta) {
+        match self.specialize_generic_function(key, type_args, meta, call=Some(call), env=Some(env)) {
           Some(sig) => {
             let (vals, tys) = self.lower_call_sig_arguments(
               b, env, sig, call.args, call.arg_labels, call.arg_optionals,
@@ -551,7 +551,7 @@ fn LowerCtx::lower_call(
                       }
                     }
                     if decl.type_params.length() == use_args.length() && use_args.length() > 0 {
-                      match self.specialize_generic_function(key, use_args, meta) {
+                      match self.specialize_generic_function(key, use_args, meta, call=Some(call), env=Some(env)) {
                         Some(sig) => {
                           let (vals, tys) = self.lower_call_sig_arguments(
                             b, env, sig, call.args, call.arg_labels, call.arg_optionals,
@@ -854,7 +854,7 @@ fn LowerCtx::lower_call(
               decl, call, env, expected, meta,
             )
             match self.specialize_generic_function(
-              candidate_key, type_args, meta,
+              candidate_key, type_args, meta, call=Some(call), env=Some(env),
             ) {
               Some(sig) => {
                 let (vals, tys) = self.lower_call_sig_arguments(
@@ -927,7 +927,7 @@ fn LowerCtx::lower_call(
               resolved_key, name, type_args, call.args, meta, expected,
             )
             match self.specialize_generic_method(
-              resolved_key, name, completed_args, rv_ty, meta,
+              resolved_key, name, completed_args, rv_ty, meta, call=Some(call), env=Some(env),
             ) {
               Some(sig) => {
                 let (vals, tys) = self.lower_call_sig_arguments(
@@ -1512,7 +1512,7 @@ fn LowerCtx::lower_call(
                 generic_key, name, type_args, call.args, meta, expected,
               )
               match self.specialize_generic_method(
-                generic_key, name, completed_args, rv_ty, meta,
+                generic_key, name, completed_args, rv_ty, meta, call=Some(call), env=Some(env),
               ) {
                 Some(sig) => {
                   let (vals, tys) = self.lower_call_sig_arguments(

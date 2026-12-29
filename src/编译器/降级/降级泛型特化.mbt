@@ -8,6 +8,8 @@ fn LowerCtx::specialize_generic_function(
   key : String,
   type_args : Array[Ty],
   meta : @sem.NodeMeta,
+  call~ : @sem.CallExpr? = None,
+  env~ : Array[LowerVar]? = None,
 ) -> LowerSig? {
   let item = match self.generic_sources.get(key) {
     Some(found) => found
@@ -53,6 +55,23 @@ fn LowerCtx::specialize_generic_function(
           !ty_equal(found, @ir.TAny) => resolved_args.push(found)
         _ => resolved_args.push(type_args[i])
       }
+    }
+    // 返回类型仍不足以定宽时，按调用点实参逐个绑定。
+    match (call, env) {
+      (Some(found_call), Some(found_env)) => {
+        let inferred = self.infer_generic_args_from_decl(
+          decl, found_call, found_env, meta,
+        )
+        for i in 0..<resolved_args.length() {
+          if (ty_equal(resolved_args[i], @ir.TRawPtr) ||
+            ty_equal(resolved_args[i], @ir.TAny)) && i < inferred.length() &&
+            !ty_equal(inferred[i], @ir.TRawPtr) &&
+            !ty_equal(inferred[i], @ir.TAny) {
+            resolved_args[i] = inferred[i]
+          }
+        }
+      }
+      _ => ()
     }
   } else {
     for ty in type_args {
@@ -204,6 +223,8 @@ fn LowerCtx::specialize_generic_method(
   type_args : Array[Ty],
   receiver_ty : Ty,
   meta : @sem.NodeMeta,
+  call~ : @sem.CallExpr? = None,
+  env~ : Array[LowerVar]? = None,
 ) -> LowerSig? {
   let item = match self.generic_sources.get(key) {
     Some(found) => found
@@ -256,6 +277,32 @@ fn LowerCtx::specialize_generic_method(
     }
   }
   let resolved_args = refined_args
+  // 实参未定且调用点可用时，按调用点实参逐个绑定。
+  let resolved_args = resolved_args
+  match (call, env) {
+    (Some(found_call), Some(found_env)) => {
+      let mut has_unresolved = false
+      for ty in resolved_args {
+        if ty_equal(ty, @ir.TRawPtr) || ty_equal(ty, @ir.TAny) {
+          has_unresolved = true
+        }
+      }
+      if has_unresolved {
+        let inferred = self.infer_generic_args_from_decl(
+          method, found_call, found_env, meta,
+        )
+        for i in 0..<resolved_args.length() {
+          if (ty_equal(resolved_args[i], @ir.TRawPtr) ||
+            ty_equal(resolved_args[i], @ir.TAny)) && i < inferred.length() &&
+            !ty_equal(inferred[i], @ir.TRawPtr) &&
+            !ty_equal(inferred[i], @ir.TAny) {
+            resolved_args[i] = inferred[i]
+          }
+        }
+      }
+    }
+    _ => ()
+  }
   let mut suffix = key
   for ty in resolved_args {
     suffix = suffix + "|" + ty_name(ty)

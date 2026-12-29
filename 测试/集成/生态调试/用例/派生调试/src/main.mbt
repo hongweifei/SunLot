@@ -33,6 +33,17 @@ enum Choice[T] {
   Both(T, T)
 }
 
+#derive(Debug)
+struct Flag {
+  on : Bool
+  off : Bool
+}
+
+#derive(Debug)
+struct Holder[T] {
+  item : T
+}
+
 fn main {
   let inner = Inner::{ label: "unit", count: 2 }
   let outer = Outer::{ inner: inner, marker: 5 }
@@ -54,4 +65,10 @@ fn main {
   let pair : Choice[Int32] = Choice::Both(10, 20)
   println(@debug.to_string(some))
   @debug.debug(pair)
+  let flag = Flag::{ on: true, off: false }
+  @debug.debug(flag)
+  let holder : Holder[Int32] = { item: 7 }
+  println(@debug.to_string(holder))
+  @debug.debug(Some(9))
+  println(@debug.to_string([1, 2]))
 }

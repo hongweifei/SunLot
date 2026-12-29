@@ -64,7 +64,11 @@ CASES = [
         "Labeled(name=\"r\", count=6)\n"
         "Empty\n"
         "Wrap(9)\n"
-        "Both(10, 20)\n",
+        "Both(10, 20)\n"
+        "{ on: true, off: false }\n"
+        "{ item: 7 }\n"
+        "Some(9)\n"
+        "[1, 2]\n",
         [DEBUG_IMPORT],
         True,
     ),

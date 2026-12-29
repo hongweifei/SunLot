@@ -717,6 +717,24 @@ fn Checker::check_method_call(
     }
     _ => ()
   }
+  if method_name == "unsafe_reinterpret_as_bytes" && args.length() == 0 {
+    match receiver_ty {
+      FixedArray(Byte) => {
+        self.record_call_resolution({
+          callee_symbol_key: "UninitializedArray::unsafe_reinterpret_as_bytes",
+          callee_display_name: "unsafe_reinterpret_as_bytes",
+          is_builtin: true,
+          type_arguments: [],
+          trait_dispatch: false,
+          trait_id: None,
+          trait_method_name: Some("unsafe_reinterpret_as_bytes"),
+          impl_target: None,
+        })
+        return { ty: Bytes, effects: receiver_info.effects }
+      }
+      _ => ()
+    }
+  }
   let category : String? = match receiver_ty {
     Array(_) => Some("表")
     FixedArray(_) => Some("定长表")

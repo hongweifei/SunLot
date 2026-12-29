@@ -1183,6 +1183,14 @@ fn LowerCtx::lower_builtin_receiver_method(
       }
     }
     @ir.TFixedArray(elem_ty, _) => {
+      if name == "unsafe_reinterpret_as_bytes" && call.args.length() == 0 {
+        if ty_equal(elem_ty, @ir.TInt(@ir.I8, @ir.Unsigned)) {
+          let out = lower_coerce(self, b, receiver, rv_ty, @ir.TBytes, meta)
+          return Some((out, @ir.TBytes))
+        }
+        self.report(meta, "不安全重解释为字节串仅支持定长字节表。")
+        return Some((lower_default_value(self, b, @ir.TBytes, meta), @ir.TBytes))
+      }
       if name == "each" {
         return Some(self.lower_sequence_each(b, env, receiver, rv_ty, call, meta))
       }

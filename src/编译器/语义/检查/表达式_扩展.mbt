@@ -119,15 +119,56 @@ fn Checker::iterable_binding_types(
             ),
           )
         }
-        None => raise SemanticError(
-          meta_diagnostic(
-            meta, SE_TYPE_MISMATCH,
-            "遍历表达式类型必须为数组、定长数组或映射，实际为“" +
-            type_text(other) + "”",
-          ),
-        )
+        None => match self.resolve_next_protocol_element(other) {
+          Some(elem) => if pattern_count == 2 {
+            [signed_int(Bits32), self.subst.apply(elem)]
+          } else {
+            [self.subst.apply(elem)]
+          }
+          None => raise SemanticError(
+            meta_diagnostic(
+              meta, SE_TYPE_MISMATCH,
+              "遍历表达式类型必须为数组、定长数组或映射，实际为“" +
+              type_text(other) + "”",
+            ),
+          )
+        }
       }
     }
+  }
+}
+
+///|
+/// 解析自定义 `next` 遍历协议：类型带有返回可选值的 `next` 方法时取载荷类型。
+fn Checker::resolve_next_protocol_element(
+  self : Checker,
+  source_ty : Type,
+) -> Type? {
+  let key = type_identity_key(source_ty) + "::next"
+  let impl_info = match self.impl_methods.get(key) {
+    Some(found) => found
+    None => return None
+  }
+  let mut func_type = impl_info.func_type
+  if impl_info.type_params.length() > 0 {
+    let type_args = self.fresh_type_args(impl_info.type_params.length())
+    let mapping = build_type_mapping(impl_info.type_params, type_args)
+    let mapped_params : Array[Type] = []
+    for param_ty in func_type.params {
+      mapped_params.push(self.instantiate_generic_type(param_ty, mapping))
+    }
+    func_type = FuncType::{
+      params: mapped_params,
+      ret: self.instantiate_generic_type(func_type.ret, mapping),
+      errors: instantiate_type_array(self, func_type.errors, mapping),
+    }
+  }
+  if func_type.params.length() > 0 {
+    let _ = self.subst.unify(func_type.params[0], source_ty)
+  }
+  match self.subst.apply(func_type.ret) {
+    Option(elem) => Some(elem)
+    _ => None
   }
 }
 

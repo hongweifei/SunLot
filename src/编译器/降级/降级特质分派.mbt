@@ -344,6 +344,37 @@ fn LowerCtx::lower_trait_dispatch_core(
       None => ()
     }
   }
+  // 标量接收者的比较特质方法按内建比较规则降级，结果取 -1、0、1。
+  if method_name == "compare" && rest_args.length() == 1 {
+    let scalar = match receiver_ty {
+      @ir.TInt(_, _) | @ir.TChar | @ir.TFloat(_) => true
+      _ => false
+    }
+    if scalar {
+      let (other, other_ty) = self.lower_expr(b, env, rest_args[0], Some(receiver_ty))
+      let right = lower_coerce(self, b, other, other_ty, receiver_ty, meta)
+      let less = b.new_value(@ir.TBool)
+      let greater = b.new_value(@ir.TBool)
+      match receiver_ty {
+        @ir.TFloat(_) => {
+          b.emit(instr_float_cmp(@ir.PLess, less, receiver, right))
+          b.emit(instr_float_cmp(@ir.PGreater, greater, receiver, right))
+        }
+        _ => {
+          b.emit(instr_int_cmp(@ir.PLess, less, receiver, right))
+          b.emit(instr_int_cmp(@ir.PGreater, greater, receiver, right))
+        }
+      }
+      let one = self.int_const(b, ty_i32(), 1L)
+      let zero = self.int_const(b, ty_i32(), 0L)
+      let negative = self.int_const(b, ty_i32(), -1L)
+      let positive = self.lower_choose_value(b, greater, one, zero, ty_i32(), meta)
+      let result = self.lower_choose_value(
+        b, less, negative, positive, ty_i32(), meta,
+      )
+      return Some((result, ty_i32()))
+    }
+  }
   for attempt in generic_attempts {
     let base = attempt.0
     let mut type_args = attempt.1
@@ -388,7 +419,147 @@ fn LowerCtx::lower_trait_dispatch_core(
       None => ()
     }
   }
+  match self.lower_trait_default_body(
+    b, env, receiver, receiver_ty, method_name, rest_args, rest_labels,
+    rest_optionals, meta, expected,
+  ) {
+    Some(found) => return Some(found)
+    None => ()
+  }
   None
+}
+
+///|
+/// 按方法名在缺省方法体仓库中唯一匹配；存在多个同名方法时返回空。
+fn LowerCtx::unique_trait_default_source(
+  self : LowerCtx,
+  method_name : String,
+) -> String? {
+  let suffix = "::" + method_name
+  let mut found : String? = None
+  for key in self.trait_default_sources.keys() {
+    if @pub.text_ends_with(key, suffix) {
+      match self.trait_default_sources.get(key) {
+        Some(source_key) => match found {
+          Some(_) => return None
+          None => found = Some(source_key)
+        }
+        None => ()
+      }
+    }
+  }
+  found
+}
+
+///|
+/// 限定调用 `类型参数::方法(接收者, ...)` 在语义判定为特质缺省方法体时
+/// 按声明实例化。接收者取首个实参；未命中时不产生任何降级结果。
+fn LowerCtx::lower_qualified_default_body_call(
+  self : LowerCtx,
+  b : FuncBuilder,
+  env : Array[LowerVar],
+  call : @sem.CallExpr,
+  method_name : String,
+  meta : @sem.NodeMeta,
+  expected : Ty?,
+) -> (@ir.ValueId, Ty)? {
+  let resolution = match self.checked_calls.get(checked_meta_key(meta)) {
+    Some(found) => found
+    None => return None
+  }
+  if !resolution.trait_dispatch || resolution.impl_target is Some(_) {
+    return None
+  }
+  let trait_id = match resolution.trait_id {
+    Some(found) => found
+    None => return None
+  }
+  let declared_name = match resolution.trait_method_name {
+    Some(found) => found
+    None => method_name
+  }
+  if self.trait_default_sources.get(
+    trait_id.display_name + "::" + declared_name,
+  ) is None {
+    return None
+  }
+  if call.args.length() == 0 {
+    return None
+  }
+  let (receiver, receiver_ty) = self.lower_expr(b, env, call.args[0], None)
+  let rest_args : Array[@sem.Expr] = []
+  for i in 1..<call.args.length() {
+    rest_args.push(call.args[i])
+  }
+  let rest_labels : Array[String?] = []
+  for i in 1..<call.arg_labels.length() {
+    rest_labels.push(call.arg_labels[i])
+  }
+  let rest_optionals : Array[Bool] = []
+  for i in 1..<call.arg_optionals.length() {
+    rest_optionals.push(call.arg_optionals[i])
+  }
+  self.lower_trait_default_body(
+    b, env, receiver, receiver_ty, method_name, rest_args, rest_labels,
+    rest_optionals, meta, expected,
+  )
+}
+
+///|
+/// 语义判定为特质方法派发且具体类型未覆写时，按特质声明的缺省方法体
+/// 在接收者类型上生成单态实例并调用。
+fn LowerCtx::lower_trait_default_body(
+  self : LowerCtx,
+  b : FuncBuilder,
+  env : Array[LowerVar],
+  receiver : @ir.ValueId,
+  receiver_ty : Ty,
+  method_name : String,
+  rest_args : Array[@sem.Expr],
+  rest_labels : Array[String?],
+  rest_optionals : Array[Bool],
+  meta : @sem.NodeMeta,
+  expected : Ty?,
+) -> (@ir.ValueId, Ty)? {
+  // 调用点元数据缺失时按方法名在缺省方法体仓库中唯一匹配。
+  let located : String? = match self.checked_calls.get(checked_meta_key(meta)) {
+    Some(resolution) => if resolution.trait_dispatch {
+      match resolution.trait_id {
+        Some(trait_id) => {
+          let declared_name = match resolution.trait_method_name {
+            Some(found) => found
+            None => method_name
+          }
+          match self.trait_default_sources.get(
+            trait_id.display_name + "::" + declared_name,
+          ) {
+            Some(found) => Some(found)
+            None => self.unique_trait_default_source(method_name)
+          }
+        }
+        None => self.unique_trait_default_source(method_name)
+      }
+    } else {
+      self.unique_trait_default_source(method_name)
+    }
+    None => self.unique_trait_default_source(method_name)
+  }
+  let source_key = match located {
+    Some(found) => found
+    None => return None
+  }
+  let declared_name = associated_last_segment(source_key)
+  let sig = match self.specialize_generic_method(
+    source_key, declared_name, [receiver_ty], receiver_ty, meta,
+  ) {
+    Some(found) => found
+    None => return None
+  }
+  let (vals, tys) = self.lower_call_sig_arguments(
+    b, env, sig, rest_args, rest_labels, rest_optionals,
+    Some(receiver), meta,
+  )
+  Some(self.call_named(b, sig.name, vals, tys, meta, expected))
 }
 
 ///|
@@ -420,6 +591,15 @@ fn LowerCtx::lower_trait_method_dispatch(
     b, env, receiver, receiver_ty, method_name, rest_args, rest_labels,
     rest_optionals, meta, expected,
   )
+}
+
+///|
+/// 判断名称是否为已登记特质；核心内建特质按固定名称识别。
+fn LowerCtx::name_is_trait(self : LowerCtx, name : String) -> Bool {
+  self.trait_names.get(name) is Some(_) ||
+    name == "Debug" || name == "Show" ||
+    name == "Eq" || name == "Compare" ||
+    name == "Hash" || name == "Default"
 }
 
 fn LowerCtx::populate_trait_names(

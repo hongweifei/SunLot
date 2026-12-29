@@ -62,6 +62,7 @@ fn Checker::predeclare_package_types(
           id,
           methods: [],
           type_params: names,
+          super_traits: [],
         }
       }
       _ => ()
@@ -520,7 +521,23 @@ fn Checker::register_trait_decl(
   let saved_self = self.current_self_type
   let type_param_names = self.enter_type_params(decl.type_params)
   self.current_self_type = Some(GenericParam("自身类型"))
+  let super_traits : Array[NamedTypeId] = []
   for super_trait in decl.super_traits {
+    match super_trait.kind {
+      @ast.TypeKind::Named(trait_name, alias, _) => match self.table.resolve_type(
+        pkg, trait_name, alias,
+      ) {
+        Found(symbol) => if symbol.kind == TraitType {
+          super_traits.push({
+            pkg: symbol.pkg,
+            name: symbol.name,
+            display_name: symbol.display_name,
+          })
+        }
+        _ => ()
+      }
+      _ => ()
+    }
     let _ = self.resolve_type_expr(super_trait, false)
   }
   let methods : Array[TraitMethodInfo] = []
@@ -568,6 +585,7 @@ fn Checker::register_trait_decl(
     id: id,
     methods: methods,
     type_params: type_param_names,
+    super_traits: super_traits,
   }
   self.result_types[id.key()] = id
   self.current_self_type = saved_self
@@ -583,6 +601,8 @@ fn Checker::resolve_impl_for_type(
   type_param_names : Array[String],
 ) -> Type raise SemanticError {
   match for_type.kind {
+    // 特质缺省方法体以实现目标 `Self` 声明，自身类型保持抽象。
+    @ast.TypeKind::Named("Self", None, []) => GenericParam("Self")
     @ast.TypeKind::Named(name, alias, args) if args.length() == 0 => {
       match resolve_builtin_generic(name) {
         Some(kind) => {
@@ -640,6 +660,62 @@ fn Checker::resolve_impl_for_type(
 }
 
 ///|
+/// 解析实现声明的自身类型，并返回省略实现目标时对应的特质信息。
+/// `impl X with fn ...` 省略实现目标：X 为特质时是缺省方法体，自身类型保持抽象；
+/// X 为类型时是本类型实现，自身类型即该类型。
+fn Checker::resolve_impl_self_type(
+  self : Checker,
+  pkg : String,
+  decl : @ast.ImplDecl,
+  type_param_names : Array[String],
+) -> (Type, CheckedTraitInfo?) raise SemanticError {
+  // 省略实现目标的写法以实现目标 `Self` 标记；其余按声明目标解析。
+  let omitted = match decl.for_type.kind {
+    @ast.TypeKind::Named("Self", None, []) => true
+    _ => false
+  }
+  if !omitted {
+    return (self.resolve_impl_for_type(decl.for_type, type_param_names), None)
+  }
+  match decl.trait_type {
+    Some(type_expr) => match type_expr.kind {
+      @ast.TypeKind::Named(target_name, target_alias, target_args) =>
+        match self.table.resolve_type(pkg, target_name, target_alias) {
+          Found(symbol) => if symbol.kind == TraitType {
+            let found_info = match self.traits.get(full_key(symbol.pkg, symbol.name)) {
+              Some(found) => found
+              None => abort(
+                "内部错误：特质信息缺失（" + symbol.pkg + "::" + symbol.name +
+                "，实现目标 " + target_name + "）"
+              )
+            }
+            if target_args.length() == found_info.type_params.length() {
+              (GenericParam("Self"), Some(found_info))
+            } else {
+              (
+                self.resolve_impl_for_type(decl.for_type, type_param_names),
+                None,
+              )
+            }
+          } else {
+            let resolved_args : Array[Type] = []
+            for arg_expr in target_args {
+              resolved_args.push(self.resolve_type_expr(arg_expr, false))
+            }
+            (
+              self.named_type_with_args(symbol, resolved_args, type_expr.meta),
+              None,
+            )
+          }
+          _ => (self.resolve_impl_for_type(decl.for_type, type_param_names), None)
+        }
+      _ => (self.resolve_impl_for_type(decl.for_type, type_param_names), None)
+    }
+    None => (self.resolve_impl_for_type(decl.for_type, type_param_names), None)
+  }
+}
+
+///|
 /// 登记实现声明的方法签名并核对特质声明。
 fn Checker::register_impl_decl(
   self : Checker,
@@ -649,12 +725,22 @@ fn Checker::register_impl_decl(
   let saved_tp = self.current_type_params
   let saved_self = self.current_self_type
   let impl_type_param_names = self.enter_type_params(decl.type_params)
-  let self_type = self.resolve_impl_for_type(
-    decl.for_type, impl_type_param_names,
+  let (self_type, omitted_trait) = self.resolve_impl_self_type(
+    pkg, decl, impl_type_param_names,
   )
+  let omitted_marker = match decl.for_type.kind {
+    @ast.TypeKind::Named("Self", None, []) => true
+    _ => false
+  }
+  let omitted_inherent : Type? = if omitted_marker && omitted_trait is None {
+    Some(self_type)
+  } else {
+    None
+  }
   self.current_self_type = Some(self_type)
-  let mut trait_info : CheckedTraitInfo? = None
+  let mut trait_info : CheckedTraitInfo? = omitted_trait
   let mut trait_args : Array[Type] = []
+  if omitted_inherent is None {
   match decl.trait_type {
     None => ()
     Some(type_expr) => match type_expr.kind {
@@ -715,9 +801,15 @@ fn Checker::register_impl_decl(
       )
     }
   }
+  }
   let impl_lookup_key = type_identity_key(self_type)
   let impl_symbol_base = impl_receiver_base(self_type)
   let impl_constraints : Map[String, Array[NamedTypeId]] = Map([])
+  // 特质缺省方法体的自身类型按该特质约束，方法体内可用父特质运算。
+  match omitted_trait {
+    Some(info) => impl_constraints["Self"] = [info.id]
+    None => ()
+  }
   for type_param in decl.type_params {
     let mapped_param = map_type_param_name(type_param.name)
     let trait_ids : Array[NamedTypeId] = []

@@ -323,6 +323,46 @@ fn LowerCtx::lower_call(
   meta : @sem.NodeMeta,
   expected : Ty?,
 ) -> (@ir.ValueId, Ty) {
+  // 类型参数限定的特质方法调用 `T::方法(...)`：限定名不是局部变量且属于当前
+  // 单态实例的类型参数时，有实参按首个实参派发，无实参按具体化类型派发。
+  match call.callee.kind {
+    @sem.ExprKind::Member(member) => match member.object.kind {
+      @sem.ExprKind::Var(type_name) => {
+        if find_lower_var(env, type_name) is None {
+          match self.specialization_types.get(type_name) {
+            Some(concrete) => {
+              if call.args.length() == 0 {
+                let result_ty = match expected {
+                  Some(found) => found
+                  None => match self.checked_type_of(meta) {
+                    Some(found) => found
+                    None => concrete
+                  }
+                }
+                match self.lower_user_operator_call(
+                  b, member.member_name, [], [], concrete, result_ty, meta,
+                ) {
+                  Some(found) => return found
+                  None => ()
+                }
+              } else {
+                let (rv, rv_ty) = self.lower_expr(b, env, call.args[0], None)
+                match self.lower_trait_method_dispatch(
+                  b, env, rv, rv_ty, member.member_name, call, meta, expected,
+                ) {
+                  Some(found) => return found
+                  None => ()
+                }
+              }
+            }
+            None => ()
+          }
+        }
+      }
+      _ => ()
+    }
+    _ => ()
+  }
   match call.callee.kind {
     @sem.ExprKind::Var(callee_name) => if @sem.sun_internal_call(callee_name) {
       return self.lower_sun_internal_call(b, env, callee_name, call, meta)
@@ -729,6 +769,12 @@ fn LowerCtx::lower_call(
             None => ()
           }
         }
+        None => ()
+      }
+      match self.lower_qualified_default_body_call(
+        b, env, call, method_name, meta, expected,
+      ) {
+        Some(found) => return found
         None => ()
       }
     }

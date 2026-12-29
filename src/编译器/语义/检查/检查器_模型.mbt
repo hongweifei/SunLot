@@ -50,6 +50,7 @@ struct CheckedTraitInfo {
   id : NamedTypeId
   methods : Array[TraitMethodInfo]
   type_params : Array[String]
+  super_traits : Array[NamedTypeId]
 }
 
 ///|
@@ -238,6 +239,7 @@ fn Checker::ensure_prelude_debug(self : Checker) -> Unit {
     id: debug_id,
     methods: [trait_method],
     type_params: [],
+    super_traits: [],
   }
 }
 

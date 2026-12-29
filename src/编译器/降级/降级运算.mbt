@@ -652,16 +652,16 @@ fn LowerCtx::lower_binary_user_compare(
     @sem.BinaryOp::Ge => "compare"
     _ => return None
   }
-  let type_key = match operand_ty {
-    @ir.TStruct(id) => self.struct_name_of(id)
-    @ir.TEnum(id) => self.enum_name_of(id)
+  match operand_ty {
+    @ir.TStruct(_) | @ir.TEnum(_) => ()
     _ => return None
   }
-  let sig = match self.impl_methods.get(type_key + "::" + method_name) {
-    Some(symbol) => match self.find_sig(symbol) {
-      Some(found) => found
-      None => return None
-    }
+  let compare_result_ty : Ty = if method_name == "equal" { @ir.TBool } else { ty_i32() }
+  let result = match self.lower_user_operator_call(
+    b, method_name, [left, right], [operand_ty, operand_ty],
+    operand_ty, compare_result_ty, meta,
+  ) {
+    Some(found) => found.0
     None => match self.generic_type_origin(operand_ty) {
       Some((base, type_args)) => {
         let key = base + "::" + method_name
@@ -669,7 +669,9 @@ fn LowerCtx::lower_binary_user_compare(
           match self.specialize_generic_method(
             key, method_name, type_args, operand_ty, meta,
           ) {
-            Some(found) => found
+            Some(sig) => self.call_named(
+              b, sig.name, [left, right], [operand_ty, operand_ty], meta, None,
+            ).0
             None => return None
           }
         } else {
@@ -679,17 +681,14 @@ fn LowerCtx::lower_binary_user_compare(
       None => return None
     }
   }
-  let result = self.call_named(
-    b, sig.name, [left, right], [operand_ty, operand_ty], meta, None,
-  )
   match method_name {
     "equal" => match op {
       @sem.BinaryOp::Ne => {
         let inv = b.new_value(@ir.TBool)
-        b.emit(instr_bool_not(inv, result.0))
+        b.emit(instr_bool_not(inv, result))
         Some((inv, @ir.TBool))
       }
-      _ => Some(result)
+      _ => Some((result, @ir.TBool))
     }
     _ => {
       let predicate = match op {
@@ -700,7 +699,7 @@ fn LowerCtx::lower_binary_user_compare(
       }
       let zero = self.int_const(b, ty_i32(), 0L)
       let out = b.new_value(@ir.TBool)
-      b.emit(instr_int_cmp(predicate, out, result.0, zero))
+      b.emit(instr_int_cmp(predicate, out, result, zero))
       Some((out, @ir.TBool))
     }
   }

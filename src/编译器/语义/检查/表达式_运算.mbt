@@ -55,6 +55,29 @@ fn promote_integers(left : IntType, right : IntType) -> IntType? {
 }
 
 ///|
+/// 判断特质约束是否包含指定名称的特质，父特质按声明传递。
+fn Checker::trait_named(
+  self : Checker,
+  constraint : NamedTypeId,
+  trait_name : String,
+) -> Bool {
+  if constraint.name == trait_name || constraint.display_name == trait_name {
+    return true
+  }
+  match self.traits.get(constraint.key()) {
+    Some(info) => {
+      for super_id in info.super_traits {
+        if self.trait_named(super_id, trait_name) {
+          return true
+        }
+      }
+      false
+    }
+    None => false
+  }
+}
+
+///|
 /// 判断当前函数类型参数是否带有指定特质约束。
 fn Checker::generic_param_has_trait(
   self : Checker,
@@ -72,7 +95,7 @@ fn Checker::generic_param_has_trait(
   }
   let mut found = false
   for trait_id in constraints {
-    if trait_id.name == trait_name {
+    if self.trait_named(trait_id, trait_name) {
       found = true
     }
   }
@@ -152,6 +175,8 @@ fn binary_operator_trait_name(op : @ast.BinaryOp) -> String? {
     @ast.BinaryOp::BitXor => Some("BitXOr")
     @ast.BinaryOp::Shl => Some("Shl")
     @ast.BinaryOp::Shr => Some("Shr")
+    @ast.BinaryOp::Lt | @ast.BinaryOp::Le | @ast.BinaryOp::Gt |
+    @ast.BinaryOp::Ge => Some("Compare")
     _ => None
   }
 }
@@ -513,13 +538,16 @@ fn Checker::binary_result_type(
           "无法推断比较运算的操作数类型",
         ),
       )
-      _ => raise SemanticError(
-        meta_diagnostic(
-          meta, SE_OPERATOR_TYPE,
-          "运算符“" + op_text + "”不适用于类型“" + type_text(left) + "”与“" +
-          type_text(right) + "”",
-        ),
-      )
+      _ => match self.binary_operator_trait_result(op, left, right) {
+        Some(_) => Bool
+        None => raise SemanticError(
+          meta_diagnostic(
+            meta, SE_OPERATOR_TYPE,
+            "运算符“" + op_text + "”不适用于类型“" + type_text(left) + "”与“" +
+            type_text(right) + "”",
+          ),
+        )
+      }
     }
   }
 }

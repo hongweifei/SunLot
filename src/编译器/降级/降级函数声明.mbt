@@ -277,8 +277,35 @@ fn LowerCtx::collect_functions(
       @sem.TopItemKind::Function(decl) => if decl.type_params.length() == 0 {
         decls.push(decl)
       }
-      @sem.TopItemKind::Impl(impl_decl) => if impl_decl.type_params.length() == 0 {
-        let type_key = lower_impl_type_key(impl_decl.for_type)
+      @sem.TopItemKind::Impl(impl_decl) => {
+        // `impl X with fn ...` 省略实现目标：X 为特质时是缺省方法体，不在本包具体降级；
+        // X 为类型时按本类型实现降级，接收者类型取该类型名。
+        let inherent_target : String? = match impl_decl.trait_type {
+          Some(type_expr) => match type_expr.kind {
+            @sem.TypeKind::Named(name, _, _) =>
+              if self.name_is_trait(name) { None } else { Some(name) }
+            _ => None
+          }
+          None => None
+        }
+        let is_generic = match inherent_target {
+          Some(_) => false
+          None => impl_decl.type_params.length() > 0
+        }
+        if is_generic {
+          continue
+        }
+        let self_type_expr : @sem.TypeExpr = match inherent_target {
+          Some(name) => {
+            kind: @sem.TypeKind::Named(name, None, []),
+            meta: impl_decl.meta,
+          }
+          None => impl_decl.for_type
+        }
+        let type_key = match inherent_target {
+          Some(name) => name
+          None => lower_impl_type_key(impl_decl.for_type)
+        }
         let inherent_names : Map[String, Bool] = Map([])
         for candidate in items {
           match candidate.kind {
@@ -307,9 +334,10 @@ fn LowerCtx::collect_functions(
             self.impl_methods.get(method_key) is None {
             self.impl_methods[method_key] = symbol
           }
-          let mut bound = lower_bind_impl_self(method, impl_decl.for_type)
-          match impl_decl.trait_type {
-            Some(trait_te) => match trait_te.kind {
+          let mut bound = lower_bind_impl_self(method, self_type_expr)
+          match (inherent_target, impl_decl.trait_type) {
+            (Some(_), _) => ()
+            (None, Some(trait_te)) => match trait_te.kind {
               @sem.TypeKind::Named(trait_name, _, _) =>
                 match self.trait_methods.get(trait_name + "::" + method.name) {
                   Some(tm) => {
@@ -334,7 +362,7 @@ fn LowerCtx::collect_functions(
                 }
               _ => ()
             }
-            None => ()
+            (None, None) => ()
           }
           decls.push({ ..bound, name: symbol, type_params: [] })
         }

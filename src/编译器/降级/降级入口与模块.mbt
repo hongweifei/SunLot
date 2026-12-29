@@ -361,6 +361,35 @@ fn lower_semantic_output(
       ctx.generic_sources[key] = value
     }
   }
+  // 特质缺省方法体按 `特质名::方法名` 登记，供具体类型未覆写时单态化。
+  for key in ctx.generic_sources.keys() {
+    match ctx.generic_sources.get(key) {
+      Some(item) => match item.kind {
+        @sem.TopItemKind::Impl(impl_decl) => {
+          let is_default = match impl_decl.for_type.kind {
+            @sem.TypeKind::Named(name, None, []) => name == "Self"
+            _ => false
+          }
+          if is_default {
+            let trait_name = match impl_decl.trait_type {
+              Some(type_expr) => match type_expr.kind {
+                @sem.TypeKind::Named(name, _, _) => name
+                _ => ""
+              }
+              None => ""
+            }
+            if trait_name.length() > 0 {
+              for method in impl_decl.methods {
+                ctx.trait_default_sources[trait_name + "::" + method.name] = key
+              }
+            }
+          }
+        }
+        _ => ()
+      }
+      None => ()
+    }
+  }
   for key in input.imported_types.keys() {
     if input.imported_types.get(key) is Some(value) {
       // 本包自身类型由 collect_types 建立布局，不能再作为导入类型重复建布局。

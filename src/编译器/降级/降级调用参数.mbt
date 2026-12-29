@@ -201,9 +201,28 @@ fn LowerCtx::lower_call_sig_arguments(
                   })
                 }
               }
+              let saved_spec = self.specialization_types
+              match self.specialize_arg_maps.get(sig.name) {
+                Some(found) => {
+                  let merged : Map[String, Ty] = Map([])
+                  for key in saved_spec.keys() {
+                    if saved_spec.get(key) is Some(value) {
+                      merged[key] = value
+                    }
+                  }
+                  for key in found.keys() {
+                    if found.get(key) is Some(value) {
+                      merged[key] = value
+                    }
+                  }
+                  self.specialization_types = merged
+                }
+                None => ()
+              }
               let (v, vt) = self.lower_expr(
                 b, default_env, default_expr, Some(param_ty),
               )
+              self.specialization_types = saved_spec
               values.push(lower_coerce(self, b, v, vt, param_ty, meta))
               tys.push(param_ty)
             }

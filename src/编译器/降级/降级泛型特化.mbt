@@ -102,6 +102,7 @@ fn LowerCtx::specialize_generic_function(
   }
   self.funcs[spec_name] = sig
   self.specialized_functions[suffix] = spec_name
+  self.specialize_arg_maps[spec_name] = next_spec
   let specialized_decl = { ..decl, name: spec_name }
   let saved_ignore = self.ignore_checked_metadata
   self.ignore_checked_metadata = true
@@ -275,6 +276,7 @@ fn LowerCtx::specialize_generic_method(
   self.specialization_types = next_spec
   self.generic_params = Map([])
   self.type_context_package = canonical_package_of(base_of_method_key(key))
+  self.specialize_arg_maps[spec_name] = next_spec
   let bound = lower_bind_impl_self(method, impl_decl.for_type)
   let trait_method : @sem.MethodSig? = match impl_decl.trait_type {
     Some(trait_te) => match trait_te.kind {
@@ -291,6 +293,8 @@ fn LowerCtx::specialize_generic_method(
     }
     None => ()
   }
+  // 缺省方法体只在语义侧带完整签名：源码参数缺标注时按已检查签名补齐。
+  let checked_sig = self.checked_function_types.get(checked_meta_key(method.meta))
   let params : Array[Ty] = []
   for index in 0..<bound.params.length() {
     let param = bound.params[index]
@@ -301,7 +305,11 @@ fn LowerCtx::specialize_generic_method(
           Some(te) => self.resolve_type(lower_subst_self_type(te, impl_decl.for_type))
           None => if index == 0 { receiver_ty } else { @ir.TRawPtr }
         }
-        _ => if index == 0 { receiver_ty } else { @ir.TRawPtr }
+        _ => match checked_sig {
+          Some(sig) if index < sig.params.length() =>
+            self.semantic_ty_to_ir(sig.params[index])
+          _ => if index == 0 { receiver_ty } else { @ir.TRawPtr }
+        }
       }
     }
     params.push(ty)
@@ -323,16 +331,19 @@ fn LowerCtx::specialize_generic_method(
           return None
         }
       }
-      None => {
-        self.report(
-          meta,
-          "泛型实现方法“" + method_name + "”缺少显式返回类型，无法完成单态化。",
-        )
-        self.specialization_types = saved_spec
-        self.generic_params = saved_generic
-        self.current_function_name = saved_current
-        self.type_context_package = saved_context
-        return None
+      None => match checked_sig {
+        Some(sig) => self.semantic_ty_to_ir(sig.ret)
+        None => {
+          self.report(
+            meta,
+            "泛型实现方法“" + method_name + "”缺少显式返回类型，无法完成单态化。",
+          )
+          self.specialization_types = saved_spec
+          self.generic_params = saved_generic
+          self.current_function_name = saved_current
+          self.type_context_package = saved_context
+          return None
+        }
       }
     }
   }

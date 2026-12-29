@@ -58,9 +58,16 @@ fn mb_impl_decl(
   relation_only~ : Bool,
 ) -> @ast.ImplDecl raise @pub.CompileError {
   let trait_expr = mb_type_name_expr(file, source, trait_)
+  // 省略实现目标的写法为特质缺省方法体：以 `Self` 为抽象自身类型，
+  // 签名按特质声明推断，方法体在具体类型上按需单态化。
+  let trait_default = self_ty is None
+  let self_type_expr : @ast.TypeExpr = {
+    kind: @ast.TypeKind::Named("Self", None, []),
+    meta: mb_meta(file, source, loc),
+  }
   let for_type : @ast.TypeExpr = match self_ty {
     Some(ty) => mb_type(file, source, ty)
-    None => trait_expr
+    None => self_type_expr
   }
   let trait_type : @ast.TypeExpr? = match self_ty {
     Some(_) => if trait_expr.kind == @ast.TypeKind::Infer {
@@ -68,9 +75,18 @@ fn mb_impl_decl(
     } else {
       Some(trait_expr)
     }
-    None => None
+    None => Some(trait_expr)
   }
   let type_params = mb_type_params(file, source, quantifiers)
+  if trait_default {
+    // `impl X with fn ...` 省略实现目标：X 为特质时按特质声明推断签名，
+    // 为类型时是本类型实现；约束由语义层按符号种类确定。
+    type_params.push({
+      name: "Self",
+      constraints: [],
+      meta: mb_meta(file, source, loc),
+    })
+  }
   let methods : Array[@ast.FunctionDecl] = []
   if !relation_only {
     let name = match method_name {

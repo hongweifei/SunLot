@@ -1,4 +1,75 @@
 ///|
+/// 按自定义 `next` 协议展开遍历循环：反复调用接收者的 `next` 方法并匹配 `Some` 值。
+fn LowerCtx::lower_next_protocol_loop(
+  self : LowerCtx,
+  b : FuncBuilder,
+  env : Array[LowerVar],
+  coll : @ir.ValueId,
+  coll_ty : Ty,
+  pattern : @sem.Pattern,
+  body : @sem.Block,
+  loop_stmt : @sem.LoopStmt,
+  meta : @sem.NodeMeta,
+  depth : Int,
+  loops : Array[LowerLoop],
+) -> Bool {
+  let symbol = match self.lower_find_impl_method(coll_ty, "next") {
+    Some(found) => found
+    None => return false
+  }
+  let sig = match self.find_sig(symbol) {
+    Some(found) => found
+    None => return false
+  }
+  let option_ty = @ir.TOption(match sig.ret {
+    @ir.TOption(inner) => inner
+    _ => return false
+  })
+  let elem_ty = match option_ty {
+    @ir.TOption(inner) => inner
+    _ => return false
+  }
+  let cond_block = b.add_block(b.fresh_label("迭代条件"))
+  let step_block = b.add_block(b.fresh_label("迭代步"))
+  let exit_block = b.add_block(b.fresh_label("迭代出"))
+  b.emit(instr_jump(cond_block, []))
+  b.set_block(cond_block)
+  let option_val = self.call_named(
+    b, sig.name, [coll], [coll_ty], meta, Some(option_ty),
+  ).0
+  let some_block = b.add_block(b.fresh_label("迭代有值"))
+  let none_block = b.add_block(b.fresh_label("迭代无值"))
+  b.emit(instr_branch_error(option_val, some_block, none_block))
+  b.set_block(some_block)
+  let item = b.new_value(elem_ty)
+  b.emit(instr_unwrap_normal(item, option_val))
+  let body_env = env.copy()
+  let pat_test = self.lower_pattern_test(b, item, elem_ty, pattern, meta)
+  for bind in pat_test.1 {
+    body_env.push({
+      name: bind.name,
+      slot: self.bind_pattern_slot(b, bind),
+      ty: bind.ty,
+      mutable: false,
+    })
+  }
+  let body_ok = b.add_block(b.fresh_label("迭代匹配"))
+  b.emit(instr_cond_jump(pat_test.0, body_ok, [], step_block, []))
+  b.set_block(body_ok)
+  let inner_loops = loops.copy()
+  inner_loops.push({ break_block: exit_block, continue_block: step_block, cleanup_depth: depth, result_slot: -1, result_ty: @ir.TUnit, label: loop_stmt.label })
+  self.lower_stmts_inner(b, body_env, body.stmts, inner_loops, depth)
+  self.lower_loop_tail(b, body_env, body.tail, inner_loops, depth)
+  if !b.current_terminated() { b.emit(instr_jump(step_block, [])) }
+  b.set_block(step_block)
+  b.emit(instr_jump(cond_block, []))
+  b.set_block(none_block)
+  b.emit(instr_jump(exit_block, []))
+  b.set_block(exit_block)
+  true
+}
+
+///|
 /// 降级循环：循环语句、循环控制流与状态 for 循环表达式。
 
 fn LowerCtx::lower_loop(
@@ -159,6 +230,12 @@ fn LowerCtx::lower_loop(
           return
         }
         _ => ()
+      }
+      // 自定义 `next` 协议：反复调用 `next` 并匹配 `Some` 值。
+      if self.lower_next_protocol_loop(
+        b, env, coll, coll_ty, pattern, body, loop_stmt, meta, depth, loops,
+      ) {
+        return
       }
       let (elem_ty, len_val) = match coll_ty {
         @ir.TArray(elem) => {

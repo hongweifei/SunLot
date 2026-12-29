@@ -220,6 +220,10 @@ struct LowerCtx {
   active_trait_instantiations : Array[(String, Ty)]
   trait_methods : Map[String, @sem.MethodSig]
   trait_specialized : Map[String, String]
+  /// 特质缺省方法体：`特质名::方法名` 到单态化仓库键的映射。
+  trait_default_sources : Map[String, String]
+  /// 单态实例名到类型实参映射，供省略实参的默认表达式解析类型参数。
+  specialize_arg_maps : Map[String, Map[String, Ty]]
   mut string_builder_layout : @ir.TypeId
   mut hasher_layout : @ir.TypeId
   mut untyped_error_layout : @ir.TypeId

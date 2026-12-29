@@ -72,6 +72,8 @@ fn new_lower_ctx(
     active_trait_instantiations: [],
     trait_methods: Map([]),
     trait_specialized: Map([]),
+    trait_default_sources: Map([]),
+    specialize_arg_maps: Map([]),
     string_builder_layout: @ir.TypeId::from_int(-1),
     hasher_layout: @ir.TypeId::from_int(-1),
     untyped_error_layout: @ir.TypeId::from_int(-1),

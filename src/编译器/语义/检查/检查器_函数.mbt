@@ -149,6 +149,14 @@ fn Checker::check_function_body_decl(
       )
     }
   }
+  // 参数默认表达式在声明包按函数类型环境检查，调用点省略实参时按该记录解析。
+  for i in 0..<decl.params.length() {
+    match decl.params[i].default_value {
+      Some(default_expr) =>
+        ignore(self.check_expr(default_expr, Some(info.param_types[i])))
+      None => ()
+    }
+  }
   let block_info = self.check_block(body, Some(info.func_type.ret))
   let inferred_errors = self.check_function_effects(
     decl.name, info, block_info.effects,
@@ -255,8 +263,8 @@ fn Checker::check_function_bodies(
         let saved_tp = self.current_type_params
         let saved_self = self.current_self_type
         let impl_type_param_names = self.enter_type_params(decl.type_params)
-        let self_type = self.resolve_impl_for_type(
-          decl.for_type, impl_type_param_names,
+        let (self_type, _) = self.resolve_impl_self_type(
+          pkg, decl, impl_type_param_names,
         )
         let impl_symbol_base = impl_receiver_base(self_type)
         for method in decl.methods {

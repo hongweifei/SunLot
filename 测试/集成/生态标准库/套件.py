@@ -150,6 +150,20 @@ CASES = [
         True,
         "main.sun",
     ),
+    (
+        "核心范围",
+        "核心范围",
+        "0\n1\n2\n4\n0\n9\n4\n10\n1\n6\n5\n0\n7\n8\n-1\n",
+        True,
+        "main.mbt",
+    ),
+    (
+        "核心范围中文",
+        "核心范围",
+        "0\n1\n2\n4\n0\n9\n4\n10\n1\n6\n5\n0\n7\n8\n-1\n",
+        True,
+        "main.sun",
+    ),
 ]
 
 

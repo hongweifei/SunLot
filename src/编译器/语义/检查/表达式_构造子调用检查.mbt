@@ -143,6 +143,29 @@ fn args_match(
 }
 
 ///|
+/// 判断特质约束是否包含目标特质，父特质按声明传递。
+fn Checker::trait_satisfies(
+  self : Checker,
+  constraint : NamedTypeId,
+  target : NamedTypeId,
+) -> Bool {
+  if constraint.key() == target.key() {
+    return true
+  }
+  match self.traits.get(constraint.key()) {
+    Some(info) => {
+      for super_id in info.super_traits {
+        if self.trait_satisfies(super_id, target) {
+          return true
+        }
+      }
+      false
+    }
+    None => false
+  }
+}
+
+///|
 /// 判断具体类型或当前泛型参数是否满足指定特质约束。
 fn Checker::trait_constraint_satisfied(
   self : Checker,
@@ -156,7 +179,7 @@ fn Checker::trait_constraint_satisfied(
         Some(traits) => {
           let mut found = false
           for existing in traits {
-            if existing.key() == trait_id.key() {
+            if self.trait_satisfies(existing, trait_id) {
               found = true
             }
           }

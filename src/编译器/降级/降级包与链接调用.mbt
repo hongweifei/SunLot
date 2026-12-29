@@ -113,18 +113,24 @@ fn LowerCtx::try_specialize_linked_generic(
   meta : @sem.NodeMeta,
   expected : Ty?,
 ) -> (@ir.ValueId, Ty)? {
-  let item = match self.generic_sources.get(key) {
+  // 泛型源码仓库以 `包::类型::方法` 登记类型关联函数，调用记录可能保存
+  // `包::#impl:类型::方法`；两种键都要尝试。
+  let mut source_key = key
+  let impl_marker = "::#impl:"
+  if key.contains(impl_marker) {
+    let parts : Array[String] = []
+    for part in key.split(impl_marker) {
+      parts.push(part.to_string())
+    }
+    if parts.length() == 2 && self.generic_sources.get(key) is None {
+      source_key = parts[0] + "::" + parts[1]
+    }
+  }
+  let item = match self.generic_sources.get(source_key) {
     Some(found) => found
     None => return None
   }
-  let decl = match item.kind {
-    @sem.TopItemKind::Function(found) => found
-    _ => return None
-  }
-  if decl.type_params.length() == 0 {
-    return None
-  }
-  let type_args : Array[Ty] = match self.checked_calls.get(checked_meta_key(meta)) {
+  let checked_args : Array[Ty] = match self.checked_calls.get(checked_meta_key(meta)) {
     Some(resolution) => {
       let converted : Array[Ty] = []
       for ty in resolution.type_arguments {
@@ -134,12 +140,113 @@ fn LowerCtx::try_specialize_linked_generic(
     }
     None => []
   }
-  if type_args.length() != decl.type_params.length() {
-    return None
+  // 单态化方法体忽略调用点元数据，此时按调用实参推断类型实参，
+  // 与同包自由函数、包限定关联函数共用同一套推断规则。
+  let inferred_args = fn(decl : @sem.FunctionDecl) -> Array[Ty] {
+    if checked_args.length() == decl.type_params.length() {
+      checked_args
+    } else {
+      self.infer_generic_args_from_call(decl, call, meta)
+    }
   }
-  let sig = match self.specialize_generic_function(key, type_args, meta) {
-    Some(found) => found
-    None => return None
+  let sig = match item.kind {
+    @sem.TopItemKind::Function(decl) => {
+      if decl.type_params.length() == 0 {
+        return None
+      }
+      let type_args = inferred_args(decl)
+      if type_args.length() != decl.type_params.length() {
+        self.report(
+          meta,
+          "泛型函数“" + key + "”需要 " + decl.type_params.length().to_string() +
+          " 个类型实参，按调用实参推断得到 " + type_args.length().to_string() + " 个。",
+        )
+        return None
+      }
+      match self.specialize_generic_function(source_key, type_args, meta) {
+        Some(found) => found
+        None => return None
+      }
+    }
+    // 类型关联构造以 `实现::类型::方法` 登记，按方法名在实现中查找后单态化。
+    @sem.TopItemKind::Impl(impl_decl) => {
+      let method_name = associated_last_segment(source_key)
+      let mut method_decl : @sem.FunctionDecl? = None
+      for candidate in impl_decl.methods {
+        if candidate.name == method_name {
+          method_decl = Some(candidate)
+        }
+      }
+      let decl = match method_decl {
+        Some(found) => found
+        None => return None
+      }
+      let type_params = if impl_decl.type_params.length() > 0 {
+        impl_decl.type_params
+      } else {
+        decl.type_params
+      }
+      if type_params.length() == 0 {
+        return None
+      }
+      // 关联构造的类型参数声明在实现上，按调用实参逐个绑定。
+      let generics : Map[String, Bool] = Map([])
+      for param in type_params {
+        generics[param.name] = true
+      }
+      let bindings : Map[String, Ty] = Map([])
+      for i in 0..<decl.params.length() {
+        if i < call.args.length() {
+          let arg_ty = match self.checked_type_of(call.args[i].meta) {
+            Some(found) => found
+            None => match self.infer_expr_type(env, call.args[i]) {
+              Some(found) => found
+              None => continue
+            }
+          }
+          match decl.params[i].type_expr {
+            Some(te) =>
+              ignore(self.bind_generic_type_expr(te, arg_ty, generics, bindings))
+            None => ()
+          }
+        }
+      }
+      let type_args : Array[Ty] = []
+      for param in type_params {
+        match bindings.get(param.name) {
+          Some(found) => type_args.push(found)
+          None => type_args.push(@ir.TRawPtr)
+        }
+      }
+      let unresolved = fn(ty : Ty) -> Bool {
+        ty_equal(ty, @ir.TRawPtr) || ty_equal(ty, @ir.TAny)
+      }
+      if type_args.length() != type_params.length() ||
+        type_args.length() == 0 {
+        self.report(
+          meta,
+          "泛型关联构造“" + key + "”需要 " + type_params.length().to_string() +
+          " 个类型实参，按调用实参推断得到 " + type_args.length().to_string() + " 个。",
+        )
+        return None
+      }
+      for ty in type_args {
+        if unresolved(ty) {
+          self.report(
+            meta,
+            "泛型关联构造“" + key + "”的类型实参无法由调用实参确定。",
+          )
+          return None
+        }
+      }
+      match self.specialize_generic_method(
+        source_key, method_name, type_args, @ir.TRawPtr, meta,
+      ) {
+        Some(found) => found
+        None => return None
+      }
+    }
+    _ => return None
   }
   let (vals, tys) = self.lower_call_sig_arguments(
     b, env, sig, call.args, call.arg_labels, call.arg_optionals,

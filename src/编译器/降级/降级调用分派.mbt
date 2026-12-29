@@ -622,13 +622,49 @@ fn LowerCtx::lower_call(
                 self.ignore_checked_metadata &&
                 self.type_context_package.length() > 0 {
                 let qualified = type_name + "::" + member.member_name
+                let impl_qualified = "#impl:" + qualified
                 let context_key = self.type_context_package + "::" + qualified
+                let impl_context_key = self.type_context_package + "::" + impl_qualified
                 if self.find_sig(context_key) is Some(_) ||
                   self.linked_signatures.get(context_key) is Some(_) ||
                   self.generic_sources.get(context_key) is Some(_) {
                   name = context_key
+                } else if self.find_sig(impl_context_key) is Some(_) ||
+                  self.linked_signatures.get(impl_context_key) is Some(_) ||
+                  self.generic_sources.get(impl_context_key) is Some(_) {
+                  name = impl_context_key
                 } else if self.find_sig(qualified) is Some(_) {
                   name = qualified
+                } else if self.find_sig(impl_qualified) is Some(_) {
+                  name = impl_qualified
+                } else if type_name == "Failure" || type_name == "报错" ||
+                  type_name == "Error" || type_name == "错误" {
+                  // 内建错误类型的关联构造由语言层提供，不登记源码链接项。
+                  name = "报错"
+                } else {
+                  // 单态化方法体引用的所属包关联函数不在接口摘要中时，
+                  // 按调用点实参类型登记外部函数链接项，由合并阶段改写为真实调用。
+                  let arg_vals : Array[@ir.ValueId] = []
+                  let arg_tys : Array[Ty] = []
+                  for arg in call.args {
+                    let (v, t) = self.lower_expr(b, env, arg, None)
+                    arg_vals.push(v)
+                    arg_tys.push(t)
+                  }
+                  let stub_ret = match expected {
+                    Some(t) => t
+                    None => @ir.TRawPtr
+                  }
+                  let sig = self.ensure_linked_stub(
+                    impl_context_key, false, stub_ret, arg_tys, [], meta,
+                  )
+                  let result = if ty_equal(sig.ret, @ir.TUnit) {
+                    @ir.ValueId::from_int(-1)
+                  } else {
+                    b.new_value(sig.ret)
+                  }
+                  b.emit(instr_call(sig.index, arg_vals, result))
+                  return (result, sig.ret)
                 }
               }
             } else {
@@ -866,6 +902,12 @@ fn LowerCtx::lower_call(
     resolution.is_builtin &&
     (resolution.callee_display_name == "报错" ||
       resolution.callee_symbol_key == "报错") {
+    name = "报错"
+  }
+  // 内建错误类型的关联构造（`Failure::Failure`）与 `报错` 同源；单态化方法体
+  // 缺少调用点元数据时按限定名末段识别，交由运行库构造错误值。
+  let error_ctor_tail = associated_last_segment(name)
+  if error_ctor_tail == "报错" || error_ctor_tail == "Failure" {
     name = "报错"
   }
   if name == "报错" || name == "Failure" {

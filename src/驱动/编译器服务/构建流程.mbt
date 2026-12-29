@@ -359,6 +359,21 @@ fn run_ir_pipeline(
       None => ()
     }
   }
+  // 泛型源码仓库须在首次降级之前登记，否则源码包内部对泛型函数的调用
+  // 会退化为外部函数链接项，而这些链接项没有可调用的特化产物。
+  for item in analyzed {
+    let package_key = if item.semantic.interface_summary.package_path.length() > 0 {
+      item.semantic.interface_summary.package_path
+    } else {
+      item.spec.package_name
+    }
+    collect_generic_sources(
+      package_key,
+      item.package_node.items,
+      item.semantic.interface_summary.impls,
+      generic_sources,
+    )
+  }
   let lowered_sources : Map[String, Bool] = Map([])
   for path in source_order {
     let source_item = match analyzed_sources.get(path) {
@@ -401,19 +416,6 @@ fn run_ir_pipeline(
         ])
     }
     lowered_sources[path] = true
-  }
-  for item in analyzed {
-    let package_key = if item.semantic.interface_summary.package_path.length() > 0 {
-      item.semantic.interface_summary.package_path
-    } else {
-      item.spec.package_name
-    }
-    collect_generic_sources(
-      package_key,
-      item.package_node.items,
-      item.semantic.interface_summary.impls,
-      generic_sources,
-    )
   }
   for item in analyzed {
     if item.spec.package_name == main_package {

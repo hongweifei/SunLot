@@ -5,14 +5,22 @@ fn LowerCtx::canonical_imported_type_key(
   self : LowerCtx,
   key : String,
 ) -> String? {
+  // 再导出名字先按再导出目标回溯：再导出包自身可能登记了同名别名条目，
+  // 直接命中会把类型定位到再导出包而非声明包。
   let mut current = key
   for _ in 0..<8 {
-    if self.imported_types.get(current) is Some(_) {
-      return Some(current)
-    }
     match self.type_reexports.get(current) {
-      Some(next) => current = next
-      None => return None
+      Some(next) =>
+        if self.imported_types.get(next) is Some(_) {
+          return Some(next)
+        } else {
+          current = next
+        }
+      None => if self.imported_types.get(current) is Some(_) {
+        return Some(current)
+      } else {
+        return None
+      }
     }
   }
   None

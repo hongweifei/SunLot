@@ -160,79 +160,104 @@ fn contains_prelude_ctor(
 }
 
 ///|
-/// 收集模式覆盖的指定枚举的构造子名称。
-fn Checker::collect_enum_coverage(
-  self : Checker,
+/// 收集匹配指定枚举变体的模式载荷分量，并把嵌套子模式并回对应载荷位置。
+fn collect_variant_payload_parts(
   pattern : @ast.Pattern,
-  enum_key : String,
-) -> Array[String] {
-  let result : Array[String] = []
+  variant : VariantInfo,
+  payload_names : Array[String],
+  component_patterns : Array[Array[@ast.Pattern]],
+) -> Bool {
+  let matches_name = fn(name : String) -> Bool {
+    map_constructor_name(name) == variant.name ||
+      name == variant.display_name
+  }
   match pattern.kind {
-    @ast.PatternKind::Constructor(name, qualifier, subpatterns) => {
-      if patterns_all_irrefutable(subpatterns) {
-        let mapped = map_constructor_name(name)
-        match self.enums.get(enum_key) {
-          Some(info) => for variant in info.variants {
-            if variant.name == mapped || variant.display_name == name {
-              result.push(variant.name)
-            }
-          }
-          None => match self.table.resolve_constructor(self.current_pkg, name, qualifier) {
-            Found(ctor) => if ctor.enum_id.key() == enum_key {
-              result.push(ctor.name)
-            }
-            _ => ()
-          }
-        }
-      }
-    }
-    @ast.PatternKind::ConstructorFields(name, qualifier, field_patterns) |
-    @ast.PatternKind::ConstructorFieldsOpen(name, qualifier, field_patterns) => {
-      if field_patterns_all_irrefutable(field_patterns) {
-        let mapped = map_constructor_name(name)
-        match self.enums.get(enum_key) {
-          Some(info) => for variant in info.variants {
-            if variant.name == mapped || variant.display_name == name {
-              result.push(variant.name)
-            }
-          }
-          None => match self.table.resolve_constructor(self.current_pkg, name, qualifier) {
-            Found(ctor) => if ctor.enum_id.key() == enum_key {
-              result.push(ctor.name)
-            }
-            _ => ()
-          }
-        }
-      }
-    }
     @ast.PatternKind::Or(left, right) => {
-      for name in self.collect_enum_coverage(left, enum_key) {
-        result.push(name)
-      }
-      for name in self.collect_enum_coverage(right, enum_key) {
-        result.push(name)
-      }
+      let matched_left = collect_variant_payload_parts(
+        left, variant, payload_names, component_patterns,
+      )
+      let matched_right = collect_variant_payload_parts(
+        right, variant, payload_names, component_patterns,
+      )
+      matched_left || matched_right
     }
-    @ast.PatternKind::As(inner, _) | @ast.PatternKind::Typed(inner, _) => {
-      for name in self.collect_enum_coverage(inner, enum_key) {
-        result.push(name)
+    @ast.PatternKind::As(inner, _) | @ast.PatternKind::Typed(inner, _) |
+    @ast.PatternKind::With(inner, _) =>
+      collect_variant_payload_parts(
+        inner, variant, payload_names, component_patterns,
+      )
+    @ast.PatternKind::Constructor(name, _, subpatterns) => if matches_name(name) {
+      if component_patterns.length() == 0 {
+        return true
       }
+      if subpatterns.length() == 1 &&
+        subpatterns[0].kind is @ast.PatternKind::Wildcard &&
+        component_patterns.length() > 1 {
+        for i in 0..<component_patterns.length() {
+          component_patterns[i].push(subpatterns[0])
+        }
+      } else {
+        for i in 0..<component_patterns.length() {
+          if i < subpatterns.length() {
+            component_patterns[i].push(subpatterns[i])
+          } else {
+            component_patterns[i].push({
+              kind: @ast.PatternKind::Wildcard,
+              meta: pattern.meta,
+            })
+          }
+        }
+      }
+      true
+    } else {
+      false
     }
-    _ => ()
+    @ast.PatternKind::ConstructorFields(name, _, field_patterns) |
+    @ast.PatternKind::ConstructorFieldsOpen(name, _, field_patterns) =>
+      if matches_name(name) {
+        let assigned : Array[Bool] = []
+        for _ in 0..<component_patterns.length() {
+          assigned.push(false)
+        }
+        for field_pattern in field_patterns {
+          let mut index = -1
+          for i in 0..<payload_names.length() {
+            if index < 0 && payload_names[i] == field_pattern.name {
+              index = i
+            }
+          }
+          if index < 0 {
+            for i in 0..<component_patterns.length() {
+              if index < 0 && !assigned[i] {
+                index = i
+              }
+            }
+          }
+          if index >= 0 && index < component_patterns.length() {
+            assigned[index] = true
+            match field_pattern.pattern {
+              Some(inner) => component_patterns[index].push(inner)
+              None => component_patterns[index].push({
+                kind: @ast.PatternKind::Wildcard,
+                meta: field_pattern.meta,
+              })
+            }
+          }
+        }
+        for i in 0..<component_patterns.length() {
+          if !assigned[i] {
+            component_patterns[i].push({
+              kind: @ast.PatternKind::Wildcard,
+              meta: pattern.meta,
+            })
+          }
+        }
+        true
+      } else {
+        false
+      }
+    _ => false
   }
-  result
-}
-
-///|
-/// 判断字符串数组是否包含指定名称。
-fn contains_name(items : Array[String], name : String) -> Bool {
-  let mut found = false
-  for item in items {
-    if item == name {
-      found = true
-    }
-  }
-  found
 }
 
 ///|
@@ -449,17 +474,49 @@ fn Checker::missing_coverage(
         Some(found) => found
         None => abort("内部错误：枚举信息缺失")
       }
-      let covered : Array[String] = []
-      for pattern in patterns {
-        for variant_name in self.collect_enum_coverage(pattern, id.key()) {
-          if !contains_name(covered, variant_name) {
-            covered.push(variant_name)
-          }
-        }
+      let args = match resolved {
+        EnumInst(_, found) | NamedErrorInst(_, found) => found
+        _ => []
       }
       let missing_names : Array[String] = []
       for variant in info.variants {
-        if !contains_name(covered, variant.name) {
+        let payload = self.instantiate_variant_payload(info, variant, args)
+        let payload_tys : Array[Type] = []
+        let payload_names : Array[String] = []
+        match payload {
+          UnitPayload => ()
+          TuplePayload(types) => for index, ty in types {
+            payload_names.push(index.to_string())
+            payload_tys.push(ty)
+          }
+          RecordPayload(fields) => for field in fields {
+            payload_names.push(field.name)
+            payload_tys.push(field.ty)
+          }
+        }
+        let component_patterns : Array[Array[@ast.Pattern]] = []
+        for _ in 0..<payload_tys.length() {
+          component_patterns.push([])
+        }
+        let mut matched = false
+        for pattern in patterns {
+          if collect_variant_payload_parts(
+            pattern, variant, payload_names, component_patterns,
+          ) {
+            matched = true
+          }
+        }
+        let mut variant_covered = matched
+        if variant_covered {
+          for i in 0..<payload_tys.length() {
+            if self.missing_coverage(
+              payload_tys[i], component_patterns[i],
+            ) is Some(_) {
+              variant_covered = false
+            }
+          }
+        }
+        if !variant_covered {
           missing_names.push(variant.display_name)
         }
       }

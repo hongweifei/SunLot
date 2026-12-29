@@ -23,4 +23,7 @@ fn main {
   println(@double.pow(2.0, 3.0).to_int())
   println(flag(@double.is_close(1.0, 1.0)))
   println(@double.round(-2.5).to_int())
+  let f : @float.Float = 1.5
+  println((f + (if x > 0.0 { -0.5 } else { 0.5 })).to_double().to_int())
+  println((3.5 + (if x > 0.0 { 0.5 } else { -0.5 })).to_int())
 }

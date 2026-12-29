@@ -554,11 +554,52 @@ fn Checker::binary_result_type(
 
 ///|
 /// 检查二元表达式。
+fn block_is_flexible_number(block : @ast.Block) -> Bool {
+  if block.stmts.length() > 0 {
+    false
+  } else {
+    match block.tail {
+      Some(tail) => expr_is_flexible_number_literal(tail)
+      None => false
+    }
+  }
+}
+
+///|
+/// 判断表达式是否为可按对侧类型适配的数值写法：字面量、仅由这类字面量构成的
+/// 条件或匹配表达式，以及它们的一元正负与类型标注形式。
 fn expr_is_flexible_number_literal(expr : @ast.Expr) -> Bool {
   match expr.kind {
     @ast.ExprKind::Literal(@ast.Literal::Int(_)) |
     @ast.ExprKind::Literal(@ast.Literal::Float(_)) |
     @ast.ExprKind::Literal(@ast.Literal::BigInt(_)) => true
+    @ast.ExprKind::IfExpr(if_expr) => {
+      let else_flexible = match if_expr.else_block {
+        Some(other) => block_is_flexible_number(other)
+        None => false
+      }
+      block_is_flexible_number(if_expr.then_block) && else_flexible
+    }
+    @ast.ExprKind::MatchExpr(match_expr) => {
+      let mut flexible = match_expr.arms.length() > 0
+      for arm in match_expr.arms {
+        match arm.guard_expr {
+          Some(_) => flexible = false
+          None => if !expr_is_flexible_number_literal(arm.body) {
+            flexible = false
+          }
+        }
+      }
+      flexible
+    }
+    @ast.ExprKind::BlockExpr(block) => block_is_flexible_number(block)
+    @ast.ExprKind::Constraint(inner) =>
+      expr_is_flexible_number_literal(inner.expr)
+    @ast.ExprKind::Unary(unary) => match unary.op {
+      @ast.UnaryOp::Neg | @ast.UnaryOp::Pos =>
+        expr_is_flexible_number_literal(unary.operand)
+      _ => false
+    }
     _ => false
   }
 }

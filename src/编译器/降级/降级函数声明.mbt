@@ -147,7 +147,7 @@ fn LowerCtx::lower_function_decl(
     is_external: false,
     external_index: -1,
     is_syscall: false,
-    param_specs: lower_param_specs(decl.params),
+    param_specs: self.lower_param_specs(decl.params),
   }
   self.funcs[name] = sig
   self.lower_function_impl(decl, sig)
@@ -277,6 +277,9 @@ fn LowerCtx::collect_functions(
       @sem.TopItemKind::Function(decl) => if decl.type_params.length() == 0 {
         decls.push(decl)
       }
+      // 顶层固定名称的初值先登记，供默认参数表达式在声明包上下文折叠。
+      @sem.TopItemKind::ConstDecl(decl) =>
+        self.const_inits[decl.name] = decl.value
       @sem.TopItemKind::Impl(impl_decl) => {
         // `impl X with fn ...` 省略实现目标：X 为特质时是缺省方法体，不在本包具体降级；
         // X 为类型时按本类型实现降级，接收者类型取该类型名。
@@ -419,7 +422,7 @@ fn LowerCtx::collect_functions(
           is_external: false,
           external_index: -1,
           is_syscall: false,
-          param_specs: lower_param_specs(decl.params),
+          param_specs: self.lower_param_specs(decl.params),
         }
         normal.push(decl)
         continue
@@ -446,7 +449,7 @@ fn LowerCtx::collect_functions(
         is_external: true,
         external_index: ext_index,
         is_syscall,
-        param_specs: lower_param_specs(decl.params),
+        param_specs: self.lower_param_specs(decl.params),
       }
     } else {
       let ir_ret = if fallible { @ir.TErrorResult(ret, errors) } else { ret }
@@ -466,7 +469,7 @@ fn LowerCtx::collect_functions(
         is_external: false,
         external_index: -1,
         is_syscall: false,
-        param_specs: lower_param_specs(decl.params),
+        param_specs: self.lower_param_specs(decl.params),
       }
       normal.push(decl)
     }

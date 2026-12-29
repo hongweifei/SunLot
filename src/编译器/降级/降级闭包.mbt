@@ -487,7 +487,7 @@ fn LowerCtx::add_closure_stub(
     is_external: false,
     external_index: -1,
     is_syscall: false,
-    param_specs: lower_param_specs(params),
+    param_specs: self.lower_param_specs(params),
   }
   self.funcs[func_name] = sig
   (sig, index)

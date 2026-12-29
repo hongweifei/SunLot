@@ -961,7 +961,7 @@ fn LowerCtx::lower_trait_object_function_call(
         is_external: false,
         external_index: -1,
         is_syscall: false,
-        param_specs: lower_param_specs(decl.params),
+        param_specs: self.lower_param_specs(decl.params),
       }
       self.funcs[created] = sig
       let specialized_decl = { ..decl, name: created }

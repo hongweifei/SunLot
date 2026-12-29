@@ -106,15 +106,118 @@ struct LowerParamSpec {
 }
 
 ///|
-/// 从声明参数列表提取降级布局。
-fn lower_param_specs(params : Array[@sem.Param]) -> Array[LowerParamSpec] {
+/// 把常量表达式折叠为字面量：字面量、指向顶层固定名称的引用，
+/// 以及其上的一元与二元整数运算。无法折叠时返回空。
+fn LowerCtx::fold_const_expr(
+  self : LowerCtx,
+  expr : @sem.Expr,
+  depth : Int,
+) -> @sem.Expr? {
+  if depth > 16 {
+    return None
+  }
+  match expr.kind {
+    @sem.ExprKind::Literal(_) => Some(expr)
+    @sem.ExprKind::Var(name) => match self.const_inits.get(name) {
+      Some(init) => self.fold_const_expr(init, depth + 1)
+      None => None
+    }
+    @sem.ExprKind::Unary(unary) => {
+      let folded = match self.fold_const_expr(unary.operand, depth + 1) {
+        Some(found) => found
+        None => return None
+      }
+      match (unary.op, folded.kind) {
+        (@sem.UnaryOp::Neg, @sem.ExprKind::Literal(@sem.Literal::Int(v))) =>
+          Some({ ..folded, kind: @sem.ExprKind::Literal(@sem.Literal::Int(-v)) })
+        (@sem.UnaryOp::Neg, @sem.ExprKind::Literal(@sem.Literal::Int64(v))) =>
+          Some({ ..folded, kind: @sem.ExprKind::Literal(@sem.Literal::Int64(-v)) })
+        (@sem.UnaryOp::Neg, @sem.ExprKind::Literal(@sem.Literal::Float(v))) =>
+          Some({ ..folded, kind: @sem.ExprKind::Literal(@sem.Literal::Float(-v)) })
+        (@sem.UnaryOp::Pos, _) => Some(folded)
+        _ => None
+      }
+    }
+    @sem.ExprKind::Binary(binary) => {
+      let left = match self.fold_const_expr(binary.left, depth + 1) {
+        Some(found) => found
+        None => return None
+      }
+      let right = match self.fold_const_expr(binary.right, depth + 1) {
+        Some(found) => found
+        None => return None
+      }
+      match (binary.op, left.kind, right.kind) {
+        (@sem.BinaryOp::Add, @sem.ExprKind::Literal(@sem.Literal::Int(a)),
+          @sem.ExprKind::Literal(@sem.Literal::Int(b))) =>
+          Some({ ..left, kind: @sem.ExprKind::Literal(@sem.Literal::Int(a + b)) })
+        (@sem.BinaryOp::Sub, @sem.ExprKind::Literal(@sem.Literal::Int(a)),
+          @sem.ExprKind::Literal(@sem.Literal::Int(b))) =>
+          Some({ ..left, kind: @sem.ExprKind::Literal(@sem.Literal::Int(a - b)) })
+        (@sem.BinaryOp::Mul, @sem.ExprKind::Literal(@sem.Literal::Int(a)),
+          @sem.ExprKind::Literal(@sem.Literal::Int(b))) =>
+          Some({ ..left, kind: @sem.ExprKind::Literal(@sem.Literal::Int(a * b)) })
+        (@sem.BinaryOp::Div, @sem.ExprKind::Literal(@sem.Literal::Int(a)),
+          @sem.ExprKind::Literal(@sem.Literal::Int(b))) => if b == 0 {
+          None
+        } else {
+          Some({ ..left, kind: @sem.ExprKind::Literal(@sem.Literal::Int(a / b)) })
+        }
+        (@sem.BinaryOp::Mod, @sem.ExprKind::Literal(@sem.Literal::Int(a)),
+          @sem.ExprKind::Literal(@sem.Literal::Int(b))) => if b == 0 {
+          None
+        } else {
+          Some({ ..left, kind: @sem.ExprKind::Literal(@sem.Literal::Int(a % b)) })
+        }
+        (@sem.BinaryOp::Shl, @sem.ExprKind::Literal(@sem.Literal::Int(a)),
+          @sem.ExprKind::Literal(@sem.Literal::Int(b))) => if b < 0 || b > 31 {
+          None
+        } else {
+          Some({ ..left, kind: @sem.ExprKind::Literal(@sem.Literal::Int(a << b)) })
+        }
+        (@sem.BinaryOp::Shr, @sem.ExprKind::Literal(@sem.Literal::Int(a)),
+          @sem.ExprKind::Literal(@sem.Literal::Int(b))) => if b < 0 || b > 31 {
+          None
+        } else {
+          Some({ ..left, kind: @sem.ExprKind::Literal(@sem.Literal::Int(a >> b)) })
+        }
+        (@sem.BinaryOp::BitAnd, @sem.ExprKind::Literal(@sem.Literal::Int(a)),
+          @sem.ExprKind::Literal(@sem.Literal::Int(b))) =>
+          Some({ ..left, kind: @sem.ExprKind::Literal(@sem.Literal::Int(a & b)) })
+        (@sem.BinaryOp::BitOr, @sem.ExprKind::Literal(@sem.Literal::Int(a)),
+          @sem.ExprKind::Literal(@sem.Literal::Int(b))) =>
+          Some({ ..left, kind: @sem.ExprKind::Literal(@sem.Literal::Int(a | b)) })
+        (@sem.BinaryOp::BitXor, @sem.ExprKind::Literal(@sem.Literal::Int(a)),
+          @sem.ExprKind::Literal(@sem.Literal::Int(b))) =>
+          Some({ ..left, kind: @sem.ExprKind::Literal(@sem.Literal::Int(a ^ b)) })
+        _ => None
+      }
+    }
+    _ => None
+  }
+}
+
+///|
+/// 从声明参数列表提取降级布局；默认参数表达式在声明包上下文中折叠为字面量，
+/// 使调用点无需解析声明包的私有常量。
+fn LowerCtx::lower_param_specs(
+  self : LowerCtx,
+  params : Array[@sem.Param],
+) -> Array[LowerParamSpec] {
   let result : Array[LowerParamSpec] = []
   for param in params {
+    let folded = match param.default_value {
+      Some(expr) => self.fold_const_expr(expr, 0)
+      None => None
+    }
     result.push({
       name: param.name,
       label: @sem.param_label(param),
       kind: param.kind,
-      default_value: param.default_value,
+      default_value: match folded {
+        Some(found) => Some(found)
+        None => param.default_value
+      },
     })
   }
   result
@@ -173,6 +276,7 @@ struct LowerCtx {
   ctor_fields : Map[String, Array[String]]
   impl_methods : Map[String, String]
   funcs : Map[String, LowerSig]
+  const_inits : Map[String, @sem.Expr]
   linked_signatures : Map[String, @sem.LinkedFunctionSignature]
   linked_stubs : Map[String, LowerSig]
   linked_values : Map[String, @sem.LinkedValueSignature]

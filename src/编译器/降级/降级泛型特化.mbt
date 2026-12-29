@@ -98,7 +98,7 @@ fn LowerCtx::specialize_generic_function(
     is_external: false,
     external_index: -1,
     is_syscall: false,
-    param_specs: lower_param_specs(decl.params),
+    param_specs: self.lower_param_specs(decl.params),
   }
   self.funcs[spec_name] = sig
   self.specialized_functions[suffix] = spec_name
@@ -365,7 +365,7 @@ fn LowerCtx::specialize_generic_method(
     is_external: false,
     external_index: -1,
     is_syscall: false,
-    param_specs: lower_param_specs(bound.params),
+    param_specs: self.lower_param_specs(bound.params),
   }
   self.funcs[spec_name] = sig
   self.specialized_functions[suffix] = spec_name

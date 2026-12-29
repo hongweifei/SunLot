@@ -841,6 +841,25 @@ fn link_default_value(
         (@ast.BinaryOp::Mod, Some(@sem.LinkedDefaultValue::Int(a)),
          Some(@sem.LinkedDefaultValue::Int(b))) =>
           if b == 0L { None } else { Some(@sem.LinkedDefaultValue::Int(a % b)) }
+        (@ast.BinaryOp::Shl, Some(@sem.LinkedDefaultValue::Int(a)),
+         Some(@sem.LinkedDefaultValue::Int(b))) =>
+          if b < 0L || b > 62L { None } else {
+            Some(@sem.LinkedDefaultValue::Int(a << b.to_int()))
+          }
+        (@ast.BinaryOp::Shr, Some(@sem.LinkedDefaultValue::Int(a)),
+         Some(@sem.LinkedDefaultValue::Int(b))) =>
+          if b < 0L || b > 62L { None } else {
+            Some(@sem.LinkedDefaultValue::Int(a >> b.to_int()))
+          }
+        (@ast.BinaryOp::BitAnd, Some(@sem.LinkedDefaultValue::Int(a)),
+         Some(@sem.LinkedDefaultValue::Int(b))) =>
+          Some(@sem.LinkedDefaultValue::Int(a & b))
+        (@ast.BinaryOp::BitOr, Some(@sem.LinkedDefaultValue::Int(a)),
+         Some(@sem.LinkedDefaultValue::Int(b))) =>
+          Some(@sem.LinkedDefaultValue::Int(a | b))
+        (@ast.BinaryOp::BitXor, Some(@sem.LinkedDefaultValue::Int(a)),
+         Some(@sem.LinkedDefaultValue::Int(b))) =>
+          Some(@sem.LinkedDefaultValue::Int(a ^ b))
         (@ast.BinaryOp::Add, Some(@sem.LinkedDefaultValue::Text(a)),
          Some(@sem.LinkedDefaultValue::Text(b))) =>
           Some(@sem.LinkedDefaultValue::Text(a + b))

@@ -386,8 +386,15 @@ fn LowerCtx::lower_linked_call(
   let ret_ir = self.semantic_ty_to_ir(decl.ret)
   // 内部桥接调用可能复用外层表达式元数据；声明为 Unit 的链接函数不应被
   // 外层 checked 类型覆盖为文本等非 Unit 返回类型。
+  // 声明返回类型已具体化时以声明为准：调用点元数据复用外层表达式时，
+  // 已检查类型可能是外层表达式的类型，不能覆盖链接函数的返回类型。
   let base_ret = if ty_equal(ret_ir, @ir.TUnit) {
     ret_ir
+  } else if !generic_type_args_unresolved([ret_ir]) {
+    match expected {
+      Some(found) => found
+      None => ret_ir
+    }
   } else {
     match expected {
       Some(found) => found

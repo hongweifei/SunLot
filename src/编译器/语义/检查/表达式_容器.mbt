@@ -286,6 +286,7 @@ fn Checker::check_array_literal(
       found if is_json_enum(found) => None
       Array(elem) => Some(elem)
       FixedArray(elem) => Some(elem)
+      ArrayView(elem) | ArrayViewMut(elem) => Some(elem)
       Bytes => Some(Byte)
       TypeVar(_) => {
         let elem = self.fresh_var()

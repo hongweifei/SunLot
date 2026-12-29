@@ -176,6 +176,7 @@ fn Checker::check_literal(
           )
         }
         Float(width) => Float(width)
+        BigInt => BigInt
         TypeVar(_) => {
           let ty = signed_int(Bits32)
           let _ = self.subst.unify(expected_ty, ty)

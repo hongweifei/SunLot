@@ -266,8 +266,12 @@ fn LowerCtx::lower_linked_call(
   decl : @sem.LinkedFunctionSignature,
   call : @sem.CallExpr,
   meta : @sem.NodeMeta,
+  expected~ : Ty? = None,
 ) -> (@ir.ValueId, Ty) {
-  let specialization_expected = self.checked_type_of(meta)
+  let specialization_expected = match expected {
+    Some(found) => Some(found)
+    None => self.checked_type_of(meta)
+  }
   match self.try_specialize_linked_generic(b, env, key, call, meta, specialization_expected) {
     Some(found) => return found
     None => ()
@@ -278,9 +282,12 @@ fn LowerCtx::lower_linked_call(
   let base_ret = if ty_equal(ret_ir, @ir.TUnit) {
     ret_ir
   } else {
-    match self.checked_type_of(meta) {
+    match expected {
       Some(found) => found
-      None => ret_ir
+      None => match self.checked_type_of(meta) {
+        Some(found) => found
+        None => ret_ir
+      }
     }
   }
   let error_ids = self.semantic_error_type_ids(decl.errors)

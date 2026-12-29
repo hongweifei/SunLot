@@ -287,7 +287,7 @@ fn LowerCtx::lower_trait_dispatch_core(
             mutable: true,
           })
           return Some(self.lower_linked_call(
-            b, temp_env, linked_key, decl, synthetic_call, meta,
+            b, temp_env, linked_key, decl, synthetic_call, meta, expected~,
           ))
         }
         _ => ()

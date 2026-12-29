@@ -460,23 +460,112 @@ fn mb_alias_names(
 
 
 ///|
-/// 判断属性列表中的 #cfg 条件是否适用于本机原生目标。
+/// 宿主平台名称，用于求值 `#cfg` 中的 `platform` 属性。
+fn mb_cfg_platform_name() -> String {
+  match @pub.default_host_target() {
+    @pub.Target::WindowsX86_64 | @pub.Target::WindowsAarch64 => "windows"
+    @pub.Target::LinuxX86_64 | @pub.Target::LinuxAarch64 => "linux"
+    _ => "macos"
+  }
+}
+
+///|
+/// 取条件字面量的文本；非字面量返回空。
+fn mb_cfg_text_value(value : @mb_attribute.Expr) -> String? {
+  match value {
+    @mb_attribute.Expr::String(text) => {
+      let chars = text.to_array()
+      if chars.length() >= 2 && chars[0] == '"' && chars[chars.length() - 1] == '"' {
+        Some(String::from_array(chars[1:chars.length() - 1]))
+      } else {
+        Some(text)
+      }
+    }
+    _ => None
+  }
+}
+
+///|
+/// 求值单个属性事实，例如 `target="native"`、`platform="windows"`。
+/// 无法识别的属性名或非常量取值按适用处理。
+fn mb_cfg_fact_matches(key : String, value : @mb_attribute.Expr) -> Bool {
+  let expected = match mb_cfg_text_value(value) {
+    Some(found) => found
+    None => return true
+  }
+  let actual = match key {
+    "target" => "native"
+    "platform" => mb_cfg_platform_name()
+    _ => return true
+  }
+  actual == expected
+}
+
+///|
+/// 求值条件表达式，支持 `all`、`any`、`not` 的嵌套组合。
+fn mb_cfg_expr_matches(expr : @mb_attribute.Expr) -> Bool {
+  match expr {
+    @mb_attribute.Expr::Apply(id, props) => {
+      let items = props.to_array()
+      match id.name {
+        "all" => {
+          for prop in items {
+            if !mb_cfg_prop_matches(prop) {
+              return false
+            }
+          }
+          true
+        }
+        "any" => {
+          for prop in items {
+            if mb_cfg_prop_matches(prop) {
+              return true
+            }
+          }
+          false
+        }
+        "not" => if items.length() == 0 {
+          true
+        } else {
+          !mb_cfg_prop_matches(items[0])
+        }
+        _ => true
+      }
+    }
+    @mb_attribute.Expr::Bool(value) => value
+    _ => true
+  }
+}
+
+///|
+/// 求值条件项：带标签的为属性事实，其余为嵌套表达式。
+fn mb_cfg_prop_matches(prop : @mb_attribute.Prop) -> Bool {
+  match prop {
+    @mb_attribute.Prop::Labeled(key, value) => mb_cfg_fact_matches(key, value)
+    @mb_attribute.Prop::Expr(expr) => mb_cfg_expr_matches(expr)
+  }
+}
+
+///|
+/// 判断属性列表中的 #cfg 条件是否适用于原生目标。
 fn mb_attrs_target_enabled(
   attrs : @list.List[@mb_attribute.Attribute],
 ) -> Bool {
   for attr in attrs.to_array() {
     if attr.name() is Some(name) && name == "cfg" {
-      let raw = attr.raw
-      let has_native = raw.contains("\"native\"")
-      let has_js_or_wasm = raw.contains("\"js\"") || raw.contains("\"wasm\"")
-      if has_native {
-        if raw.contains("not(") {
+      match attr.parsed {
+        // `#cfg(条件)` 的条件是属性应用的首个参数列表。
+        Some(@mb_attribute.Expr::Apply(_, props)) => {
+          for prop in props.to_array() {
+            if !mb_cfg_prop_matches(prop) {
+              return false
+            }
+          }
+        }
+        Some(expr) => if !mb_cfg_expr_matches(expr) {
           return false
         }
-      } else if has_js_or_wasm {
-        if !raw.contains("not(") {
-          return false
-        }
+        None => ()
       }
     }
   }
@@ -500,6 +589,9 @@ fn mb_type_decl(
   source : String,
   decl : @mb_ast.TypeDecl,
 ) -> @ast.TopItem? raise @pub.CompileError {
+  if !mb_attrs_target_enabled(decl.attrs) {
+    return None
+  }
   let meta = mb_meta(file, source, decl.loc)
   let visibility = mb_visibility(decl.type_vis)
   let derives = mb_deriving_names(decl.deriving)

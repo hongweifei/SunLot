@@ -631,6 +631,9 @@ fn LowerCtx::lower_call(
             member.member_name == "from_iter" {
             return self.lower_map_from_iter_call(b, env, call, meta, expected)
           }
+          if member.member_name == "makei" && type_name == "FixedArray" {
+            return self.lower_array_makei_call(b, env, call, meta, expected)
+          }
           if member.member_name == "from_array" {
             if type_name == "String" {
               return self.lower_static_string_from_array(b, env, call, meta)
@@ -638,6 +641,11 @@ fn LowerCtx::lower_call(
             if type_name == "ReadOnlyArray" || type_name == "ArrayView" ||
               type_name == "MutArrayView" || type_name == "ArrayViewMut" {
               return self.lower_static_view_from_array(
+                b, env, call, meta, expected,
+              )
+            }
+            if type_name == "FixedArray" {
+              return self.lower_fixed_array_from_view(
                 b, env, call, meta, expected,
               )
             }

@@ -550,14 +550,21 @@ fn LowerCtx::lower_array_makei_call(
 ) -> (@ir.ValueId, Ty) {
   let result_ty = match expected {
     Some(@ir.TArray(_) as t) => t
+    Some(@ir.TFixedArray(_, _) as t) => t
     _ => match self.checked_type_of(meta) {
       Some(@ir.TArray(_) as t) => t
+      Some(@ir.TFixedArray(_, _) as t) => t
       _ => @ir.TArray(@ir.TRawPtr)
     }
   }
   let elem_ty = match result_ty {
     @ir.TArray(elem) => elem
+    @ir.TFixedArray(elem, _) => elem
     _ => @ir.TRawPtr
+  }
+  let is_fixed = match result_ty {
+    @ir.TFixedArray(_, _) => true
+    _ => false
   }
   if call.args.length() != 2 {
     self.report(meta, "按索引生成数组需要长度与函数两个实参。")
@@ -571,7 +578,11 @@ fn LowerCtx::lower_array_makei_call(
     b, env, call.args[1], Some(closure_expected),
   )
   let out = b.new_value(result_ty)
-  b.emit(instr_array_new(out, len64))
+  if is_fixed {
+    b.emit(instr_fixed_array_new(out, len64))
+  } else {
+    b.emit(instr_array_new(out, len64))
+  }
   let idx_slot = b.add_slot(self.fresh("生成索引"), ty_i64(), true, false)
   let zero = self.int_const(b, ty_i64(), 0L)
   b.emit(instr_slot_write(idx_slot, zero))
@@ -592,7 +603,11 @@ fn LowerCtx::lower_array_makei_call(
     b, closure_val, closure_ty, [idx32], meta,
   )
   let coerced = lower_coerce(self, b, item, item_ty, elem_ty, meta)
-  b.emit(instr_array_set(out, idx, coerced))
+  if is_fixed {
+    b.emit(instr_fixed_array_set(out, idx, coerced))
+  } else {
+    b.emit(instr_array_set(out, idx, coerced))
+  }
   b.emit(instr_jump(step_block, []))
   b.set_block(step_block)
   let one = self.int_const(b, ty_i64(), 1L)
@@ -923,6 +938,68 @@ fn LowerCtx::lower_sequence_search(
   let out = b.new_value(option_ty)
   b.emit(instr_slot_read(out, result_slot))
   (out, option_ty)
+}
+
+///|
+/// 降低 `FixedArray::from_array(view)`：按视图长度分配定长表并逐项复制。
+fn LowerCtx::lower_fixed_array_from_view(
+  self : LowerCtx,
+  b : FuncBuilder,
+  env : Array[LowerVar],
+  call : @sem.CallExpr,
+  meta : @sem.NodeMeta,
+  expected : Ty?,
+) -> (@ir.ValueId, Ty) {
+  let result_ty = match expected {
+    Some(@ir.TFixedArray(_, _) as t) => t
+    _ => match self.checked_type_of(meta) {
+      Some(@ir.TFixedArray(_, _) as t) => t
+      _ => @ir.TFixedArray(@ir.TRawPtr, 0)
+    }
+  }
+  let elem_ty = match result_ty {
+    @ir.TFixedArray(elem, _) => elem
+    _ => @ir.TRawPtr
+  }
+  if call.args.length() != 1 {
+    self.report(meta, "从视图构造定长表需要一个实参。")
+    return (lower_default_value(self, b, result_ty, meta), result_ty)
+  }
+  let (view_raw, view_raw_ty) = self.lower_expr(b, env, call.args[0], None)
+  let view_ty = @ir.TArrayView(elem_ty, @ir.ViewReadOnly)
+  let view = lower_coerce(self, b, view_raw, view_raw_ty, view_ty, meta)
+  let len = self.runtime_call(b, "运行库_数组视图长度", [view], ty_i32(), meta)
+  let len64 = lower_coerce(self, b, len, ty_i32(), ty_i64(), meta)
+  let out = self.runtime_call(b, "运行库_定长数组新建", [len64], result_ty, meta)
+  let idx_slot = b.add_slot(self.fresh("复制索引"), ty_i64(), true, false)
+  let zero = self.int_const(b, ty_i64(), 0L)
+  b.emit(instr_slot_write(idx_slot, zero))
+  let cond_block = b.add_block(b.fresh_label("复制条件"))
+  let body_block = b.add_block(b.fresh_label("复制体"))
+  let step_block = b.add_block(b.fresh_label("复制步"))
+  let exit_block = b.add_block(b.fresh_label("复制出"))
+  b.emit(instr_jump(cond_block, []))
+  b.set_block(cond_block)
+  let idx = b.new_value(ty_i64())
+  b.emit(instr_slot_read(idx, idx_slot))
+  let cond = b.new_value(@ir.TBool)
+  b.emit(instr_int_cmp(@ir.PLess, cond, idx, len64))
+  b.emit(instr_cond_jump(cond, body_block, [], exit_block, []))
+  b.set_block(body_block)
+  let raw = self.runtime_call(
+    b, "运行库_数组视图取", [view, idx], ty_i64(), meta,
+  )
+  let item = self.ty_from_i64_bits(b, raw, elem_ty, meta)
+  b.emit(instr_fixed_array_set(out, idx, item))
+  b.emit(instr_jump(step_block, []))
+  b.set_block(step_block)
+  let one = self.int_const(b, ty_i64(), 1L)
+  let next = b.new_value(ty_i64())
+  b.emit(instr_int_bin(@ir.IntAdd, next, idx, one))
+  b.emit(instr_slot_write(idx_slot, next))
+  b.emit(instr_jump(cond_block, []))
+  b.set_block(exit_block)
+  (out, result_ty)
 }
 
 ///|

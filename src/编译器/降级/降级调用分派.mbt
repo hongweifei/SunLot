@@ -699,7 +699,8 @@ fn LowerCtx::lower_call(
     _ => ()
   }
   // 单态化源码函数体忽略调用点元数据：无接收者调用按所属源码包上下文
-  // 解析同包自由函数（含私有函数）链接签名。
+  // 解析同包自由函数（含私有函数）链接签名；普通源码只补充类型关联函数
+  // 的同名构造形式（如 `Repr(x)` → `Repr::Repr`），不抢占语义已解析的再导出值。
   let context_package = if self.ignore_checked_metadata &&
     self.type_context_package.length() > 0 {
     self.type_context_package
@@ -715,7 +716,10 @@ fn LowerCtx::lower_call(
     } else {
       context_package + "::" + name
     }
-    let context_keys : Array[String] = [context_key]
+    let context_keys : Array[String] = []
+    if self.ignore_checked_metadata {
+      context_keys.push(context_key)
+    }
     if !name.contains("::") {
       context_keys.push(context_package + "::" + name + "::" + name)
       context_keys.push(context_package + "::#impl:" + name + "::" + name)

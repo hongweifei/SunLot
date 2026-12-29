@@ -1,4 +1,72 @@
 ///|
+/// 取 `where` 条件的合取表达式；无条件时返回空。
+fn mb_where_condition(
+  file : String,
+  source : String,
+  where_clause : @mb_ast.WhereClause?,
+) -> @ast.Expr? raise @pub.CompileError {
+  let clause = match where_clause {
+    Some(found) => found
+    None => return None
+  }
+  let fields = clause.fields.to_array()
+  if fields.length() == 0 {
+    return None
+  }
+  let meta = mb_meta(file, source, clause.loc)
+  let mut combined = mb_expr(file, source, fields[0].expr)
+  for index in 1..<fields.length() {
+    combined = {
+      kind: @ast.ExprKind::Binary({
+        op: @ast.BinaryOp::And,
+        left: combined,
+        right: mb_expr(file, source, fields[index].expr),
+        meta: meta,
+      }),
+      meta: meta,
+    }
+  }
+  Some(combined)
+}
+
+///|
+/// 给循环体加上条件守卫：条件为假时结束循环。
+fn mb_guarded_loop_body(
+  file : String,
+  source : String,
+  body : @mb_ast.Expr,
+  where_clause : @mb_ast.WhereClause?,
+) -> @ast.Block raise @pub.CompileError {
+  let body_block = mb_block_of_expr(file, source, body)
+  match mb_where_condition(file, source, where_clause) {
+    None => body_block
+    Some(cond) => {
+      let meta = body_block.meta
+      let break_stmt : @ast.Stmt = { kind: @ast.StmtKind::Break, meta: meta }
+      let else_block : @ast.Block = {
+        stmts: [break_stmt],
+        tail: None,
+        meta: meta,
+      }
+      let guard_if : @ast.Stmt = {
+        kind: @ast.StmtKind::If({
+          condition: cond,
+          then_block: body_block,
+          else_block: Some(else_block),
+          meta: meta,
+        }),
+        meta: meta,
+      }
+      {
+        stmts: [guard_if],
+        tail: None,
+        meta: meta,
+      }
+    }
+  }
+}
+
+///|
 fn mb_collect_loop_expr(
   file : String,
   source : String,
@@ -71,14 +139,13 @@ fn mb_collect_loop_expr(
       if init.length() != 0 ||
         continue_block.length() != 0 ||
         else_block is Some(_) ||
-        where_clause is Some(_) ||
         patterns.length() < 1 ||
         patterns.length() > 2 {
         unsupported_node(
           file,
           source,
           loc,
-          "带初始化、步进、否则分支、条件或标签的遍历循环",
+          "带初始化、步进或否则分支的遍历循环",
         )
       }
       let meta = mb_meta(file, source, loc)
@@ -90,7 +157,7 @@ fn mb_collect_loop_expr(
         None
       }
       let iterable = mb_expr(file, source, expr)
-      let body_block = mb_block_of_expr(file, source, body)
+      let body_block = mb_guarded_loop_body(file, source, body, where_clause)
       let loop_label : String? = match label {
         Some(found) => Some(found.name)
         None => None
@@ -159,9 +226,6 @@ fn mb_collect_loop_expr(
       label~,
       loc~,
     ) => {
-      if where_clause is Some(_) {
-        unsupported_node(file, source, loc, "带条件的计数循环")
-      }
       let meta = mb_meta(file, source, loc)
       let bindings : Array[@ast.LoopBinding] = []
       for binding in binders.to_array() {
@@ -194,7 +258,7 @@ fn mb_collect_loop_expr(
             None => None
           },
           steps: steps,
-          body: mb_block_of_expr(file, source, body),
+          body: mb_guarded_loop_body(file, source, body, where_clause),
           else_block: else_block,
           label: match label {
             Some(found) => Some(found.name)

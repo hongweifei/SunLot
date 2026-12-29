@@ -357,9 +357,6 @@ fn mb_collect_expr(
       label~,
       loc~,
     ) => {
-      if where_clause is Some(_) || label is Some(_) {
-        unsupported_node(file, source, loc, "带条件或标签的遍历循环")
-      }
       let meta = mb_meta(file, source, loc)
       if init.length() != 0 || continue_block.length() != 0 ||
         else_block is Some(_) {

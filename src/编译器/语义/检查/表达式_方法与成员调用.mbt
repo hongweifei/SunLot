@@ -191,6 +191,17 @@ fn Checker::check_package_type_method_call(
       ))
     _ => ()
   }
+  // 包限定成员不是类型时按包限定常量值处理，交由成员访问与接收者方法派发；
+  // 内建标量或内建容器名仍按类型解析，保持 `@float.Float::from_double` 等写法。
+  let member_is_value = match qualified_resolution {
+    NotAType(_) => true
+    NotFound => resolve_builtin_scalar_type(inner_member.member_name) is None &&
+      resolve_builtin_generic(inner_member.member_name) is None
+    _ => false
+  }
+  if member_is_value {
+    return None
+  }
   let receiver_type = match qualified_resolution {
     Found(symbol) if symbol.kind == StructType || symbol.kind == EnumType ||
       symbol.kind == ErrorType => {
@@ -213,8 +224,6 @@ fn Checker::check_package_type_method_call(
         symbol, self.fresh_type_args(arity), inner_member.meta,
       )
     }
-    // 包限定成员存在但不是类型时按包限定常量值处理，交由成员访问与接收者方法派发。
-    NotAType(_) => return None
     _ => self.resolve_type_expr(
       @ast.TypeExpr::{
         kind: @ast.TypeKind::Named(

@@ -144,26 +144,24 @@ fn LowerCtx::lower_trait_dispatch_core(
   expected : Ty?,
 ) -> (@ir.ValueId, Ty)? {
   let candidates = lower_impl_key_candidates(receiver_ty)
+  let mut receiver_full = ""
   match receiver_ty {
     @ir.TStruct(id) => {
       let full = self.struct_name_of(id)
       if full.length() > 0 {
-        candidates.push(full)
-        candidates.push(last_type_name_segment(full))
+        receiver_full = full
       }
     }
     @ir.TEnum(id) => {
       let full = self.enum_name_of(id)
       if full.length() > 0 {
-        candidates.push(full)
-        candidates.push(last_type_name_segment(full))
+        receiver_full = full
       }
     }
     @ir.TError(Some(id)) => {
       let full = self.error_owner_name(id)
       if full.length() > 0 {
-        candidates.push(full)
-        candidates.push(last_type_name_segment(full))
+        receiver_full = full
       }
     }
     @ir.TError(None) => {
@@ -171,6 +169,18 @@ fn LowerCtx::lower_trait_dispatch_core(
       candidates.push("错误")
     }
     _ => ()
+  }
+  if receiver_full.length() > 0 {
+    candidates.push(receiver_full)
+    let receiver_short = last_type_name_segment(receiver_full)
+    let skip_short = receiver_short != receiver_full &&
+      (self.struct_ids.get(receiver_short) is Some(_) ||
+        self.enum_ids.get(receiver_short) is Some(_) ||
+        self.error_ids.get(receiver_short) is Some(_) ||
+        self.aliases.get(receiver_short) is Some(_))
+    if !skip_short {
+      candidates.push(receiver_short)
+    }
   }
   for key in candidates {
     match self.impl_methods.get(key + "::" + method_name) {
@@ -190,18 +200,41 @@ fn LowerCtx::lower_trait_dispatch_core(
   // 单态调用点缺 checked_calls，或检查结果仅为未绑定具体实现的抽象特质派发时，
   // 按具体接收者类型候选键查找当前源码包或跨包链接签名中的非泛型 impl 实现
   // （如 Debug::to_repr 的 #impl:Int32::to_repr）。
-  let needs_linked_impl = match self.checked_calls.get(checked_meta_key(meta)) {
-    None => true
-    Some(resolution) =>
-      resolution.trait_dispatch && resolution.impl_target is None
-  }
+  let needs_linked_impl = self.ignore_checked_metadata ||
+    (match self.checked_calls.get(checked_meta_key(meta)) {
+      None => true
+      Some(resolution) =>
+        resolution.trait_dispatch && resolution.impl_target is None
+    })
   if needs_linked_impl {
+    let mut exact_linked_key = ""
+    if receiver_full.length() > 0 {
+      let receiver_short = last_type_name_segment(receiver_full)
+      let receiver_package = if receiver_full.contains("::") {
+        base_package_of(receiver_full)
+      } else {
+        self.current_package_path
+      }
+      if receiver_package.length() > 0 {
+        let short_key = receiver_package + "::#impl:" + receiver_short +
+          "::" + method_name
+        if self.linked_signatures.get(short_key) is Some(_) {
+          exact_linked_key = short_key
+        } else {
+          let full_key = receiver_package + "::#impl:" + receiver_full +
+            "::" + method_name
+          if self.linked_signatures.get(full_key) is Some(_) {
+            exact_linked_key = full_key
+          }
+        }
+      }
+    }
     for key in candidates {
       if self.find_generic_method_key(key, method_name) is Some(_) {
         continue
       }
-      let mut linked_key = ""
-      if self.type_context_package.length() > 0 {
+      let mut linked_key = exact_linked_key
+      if linked_key.length() == 0 && self.type_context_package.length() > 0 {
         let preferred = self.type_context_package + "::#impl:" + key +
           "::" + method_name
         if self.linked_signatures.get(preferred) is Some(_) {

@@ -129,7 +129,10 @@ fn LowerCtx::resolve_type(self : LowerCtx, te : @sem.TypeExpr) -> Ty {
       // 必须先按包内类型解析，不能按内建同名字典抢占；来自核心内建包
       // 的容器/迭代器声明（如 `Iter`、`Array`）仍按内建规则解析，
       // 不能被依赖接口中的同名声明抢占。
-      let local_named_type = surface_alias is None && (self.struct_ids.get(name) is Some(_) ||
+      let local_visible = surface_alias is None &&
+        (self.type_context_package.length() == 0 ||
+          self.type_context_package == self.current_package_path)
+      let local_named_type = local_visible && (self.struct_ids.get(name) is Some(_) ||
         self.enum_ids.get(name) is Some(_) ||
         self.error_ids.get(name) is Some(_) ||
         self.aliases.get(name) is Some(_))

@@ -596,11 +596,16 @@ fn LowerCtx::lower_call(
                   resolution.callee_symbol_key == "报错")
               None => false
             }
+            let context_type_visible = self.ignore_checked_metadata &&
+              self.type_context_package.length() > 0 &&
+              self.imported_types.get(
+                self.type_context_package + "::" + type_name,
+              ) is Some(_)
             let mut is_type = self.struct_ids.get(type_name) is Some(_) ||
               self.enum_ids.get(type_name) is Some(_) ||
               self.aliases.get(type_name) is Some(_) ||
               @sem.resolve_builtin_generic(type_name) is Some(_) ||
-              builtin_error_ctor
+              builtin_error_ctor || context_type_visible
             match self.impl_methods.get(type_name + "::" + member.member_name) {
               Some(symbol) => {
                 name = symbol
@@ -612,6 +617,19 @@ fn LowerCtx::lower_call(
               let combined = type_name + "." + member.member_name
               if name.length() == 0 && self.find_sig(combined) is Some(_) {
                 name = combined
+              }
+              if name.length() > 0 && self.find_sig(name) is None &&
+                self.ignore_checked_metadata &&
+                self.type_context_package.length() > 0 {
+                let qualified = type_name + "::" + member.member_name
+                let context_key = self.type_context_package + "::" + qualified
+                if self.find_sig(context_key) is Some(_) ||
+                  self.linked_signatures.get(context_key) is Some(_) ||
+                  self.generic_sources.get(context_key) is Some(_) {
+                  name = context_key
+                } else if self.find_sig(qualified) is Some(_) {
+                  name = qualified
+                }
               }
             } else {
               let (rv, rv_ty) = self.lower_expr(b, env, member.object, None)
@@ -682,39 +700,54 @@ fn LowerCtx::lower_call(
   }
   // 单态化源码函数体忽略调用点元数据：无接收者调用按所属源码包上下文
   // 解析同包自由函数（含私有函数）链接签名。
-  if receiver is None && self.ignore_checked_metadata && name.length() > 0 &&
-    self.find_sig(name) is None && self.type_context_package.length() > 0 {
-    let context_key = self.type_context_package + "::" + name
-    let mut handled_context_generic = false
-    match self.generic_sources.get(context_key) {
-      Some(item) => match item.kind {
-        @sem.TopItemKind::Function(decl) => if decl.type_params.length() > 0 {
-          let type_args = self.infer_generic_args_from_call_with_env(
-            decl, call, env, expected, meta,
-          )
-          match self.specialize_generic_function(
-            context_key, type_args, meta,
-          ) {
-            Some(sig) => {
-              let (vals, tys) = self.lower_call_sig_arguments(
-                b, env, sig, call.args, call.arg_labels, call.arg_optionals,
-                None, meta,
-              )
-              return self.call_named(b, sig.name, vals, tys, meta, expected)
-            }
-            None => ()
-          }
-          handled_context_generic = true
-        }
-        _ => ()
-      }
-      None => ()
+  let context_package = if self.ignore_checked_metadata &&
+    self.type_context_package.length() > 0 {
+    self.type_context_package
+  } else {
+    self.current_package_path
+  }
+  if receiver is None && name.length() > 0 &&
+    self.find_sig(name) is None && context_package.length() > 0 {
+    let context_key = if @pub.text_starts_with(
+      name, context_package + "::",
+    ) {
+      name
+    } else {
+      context_package + "::" + name
     }
-    if !handled_context_generic {
-      match self.linked_signatures.get(context_key) {
+    let context_keys : Array[String] = [context_key]
+    if !name.contains("::") {
+      context_keys.push(context_package + "::" + name + "::" + name)
+      context_keys.push(context_package + "::#impl:" + name + "::" + name)
+    }
+    for candidate_key in context_keys {
+      match self.generic_sources.get(candidate_key) {
+        Some(item) => match item.kind {
+          @sem.TopItemKind::Function(decl) => if decl.type_params.length() > 0 {
+            let type_args = self.infer_generic_args_from_call_with_env(
+              decl, call, env, expected, meta,
+            )
+            match self.specialize_generic_function(
+              candidate_key, type_args, meta,
+            ) {
+              Some(sig) => {
+                let (vals, tys) = self.lower_call_sig_arguments(
+                  b, env, sig, call.args, call.arg_labels, call.arg_optionals,
+                  None, meta,
+                )
+                return self.call_named(b, sig.name, vals, tys, meta, expected)
+              }
+              None => ()
+            }
+          }
+          _ => ()
+        }
+        None => ()
+      }
+      match self.linked_signatures.get(candidate_key) {
         Some(decl) =>
           return self.lower_linked_call(
-            b, env, context_key, decl, call, meta,
+            b, env, candidate_key, decl, call, meta,
           )
         None => ()
       }
@@ -1296,9 +1329,15 @@ fn LowerCtx::lower_call(
     Some(resolution) => {
       match resolution.impl_target {
         Some(target) if self.find_sig(name) is None => {
-          let local = local_impl_symbol(target)
-          if self.find_sig(local) is Some(_) {
-            name = local
+          let belongs_current = !target.contains("::") ||
+            @pub.text_starts_with(target, self.current_package_path + "::")
+          if belongs_current {
+            let local = local_impl_symbol(target)
+            if self.find_sig(local) is Some(_) {
+              name = local
+            } else if self.find_sig(target) is Some(_) {
+              name = target
+            }
           } else if self.find_sig(target) is Some(_) {
             name = target
           }

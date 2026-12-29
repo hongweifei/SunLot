@@ -359,6 +359,16 @@ fn register_ecosystem_interface_metadata(
   link_values : Map[String, @sem.LinkedValueSignature],
   imported_types : Map[String, @ast.TopItem],
 ) -> Result[Unit, Array[@pub.Diagnostic]] {
+  let trait_summaries : Map[String, @sem.InterfaceTraitSummary] = Map([])
+  for node in nodes {
+    match node.info.binding {
+      Some(binding) =>
+        for trait_summary in binding.interface_summary.traits {
+          trait_summaries[trait_summary.name] = trait_summary
+        }
+      None => ()
+    }
+  }
   for node in nodes {
     match node.info.binding {
       Some(binding) => {
@@ -376,6 +386,9 @@ fn register_ecosystem_interface_metadata(
           Ok(value) => value
           Err(diagnostics) => return Err(diagnostics)
         }
+        augment_missing_trait_impl_signatures(
+          binding.interface_summary, trait_summaries, signatures,
+        )
         for key in signatures.keys() {
           if signatures.get(key) is Some(value) {
             link_signatures[key] = value

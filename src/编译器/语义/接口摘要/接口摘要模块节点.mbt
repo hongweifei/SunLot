@@ -468,20 +468,53 @@ fn api_summary_module_node(
           })
         }
         "类型别名" => {
-          let target = match ty_summary.alias_target {
-            Some(ty) => api_summary_type_expr(ty, current_pkg, meta)
-            None => @ast.TypeExpr::{ kind: @ast.TypeKind::Unit, meta: meta }
+          let mut external_target : String? = None
+          match ty_summary.alias_target {
+            Some(@sem.Type::Struct(id)) |
+            Some(@sem.Type::StructInst(id, _)) |
+            Some(@sem.Type::Enum(id)) |
+            Some(@sem.Type::EnumInst(id, _)) |
+            Some(@sem.Type::NamedError(id)) |
+            Some(@sem.Type::NamedErrorInst(id, _)) =>
+              if id.pkg.length() > 0 && id.pkg != current_pkg {
+                external_target = Some(id.pkg)
+              }
+            _ => ()
           }
-          items.push(@ast.TopItem::{
-            kind: @ast.TopItemKind::TypeAlias(@ast.TypeAliasDecl::{
-              name: ty_summary.name,
-              type_params: api_summary_type_params(ty_summary.type_params, meta),
-              target: target,
-              visibility: ty_summary.visibility,
-              meta: meta,
-            }),
-            meta: meta,
-          })
+          match external_target {
+            Some(target_pkg) => {
+              items.push(@ast.TopItem::{
+                kind: @ast.TopItemKind::Using(@ast.UsingDecl::{
+                  path: target_pkg,
+                  package_alias: Some(
+                    @sem.default_package_alias(target_pkg),
+                  ),
+                  values: [],
+                  types: [ty_summary.name],
+                  traits: [],
+                  visibility: ty_summary.visibility,
+                  meta: meta,
+                }),
+                meta: meta,
+              })
+            }
+            None => {
+              let target = match ty_summary.alias_target {
+                Some(ty) => api_summary_type_expr(ty, current_pkg, meta)
+                None => @ast.TypeExpr::{ kind: @ast.TypeKind::Unit, meta: meta }
+              }
+              items.push(@ast.TopItem::{
+                kind: @ast.TopItemKind::TypeAlias(@ast.TypeAliasDecl::{
+                  name: ty_summary.name,
+                  type_params: api_summary_type_params(ty_summary.type_params, meta),
+                  target: target,
+                  visibility: ty_summary.visibility,
+                  meta: meta,
+                }),
+                meta: meta,
+              })
+            }
+          }
         }
         "细化类型" => {
           let base = match ty_summary.base_type {

@@ -98,6 +98,204 @@ fn link_signature_from_metadata(
 }
 
 ///|
+/// 替换接口摘要类型中的特质自身类型。
+fn substitute_interface_self_type(
+  ty : @sem.Type,
+  concrete : @sem.Type,
+) -> @sem.Type {
+  match ty {
+    @sem.Type::GenericParam(name) => if name == "自身类型" {
+      concrete
+    } else {
+      ty
+    }
+    @sem.Type::Range(inner) =>
+      @sem.Type::Range(substitute_interface_self_type(inner, concrete))
+    @sem.Type::Refined(id, base) => @sem.Type::Refined(
+      id, substitute_interface_self_type(base, concrete),
+    )
+    @sem.Type::StructInst(id, args) => {
+      let mapped : Array[@sem.Type] = []
+      for arg in args {
+        mapped.push(substitute_interface_self_type(arg, concrete))
+      }
+      @sem.Type::StructInst(id, mapped)
+    }
+    @sem.Type::EnumInst(id, args) => {
+      let mapped : Array[@sem.Type] = []
+      for arg in args {
+        mapped.push(substitute_interface_self_type(arg, concrete))
+      }
+      @sem.Type::EnumInst(id, mapped)
+    }
+    @sem.Type::TraitObjectInst(id, args) => {
+      let mapped : Array[@sem.Type] = []
+      for arg in args {
+        mapped.push(substitute_interface_self_type(arg, concrete))
+      }
+      @sem.Type::TraitObjectInst(id, mapped)
+    }
+    @sem.Type::NamedErrorInst(id, args) => {
+      let mapped : Array[@sem.Type] = []
+      for arg in args {
+        mapped.push(substitute_interface_self_type(arg, concrete))
+      }
+      @sem.Type::NamedErrorInst(id, mapped)
+    }
+    @sem.Type::Ref(inner) =>
+      @sem.Type::Ref(substitute_interface_self_type(inner, concrete))
+    @sem.Type::Array(elem) =>
+      @sem.Type::Array(substitute_interface_self_type(elem, concrete))
+    @sem.Type::FixedArray(elem) =>
+      @sem.Type::FixedArray(substitute_interface_self_type(elem, concrete))
+    @sem.Type::ArrayView(elem) =>
+      @sem.Type::ArrayView(substitute_interface_self_type(elem, concrete))
+    @sem.Type::ArrayViewMut(elem) =>
+      @sem.Type::ArrayViewMut(substitute_interface_self_type(elem, concrete))
+    @sem.Type::Map(key, value) => @sem.Type::Map(
+      substitute_interface_self_type(key, concrete),
+      substitute_interface_self_type(value, concrete),
+    )
+    @sem.Type::Option(inner) =>
+      @sem.Type::Option(substitute_interface_self_type(inner, concrete))
+    @sem.Type::Result(ok, err) => @sem.Type::Result(
+      substitute_interface_self_type(ok, concrete),
+      substitute_interface_self_type(err, concrete),
+    )
+    @sem.Type::Tuple(items) => {
+      let result : Array[@sem.Type] = []
+      for item in items {
+        result.push(substitute_interface_self_type(item, concrete))
+      }
+      @sem.Type::Tuple(result)
+    }
+    @sem.Type::Func(ft) => {
+      let params : Array[@sem.Type] = []
+      for param in ft.params {
+        params.push(substitute_interface_self_type(param, concrete))
+      }
+      let errors : Array[@sem.Type] = []
+      for err in ft.errors {
+        errors.push(substitute_interface_self_type(err, concrete))
+      }
+      @sem.Type::Func({
+        params,
+        ret: substitute_interface_self_type(ft.ret, concrete),
+        errors,
+      })
+    }
+    _ => ty
+  }
+}
+
+///|
+/// 由特质方法补出一条实现链接签名，供接口摘要缺失方法体时按需补编译源码包。
+fn insert_trait_impl_signature(
+  signatures : Map[String, @sem.LinkedFunctionSignature],
+  package_path : String,
+  for_type : @sem.Type,
+  method : @sem.InterfaceMethodSummary,
+) -> Unit {
+  let base = @sem.impl_receiver_base(for_type)
+  if base.length() == 0 {
+    return
+  }
+  let key = package_path + "::#impl:" + base + "::" + method.name
+  if signatures.get(key) is Some(_) {
+    return
+  }
+  let params : Array[@sem.Type] = []
+  for param_ty in method.param_types {
+    params.push(substitute_interface_self_type(param_ty, for_type))
+  }
+  let errors : Array[@sem.Type] = []
+  for error_ty in method.error_effects {
+    errors.push(substitute_interface_self_type(error_ty, for_type))
+  }
+  let labels : Array[String?] = []
+  for label in method.param_labels {
+    labels.push(label)
+  }
+  let kinds : Array[String] = []
+  for kind in method.param_kinds {
+    kinds.push(kind)
+  }
+  let defaults : Array[@sem.LinkedDefaultValue?] = []
+  let exprs : Array[@ast.Expr?] = []
+  for _ in 0..<params.length() {
+    defaults.push(None)
+    exprs.push(None)
+  }
+  signatures[key] = {
+    params,
+    ret: substitute_interface_self_type(method.return_type, for_type),
+    fallible: errors.length() > 0,
+    errors,
+    param_labels: labels,
+    param_kinds: kinds,
+    param_defaults: defaults,
+    param_default_exprs: exprs,
+  }
+}
+
+///|
+/// 接口摘要不携带特质实现方法签名与派生实现，按特质摘要补齐链接签名。
+pub fn augment_missing_trait_impl_signatures(
+  summary : @sem.InterfaceSummary,
+  trait_summaries : Map[String, @sem.InterfaceTraitSummary],
+  signatures : Map[String, @sem.LinkedFunctionSignature],
+) -> Unit {
+  for impl_summary in summary.impls {
+    match impl_summary.trait_name {
+      Some(trait_name) if impl_summary.methods.length() == 0 =>
+        match trait_summaries.get(trait_name) {
+          Some(trait_summary) =>
+            for method in trait_summary.methods {
+              insert_trait_impl_signature(
+                signatures, summary.package_path, impl_summary.for_type, method,
+              )
+            }
+          None => ()
+        }
+      _ => ()
+    }
+  }
+  match trait_summaries.get("Debug") {
+    Some(debug_trait) =>
+      for ty in summary.types {
+        if ty.type_params.length() > 0 {
+          continue
+        }
+        let mut has_debug = false
+        for derive_name in ty.derives {
+          if @pub.text_ends_with(derive_name, "Debug") {
+            has_debug = true
+          }
+        }
+        if !has_debug {
+          continue
+        }
+        let id : @sem.NamedTypeId = {
+          pkg: summary.package_path,
+          name: ty.name,
+          display_name: ty.name,
+        }
+        let for_type = match ty.kind {
+          "记录" => @sem.Type::Struct(id)
+          "错误类型" | "不透明错误类型" => @sem.Type::NamedError(id)
+          _ => @sem.Type::Enum(id)
+        }
+        for method in debug_trait.methods {
+          insert_trait_impl_signature(
+            signatures, summary.package_path, for_type, method,
+          )
+        }
+      }
+    None => ()
+  }
+}
+
+///|
 /// 由接口摘要构造源码包函数与方法的链接签名表，元数据不完整时返回诊断。
 pub fn link_signatures_from_summary(
   summary : @sem.InterfaceSummary,
@@ -246,7 +444,135 @@ pub fn prefix_ecosystem_module(
 }
 
 ///|
-/// 把源码包中的类型声明登记到跨包共享类型仓库。
+/// 把类型表达式中的包别名替换为所属包的完整路径，供其他包解析时直接定位目标类型。
+fn qualify_import_aliases_in_type(
+  ty : @ast.TypeExpr,
+  import_paths : Map[String, String],
+) -> @ast.TypeExpr {
+  let kind = match ty.kind {
+    @ast.TypeKind::Named(name, alias, args) => {
+      let resolved_alias = match alias {
+        Some(value) => match import_paths.get(value) {
+          Some(path) => Some(path)
+          None => Some(value)
+        }
+        None => None
+      }
+      let converted_args : Array[@ast.TypeExpr] = []
+      for arg in args {
+        converted_args.push(qualify_import_aliases_in_type(arg, import_paths))
+      }
+      @ast.TypeKind::Named(name, resolved_alias, converted_args)
+    }
+    @ast.TypeKind::Tuple(items) => {
+      let converted : Array[@ast.TypeExpr] = []
+      for item in items {
+        converted.push(qualify_import_aliases_in_type(item, import_paths))
+      }
+      @ast.TypeKind::Tuple(converted)
+    }
+    @ast.TypeKind::Function(params, ret, effect) => {
+      let converted : Array[@ast.TypeExpr] = []
+      for param in params {
+        converted.push(qualify_import_aliases_in_type(param, import_paths))
+      }
+      let converted_ret = match ret {
+        Some(value) => Some(qualify_import_aliases_in_type(value, import_paths))
+        None => None
+      }
+      @ast.TypeKind::Function(converted, converted_ret, effect)
+    }
+    @ast.TypeKind::Array(inner) => @ast.TypeKind::Array(
+      qualify_import_aliases_in_type(inner, import_paths),
+    )
+    @ast.TypeKind::FixedArray(inner) => @ast.TypeKind::FixedArray(
+      qualify_import_aliases_in_type(inner, import_paths),
+    )
+    @ast.TypeKind::Map(key, value) => @ast.TypeKind::Map(
+      qualify_import_aliases_in_type(key, import_paths),
+      qualify_import_aliases_in_type(value, import_paths),
+    )
+    @ast.TypeKind::Option(inner) => @ast.TypeKind::Option(
+      qualify_import_aliases_in_type(inner, import_paths),
+    )
+    @ast.TypeKind::Result(ok, err) => @ast.TypeKind::Result(
+      qualify_import_aliases_in_type(ok, import_paths),
+      qualify_import_aliases_in_type(err, import_paths),
+    )
+    @ast.TypeKind::Ref(inner) => @ast.TypeKind::Ref(
+      qualify_import_aliases_in_type(inner, import_paths),
+    )
+    other => other
+  }
+  { kind, meta: ty.meta }
+}
+
+///|
+/// 限定导入类型声明中的字段与别名目标，避免消费包缺少传递依赖导入别名时误解析同名本地类型。
+fn qualify_imported_top_item_aliases(
+  item : @ast.TopItem,
+  import_paths : Map[String, String],
+) -> @ast.TopItem {
+  match item.kind {
+    @ast.TopItemKind::Struct(decl) => {
+      let fields : Array[@ast.FieldDecl] = []
+      for field in decl.fields {
+        fields.push({
+          ..field,
+          type_expr: qualify_import_aliases_in_type(
+            field.type_expr, import_paths,
+          ),
+        })
+      }
+      { ..item, kind: @ast.TopItemKind::Struct({ ..decl, fields }) }
+    }
+    @ast.TopItemKind::Enum(decl) => {
+      let variants : Array[@ast.EnumVariantDecl] = []
+      for variant in decl.variants {
+        let payload = match variant.payload {
+          @ast.EnumPayload::Unit => @ast.EnumPayload::Unit
+          @ast.EnumPayload::Tuple(types) => {
+            let converted : Array[@ast.TypeExpr] = []
+            for ty in types {
+              converted.push(qualify_import_aliases_in_type(ty, import_paths))
+            }
+            @ast.EnumPayload::Tuple(converted)
+          }
+          @ast.EnumPayload::Record(fields) => {
+            let converted : Array[@ast.FieldDecl] = []
+            for field in fields {
+              converted.push({
+                ..field,
+                type_expr: qualify_import_aliases_in_type(
+                  field.type_expr, import_paths,
+                ),
+              })
+            }
+            @ast.EnumPayload::Record(converted)
+          }
+        }
+        variants.push({ ..variant, payload })
+      }
+      { ..item, kind: @ast.TopItemKind::Enum({ ..decl, variants }) }
+    }
+    @ast.TopItemKind::TypeAlias(decl) => {
+      { ..item, kind: @ast.TopItemKind::TypeAlias({
+        ..decl,
+        target: qualify_import_aliases_in_type(decl.target, import_paths),
+      }) }
+    }
+    @ast.TopItemKind::RefinedType(decl) => {
+      { ..item, kind: @ast.TopItemKind::RefinedType({
+        ..decl,
+        base_type: qualify_import_aliases_in_type(
+          decl.base_type, import_paths,
+        ),
+      }) }
+    }
+    _ => item
+  }
+}
+
 pub fn collect_imported_types(
   package_path : String,
   items : Array[@ast.TopItem],
@@ -272,15 +598,20 @@ pub fn collect_imported_types(
       @ast.TopItemKind::TypeAlias(_) =>
         match item.kind {
           @ast.TopItemKind::Struct(decl) =>
-            imported_types[package_path + "::" + decl.name] = item
+            imported_types[package_path + "::" + decl.name] =
+              qualify_imported_top_item_aliases(item, import_paths)
           @ast.TopItemKind::Enum(decl) =>
-            imported_types[package_path + "::" + decl.name] = item
+            imported_types[package_path + "::" + decl.name] =
+              qualify_imported_top_item_aliases(item, import_paths)
           @ast.TopItemKind::ErrorType(decl) =>
-            imported_types[package_path + "::" + decl.name] = item
+            imported_types[package_path + "::" + decl.name] =
+              qualify_imported_top_item_aliases(item, import_paths)
           @ast.TopItemKind::RefinedType(decl) =>
-            imported_types[package_path + "::" + decl.name] = item
+            imported_types[package_path + "::" + decl.name] =
+              qualify_imported_top_item_aliases(item, import_paths)
           @ast.TopItemKind::TypeAlias(decl) =>
-            imported_types[package_path + "::" + decl.name] = item
+            imported_types[package_path + "::" + decl.name] =
+              qualify_imported_top_item_aliases(item, import_paths)
           _ => ()
         }
       @ast.TopItemKind::Using(decl) => {

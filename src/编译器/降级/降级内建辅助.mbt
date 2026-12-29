@@ -2481,37 +2481,75 @@ fn LowerCtx::infer_generic_args_from_call(
   call : @sem.CallExpr,
   meta : @sem.NodeMeta,
 ) -> Array[Ty] {
-  let generics : Map[String, Bool] = Map([])
+  let names : Array[String] = []
   for param in decl.type_params {
-    generics[param.name] = true
+    names.push(param.name)
+  }
+  self.infer_generic_args(
+    names, decl.params, decl.return_type, call, [], meta,
+  )
+}
+
+///|
+/// 按函数声明与调用实参推断类型实参，使用给定环境下标。
+fn LowerCtx::infer_generic_args_from_decl(
+  self : LowerCtx,
+  decl : @sem.FunctionDecl,
+  call : @sem.CallExpr,
+  env : Array[LowerVar],
+  meta : @sem.NodeMeta,
+) -> Array[Ty] {
+  let names : Array[String] = []
+  for param in decl.type_params {
+    names.push(param.name)
+  }
+  self.infer_generic_args(
+    names, decl.params, decl.return_type, call, env, meta,
+  )
+}
+
+///|
+/// 按声明类型参数与调用实参推断类型实参：先按返回类型绑定，再按各实参逐个绑定。
+/// 优先取实参的已检查类型，缺失时按给定环境下标推断；未绑定的类型参数以
+/// 原始指针占位，调用方据此报告诊断。
+fn LowerCtx::infer_generic_args(
+  self : LowerCtx,
+  type_param_names : Array[String],
+  decl_params : Array[@sem.Param],
+  return_type : @sem.TypeExpr?,
+  call : @sem.CallExpr,
+  env : Array[LowerVar],
+  meta : @sem.NodeMeta,
+) -> Array[Ty] {
+  let generics : Map[String, Bool] = Map([])
+  for name in type_param_names {
+    generics[name] = true
   }
   let bindings : Map[String, Ty] = Map([])
-  match self.checked_type_of(meta) {
-    Some(ty) => match decl.return_type {
-      Some(te) => ignore(self.bind_generic_type_expr(te, ty, generics, bindings))
-      None => ()
-    }
-    None => ()
+  match (return_type, self.checked_type_of(meta)) {
+    (Some(te), Some(ty)) =>
+      ignore(self.bind_generic_type_expr(te, ty, generics, bindings))
+    _ => ()
   }
-  for i in 0..<decl.params.length() {
+  for i in 0..<decl_params.length() {
     if i >= call.args.length() {
       continue
     }
     let arg_ty = match self.checked_type_of(call.args[i].meta) {
       Some(found) => found
-      None => match self.infer_expr_type([], call.args[i]) {
+      None => match self.infer_expr_type(env, call.args[i]) {
         Some(found) => found
         None => continue
       }
     }
-    match decl.params[i].type_expr {
+    match decl_params[i].type_expr {
       Some(te) => ignore(self.bind_generic_type_expr(te, arg_ty, generics, bindings))
       None => ()
     }
   }
   let result : Array[Ty] = []
-  for param in decl.type_params {
-    match bindings.get(param.name) {
+  for name in type_param_names {
+    match bindings.get(name) {
       Some(found) => result.push(found)
       None => result.push(@ir.TRawPtr)
     }

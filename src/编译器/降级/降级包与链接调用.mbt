@@ -146,7 +146,7 @@ fn LowerCtx::try_specialize_linked_generic(
     if checked_args.length() == decl.type_params.length() {
       checked_args
     } else {
-      self.infer_generic_args_from_call(decl, call, meta)
+      self.infer_generic_args_from_decl(decl, call, env, meta)
     }
   }
   let sig = match item.kind {
@@ -190,33 +190,16 @@ fn LowerCtx::try_specialize_linked_generic(
         return None
       }
       // 关联构造的类型参数声明在实现上，按调用实参逐个绑定。
-      let generics : Map[String, Bool] = Map([])
+      let type_names : Array[String] = []
       for param in type_params {
-        generics[param.name] = true
+        type_names.push(param.name)
       }
-      let bindings : Map[String, Ty] = Map([])
-      for i in 0..<decl.params.length() {
-        if i < call.args.length() {
-          let arg_ty = match self.checked_type_of(call.args[i].meta) {
-            Some(found) => found
-            None => match self.infer_expr_type(env, call.args[i]) {
-              Some(found) => found
-              None => continue
-            }
-          }
-          match decl.params[i].type_expr {
-            Some(te) =>
-              ignore(self.bind_generic_type_expr(te, arg_ty, generics, bindings))
-            None => ()
-          }
-        }
-      }
-      let type_args : Array[Ty] = []
-      for param in type_params {
-        match bindings.get(param.name) {
-          Some(found) => type_args.push(found)
-          None => type_args.push(@ir.TRawPtr)
-        }
+      let type_args = if checked_args.length() == type_names.length() {
+        checked_args
+      } else {
+        self.infer_generic_args(
+          type_names, decl.params, decl.return_type, call, env, meta,
+        )
       }
       let unresolved = fn(ty : Ty) -> Bool {
         ty_equal(ty, @ir.TRawPtr) || ty_equal(ty, @ir.TAny)

@@ -742,6 +742,26 @@ fn LowerCtx::lower_bool_show_text(
 
 ///|
 /// 处理内建容器、文本与标量接收者方法。
+///|
+/// 读取可选的整数标签实参；缺省时返回给定默认值。
+fn LowerCtx::lower_optional_bound(
+  self : LowerCtx,
+  b : FuncBuilder,
+  env : Array[LowerVar],
+  call : @sem.CallExpr,
+  label : String,
+  fallback : Int,
+  meta : @sem.NodeMeta,
+) -> @ir.ValueId {
+  match call_optional_arg(call, label, 0) {
+    Some(expr) => {
+      let (v, vt) = self.lower_expr(b, env, expr, Some(ty_i32()))
+      lower_coerce(self, b, v, vt, ty_i32(), meta)
+    }
+    None => self.int_const(b, ty_i32(), fallback.to_int64())
+  }
+}
+
 fn LowerCtx::lower_builtin_receiver_method(
   self : LowerCtx,
   b : FuncBuilder,
@@ -959,6 +979,24 @@ fn LowerCtx::lower_builtin_receiver_method(
         )
         let result = self.ty_from_i64_bits(b, raw, elem_ty, meta)
         return Some((result, elem_ty))
+      }
+      if name == "copy" && call.args.length() == 0 {
+        let len = self.runtime_call(b, "运行库_数组长度", [receiver], ty_i32(), meta)
+        let start = self.int_const(b, ty_i32(), 0L)
+        let out = self.runtime_call(
+          b, "运行库_数组切片", [receiver, start, len], @ir.TArray(elem_ty), meta,
+        )
+        return Some((out, @ir.TArray(elem_ty)))
+      }
+      if name == "search" && call.args.length() >= 1 {
+        let len = self.runtime_call(b, "运行库_数组长度", [receiver], ty_i32(), meta)
+        let zero = self.int_const(b, ty_i32(), 0L)
+        let view = self.runtime_call(
+          b, "运行库_数组视图构造", [receiver, zero, len], @ir.TRawPtr, meta,
+        )
+        let view_ty = @ir.TArrayView(elem_ty, @ir.ViewReadOnly)
+        let view = lower_coerce(self, b, view, @ir.TRawPtr, view_ty, meta)
+        return Some(self.lower_sequence_search(b, env, view, view_ty, call, meta))
       }
       if (name == "unsafe_set" || name == "set") && call.args.length() >= 2 {
         let (index, index_ty) = self.lower_expr(b, env, call.args[0], Some(ty_i32()))
@@ -1207,6 +1245,74 @@ fn LowerCtx::lower_builtin_receiver_method(
         let out = b.new_value(@ir.TBool)
         b.emit(instr_int_cmp(@ir.PEqual, out, len, zero))
         return Some((out, @ir.TBool))
+      }
+      if name == "length" && call.args.length() == 0 {
+        let len = b.new_value(ty_i32())
+        b.emit(instr_fixed_array_len(len, receiver))
+        return Some((len, ty_i32()))
+      }
+      if name == "copy" && call.args.length() == 0 {
+        let len = b.new_value(ty_i32())
+        b.emit(instr_fixed_array_len(len, receiver))
+        let len64 = lower_coerce(self, b, len, ty_i32(), ty_i64(), meta)
+        let out = self.runtime_call(
+          b, "运行库_定长数组新建", [len64], @ir.TFixedArray(elem_ty, 0), meta,
+        )
+        let zero = self.int_const(b, ty_i64(), 0L)
+        let _ = self.runtime_call(
+          b, "运行库_定长数组复制",
+          [out, zero, receiver, zero, len64], @ir.TUnit, meta,
+        )
+        return Some((out, @ir.TFixedArray(elem_ty, 0)))
+      }
+      if name == "search" && call.args.length() >= 1 {
+        let len = b.new_value(ty_i32())
+        b.emit(instr_fixed_array_len(len, receiver))
+        let zero = self.int_const(b, ty_i32(), 0L)
+        let len64 = lower_coerce(self, b, len, ty_i32(), ty_i64(), meta)
+        let view = self.runtime_call(
+          b, "运行库_数组视图构造", [receiver, zero, len64], @ir.TRawPtr, meta,
+        )
+        let view_ty = @ir.TArrayView(elem_ty, @ir.ViewReadOnly)
+        let view = lower_coerce(self, b, view, @ir.TRawPtr, view_ty, meta)
+        return Some(self.lower_sequence_search(b, env, view, view_ty, call, meta))
+      }
+      if name == "fill" && call.args.length() >= 1 {
+        let (value_raw, value_ty) = self.lower_expr(b, env, call.args[0], Some(elem_ty))
+        let value = lower_coerce(self, b, value_raw, value_ty, elem_ty, meta)
+        let len = b.new_value(ty_i32())
+        b.emit(instr_fixed_array_len(len, receiver))
+        let start = self.lower_optional_bound(b, env, call, "start", 0, meta)
+        let end = self.lower_optional_bound(b, env, call, "end", -1, meta)
+        let end = if end.to_int() < 0 {
+          len
+        } else {
+          end
+        }
+        let start64 = lower_coerce(self, b, start, ty_i32(), ty_i64(), meta)
+        let end64 = lower_coerce(self, b, end, ty_i32(), ty_i64(), meta)
+        let count = b.new_value(ty_i64())
+        b.emit(instr_int_bin(@ir.IntSub, count, end64, start64))
+        let value64 = self.value_to_word(b, value, elem_ty, meta)
+        let _ = self.runtime_call(
+          b, "运行库_定长数组填充",
+          [receiver, start64, count, value64], @ir.TUnit, meta,
+        )
+        return Some((-1, @ir.TUnit))
+      }
+      if name == "blit_to" && call.args.length() >= 1 {
+        let (dst_raw, _) = self.lower_expr(b, env, call.args[0], Some(rv_ty))
+        let len = self.lower_optional_bound(b, env, call, "len", 0, meta)
+        let src_offset = self.lower_optional_bound(b, env, call, "src_offset", 0, meta)
+        let dst_offset = self.lower_optional_bound(b, env, call, "dst_offset", 0, meta)
+        let len64 = lower_coerce(self, b, len, ty_i32(), ty_i64(), meta)
+        let src64 = lower_coerce(self, b, src_offset, ty_i32(), ty_i64(), meta)
+        let dst64 = lower_coerce(self, b, dst_offset, ty_i32(), ty_i64(), meta)
+        let _ = self.runtime_call(
+          b, "运行库_定长数组复制",
+          [dst_raw, dst64, receiver, src64, len64], @ir.TUnit, meta,
+        )
+        return Some((-1, @ir.TUnit))
       }
       if name == "get" && call.args.length() >= 1 {
         let (index, index_ty) = self.lower_expr(b, env, call.args[0], Some(ty_i32()))

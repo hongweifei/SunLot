@@ -676,15 +676,19 @@ pub fn load_symbol_table(
     }
     scopes[input.full_name] = scope
   }
-  for input in inputs {
-    let scope = match scopes.get(input.full_name) {
+  for package_path in order {
+    let scope = match scopes.get(package_path) {
       Some(found) => found
       None => abort("内部错误：包记录缺失")
     }
-    for item in input.node.items {
-      match item.kind {
-        Using(decl) => register_using_exports(scope, scopes, decl)
-        _ => ()
+    for input in inputs {
+      if input.full_name == package_path {
+        for item in input.node.items {
+          match item.kind {
+            Using(decl) => register_using_exports(scope, scopes, decl)
+            _ => ()
+          }
+        }
       }
     }
   }

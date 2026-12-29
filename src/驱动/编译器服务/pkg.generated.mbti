@@ -20,6 +20,8 @@ pub fn analyze_package_node(String, @语法树.PackageNode, Array[@语法树.Mod
 
 pub fn analyze_project_package(@工程.PackageRoots, @工程.PackageSpec, Map[String, @接口摘要.LoadedModuleBinding], Map[String, String]) -> Result[AnalyzedPackage, Array[@公共.Diagnostic]]
 
+pub fn augment_missing_trait_impl_signatures(@语义.InterfaceSummary, Map[String, @语义.InterfaceTraitSummary], Map[String, @语义.LinkedFunctionSignature]) -> Unit
+
 pub fn build_output_path(@工程.SunProject, @驱动.Options) -> String
 
 pub fn build_output_path_for(@工程.SunProject, @驱动.Options, String) -> String

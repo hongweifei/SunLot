@@ -256,6 +256,8 @@ pub fn bitstring_pattern_spec(name : String) -> BitStringPatternSpec? {
       Some({ width_bytes: 8, signed: false, big_endian: !name.has_suffix("le") })
     "i64" | "i64be" | "i64le" =>
       Some({ width_bytes: 8, signed: true, big_endian: !name.has_suffix("le") })
+    "v128le" =>
+      Some({ width_bytes: 16, signed: false, big_endian: !name.has_suffix("le") })
     _ => None
   }
 }

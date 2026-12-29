@@ -144,6 +144,7 @@ using @ir {
   instr_vector_make,
   instr_vector_splat,
   instr_vector_half_extract,
+  instr_vector_replace_lane,
   instr_ptr_offset,
   instr_ref_is_null,
   instr_ref_non_null,

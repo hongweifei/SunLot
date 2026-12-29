@@ -104,6 +104,7 @@ fn lower_bitstring_pattern_spec(
     "i32" | "i32be" | "i32le" => (4, true, !name.has_suffix("le"))
     "u64" | "u64be" | "u64le" => (8, false, !name.has_suffix("le"))
     "i64" | "i64be" | "i64le" => (8, true, !name.has_suffix("le"))
+    "v128le" => (16, false, false)
     _ => (1, false, true)
   }
 }
@@ -174,6 +175,38 @@ fn LowerCtx::lower_bitstring_scalar(
   meta : @sem.NodeMeta,
 ) -> (@ir.ValueId, Ty) {
   let byte_ty = @ir.TInt(@ir.I8, @ir.Unsigned)
+  // 位串向量模式按两个 64 位字装载：小端序下字节 i 位于第 i 个位字节。
+  if width == 16 {
+    let wide_ty = @ir.TInt(@ir.I64, @ir.Unsigned)
+    let mut low = self.int_const(b, wide_ty, 0L)
+    let mut high = self.int_const(b, wide_ty, 0L)
+    for i in 0..<16 {
+      let offset = self.int_const(b, ty_i64(), i.to_int64())
+      let index = b.new_value(ty_i64())
+      b.emit(instr_int_bin(@ir.IntAdd, index, start, offset))
+      let byte_val = self.collection_item_at(
+        b, value, value_ty, index, byte_ty, meta,
+      )
+      let widened = lower_coerce(self, b, byte_val, byte_ty, wide_ty, meta)
+      let position = if big_endian { 15 - i } else { i }
+      let amount = self.int_const(
+        b, wide_ty, ((position % 8) * 8).to_int64(),
+      )
+      let placed = b.new_value(wide_ty)
+      b.emit(instr_int_bin(@ir.IntShl, placed, widened, amount))
+      let merged = b.new_value(wide_ty)
+      if position < 8 {
+        b.emit(instr_int_bin(@ir.IntOr, merged, low, placed))
+        low = merged
+      } else {
+        b.emit(instr_int_bin(@ir.IntOr, merged, high, placed))
+        high = merged
+      }
+    }
+    let vector = b.new_value(@ir.TVector(@ir.V128Bits))
+    b.emit(instr_vector_make(vector, low, high))
+    return (vector, @ir.TVector(@ir.V128Bits))
+  }
   let wide_ty = @ir.TInt(@ir.I64, @ir.Unsigned)
   let result_ty = bitstring_scalar_type(width, signed)
   let mut acc = self.int_const(b, wide_ty, 0L)

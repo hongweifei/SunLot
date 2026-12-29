@@ -232,6 +232,7 @@ fn bitstring_pattern_type(
 ) -> Type raise SemanticError {
   match @ast.bitstring_pattern_spec(name) {
     Some(spec) => match spec.width_bytes {
+      16 => V128
       1 => if spec.signed { signed_int(Bits8) } else { Byte }
       2 => if spec.signed {
         signed_int(Bits16)

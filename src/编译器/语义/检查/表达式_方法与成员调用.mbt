@@ -213,6 +213,8 @@ fn Checker::check_package_type_method_call(
         symbol, self.fresh_type_args(arity), inner_member.meta,
       )
     }
+    // 包限定成员存在但不是类型时按包限定常量值处理，交由成员访问与接收者方法派发。
+    NotAType(_) => return None
     _ => self.resolve_type_expr(
       @ast.TypeExpr::{
         kind: @ast.TypeKind::Named(

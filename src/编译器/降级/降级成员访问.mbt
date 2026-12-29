@@ -362,6 +362,22 @@ fn LowerCtx::lower_linked_value(
   (result, sig.ret)
 }
 
+///|
+/// 判断包限定成员是否为常量值：跨包链接值表中存在同名项即为值。
+fn LowerCtx::package_member_is_value(
+  self : LowerCtx,
+  alias : String,
+  name : String,
+) -> Bool {
+  match self.resolve_package_target(alias) {
+    Some(target) => {
+      let actual = self.resolve_package_member(alias, name)
+      self.linked_values.get(target + "::" + actual) is Some(_)
+    }
+    None => false
+  }
+}
+
 fn LowerCtx::lower_member(
   self : LowerCtx,
   b : FuncBuilder,

@@ -16,4 +16,6 @@ fn main {
   println(flag(top == @byte.MAX_VALUE))
   println(flag(low == @byte.MIN_VALUE))
   println(flag(top > low))
+  println(@byte.MAX_VALUE.to_int())
+  println(@byte.MIN_VALUE.to_int())
 }

@@ -98,6 +98,10 @@ fn LowerCtx::lower_package_type_member_call(
     }
     _ => return None
   }
+  // 包限定成员为常量值时按接收者方法调用处理，例如 `@byte.MAX_VALUE.to_int()`。
+  if self.package_member_is_value(alias, type_name) {
+    return None
+  }
   let resolution = self.checked_calls.get(checked_meta_key(meta))
   let _ = (alias, type_name)
   let trait_method : String? = match resolution {
@@ -565,7 +569,11 @@ fn LowerCtx::lower_call(
     @sem.ExprKind::Member(member) => {
       match member.object.kind {
         @sem.ExprKind::Member(inner) => match inner.object.kind {
-          @sem.ExprKind::PackageRef(_) => package_type_qualified = true
+          @sem.ExprKind::PackageRef(alias) =>
+            // 包限定成员为常量值时接收者按值降级，其余按包限定类型处理。
+            package_type_qualified = !self.package_member_is_value(
+              alias, inner.member_name,
+            )
           _ => ()
         }
         _ => ()

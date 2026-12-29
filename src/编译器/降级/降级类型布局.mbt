@@ -759,6 +759,7 @@ fn LowerCtx::generic_type_origin(
         }
         None => None
       }
+    @ir.TTuple(items) => Some(("Tuple" + items.length().to_string(), items))
     _ => None
   }
 }

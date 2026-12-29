@@ -164,6 +164,7 @@ CASES = [
         True,
         "main.sun",
     ),
+    ("核心元组", "核心元组", "0\n0\n0\n0\n0\n0\n", True),
 ]
 
 

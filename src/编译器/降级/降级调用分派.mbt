@@ -327,6 +327,30 @@ fn LowerCtx::lower_call(
   meta : @sem.NodeMeta,
   expected : Ty?,
 ) -> (@ir.ValueId, Ty) {
+  // 无实参的特质静态方法按期望类型派发，例如 `Default::default()`。
+  match call.callee.kind {
+    @sem.ExprKind::Member(member) => match member.object.kind {
+      @sem.ExprKind::Var(type_name) =>
+        if call.args.length() == 0 && self.name_is_trait(type_name) {
+          let target_ty = match expected {
+            Some(found) => Some(found)
+            None => self.checked_type_of(meta)
+          }
+          match target_ty {
+            Some(found) =>
+              match self.lower_trait_static_by_type(
+                b, env, found, member.member_name, meta, expected,
+              ) {
+                Some(result) => return result
+                None => ()
+              }
+            None => ()
+          }
+        }
+      _ => ()
+    }
+    _ => ()
+  }
   // 类型参数限定的特质方法调用 `T::方法(...)`：限定名不是局部变量且属于当前
   // 单态实例的类型参数时，有实参按首个实参派发，无实参按具体化类型派发。
   match call.callee.kind {

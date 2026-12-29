@@ -594,6 +594,124 @@ fn LowerCtx::lower_trait_method_dispatch(
 }
 
 ///|
+/// 无接收者实参的特质静态方法按接收者类型派发，例如 `Default::default()`。
+fn LowerCtx::lower_trait_static_by_type(
+  self : LowerCtx,
+  b : FuncBuilder,
+  env : Array[LowerVar],
+  receiver_ty : Ty,
+  method_name : String,
+  meta : @sem.NodeMeta,
+  expected : Ty?,
+) -> (@ir.ValueId, Ty)? {
+  let candidates = lower_impl_key_candidates(receiver_ty)
+  match receiver_ty {
+    @ir.TStruct(id) => {
+      let full = self.struct_name_of(id)
+      if full.length() > 0 {
+        candidates.push(full)
+        candidates.push(last_type_name_segment(full))
+      }
+    }
+    @ir.TEnum(id) => {
+      let full = self.enum_name_of(id)
+      if full.length() > 0 {
+        candidates.push(full)
+        candidates.push(last_type_name_segment(full))
+      }
+    }
+    @ir.TTuple(items) => candidates.push("Tuple" + items.length().to_string())
+    _ => ()
+  }
+  for key in candidates {
+    match self.impl_methods.get(key + "::" + method_name) {
+      Some(symbol) => match self.find_sig(symbol) {
+        Some(sig) => {
+          let (vals, tys) = self.lower_call_sig_arguments(
+            b, env, sig, [], [], [], None, meta,
+          )
+          return Some(self.call_named(b, sig.name, vals, tys, meta, expected))
+        }
+        None => ()
+      }
+      None => ()
+    }
+  }
+  for key in candidates {
+    match self.find_generic_method_key(key, method_name) {
+      Some(generic_key) => {
+        let mut type_args : Array[Ty] = []
+        match self.generic_type_origin(receiver_ty) {
+          Some((_, found)) => type_args = found
+          None => ()
+        }
+        match self.specialize_generic_method(
+          generic_key, method_name, type_args, receiver_ty, meta,
+        ) {
+          Some(sig) => {
+            let (vals, tys) = self.lower_call_sig_arguments(
+              b, env, sig, [], [], [], None, meta,
+            )
+            return Some(self.call_named(b, sig.name, vals, tys, meta, expected))
+          }
+          None => ()
+        }
+      }
+      None => ()
+    }
+  }
+  for key in candidates {
+    let mut linked_key = ""
+    if self.type_context_package.length() > 0 {
+      let preferred = self.type_context_package + "::#impl:" + key + "::" +
+        method_name
+      if self.linked_signatures.get(preferred) is Some(_) {
+        linked_key = preferred
+      }
+    }
+    if linked_key.length() == 0 {
+      let suffix = "::#impl:" + key + "::" + method_name
+      for candidate in self.linked_signatures.keys() {
+        if linked_key.length() == 0 && @pub.text_ends_with(candidate, suffix) {
+          linked_key = candidate
+        }
+      }
+    }
+    match self.linked_signatures.get(linked_key) {
+      Some(decl) if linked_key.length() > 0 => {
+        let synthetic_call : @sem.CallExpr = {
+          callee: { kind: @sem.ExprKind::Var(method_name), meta },
+          args: [],
+          arg_labels: [],
+          arg_optionals: [],
+          style: @sem.CallStyle::Direct,
+          type_args: [],
+          meta,
+        }
+        return Some(self.lower_linked_call(
+          b, env, linked_key, decl, synthetic_call, meta,
+        ))
+      }
+      _ => ()
+    }
+  }
+  // 标量与文本的默认值即零值，直接生成，无需实现体。
+  if method_name == "default" {
+    let zero_like = match receiver_ty {
+      @ir.TInt(_, _) | @ir.TFloat(_) | @ir.TBool | @ir.TChar |
+      @ir.TText | @ir.TBytes | @ir.TUnit => true
+      _ => false
+    }
+    if zero_like {
+      return Some((
+        lower_default_value(self, b, receiver_ty, meta), receiver_ty,
+      ))
+    }
+  }
+  None
+}
+
+///|
 /// 判断名称是否为已登记特质；核心内建特质按固定名称识别。
 fn LowerCtx::name_is_trait(self : LowerCtx, name : String) -> Bool {
   self.trait_names.get(name) is Some(_) ||

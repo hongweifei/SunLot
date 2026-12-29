@@ -575,6 +575,7 @@ fn LowerCtx::lower_operator_type_candidates(self : LowerCtx, ty : Ty) -> Array[S
         candidates.push(last_type_name_segment(full))
       }
     }
+    @ir.TTuple(items) => candidates.push("Tuple" + items.length().to_string())
     _ => ()
   }
   candidates

@@ -30,3 +30,8 @@ pub fn 有序设值(key : Int32, value : Int32) -> Unit {
 pub fn 有序有键(key : Int32) -> Int32 {
   标志(测试有序映射.contains(key))
 }
+
+pub fn 有序删键(key : Int32) -> Int32 {
+  测试有序映射.remove(key)
+  测试有序映射.length()
+}

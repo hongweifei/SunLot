@@ -30,7 +30,10 @@ fn LowerCtx::lower_function_impl(
   // MoonBit 允许实现方法省略返回类型（由 trait 声明补齐）且直接写字符串原语体
   // `= "%符号"`。此处统一将这种字符串体识别为原语函数体，避免生成返回字符串的
   // 错误指令；返回类型由调用点已检查类型或 trait 签名补齐。
-  let primitive_symbol : String? = match decl.extern_name {
+  let primitive_symbol : String? = match decl.intrinsic {
+    // `#intrinsic("%符号")` 标注的函数以标注为准，函数体只是占位。
+    Some(found) if found.has_prefix("%") => Some(found)
+    _ => match decl.extern_name {
     Some(found) if found.symbol.has_prefix("%") => Some(found.symbol)
     _ => match decl.body {
       Some(block) if block.stmts.length() == 0 =>
@@ -43,6 +46,7 @@ fn LowerCtx::lower_function_impl(
           None => None
         }
       _ => None
+    }
     }
   }
   let handled_primitive = match primitive_symbol {

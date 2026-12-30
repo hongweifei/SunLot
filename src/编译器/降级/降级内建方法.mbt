@@ -829,6 +829,20 @@ fn LowerCtx::lower_builtin_receiver_method(
           b, env, receiver, rv_ty, call, meta,
         ))
       }
+      if name == "code_unit_at" && call.args.length() >= 1 {
+        // 取码元返回裸值（越界仍由运行库按未定义行为读取），语义类型为十六位无符号整数。
+        let (index, index_ty) = self.lower_expr(b, env, call.args[0], Some(ty_i32()))
+        let index32 = lower_coerce(self, b, index, index_ty, ty_i32(), meta)
+        let runtime_name = if rv_ty is @ir.TStringView {
+          "运行库_文本视图取码元"
+        } else {
+          "运行库_文本取码元"
+        }
+        let raw = self.runtime_call(b, runtime_name, [receiver, index32], ty_i32(), meta)
+        let unit_ty = @ir.TInt(@ir.I16, @ir.Unsigned)
+        let unit = lower_coerce(self, b, raw, ty_i32(), unit_ty, meta)
+        return Some((unit, unit_ty))
+      }
       if name == "is_empty" {
         let len = if rv_ty is @ir.TStringView {
           self.runtime_call(b, "运行库_文本视图长度", [receiver], ty_i32(), meta)

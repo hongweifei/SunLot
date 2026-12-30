@@ -536,6 +536,41 @@ test "校验：向量构造、广播与取半的形状和标量类型被严格�
   assert_invalid(negative_module(b3), "向量取半操作数必须为 128 位向量")
 }
 
+test "校验：向量结果类型放宽为向量类型，操作数形状仍严格检查" {
+  // 正例：结果类型取 128 位向量、指令形状取 i8x16，与 MoonBit 的 V128 擦除一致。
+  let ok = new_func_builder("向量结果擦除", "sunlot_向量结果擦除", CInternal)
+  ok.set_return_type(TVector(V128Bits))
+  let lane = ok.new_value(TInt(I8, Signed))
+  ok.emit(instr_const_int(lane, 1L))
+  let left = ok.new_value(TVector(I8x16))
+  ok.emit(instr_vector_splat(left, lane, I8x16))
+  let right = ok.new_value(TVector(I8x16))
+  ok.emit(instr_vector_splat(right, lane, I8x16))
+  let sum = ok.new_value(TVector(V128Bits))
+  ok.emit(instr_vector_binary(VecAdd, sum, left, right, I8x16))
+  ok.emit(instr_return(sum))
+  let ok_result = validate_module(negative_module(ok))
+  if !ok_result.通过 {
+    fail("期望向量结果类型擦除后通过校验，实际诊断：" + ok_result.诊断列表[0].message)
+  }
+
+  // 负例：结果类型放宽后，操作数形状与指令形状不符仍须报错。
+  let bad = new_func_builder("向量操作数形状", "sunlot_向量操作数形状", CInternal)
+  bad.set_return_type(TVector(V128Bits))
+  let lane2 = bad.new_value(TInt(I8, Signed))
+  bad.emit(instr_const_int(lane2, 1L))
+  let left2 = bad.new_value(TVector(I8x16))
+  bad.emit(instr_vector_splat(left2, lane2, I8x16))
+  let lane16 = bad.new_value(TInt(I16, Signed))
+  bad.emit(instr_const_int(lane16, 2L))
+  let right2 = bad.new_value(TVector(I16x8))
+  bad.emit(instr_vector_splat(right2, lane16, I16x8))
+  let sum2 = bad.new_value(TVector(V128Bits))
+  bad.emit(instr_vector_binary(VecAdd, sum2, left2, right2, I8x16))
+  bad.emit(instr_return(sum2))
+  assert_invalid(negative_module(bad), "右操作数类型必须为向量[i8x16]")
+}
+
 test "校验：向量广播支持全部形状并拒绝错误通道标量" {
   let cases : Array[(VecShape, Ty)] = [
     (V128Bits, TInt(I64, Signed)),
@@ -743,11 +778,11 @@ test "校验：向量运算族非法组合与类型错误被明确拒绝" {
   let p = b_lhs.add_param("甲", TVector(I16x8))
   let a = b_lhs.new_value(TVector(I16x8))
   b_lhs.emit(instr_slot_read(a, p))
-  let wrong = b_lhs.new_value(TVector(I32x4))
+  let wrong = b_lhs.new_value(ty_i32())
   b_lhs.emit(instr_vector_binary(VecAdd, wrong, a, a, I16x8))
   b_lhs.set_return_type(TVector(I16x8))
   b_lhs.emit(instr_return(a))
-  assert_invalid(negative_module(b_lhs), "向量二元运算结果类型必须为向量[i16x8]")
+  assert_invalid(negative_module(b_lhs), "向量二元运算结果类型必须为向量类型")
 
   let b_arg = new_func_builder("向量右操作数类型", "sunlot_向量右操作数类型", CInternal)
   let p_arg = b_arg.add_param("甲", TVector(I16x8))
@@ -816,14 +851,14 @@ test "校验：向量运算族非法组合与类型错误被明确拒绝" {
   assert_invalid(negative_module(b_cmp_fp), "向量有符号大于”不支持形状[f64x2]")
 
   let b_cmp_wrong = new_func_builder("比较结果类型负例", "sunlot_比较结果类型负例", CInternal)
-  let pcw = b_cmp_wrong.add_param("甲", TVector(F64x2))
-  let vcw = b_cmp_wrong.new_value(TVector(F64x2))
+  let pcw = b_cmp_wrong.add_param("甲", TVector(F32x4))
+  let vcw = b_cmp_wrong.new_value(TVector(F32x4))
   b_cmp_wrong.emit(instr_slot_read(vcw, pcw))
-  let rwrong = b_cmp_wrong.new_value(TVector(F64x2))
+  let rwrong = b_cmp_wrong.new_value(ty_i32())
   b_cmp_wrong.emit(instr_vector_compare(VecEq, rwrong, vcw, vcw, F32x4))
-  b_cmp_wrong.set_return_type(TVector(F64x2))
+  b_cmp_wrong.set_return_type(TVector(F32x4))
   b_cmp_wrong.emit(instr_return(vcw))
-  assert_invalid(negative_module(b_cmp_wrong), "向量比较结果类型必须为向量[f32x4]")
+  assert_invalid(negative_module(b_cmp_wrong), "向量比较结果类型必须为向量类型")
 
   let b_red = new_func_builder("位型规约正例", "sunlot_位型规约正例", CInternal)
   let pr = b_red.add_param("甲", TVector(V128Bits))
@@ -1047,11 +1082,11 @@ test "校验：向量内存装载与存储的形状、地址与结果类型" {
   let addr5_slot = b_bad_result.add_param("地址", TRawPtr)
   let addr5 = b_bad_result.new_value(TRawPtr)
   b_bad_result.emit(instr_slot_read(addr5, addr5_slot))
-  let wrong = b_bad_result.new_value(TVector(F32x4))
+  let wrong = b_bad_result.new_value(ty_i32())
   b_bad_result.emit(instr_vector_load(wrong, addr5, I32x4))
   b_bad_result.set_return_type(TVector(F32x4))
   b_bad_result.emit(instr_return(wrong))
-  assert_invalid(negative_module(b_bad_result), "向量装载结果类型必须为向量[i32x4]")
+  assert_invalid(negative_module(b_bad_result), "向量装载结果类型必须为向量类型")
 
   let b_bad_value = new_func_builder("存储值", "sunlot_存储值", CInternal)
   let addr6_slot = b_bad_value.add_param("地址", TRawPtr)

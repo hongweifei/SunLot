@@ -288,6 +288,124 @@ fn LowerCtx::try_lower_primitive_body(
     b.emit(instr_return(结果))
     return true
   }
+  // 向量原语：结果类型保留声明的 V128，形状由指令携带；实参直接用，不显式转换。
+  let 向量广播 = match symbol {
+    "%v128.i8x16_splat" => Some(@ir.I8x16)
+    "%v128.i16x8_splat" => Some(@ir.I16x8)
+    _ => None
+  }
+  match 向量广播 {
+    Some(形状) => {
+      let 值 = 取参数(0)
+      let r = b.new_value(sig.ret)
+      b.emit(instr_vector_splat(r, 值, 形状))
+      b.emit(instr_return(r))
+      return true
+    }
+    None => ()
+  }
+  let 向量二元 : (@ir.VectorBinaryOp, @ir.VecShape)? = match symbol {
+    "%v128.v128_and" => Some((@ir.VecAnd, @ir.V128Bits))
+    "%v128.v128_or" => Some((@ir.VecOr, @ir.V128Bits))
+    "%v128.i16x8_add" => Some((@ir.VecAdd, @ir.I16x8))
+    "%v128.i16x8_sub" => Some((@ir.VecSub, @ir.I16x8))
+    _ => None
+  }
+  match 向量二元 {
+    Some((运算, 形状)) => {
+      let r = b.new_value(sig.ret)
+      b.emit(instr_vector_binary(运算, r, 取参数(0), 取参数(1), 形状))
+      b.emit(instr_return(r))
+      return true
+    }
+    None => ()
+  }
+  let 向量比较 : (@ir.VectorCompareOp, @ir.VecShape)? = match symbol {
+    "%v128.i16x8_eq" => Some((@ir.VecEq, @ir.I16x8))
+    "%v128.i8x16_eq" => Some((@ir.VecEq, @ir.I8x16))
+    "%v128.i16x8_le_u" => Some((@ir.VecLeU, @ir.I16x8))
+    _ => None
+  }
+  match 向量比较 {
+    Some((运算, 形状)) => {
+      let r = b.new_value(sig.ret)
+      b.emit(instr_vector_compare(运算, r, 取参数(0), 取参数(1), 形状))
+      b.emit(instr_return(r))
+      return true
+    }
+    None => ()
+  }
+  let 向量归约 : (@ir.VectorReduceOp, @ir.VecShape)? = match symbol {
+    "%v128.v128_any_true" => Some((@ir.VecAnyTrue, @ir.V128Bits))
+    "%v128.i8x16_all_true" => Some((@ir.VecAllTrue, @ir.I8x16))
+    "%v128.i16x8_all_true" => Some((@ir.VecAllTrue, @ir.I16x8))
+    "%v128.i8x16_bitmask" => Some((@ir.VecBitmask, @ir.I8x16))
+    "%v128.i16x8_bitmask" => Some((@ir.VecBitmask, @ir.I16x8))
+    _ => None
+  }
+  match 向量归约 {
+    Some((运算, 形状)) => {
+      let r = b.new_value(sig.ret)
+      b.emit(instr_vector_reduce(运算, r, 取参数(0), 形状))
+      b.emit(instr_return(r))
+      return true
+    }
+    None => ()
+  }
+  let 向量装载 : (@ir.VecShape, Int)? = match symbol {
+    "%v128.v128_load" => Some((@ir.V128Bits, 1))
+    "%v128.v128_load_i16x8" => Some((@ir.I16x8, 2))
+    _ => None
+  }
+  match 向量装载 {
+    Some((形状, 元素宽度)) => {
+      let 基 = lower_coerce(
+        self, b, 取参数(0),
+        if sig.params.length() > 0 { sig.params[0] } else { @ir.TRawPtr },
+        @ir.TRawPtr, meta,
+      )
+      let 偏移类型 = if sig.params.length() > 1 { sig.params[1] } else { ty_i32() }
+      let 偏移 = lower_coerce(self, b, 取参数(1), 偏移类型, ty_i64(), meta)
+      let 缩放后 = b.new_value(ty_i64())
+      b.emit(instr_int_bin(
+        @ir.IntMul, 缩放后, 偏移, self.int_const(b, ty_i64(), 元素宽度.to_int64()),
+      ))
+      let 相对 = b.new_value(ty_i64())
+      b.emit(instr_int_bin(
+        @ir.IntAdd, 相对, 缩放后, self.int_const(b, ty_i64(), 24L),
+      ))
+      let 地址 = b.new_value(@ir.TRawPtr)
+      b.emit(instr_ptr_offset(地址, 基, 相对))
+      let r = b.new_value(sig.ret)
+      b.emit(instr_vector_load(r, 地址, 形状))
+      b.emit(instr_return(r))
+      return true
+    }
+    None => ()
+  }
+  if symbol == "%v128.v128_store_i16x8" {
+    let 基 = lower_coerce(
+      self, b, 取参数(0),
+      if sig.params.length() > 0 { sig.params[0] } else { @ir.TRawPtr },
+      @ir.TRawPtr, meta,
+    )
+    let 偏移类型 = if sig.params.length() > 1 { sig.params[1] } else { ty_i32() }
+    let 偏移 = lower_coerce(self, b, 取参数(1), 偏移类型, ty_i64(), meta)
+    let 向量 = 取参数(2)
+    let 缩放后 = b.new_value(ty_i64())
+    b.emit(instr_int_bin(
+      @ir.IntMul, 缩放后, 偏移, self.int_const(b, ty_i64(), 2L),
+    ))
+    let 相对 = b.new_value(ty_i64())
+    b.emit(instr_int_bin(
+      @ir.IntAdd, 相对, 缩放后, self.int_const(b, ty_i64(), 24L),
+    ))
+    let 地址 = b.new_value(@ir.TRawPtr)
+    b.emit(instr_ptr_offset(地址, 基, 相对))
+    b.emit(instr_vector_store(地址, 向量, @ir.I16x8))
+    b.emit(instr_return_unit())
+    return true
+  }
   // 恐慌与中止原语：按文本消息交给运行库终止进程，之后的返回值不会到达。
   if symbol == "%panic" || symbol == "%abort" {
     let 消息原 = 取参数(0)

@@ -1,5 +1,13 @@
 /// 向量与引用单元指令校验。
 
+/// 向量指令的结果类型只要求是向量类型：形状由指令自身的 shape 参数与操作数约束保证。
+fn is_vector_ty(ty : Ty) -> Bool {
+  match ty {
+    TVector(_) => true
+    _ => false
+  }
+}
+
 fn vector_lane_scalar_ty(shape : VecShape) -> Ty {
   match shape {
     V128Bits | I64x2 => TInt(I64, Signed)
@@ -20,8 +28,8 @@ fn check_vector_make(
 ) -> Unit raise ValidationError {
   let result_ty = value_type(func, result, msg)
   check(
-    ty_equal(result_ty, TVector(V128Bits)),
-    msg + "：向量构造结果类型必须为 128 位向量，实际为 " + ty_name(result_ty) + "。",
+    is_vector_ty(result_ty),
+    msg + "：向量构造结果类型必须为向量类型，实际为 " + ty_name(result_ty) + "。",
   )
   for value in [low, high] {
     let value_ty = value_type(func, value, msg)
@@ -44,16 +52,26 @@ fn check_vector_splat(
 ) -> Unit raise ValidationError {
   let result_ty = value_type(func, result, msg)
   check(
-    ty_equal(result_ty, TVector(shape)),
-    msg + "：向量广播结果类型必须为向量[" + vec_shape_name(shape) + "]，实际为 " +
-    ty_name(result_ty) + "。",
+    is_vector_ty(result_ty),
+    msg + "：向量广播结果类型必须为向量类型，实际为 " + ty_name(result_ty) + "。",
   )
   let value_ty = value_type(func, value, msg)
   let lane_ty = vector_lane_scalar_ty(shape)
+  // 通道标量按位宽判定：MoonBit 的 Byte/UInt16 等无符号通道与同宽有符号通道都可作标量。
+  let width_ok = match (shape, value_ty) {
+    (I8x16, TInt(I8, _)) => true
+    (I16x8, TInt(I16, _)) => true
+    (I32x4, TInt(I32, _)) => true
+    (I64x2, TInt(I64, _)) => true
+    (V128Bits, TInt(I64, _)) => true
+    (F32x4, TFloat(F32)) => true
+    (F64x2, TFloat(F64)) => true
+    _ => false
+  }
   check(
-    ty_equal(value_ty, lane_ty),
+    width_ok,
     msg + "：向量[" + vec_shape_name(shape) + "]广播标量必须为 " + ty_name(lane_ty) +
-    "，实际为 " + ty_name(value_ty) + "。",
+    " 同宽的整数或浮点，实际为 " + ty_name(value_ty) + "。",
   )
 }
 
@@ -139,10 +157,12 @@ fn check_vector_shape_operand(
   msg : String,
 ) -> Unit raise ValidationError {
   let actual = value_type(func, value, msg)
+  // 128 位向量是 MoonBit `V128` 的擦除表示，任何形状的指令都接受；
+  // 已按形状标注的向量则必须与指令形状一致。
   check(
-    ty_equal(actual, TVector(shape)),
+    ty_equal(actual, TVector(shape)) || ty_equal(actual, TVector(V128Bits)),
     msg + "：" + role + "操作数类型必须为向量[" + vec_shape_name(shape) +
-    "]，实际为 " + ty_name(actual) + "。",
+    "]或 128 位向量，实际为 " + ty_name(actual) + "。",
   )
 }
 
@@ -162,9 +182,8 @@ fn check_vector_binary(
   )
   let result_ty = value_type(func, result, msg)
   check(
-    ty_equal(result_ty, TVector(shape)),
-    msg + "：向量二元运算结果类型必须为向量[" + vec_shape_name(shape) +
-    "]，实际为 " + ty_name(result_ty) + "。",
+    is_vector_ty(result_ty),
+    msg + "：向量二元运算结果类型必须为向量类型，实际为 " + ty_name(result_ty) + "。",
   )
   check_vector_shape_operand(func, lhs, shape, "左", msg)
   check_vector_shape_operand(func, rhs, shape, "右", msg)
@@ -185,9 +204,8 @@ fn check_vector_unary(
   )
   let result_ty = value_type(func, result, msg)
   check(
-    ty_equal(result_ty, TVector(shape)),
-    msg + "：向量一元运算结果类型必须为向量[" + vec_shape_name(shape) +
-    "]，实际为 " + ty_name(result_ty) + "。",
+    is_vector_ty(result_ty),
+    msg + "：向量一元运算结果类型必须为向量类型，实际为 " + ty_name(result_ty) + "。",
   )
   check_vector_shape_operand(func, src, shape, "源", msg)
 }
@@ -214,9 +232,8 @@ fn check_vector_shift(
   )
   let result_ty = value_type(func, result, msg)
   check(
-    ty_equal(result_ty, TVector(shape)),
-    msg + "：向量移位结果类型必须为向量[" + vec_shape_name(shape) +
-    "]，实际为 " + ty_name(result_ty) + "。",
+    is_vector_ty(result_ty),
+    msg + "：向量移位结果类型必须为向量类型，实际为 " + ty_name(result_ty) + "。",
   )
   check_vector_shape_operand(func, src, shape, "源", msg)
 }
@@ -237,9 +254,8 @@ fn check_vector_compare(
   )
   let result_ty = value_type(func, result, msg)
   check(
-    ty_equal(result_ty, TVector(shape)),
-    msg + "：向量比较结果类型必须为向量[" + vec_shape_name(shape) +
-    "]，实际为 " + ty_name(result_ty) + "。",
+    is_vector_ty(result_ty),
+    msg + "：向量比较结果类型必须为向量类型，实际为 " + ty_name(result_ty) + "。",
   )
   check_vector_shape_operand(func, lhs, shape, "左", msg)
   check_vector_shape_operand(func, rhs, shape, "右", msg)
@@ -320,9 +336,8 @@ fn check_vector_load(
   )
   let result_ty = value_type(func, result, msg)
   check(
-    ty_equal(result_ty, TVector(shape)),
-    msg + "：向量装载结果类型必须为向量[" + vec_shape_name(shape) +
-    "]，实际为 " + ty_name(result_ty) + "。",
+    is_vector_ty(result_ty),
+    msg + "：向量装载结果类型必须为向量类型，实际为 " + ty_name(result_ty) + "。",
   )
 }
 
@@ -362,9 +377,8 @@ fn check_vector_replace_lane(
   )
   let result_ty = value_type(func, result, msg)
   check(
-    ty_equal(result_ty, TVector(shape)),
-    msg + "：向量通道替换结果类型必须为向量[" + vec_shape_name(shape) +
-    "]，实际为 " + ty_name(result_ty) + "。",
+    is_vector_ty(result_ty),
+    msg + "：向量通道替换结果类型必须为向量类型，实际为 " + ty_name(result_ty) + "。",
   )
   check_vector_shape_operand(func, vector, shape, "源", msg)
   let value_ty = value_type(func, value, msg)

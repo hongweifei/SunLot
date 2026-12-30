@@ -8,4 +8,11 @@ fn main {
   let quad : (Int32, Int32, Int32, Int32) = Default::default()
   println(quad.0)
   println(quad.3)
+  let 嵌套 : ((Int32, Int32), (Int32, Int32, Int32)) = Default::default()
+  println(嵌套.0.0)
+  println(嵌套.0.1)
+  println(嵌套.1.2)
+  let 双 : (Double, Double) = Default::default()
+  println(双.0)
+  println(双.1)
 }

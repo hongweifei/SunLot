@@ -505,6 +505,7 @@ fn LowerCtx::compile_closure_body(
   captures : Array[LowerCapture],
   direct_targets : Map[String, String],
   meta : @sem.NodeMeta,
+  group_members : Array[(String, @ir.FunctionId, Ty)],
 ) -> Unit {
   let cb = new_func_builder(sig.name, "sunlot_" + sig.name, @ir.CInternal)
   let saved_name = self.current_function_name
@@ -556,6 +557,18 @@ fn LowerCtx::compile_closure_body(
     let ty = if i < param_tys.length() { param_tys[i] } else { @ir.TRawPtr }
     let slot = cb.add_param(param.name, ty)
     cenv.push({ name: param.name, slot, ty, mutable: param.is_mut })
+  }
+  // 局部函数组内的名字按闭包值使用（递归、`l.each(aux)` 一类高阶位置）时，
+  // 用本函数自己的捕获环境就地造出闭包，避免闭包捕获自身造成的构造环。
+  for member in group_members {
+    let (member_name, member_func, member_ty) = member
+    if find_lower_var(cenv, member_name) is None {
+      let member_val = cb.new_value(member_ty)
+      cb.emit(instr_closure_new(member_val, member_func, env_val))
+      let slot = cb.add_slot(member_name, member_ty, true, false)
+      cb.emit(instr_slot_write(slot, member_val))
+      cenv.push({ name: member_name, slot, ty: member_ty, mutable: false })
+    }
   }
   self.local_call_targets.push(direct_targets)
   let (body_val, body_ty) = self.lower_block_value(
@@ -661,7 +674,7 @@ fn LowerCtx::lower_closure_with_captures(
   )
   self.compile_closure_body(
     sig, cl.params, param_tys, cl.body, ret_ty, fallible, errors,
-    captures, inherited_targets, meta,
+    captures, inherited_targets, meta, [],
   )
   let env_ptr = self.build_capture_env(b, env, captures, meta)
   let closure_ty = @ir.TFunc(param_tys, ret_ty, errors)

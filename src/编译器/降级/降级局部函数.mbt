@@ -84,7 +84,6 @@ fn LowerCtx::lower_local_function_group(
       }
     }
   }
-  let captures = self.collect_captures(b, env, used, Map([]), meta)
   let direct_targets : Map[String, String] = Map([])
   let lifted : Array[(String, LowerSig, Array[@sem.Param], Array[Ty], Ty, Bool, Array[@ir.TypeId], @sem.Block?)] = []
   for decl in decls {
@@ -97,13 +96,21 @@ fn LowerCtx::lower_local_function_group(
     )
     lifted.push((lifted_name, sig, decl.params, param_tys, ret_ty, fallible, errors, decl.body))
   }
+  let captures = self.collect_captures(b, env, used, Map([]), meta)
+  let group_members : Array[(String, @ir.FunctionId, Ty)] = []
+  for i in 0..<lifted.length() {
+    let (_, sig, _, param_tys, ret_ty, _, errors, _) = lifted[i]
+    group_members.push(
+      (decls[i].name, sig.index, @ir.TFunc(param_tys, ret_ty, errors)),
+    )
+  }
   for entry in lifted {
     let (name, sig, params, param_tys, ret_ty, fallible, errors, body_opt) = entry
     match body_opt {
       Some(body) =>
         self.compile_closure_body(
           sig, params, param_tys, body, ret_ty, fallible, errors,
-          captures, direct_targets, meta,
+          captures, direct_targets, meta, group_members,
         )
       None => ()
     }

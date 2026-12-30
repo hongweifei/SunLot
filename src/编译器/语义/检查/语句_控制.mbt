@@ -260,6 +260,7 @@ fn Checker::check_raise_stmt(
   expr : @ast.Expr,
   meta : @ast.NodeMeta,
 ) -> ExprInfo raise SemanticError {
+  let expr = self.raise_nullary_constructor_expr(expr)
   let expected = self.raise_constructor_expected_type(expr)
   let info = self.check_expr(expr, expected)
   let ty = self.subst.apply(info.ty)
@@ -278,6 +279,34 @@ fn Checker::check_raise_stmt(
     self.make_error_flow_resolution(effects, ErrorPropagateToCaller),
   )
   { ty: Bottom, effects: effects }
+}
+
+///|
+/// 把 `raise Ctor`（无括号）视作 `raise Ctor()`：错误类型的空载荷构造子
+/// 在报错位置常省略括号，且未限定的构造子名不会出现在值作用域中。
+fn Checker::raise_nullary_constructor_expr(
+  self : Checker,
+  expr : @ast.Expr,
+) -> @ast.Expr {
+  match expr.kind {
+    @ast.ExprKind::Var(name) =>
+      if @sem.split_text(name, "::").length() == 1 && !self.name_is_value(name) {
+        return {
+          kind: @ast.ExprKind::Call({
+            callee: expr,
+            args: [],
+            arg_labels: [],
+            arg_optionals: [],
+            style: @ast.CallStyle::Direct,
+            type_args: [],
+            meta: expr.meta,
+          }),
+          meta: expr.meta,
+        }
+      }
+    _ => ()
+  }
+  expr
 }
 
 ///|

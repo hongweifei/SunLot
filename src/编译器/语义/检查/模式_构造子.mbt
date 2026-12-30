@@ -88,6 +88,20 @@ fn Checker::check_constructor_pattern(
   expected : Type,
   bindings : Array[Symbol],
 ) -> Unit raise SemanticError {
+  // 模块级常量在模式中按等值比较匹配；与类型同名的关联函数不占用作用域符号表，
+  // 因此这里直接按常量名查全局信息。
+  if surface_alias is None && subpatterns.length() == 0 {
+    let mapped = map_constant_name(name)
+    match self.globals.get(full_key(self.current_pkg, mapped)) {
+      Some(info) => if !info.mutable {
+        self.expect_pattern_type(
+          expected, info.ty, pattern.meta, "常量模式“" + name + "”",
+        )
+        return
+      }
+      None => ()
+    }
+  }
       match self.table.resolve_type(self.current_pkg, name, surface_alias) {
         Found(symbol) if symbol.kind == StructType => {
           let id = NamedTypeId::{

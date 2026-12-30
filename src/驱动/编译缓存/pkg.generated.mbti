@@ -8,7 +8,7 @@ import {
 }
 
 // Values
-pub const CACHE_FORMAT_VERSION : String = "sunlot-cache/2"
+pub const CACHE_FORMAT_VERSION : String = "sunlot-cache/3"
 
 pub fn cache_key(String) -> String
 

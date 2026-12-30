@@ -517,15 +517,35 @@ fn mb_expr(
         None => None
         Some(cases) => {
           let list = cases.to_array()
-          if list.length() != 1 {
-            unsupported_node(file, source, loc, "多分支无错误回调")
+          if list.length() == 1 {
+            no_error_name_value = match list[0].pattern {
+              @mb_ast.Pattern::Var(binder) => Some(binder.name)
+              @mb_ast.Pattern::Any(..) => None
+              _ => unsupported_node(file, source, loc, "非名称模式的无错误绑定")
+            }
+            Some(mb_block_context_value_expr(file, source, list[0].body))
+          } else {
+            // 多分支无错误回调：绑定临时名后对其做 match。
+            let tmp = "__无错_" + loc.start.lnum.to_int().to_string() + "_" +
+              loc.start.cnum.to_int().to_string()
+            no_error_name_value = Some(tmp)
+            let arms : Array[@ast.MatchArm] = []
+            for case in list {
+              arms.push(mb_case_arm_expr(file, source, case))
+            }
+            let scrutinee : @ast.Expr = {
+              kind: @ast.ExprKind::Var(tmp),
+              meta: meta,
+            }
+            Some({
+              kind: @ast.ExprKind::MatchExpr({
+                scrutinee: scrutinee,
+                arms: arms,
+                meta: meta,
+              }),
+              meta: meta,
+            })
           }
-          no_error_name_value = match list[0].pattern {
-            @mb_ast.Pattern::Var(binder) => Some(binder.name)
-            @mb_ast.Pattern::Any(..) => None
-            _ => unsupported_node(file, source, loc, "非名称模式的无错误绑定")
-          }
-          Some(mb_block_context_value_expr(file, source, list[0].body))
         }
       }
       let result : @ast.Expr = {

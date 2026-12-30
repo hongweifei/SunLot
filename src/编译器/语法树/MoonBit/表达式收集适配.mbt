@@ -487,16 +487,54 @@ fn mb_collect_expr(
         None => ()
         Some(cases) => {
           let list = cases.to_array()
-          if list.length() != 1 {
-            unsupported_node(file, source, loc, "多分支无错误回调")
+          if list.length() == 1 {
+            let case = list[0]
+            match case.pattern {
+              @mb_ast.Pattern::Var(binder) => no_error_name_value = Some(binder.name)
+              @mb_ast.Pattern::Any(..) => ()
+              _ => unsupported_node(file, source, loc, "非名称模式的无错误绑定")
+            }
+            no_error_block_value = Some(mb_block_of_expr(file, source, case.body))
+          } else {
+            // 多分支无错误回调：绑定临时名后对其做 match。
+            let tmp = "__无错_" + loc.start.lnum.to_int().to_string() + "_" +
+              loc.start.cnum.to_int().to_string()
+            no_error_name_value = Some(tmp)
+            let arms : Array[@ast.MatchStmtArm] = []
+            for case in list {
+              let pattern = mb_pattern(file, source, case.pattern)
+              let guard_expr = match case.guard_ {
+                None => None
+                Some(item) => Some(mb_expr(file, source, item))
+              }
+              let body = mb_block_of_expr(file, source, case.body)
+              let arm_loc = @mb_ast.loc_of_expression(case.body)
+              arms.push({
+                pattern: pattern,
+                guard_expr: guard_expr,
+                body: body,
+                meta: mb_meta(file, source, arm_loc),
+              })
+            }
+            let scrutinee : @ast.Expr = {
+              kind: @ast.ExprKind::Var(tmp),
+              meta: meta,
+            }
+            let match_stmt : @ast.MatchStmt = {
+              scrutinee: scrutinee,
+              arms: arms,
+              meta: meta,
+            }
+            let match_item : @ast.Stmt = {
+              kind: @ast.StmtKind::Match(match_stmt),
+              meta: meta,
+            }
+            no_error_block_value = Some({
+              stmts: [match_item],
+              tail: None,
+              meta: meta,
+            })
           }
-          let case = list[0]
-          match case.pattern {
-            @mb_ast.Pattern::Var(binder) => no_error_name_value = Some(binder.name)
-            @mb_ast.Pattern::Any(..) => ()
-            _ => unsupported_node(file, source, loc, "非名称模式的无错误绑定")
-          }
-          no_error_block_value = Some(mb_block_of_expr(file, source, case.body))
         }
       }
       let try_stmt : @ast.TryCatchStmt = {

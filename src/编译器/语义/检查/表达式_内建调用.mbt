@@ -233,6 +233,16 @@ fn Checker::check_builtin_call(
       let (elem, effects) = self.check_array_arg(args[0], "数组弹出")
       { ty: Option(self.subst.apply(elem)), effects: effects }
     }
+    ArrayRev => {
+      self.require_builtin_args(args, 1, "数组反转", meta)
+      let (elem, effects) = self.check_array_arg(args[0], "数组反转")
+      { ty: Array(self.subst.apply(elem)), effects: effects }
+    }
+    ArrayLast => {
+      self.require_builtin_args(args, 1, "数组末元素", meta)
+      let (elem, effects) = self.check_array_arg(args[0], "数组末元素")
+      { ty: Option(self.subst.apply(elem)), effects: effects }
+    }
     ArrayMakeUninit => {
       self.require_builtin_args(args, 1, "未初始化数组", meta)
       let len_info = self.check_expr(args[0], Some(signed_int(Bits32)))

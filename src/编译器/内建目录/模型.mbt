@@ -55,6 +55,8 @@ pub(all) enum BuiltinFunction {
   ArrayLength
   ArrayPush
   ArrayPop
+  ArrayRev
+  ArrayLast
   ArrayMake
   ArrayMakei
   ArrayMakeUninit

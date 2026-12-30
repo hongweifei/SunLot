@@ -149,15 +149,8 @@ fn register_enum_like(
   let variants : Array[ConstructorRef] = []
   for variant in decl.variants {
     let mapped_variant = map_constructor_name(variant.name)
-    if is_builtin_constructor_name(variant.name) ||
-      is_builtin_constructor_name(mapped_variant) {
-      raise SemanticError(
-        meta_diagnostic(
-          variant.meta, SE_BUILTIN_CONFLICT,
-          "构造子名“" + variant.name + "”与内置构造子冲突",
-        ),
-      )
-    }
+    // 用户枚举允许与内置构造子同名的变体（如 `priv enum UnixPrefix { Root None }`），
+    // 由匹配对象类型决定同名构造子的归属。
     let constructor_ref : ConstructorRef = {
       pkg: package_full,
       enum_id: enum_id,

@@ -1409,6 +1409,26 @@ fn LowerCtx::lower_expr(
   }
 }
 
+///|
+/// 整数字面量的语义类型是否为命名 `BigInt`。降级侧无法从 IR 类型看出这一点
+/// （`struct_name_of` 拿不到该名字），只能查语义类型表。
+fn LowerCtx::decimal_bigint_expected(self : LowerCtx, meta : @sem.NodeMeta) -> Bool {
+  match self.checked_semantic_types.get(checked_meta_key(meta)) {
+    Some(found) => is_bigint_named_sem_ty(found)
+    None => false
+  }
+}
+
+fn is_bigint_named_sem_ty(ty : @sem.Type) -> Bool {
+  match ty {
+    @sem.Type::Struct(id) => id.name == "BigInt"
+    @sem.Type::StructInst(id, _) => id.name == "BigInt"
+    @sem.Type::Enum(id) => id.name == "BigInt"
+    @sem.Type::EnumInst(id, _) => id.name == "BigInt"
+    _ => false
+  }
+}
+
 fn LowerCtx::lower_expr_inner(
   self : LowerCtx,
   b : FuncBuilder,
@@ -1468,7 +1488,9 @@ fn LowerCtx::lower_expr_inner(
           (r, @ir.TBool)
         }
       }
-      @sem.Literal::Int(value) => match expected {
+      @sem.Literal::Int(value) => match self.decimal_bigint_expected(meta) {
+        true => self.lower_bigint_literal(b, value.to_string(), expected, meta)
+        false => match expected {
         Some(@ir.TEnum(id)) => {
           let number = b.new_value(ty_f64())
           b.emit(instr_const_float(number, value.to_double()))
@@ -1495,6 +1517,7 @@ fn LowerCtx::lower_expr_inner(
         }
         (r, ty)
         }
+      }
       }
       @sem.Literal::UInt(value) => {
         let ty = match expected {

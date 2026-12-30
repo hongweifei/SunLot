@@ -248,7 +248,16 @@ fn Checker::check_builtin_call(
     ArrayMake => {
       self.require_builtin_args(args, 2, "数组初始化", meta)
       let len_info = self.check_expr(args[0], Some(signed_int(Bits32)))
-      let value_info = self.check_expr(args[1], None)
+      // 期望类型为数组时按期望元素类型检查初值，
+      // 使 `Array::make(n, [])` 一类写法能按期望的容器种类构造元素。
+      let expected_elem = match expected {
+        Some(exp) => match self.subst.apply(exp) {
+          Array(inner) => Some(inner)
+          _ => None
+        }
+        None => None
+      }
+      let value_info = self.check_expr(args[1], expected_elem)
       {
         ty: Array(self.subst.apply(value_info.ty)),
         effects: merge_effects(len_info.effects, value_info.effects),

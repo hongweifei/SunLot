@@ -119,13 +119,19 @@ fn LowerCtx::find_generic_method_key(
   if self.generic_sources.get(exact) is Some(_) {
     return Some(exact)
   }
-  let suffix = "::" + base + "::" + method_name
+  let suffix = generic_method_key_suffix(base, method_name)
   for candidate in self.generic_sources.keys() {
     if @pub.text_ends_with(candidate, suffix) {
       return Some(candidate)
     }
   }
   None
+}
+
+///|
+/// 泛型方法在 `generic_sources` 里的键后缀：键形如 `包::类型::方法`，`base` 可能已带包路径。
+pub fn generic_method_key_suffix(base : String, method_name : String) -> String {
+  base + "::" + method_name
 }
 
 ///|

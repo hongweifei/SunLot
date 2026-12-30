@@ -196,6 +196,9 @@ fn Checker::check_literal(
         }
         Float(width) => Float(width)
         BigInt => BigInt
+        // 整数文字可按期望类型定向到命名 BigInt（如 `ReadOnlyArray[@bigint.BigInt]` 的
+        // 字面量列表），与 MoonBit 的字面量定向规则一致。
+        found if is_bigint_literal_named_type(found) => found
         TypeVar(_) => {
           let ty = signed_int(Bits32)
           let _ = self.subst.unify(expected_ty, ty)

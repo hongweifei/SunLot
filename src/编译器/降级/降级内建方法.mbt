@@ -925,6 +925,11 @@ fn LowerCtx::lower_builtin_receiver_method(
         return Some((result, option_ty))
       }
       // `Array::clear` 等价于把长度置零，元素槽留在缓冲区里由后续写入覆盖。
+      if name == "fold" && call.args.length() >= 2 {
+        return Some(self.lower_sequence_fold(
+          b, env, receiver, rv_ty, call, meta, expected,
+        ))
+      }
       if name == "clear" && call.args.length() == 0 {
         ignore(self.runtime_call(b, "运行库_数组清空", [receiver], @ir.TUnit, meta))
         return Some((@ir.ValueId::from_int(-1), @ir.TUnit))
@@ -1249,6 +1254,11 @@ fn LowerCtx::lower_builtin_receiver_method(
       }
     }
     @ir.TFixedArray(elem_ty, _) => {
+      if name == "fold" && call.args.length() >= 2 {
+        return Some(self.lower_sequence_fold(
+          b, env, receiver, rv_ty, call, meta, expected,
+        ))
+      }
       if name == "unsafe_reinterpret_as_bytes" && call.args.length() == 0 {
         if ty_equal(elem_ty, @ir.TInt(@ir.I8, @ir.Unsigned)) {
           let out = lower_coerce(self, b, receiver, rv_ty, @ir.TBytes, meta)

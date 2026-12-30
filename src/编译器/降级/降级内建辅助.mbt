@@ -359,6 +359,75 @@ fn LowerCtx::lower_sequence_each(
 }
 
 ///|
+/// 按元素折叠：累加初值与闭包由实参给出，逐元素调用闭包并把结果作为新的累加值。
+fn LowerCtx::lower_sequence_fold(
+  self : LowerCtx,
+  b : FuncBuilder,
+  env : Array[LowerVar],
+  receiver : @ir.ValueId,
+  input_ty : Ty,
+  call : @sem.CallExpr,
+  meta : @sem.NodeMeta,
+  expected : Ty?,
+) -> (@ir.ValueId, Ty) {
+  let (acc_init, acc_init_ty) = if call.args.length() > 0 {
+    self.lower_expr(b, env, call.args[0], expected)
+  } else {
+    self.report(meta, "折叠方法需要一个累加初值实参。")
+    (lower_default_value(self, b, @ir.TRawPtr, meta), @ir.TRawPtr)
+  }
+  let result_ty = match expected {
+    Some(t) => t
+    None => acc_init_ty
+  }
+  let elem_ty = self.sequence_elem_type(input_ty)
+  let closure_expected : Ty = @ir.TFunc([result_ty, elem_ty], result_ty, [])
+  let (closure_val, closure_ty) = if call.args.length() > 1 {
+    self.lower_expr(b, env, call.args[1], Some(closure_expected))
+  } else {
+    self.report(meta, "折叠方法需要一个函数实参。")
+    (lower_default_value(self, b, @ir.TRawPtr, meta), @ir.TRawPtr)
+  }
+  let acc_slot = b.add_slot(self.fresh("折叠累加"), result_ty, true, false)
+  b.emit(instr_slot_write(acc_slot, acc_init))
+  let len64 = self.collection_len_i64(b, receiver, input_ty, meta)
+  let idx_slot = b.add_slot(self.fresh("折叠索引"), ty_i64(), true, false)
+  b.emit(instr_slot_write(idx_slot, self.int_const(b, ty_i64(), 0L)))
+  let cond_block = b.add_block(b.fresh_label("折叠条件"))
+  let body_block = b.add_block(b.fresh_label("折叠体"))
+  let step_block = b.add_block(b.fresh_label("折叠步"))
+  let exit_block = b.add_block(b.fresh_label("折叠出"))
+  b.emit(instr_jump(cond_block, []))
+  b.set_block(cond_block)
+  let idx = b.new_value(ty_i64())
+  b.emit(instr_slot_read(idx, idx_slot))
+  let cond = b.new_value(@ir.TBool)
+  b.emit(instr_int_cmp(@ir.PLess, cond, idx, len64))
+  b.emit(instr_cond_jump(cond, body_block, [], exit_block, []))
+  b.set_block(body_block)
+  let acc = b.new_value(result_ty)
+  b.emit(instr_slot_read(acc, acc_slot))
+  let elem = self.collection_item_at(b, receiver, input_ty, idx, elem_ty, meta)
+  let (next_acc, next_ty) = self.call_closure_value(
+    b, closure_val, closure_ty, [acc, elem], meta,
+  )
+  let coerced = lower_coerce(self, b, next_acc, next_ty, result_ty, meta)
+  b.emit(instr_slot_write(acc_slot, coerced))
+  b.emit(instr_jump(step_block, []))
+  b.set_block(step_block)
+  let next_idx = b.new_value(ty_i64())
+  b.emit(instr_int_bin(
+    @ir.IntAdd, next_idx, idx, self.int_const(b, ty_i64(), 1L),
+  ))
+  b.emit(instr_slot_write(idx_slot, next_idx))
+  b.emit(instr_jump(cond_block, []))
+  b.set_block(exit_block)
+  let result = b.new_value(result_ty)
+  b.emit(instr_slot_read(result, acc_slot))
+  (result, result_ty)
+}
+
+///|
 /// 对数组执行 filter。
 fn LowerCtx::lower_array_filter(
   self : LowerCtx,

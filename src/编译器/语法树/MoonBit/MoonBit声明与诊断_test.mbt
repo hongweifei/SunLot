@@ -332,7 +332,7 @@ test "MoonBit 大整数字面量与位串构造子模式转换" {
 test "外部源码包跳过测试体中的未支持节点" {
   let source =
     "test \"内部\" {\n" +
-    "  match value { Foo::_ => () }\n" +
+    "  for i, v in 0..<3 { }\n" +
     "}\n" +
     "fn answer() -> Int32 {\n" +
     "  42\n" +

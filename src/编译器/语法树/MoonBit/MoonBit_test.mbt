@@ -659,7 +659,12 @@ test "MoonBit 词法扫描、反向范围、索引遍历与模式守卫转换" {
                         saw_conversion = true
                       _ => ()
                     }
-                    @ast.ExprKind::Index(_) => saw_tuple_index = true
+                    // `.0` 映射为数字成员访问，`x[i]` 才是下标表达式；
+                    // 此处按数字成员名识别元组位置字段访问。
+                    @ast.ExprKind::Member(member) =>
+                      if member.member_name == "0" {
+                        saw_tuple_index = true
+                      }
                     _ => ()
                   }
                   None => ()

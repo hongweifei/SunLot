@@ -901,6 +901,11 @@ fn LowerCtx::lower_builtin_receiver_method(
         let result = self.ty_from_i64_bits(b, raw, elem_ty, meta)
         return Some((result, elem_ty))
       }
+      // `Array::clear` 等价于把长度置零，元素槽留在缓冲区里由后续写入覆盖。
+      if name == "clear" && call.args.length() == 0 {
+        ignore(self.runtime_call(b, "运行库_数组清空", [receiver], @ir.TUnit, meta))
+        return Some((@ir.ValueId::from_int(-1), @ir.TUnit))
+      }
       if name == "filter_map" {
         return Some(self.lower_sequence_filter_map(
           b, env, receiver, rv_ty, call, meta, expected,

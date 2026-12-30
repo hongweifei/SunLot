@@ -307,9 +307,50 @@ fn LowerCtx::try_lower_primitive_body(
   let 向量二元 : (@ir.VectorBinaryOp, @ir.VecShape)? = match symbol {
     "%v128.v128_and" => Some((@ir.VecAnd, @ir.V128Bits))
     "%v128.v128_or" => Some((@ir.VecOr, @ir.V128Bits))
+    "%v128.i8x16_add" => Some((@ir.VecAdd, @ir.I8x16))
+    "%v128.i8x16_sub" => Some((@ir.VecSub, @ir.I8x16))
     "%v128.i16x8_add" => Some((@ir.VecAdd, @ir.I16x8))
     "%v128.i16x8_sub" => Some((@ir.VecSub, @ir.I16x8))
+    "%v128.i16x8_mul" => Some((@ir.VecMul, @ir.I16x8))
+    "%v128.i32x4_add" => Some((@ir.VecAdd, @ir.I32x4))
+    "%v128.i32x4_sub" => Some((@ir.VecSub, @ir.I32x4))
+    "%v128.i32x4_mul" => Some((@ir.VecMul, @ir.I32x4))
+    "%v128.i64x2_add" => Some((@ir.VecAdd, @ir.I64x2))
+    "%v128.i64x2_sub" => Some((@ir.VecSub, @ir.I64x2))
+    "%v128.i64x2_mul" => Some((@ir.VecMul, @ir.I64x2))
+    "%v128.i8x16_min_s" => Some((@ir.VecMinS, @ir.I8x16))
+    "%v128.i8x16_min_u" => Some((@ir.VecMinU, @ir.I8x16))
+    "%v128.i8x16_max_s" => Some((@ir.VecMaxS, @ir.I8x16))
+    "%v128.i8x16_max_u" => Some((@ir.VecMaxU, @ir.I8x16))
+    "%v128.i16x8_min_s" => Some((@ir.VecMinS, @ir.I16x8))
+    "%v128.i16x8_min_u" => Some((@ir.VecMinU, @ir.I16x8))
+    "%v128.i16x8_max_s" => Some((@ir.VecMaxS, @ir.I16x8))
+    "%v128.i16x8_max_u" => Some((@ir.VecMaxU, @ir.I16x8))
+    "%v128.i32x4_min_s" => Some((@ir.VecMinS, @ir.I32x4))
+    "%v128.i32x4_min_u" => Some((@ir.VecMinU, @ir.I32x4))
+    "%v128.i32x4_max_s" => Some((@ir.VecMaxS, @ir.I32x4))
+    "%v128.i32x4_max_u" => Some((@ir.VecMaxU, @ir.I32x4))
     _ => None
+  }
+  let 向量一元 : (@ir.VectorUnaryOp, @ir.VecShape)? = match symbol {
+    "%v128.i8x16_abs" => Some((@ir.VecAbs, @ir.I8x16))
+    "%v128.i8x16_neg" => Some((@ir.VecNeg, @ir.I8x16))
+    "%v128.i16x8_abs" => Some((@ir.VecAbs, @ir.I16x8))
+    "%v128.i16x8_neg" => Some((@ir.VecNeg, @ir.I16x8))
+    "%v128.i32x4_abs" => Some((@ir.VecAbs, @ir.I32x4))
+    "%v128.i32x4_neg" => Some((@ir.VecNeg, @ir.I32x4))
+    "%v128.i64x2_abs" => Some((@ir.VecAbs, @ir.I64x2))
+    "%v128.i64x2_neg" => Some((@ir.VecNeg, @ir.I64x2))
+    _ => None
+  }
+  match 向量一元 {
+    Some((运算, 形状)) => {
+      let r = b.new_value(sig.ret)
+      b.emit(instr_vector_unary(运算, r, 取参数(0), 形状))
+      b.emit(instr_return(r))
+      return true
+    }
+    None => ()
   }
   match 向量二元 {
     Some((运算, 形状)) => {
@@ -324,6 +365,38 @@ fn LowerCtx::try_lower_primitive_body(
     "%v128.i16x8_eq" => Some((@ir.VecEq, @ir.I16x8))
     "%v128.i8x16_eq" => Some((@ir.VecEq, @ir.I8x16))
     "%v128.i16x8_le_u" => Some((@ir.VecLeU, @ir.I16x8))
+    "%v128.i8x16_ne" => Some((@ir.VecNe, @ir.I8x16))
+    "%v128.i16x8_ne" => Some((@ir.VecNe, @ir.I16x8))
+    "%v128.i32x4_eq" => Some((@ir.VecEq, @ir.I32x4))
+    "%v128.i32x4_ne" => Some((@ir.VecNe, @ir.I32x4))
+    "%v128.i64x2_eq" => Some((@ir.VecEq, @ir.I64x2))
+    "%v128.i64x2_ne" => Some((@ir.VecNe, @ir.I64x2))
+    "%v128.i8x16_lt_s" => Some((@ir.VecLtS, @ir.I8x16))
+    "%v128.i8x16_lt_u" => Some((@ir.VecLtU, @ir.I8x16))
+    "%v128.i8x16_le_s" => Some((@ir.VecLeS, @ir.I8x16))
+    "%v128.i8x16_gt_s" => Some((@ir.VecGtS, @ir.I8x16))
+    "%v128.i8x16_gt_u" => Some((@ir.VecGtU, @ir.I8x16))
+    "%v128.i8x16_ge_s" => Some((@ir.VecGeS, @ir.I8x16))
+    "%v128.i8x16_ge_u" => Some((@ir.VecGeU, @ir.I8x16))
+    "%v128.i16x8_lt_s" => Some((@ir.VecLtS, @ir.I16x8))
+    "%v128.i16x8_lt_u" => Some((@ir.VecLtU, @ir.I16x8))
+    "%v128.i16x8_le_s" => Some((@ir.VecLeS, @ir.I16x8))
+    "%v128.i16x8_gt_s" => Some((@ir.VecGtS, @ir.I16x8))
+    "%v128.i16x8_gt_u" => Some((@ir.VecGtU, @ir.I16x8))
+    "%v128.i16x8_ge_s" => Some((@ir.VecGeS, @ir.I16x8))
+    "%v128.i16x8_ge_u" => Some((@ir.VecGeU, @ir.I16x8))
+    "%v128.i32x4_lt_s" => Some((@ir.VecLtS, @ir.I32x4))
+    "%v128.i32x4_lt_u" => Some((@ir.VecLtU, @ir.I32x4))
+    "%v128.i32x4_le_s" => Some((@ir.VecLeS, @ir.I32x4))
+    "%v128.i32x4_le_u" => Some((@ir.VecLeU, @ir.I32x4))
+    "%v128.i32x4_gt_s" => Some((@ir.VecGtS, @ir.I32x4))
+    "%v128.i32x4_gt_u" => Some((@ir.VecGtU, @ir.I32x4))
+    "%v128.i32x4_ge_s" => Some((@ir.VecGeS, @ir.I32x4))
+    "%v128.i32x4_ge_u" => Some((@ir.VecGeU, @ir.I32x4))
+    "%v128.i64x2_lt_s" => Some((@ir.VecLtS, @ir.I64x2))
+    "%v128.i64x2_le_s" => Some((@ir.VecLeS, @ir.I64x2))
+    "%v128.i64x2_gt_s" => Some((@ir.VecGtS, @ir.I64x2))
+    "%v128.i64x2_ge_s" => Some((@ir.VecGeS, @ir.I64x2))
     _ => None
   }
   match 向量比较 {

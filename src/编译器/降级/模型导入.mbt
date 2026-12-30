@@ -144,6 +144,7 @@ using @ir {
   instr_vector_make,
   instr_vector_splat,
   instr_vector_half_extract,
+  instr_vector_unary,
   instr_vector_binary,
   instr_vector_compare,
   instr_vector_reduce,

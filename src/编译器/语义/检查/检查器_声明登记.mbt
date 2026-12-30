@@ -79,6 +79,14 @@ fn Checker::pass1_package(
 ) -> Unit raise SemanticError {
   self.current_pkg = pkg
   self.predeclare_package_types(pkg, package_node)
+  // 类型别名先统一登记：源文件按名称排序，字段类型可能引用排在后面文件里
+  // 声明的别名（如 event_loop.mbt 引用 event_loop_windows.mbt 的别名）。
+  for item in package_node.items {
+    match item.kind {
+      @ast.TopItemKind::TypeAlias(decl) => self.register_type_alias(pkg, decl)
+      _ => ()
+    }
+  }
   for item in package_node.items {
     match item.kind {
       @ast.TopItemKind::Import(_) | @ast.TopItemKind::Impl(_) |
@@ -92,7 +100,7 @@ fn Checker::pass1_package(
         pkg, decl, true,
       )
       @ast.TopItemKind::Trait(decl) => self.register_trait_decl(pkg, decl)
-      @ast.TopItemKind::TypeAlias(decl) => self.register_type_alias(pkg, decl)
+      @ast.TopItemKind::TypeAlias(_) => ()
       @ast.TopItemKind::VarDecl(decl) => self.register_global_annotated(
         pkg, decl,
       )

@@ -377,14 +377,27 @@ fn LowerCtx::lower_semantic_builtin(
       }
       let (length_value, length_ty) = self.lower_expr(b, env, args[0], Some(ty_i32()))
       let length_value = lower_coerce(self, b, length_value, length_ty, ty_i64(), meta)
-      let (initial_value, initial_ty) = self.lower_expr(b, env, args[1], None)
+      // 元素类型优先取调用点已检查的类型或期望类型：`FixedArray::make(n, 0)`
+      // 的初始值字面量默认推断成整数32，若据此定元素类型会与字段类型不符。
+      let expected_elem = match self.checked_type_of(meta) {
+        Some(@ir.TFixedArray(inner, _)) => Some(inner)
+        _ => match expected {
+          Some(@ir.TFixedArray(inner, _)) => Some(inner)
+          _ => None
+        }
+      }
+      let (initial_value, initial_ty) = self.lower_expr(b, env, args[1], expected_elem)
       let initial_word = self.value_to_word(b, initial_value, initial_ty, meta)
       let raw = self.runtime_call(b, "运行库_定长数组新建", [length_value], @ir.TRawPtr, meta)
       let zero = self.int_const(b, ty_i64(), 0L)
       let _ = self.runtime_call(
         b, "运行库_定长数组填充", [raw, zero, length_value, initial_word], @ir.TUnit, meta,
       )
-      let result_ty = @ir.TFixedArray(initial_ty, 0)
+      let elem_ty = match expected_elem {
+        Some(inner) => inner
+        None => initial_ty
+      }
+      let result_ty = @ir.TFixedArray(elem_ty, 0)
       let result = lower_coerce(self, b, raw, @ir.TRawPtr, result_ty, meta)
       (result, result_ty)
     }

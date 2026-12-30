@@ -307,6 +307,8 @@ fn LowerCtx::try_lower_primitive_body(
   let 向量二元 : (@ir.VectorBinaryOp, @ir.VecShape)? = match symbol {
     "%v128.v128_and" => Some((@ir.VecAnd, @ir.V128Bits))
     "%v128.v128_or" => Some((@ir.VecOr, @ir.V128Bits))
+    "%v128.v128_xor" => Some((@ir.VecXor, @ir.V128Bits))
+    "%v128.v128_andnot" => Some((@ir.VecAndNot, @ir.V128Bits))
     "%v128.i8x16_add" => Some((@ir.VecAdd, @ir.I8x16))
     "%v128.i8x16_sub" => Some((@ir.VecSub, @ir.I8x16))
     "%v128.i16x8_add" => Some((@ir.VecAdd, @ir.I16x8))
@@ -341,6 +343,7 @@ fn LowerCtx::try_lower_primitive_body(
     "%v128.i32x4_neg" => Some((@ir.VecNeg, @ir.I32x4))
     "%v128.i64x2_abs" => Some((@ir.VecAbs, @ir.I64x2))
     "%v128.i64x2_neg" => Some((@ir.VecNeg, @ir.I64x2))
+    "%v128.v128_not" => Some((@ir.VecNot, @ir.V128Bits))
     _ => None
   }
   match 向量一元 {

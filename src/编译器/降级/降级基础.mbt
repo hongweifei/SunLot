@@ -326,6 +326,8 @@ struct LowerCtx {
   checked_types : Map[String, Ty]
   checked_errors : Map[String, Array[@ir.TypeId]]
   enum_payload_types : Map[String, Array[Ty]]
+  /// 按「包路径::枚举名::构造子」登记的载荷类型，避免跨包同名构造子串味。
+  enum_payload_types_by_owner : Map[String, Array[Ty]]
   mut ignore_checked_metadata : Bool
   mut current_fallible : Bool
   mut current_ret : Ty

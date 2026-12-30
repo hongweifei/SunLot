@@ -128,6 +128,9 @@ fn LowerCtx::collect_types(self : LowerCtx, items : Array[@sem.TopItem]) -> Unit
           }
           case_descs.push({ name: variant.name, tag: i, payload: payload_types })
           self.enum_payload_types[variant.name] = payload_types
+          self.enum_payload_types_by_owner[
+            self.current_package_path + "::" + decl.name + "::" + variant.name
+          ] = payload_types
           self.specialized_enum_payload_types[decl.name + "::" + variant.name] =
             payload_types
           self.variant_fields_by_type[decl.name + "::" + variant.name] = field_names
@@ -184,6 +187,9 @@ fn LowerCtx::collect_types(self : LowerCtx, items : Array[@sem.TopItem]) -> Unit
             payload: payload_types.copy(),
           })
           self.enum_payload_types[variant.name] = payload_types
+          self.enum_payload_types_by_owner[
+            self.current_package_path + "::" + decl.name + "::" + variant.name
+          ] = payload_types
           self.specialized_enum_payload_types[decl.name + "::" + variant.name] =
             payload_types
           self.variant_fields_by_type[decl.name + "::" + variant.name] = field_names

@@ -61,6 +61,7 @@ fn new_lower_ctx(
     checked_types: Map([]),
     checked_errors: Map([]),
     enum_payload_types: Map([]),
+    enum_payload_types_by_owner: Map([]),
     ignore_checked_metadata: false,
     current_fallible: false,
     current_ret: @ir.TUnit,

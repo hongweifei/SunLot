@@ -499,13 +499,18 @@ fn LowerCtx::lower_derive_debug_body(
       } else {
         last_type_name_segment(full)
       }
-      let payload_tys = match self.specialized_enum_payload_types.get(
+      let payload_tys = match self.enum_payload_types_by_owner.get(
         full + "::" + ctor_name,
       ) {
         Some(found) => found
-        None => match self.enum_payload_types.get(ctor_name) {
+        None => match self.specialized_enum_payload_types.get(
+          full + "::" + ctor_name,
+        ) {
           Some(found) => found
-          None => []
+          None => match self.enum_payload_types.get(ctor_name) {
+            Some(found) => found
+            None => []
+          }
         }
       }
       let items : Array[@ir.ValueId] = []

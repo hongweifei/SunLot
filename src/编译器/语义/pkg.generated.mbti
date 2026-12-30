@@ -442,6 +442,8 @@ pub(all) struct InterfaceFunctionSummary {
   return_type : Type
   error_effects : Array[Type]
   signature : String
+  intrinsic : String?
+  extern_name : @语法树.ExternName?
 }
 
 pub(all) struct InterfaceImplSummary {
@@ -463,6 +465,8 @@ pub(all) struct InterfaceMethodSummary {
   return_type : Type
   error_effects : Array[Type]
   signature : String
+  intrinsic : String?
+  extern_name : @语法树.ExternName?
 }
 
 pub(all) enum InterfacePayloadSummary {

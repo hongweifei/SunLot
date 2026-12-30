@@ -12,7 +12,7 @@ pub fn api_func_signature_text(String, Array[String], Array[@语义.Type], @语�
 
 pub fn api_is_public(@语法树.Visibility) -> Bool
 
-pub fn api_method_summary(String, Array[String], @语义.FuncType, Array[String?], Array[String]) -> @语义.InterfaceMethodSummary
+pub fn api_method_summary(String, Array[String], @语义.FuncType, Array[String?], Array[String], String?, @语法树.ExternName?) -> @语义.InterfaceMethodSummary
 
 pub fn api_package_dependencies(@语义.SymbolTable, String) -> Array[String]
 

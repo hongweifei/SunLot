@@ -394,14 +394,15 @@ fn MbtiCtx::resolve_named(
 ) -> @sem.Type raise MbtiFailure {
   match long_ident {
     @mbti_syntax.LongIdent::Ident(name~) => {
+      // 类型形参可以先于 `Self` 的特殊含义声明，如 `fn[Self : Debug] f(Self)`。
+      if generics.get(name) is Some(_) {
+        return @sem.Type::GenericParam(name)
+      }
       if name == "Self" {
         match self_type {
           Some(ty) => return apply_self_type_args(ty, args)
           None => raise MbtiFailure("类型 Self 只能出现在方法签名中")
         }
-      }
-      if generics.get(name) is Some(_) {
-        return @sem.Type::GenericParam(name)
       }
       match self.aliases.get(name) {
         Some(target) => return target

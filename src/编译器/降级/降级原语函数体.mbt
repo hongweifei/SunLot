@@ -576,6 +576,12 @@ fn LowerCtx::try_lower_primitive_body(
       return true
     }
   }
+  // `#intrinsic` 标注的函数带源码函数体，原语尚未实现时回落到函数体，
+  // 避免依赖包里个别未实现的原语让整包失败；真正的外部原语没有函数体可回落，
+  // 仍按未实现报告。
+  if decl.intrinsic is Some(_) && decl.body is Some(_) {
+    return false
+  }
   self.report(
     meta,
     "原语函数“" + decl.name + "”的函数体“" + symbol + "”尚未实现对应降级。",

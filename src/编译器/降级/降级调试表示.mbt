@@ -487,6 +487,48 @@ fn LowerCtx::lower_derive_debug_body(
       b.emit(instr_slot_read(out, slot))
       out
     }
+    @ir.TError(Some(id)) => {
+      // 命名错误类型与带载荷枚举同构：构造子名加载荷列表。
+      let full = self.error_owner_name(id)
+      let variants = match self.enum_variants.get(full) {
+        Some(found) => found
+        None => []
+      }
+      let ctor_name = if variants.length() == 1 {
+        variants[0]
+      } else {
+        last_type_name_segment(full)
+      }
+      let payload_tys = match self.specialized_enum_payload_types.get(
+        full + "::" + ctor_name,
+      ) {
+        Some(found) => found
+        None => match self.enum_payload_types.get(ctor_name) {
+          Some(found) => found
+          None => []
+        }
+      }
+      let items : Array[@ir.ValueId] = []
+      if payload_tys.length() == 1 {
+        let pty = payload_tys[0]
+        let pval = b.new_value(pty)
+        b.emit(instr_error_payload(pval, self_val))
+        items.push(self.derive_debug_repr_value(b, pval, pty, repr_id, meta))
+      } else if payload_tys.length() > 1 {
+        let tuple_ty = @ir.TTuple(payload_tys)
+        let tuple = b.new_value(tuple_ty)
+        b.emit(instr_error_payload(tuple, self_val))
+        for i in 0..<payload_tys.length() {
+          let pty = payload_tys[i]
+          let elem = b.new_value(pty)
+          b.emit(instr_tuple_get(elem, tuple, i))
+          items.push(self.derive_debug_repr_value(b, elem, pty, repr_id, meta))
+        }
+      }
+      let arr = self.derive_debug_fields_array(b, items, repr_id, meta)
+      let name_val = self.repr_text_constant(b, ctor_name)
+      self.emit_repr_node(b, repr_id, "Enum", [name_val, arr], meta)
+    }
     _ => {
       self.report(meta, "派生 Debug 不支持目标类型“" + ty_name(self_ty) + "”。")
       self.emit_repr_node(b, repr_id, "Omitted", [], meta)

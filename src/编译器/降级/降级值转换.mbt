@@ -38,6 +38,34 @@ fn lower_default_value(ctx : LowerCtx, b : FuncBuilder, ty : Ty, meta : @sem.Nod
       b.emit(instr_vector_splat(v, zero, @ir.V128Bits))
       v
     }
+    @ir.TText => {
+      let index = ctx.module.add_constant(@ir.CText(""))
+      let v = b.new_value(@ir.TText)
+      b.emit(instr_const_text(v, index))
+      v
+    }
+    @ir.TBytes => {
+      let index = ctx.module.add_constant(
+        @ir.CBytes(Bytes::from_array([])),
+      )
+      let v = b.new_value(@ir.TBytes)
+      b.emit(instr_const_bytes(v, index))
+      v
+    }
+    @ir.TArray(elem_ty) => {
+      let zero = b.new_value(ty_i64())
+      b.emit(instr_const_int(zero, 0L))
+      let v = b.new_value(@ir.TArray(elem_ty))
+      b.emit(instr_array_new(v, zero))
+      v
+    }
+    @ir.TMap(key_ty, value_ty) => {
+      let zero = b.new_value(ty_i64())
+      b.emit(instr_const_int(zero, 0L))
+      let v = b.new_value(@ir.TMap(key_ty, value_ty))
+      b.emit(instr_map_new(v, zero))
+      v
+    }
     _ => {
       if is_managed(ty) {
         let i = b.new_value(ty_i64())

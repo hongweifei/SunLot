@@ -617,6 +617,15 @@ fn LowerCtx::lower_call(
               None => ()
             }
           }
+          // `Default::default()` 无接收者，按期望类型构造零值。
+          if is_trait && call.args.length() == 0 &&
+            (member.member_name == "default" || member.member_name == "默认") {
+            match expected {
+              Some(found) =>
+                return (lower_default_value(self, b, found, meta), found)
+              None => ()
+            }
+          }
         }
         _ => ()
       }

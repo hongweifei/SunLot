@@ -126,6 +126,11 @@ fn Checker::check_index(
         StructInst(_, args) => self.instantiate_struct_fields(info, args)
         _ => info.fields
       }
+      // `_[_]` 别名优先于元组结构体的位置字段：声明了别名的类型按下标方法取值。
+      match self.check_custom_index_get(object_info, object_ty, index.index) {
+        Some(result) => return result
+        None => ()
+      }
       let mut field_index : Int? = None
       match index.index.kind {
         @ast.ExprKind::Literal(@ast.Literal::Int(found)) => field_index = Some(found)
@@ -140,10 +145,6 @@ fn Checker::check_index(
             }
           }
         }
-        None => ()
-      }
-      match self.check_custom_index_get(object_info, object_ty, index.index) {
-        Some(result) => return result
         None => ()
       }
       match field_index {
@@ -161,6 +162,15 @@ fn Checker::check_index(
         )
       }
     }
+    _ => ()
+  }
+  // 接口摘要里的抽象（私有记录）类型以枚举形态出现，同样支持 `_[_]` 别名。
+  match object_ty {
+    Enum(_) | EnumInst(_, _) =>
+      match self.check_custom_index_get(object_info, object_ty, index.index) {
+        Some(result) => return result
+        None => ()
+      }
     _ => ()
   }
   match object_ty {

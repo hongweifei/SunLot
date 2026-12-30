@@ -1125,6 +1125,37 @@ fn Checker::check_field_access(
         }
       }
     }
+    Tuple(elements) => {
+      match member_decimal_index(member_expr.member_name) {
+        Some(found) => if found >= 0 && found < elements.length() {
+          let field_ty = self.subst.apply(elements[found])
+          self.record_field_resolution({
+            owner_type_id: None,
+            owner_kind: FieldOwnerBuiltin,
+            field_name: member_expr.member_name,
+            field_type: Some(field_ty),
+            mutable: false,
+            method_target: None,
+          })
+          { ty: field_ty, effects: object_info.effects }
+        } else {
+          raise SemanticError(
+            meta_diagnostic(
+              meta, SE_MEMBER_ERROR,
+              "元组下标“" + member_expr.member_name + "”超出长度 " +
+              elements.length().to_string(),
+            ),
+          )
+        }
+        None => raise SemanticError(
+          meta_diagnostic(
+            meta, SE_MEMBER_ERROR,
+            "类型“" + type_text(object_ty) + "”不存在字段“" +
+            member_expr.member_name + "”",
+          ),
+        )
+      }
+    }
     TypeVar(_) => raise SemanticError(
       meta_diagnostic(
         meta, SE_MEMBER_ERROR,
@@ -1138,4 +1169,22 @@ fn Checker::check_field_access(
       ),
     )
   }
+}
+
+///|
+/// 解析数字成员名（元组的 `.0`、`.1` 等）；非十进制数字时返回 `None`。
+fn member_decimal_index(name : String) -> Int? {
+  let chars = name.to_array()
+  if chars.length() == 0 {
+    return None
+  }
+  let mut value = 0
+  for i in 0..<chars.length() {
+    let code = chars[i].to_int()
+    if code < 48 || code > 57 {
+      return None
+    }
+    value = value * 10 + (code - 48)
+  }
+  Some(value)
 }

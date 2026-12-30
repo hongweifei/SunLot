@@ -709,7 +709,8 @@ fn Checker::check_assign_target(
         return (Any, effects)
       }
       match object_ty {
-        Struct(_) | StructInst(_, _) => {
+        Struct(_) | StructInst(_, _) | Enum(_) | EnumInst(_, _) => {
+          // 接口摘要里的抽象（私有记录）类型以枚举形态出现，同样支持 `_[_]=_` 别名。
           match self.check_custom_index_set(object_info, object_ty, index.index) {
             Some(result) => return result
             None => ()

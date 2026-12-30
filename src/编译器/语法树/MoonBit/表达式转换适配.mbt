@@ -373,17 +373,13 @@ fn mb_expr(
           }
           result
         }
+        // `.0` 是元组/元组结构体的数字成员访问，与 `x[i]` 的下标访问不同：
+        // 前者不能走 `_[_]` 别名方法，故映射为成员访问。
         @mb_ast.Accessor::Index(tuple_index~, ..) => {
-          let index_expr : @ast.Expr = {
-            kind: @ast.ExprKind::Literal(
-              @ast.Literal::Int(tuple_index.to_int()),
-            ),
-            meta: meta,
-          }
           let result : @ast.Expr = {
-            kind: @ast.ExprKind::Index({
+            kind: @ast.ExprKind::Member({
               object: object,
-              index: index_expr,
+              member_name: tuple_index.to_string(),
               meta: meta,
             }),
             meta: meta,

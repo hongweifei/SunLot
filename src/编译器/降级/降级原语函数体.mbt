@@ -111,11 +111,15 @@ fn LowerCtx::try_lower_primitive_body(
   decl : @sem.FunctionDecl,
   sig : LowerSig,
 ) -> Bool {
-  let symbol = match decl.extern_name {
-    Some(found) => found.symbol
-    None => return false
+  let symbol = match decl.intrinsic {
+    Some(found) => found
+    None => match decl.extern_name {
+      Some(found) => found.symbol
+      None => return false
+    }
   }
-  if decl.body is Some(_) {
+  // `#intrinsic` 标注的函数以标注为准，源码函数体只是占位，不按普通函数降级。
+  if decl.body is Some(_) && decl.intrinsic is None {
     return false
   }
   if !symbol.starts_with("%") {
@@ -130,11 +134,102 @@ fn LowerCtx::try_lower_primitive_body(
     }
     return true
   }
-  let first = match find_lower_var(env, decl.params[0].name) {
-    Some((_, item)) => self.read_lower_var(b, item, meta).0
-    None => -1
+  let 取参数 = fn(i : Int) -> @ir.ValueId {
+    if i < decl.params.length() {
+      match find_lower_var(env, decl.params[i].name) {
+        Some((_, item)) => self.read_lower_var(b, item, meta).0
+        None => -1
+      }
+    } else {
+      -1
+    }
   }
+  let first = 取参数(0)
   let first_ty = sig.params[0]
+  // 表的下标与长度原语：`Array` 的载荷按长度十六、缓冲二十四布局。
+  if symbol == "%array.length" {
+    let len = self.runtime_call(b, "运行库_数组长度", [first], ty_i32(), meta)
+    b.emit(instr_return(len))
+    return true
+  }
+  if symbol == "%array.unsafe_get" || symbol == "%array.get" {
+    let index = self.int_const(b, ty_i64(), 0L)
+    let idx_raw = 取参数(1)
+    let idx_ty = if sig.params.length() > 1 { sig.params[1] } else { ty_i32() }
+    let idx = lower_coerce(self, b, idx_raw, idx_ty, ty_i64(), meta)
+    let _ = index
+    let raw = self.runtime_call(b, "运行库_数组取", [first, idx], ty_i64(), meta)
+    let value = self.ty_from_i64_bits(b, raw, sig.ret, meta)
+    b.emit(instr_return(value))
+    return true
+  }
+  // 表视图原语：视图载荷按持有缓冲、起始、结束布局，由运行库函数承担。
+  if symbol == "%arrayview.length" {
+    let len = self.runtime_call(b, "运行库_数组视图长度", [first], ty_i32(), meta)
+    b.emit(instr_return(len))
+    return true
+  }
+  if symbol == "%arrayview.unsafe_get" || symbol == "%arrayview.get" {
+    let idx_raw = 取参数(1)
+    let idx_ty = if sig.params.length() > 1 { sig.params[1] } else { ty_i32() }
+    let idx = lower_coerce(self, b, idx_raw, idx_ty, ty_i64(), meta)
+    let raw = self.runtime_call(b, "运行库_数组视图取", [first, idx], ty_i64(), meta)
+    let value = self.ty_from_i64_bits(b, raw, sig.ret, meta)
+    b.emit(instr_return(value))
+    return true
+  }
+  if symbol == "%arrayview.get_opt" {
+    let idx_raw = 取参数(1)
+    let idx_ty = if sig.params.length() > 1 { sig.params[1] } else { ty_i32() }
+    let idx = lower_coerce(self, b, idx_raw, idx_ty, ty_i64(), meta)
+    let elem_ty = match sig.ret {
+      @ir.TOption(inner) => inner
+      _ => @ir.TRawPtr
+    }
+    let option_ty = @ir.TOption(elem_ty)
+    let len = self.runtime_call(b, "运行库_数组视图长度", [first], ty_i32(), meta)
+    let idx32 = lower_coerce(self, b, idx, ty_i64(), ty_i32(), meta)
+    let zero32 = self.int_const(b, ty_i32(), 0L)
+    let non_negative = b.new_value(@ir.TBool)
+    b.emit(instr_int_cmp(@ir.PGreaterEqual, non_negative, idx32, zero32))
+    let below_len = b.new_value(@ir.TBool)
+    b.emit(instr_int_cmp(@ir.PLess, below_len, idx32, len))
+    let in_bounds = b.new_value(@ir.TBool)
+    b.emit(instr_bool_bin(@ir.BoolAnd, in_bounds, non_negative, below_len))
+    let slot = b.add_slot(self.fresh("视图取结果"), option_ty, true, false)
+    let some_block = b.add_block(b.fresh_label("视图取有"))
+    let none_block = b.add_block(b.fresh_label("视图取无"))
+    let merge = b.add_block(b.fresh_label("视图取合"))
+    b.emit(instr_cond_jump(in_bounds, some_block, [], none_block, []))
+    b.set_block(some_block)
+    let raw = self.runtime_call(b, "运行库_数组视图取", [first, idx], ty_i64(), meta)
+    let value = self.ty_from_i64_bits(b, raw, elem_ty, meta)
+    let some = self.lower_option_some(b, value, option_ty, meta)
+    b.emit(instr_slot_write(slot, some))
+    b.emit(instr_jump(merge, []))
+    b.set_block(none_block)
+    let none = self.lower_option_none(b, option_ty, meta)
+    b.emit(instr_slot_write(slot, none))
+    b.emit(instr_jump(merge, []))
+    b.set_block(merge)
+    let result = b.new_value(option_ty)
+    b.emit(instr_slot_read(result, slot))
+    b.emit(instr_return(result))
+    return true
+  }
+  if symbol == "%array.unsafe_set" || symbol == "%array.set" {
+    let idx_raw = 取参数(1)
+    let idx_ty = if sig.params.length() > 1 { sig.params[1] } else { ty_i32() }
+    let idx = lower_coerce(self, b, idx_raw, idx_ty, ty_i64(), meta)
+    let val_raw = 取参数(2)
+    let val_ty = if sig.params.length() > 2 { sig.params[2] } else { @ir.TRawPtr }
+    let value = self.value_to_word(b, val_raw, val_ty, meta)
+    let _ = self.runtime_call(
+      b, "运行库_数组置", [first, idx, value], @ir.TUnit, meta,
+    )
+    b.emit(instr_return_unit())
+    return true
+  }
   if symbol == "%error.to_json" {
     let message = self.runtime_call(b, "运行库_错误转文本", [first], @ir.TText, meta)
     let idx = self.module.add_constant(@ir.CText("Failure"))

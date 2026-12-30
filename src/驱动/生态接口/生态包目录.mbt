@@ -148,6 +148,20 @@ pub fn EcosystemPackageInfo::has_interface(
 }
 
 ///|
+/// 判断源文件是否参与原生目标编译：仅保留通用文件与原生变体。
+fn is_target_file_for_native(name : String) -> Bool {
+  let other_targets = ["_wasm", "_wasm_gc", "_wasip1", "_js", "_moonrun"]
+  for suffix in other_targets {
+    if @pub.text_ends_with(name, suffix + ".mbt") ||
+      @pub.text_ends_with(name, suffix + ".moon") ||
+      @pub.text_ends_with(name, suffix + ".sun") {
+      return false
+    }
+  }
+  true
+}
+
+///|
 /// 列出目录内可直接编译的 MoonBit（`.mbt`/`.moon`）与 SunLot 源文件，排除测试、白盒测试与基准文件。
 fn ecosystem_source_files(directory : String) -> Array[String] {
   let files : Array[String] = []
@@ -174,6 +188,11 @@ fn ecosystem_source_files(directory : String) -> Array[String] {
       @pub.text_ends_with(name, "_wtest.sun") ||
       @pub.text_ends_with(name, "_wbtest.sun") ||
       @pub.text_ends_with(name, "_bench.sun") {
+      continue
+    }
+    // 文件名后缀按目标区分实现（如 `_native`、`_wasm`、`_js`），
+    // 原生后端只保留通用文件与 `_native` 变体，避免同名声明重复定义。
+    if !is_target_file_for_native(name) {
       continue
     }
     let full = @pub.path_join(directory, name)

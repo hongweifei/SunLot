@@ -452,6 +452,8 @@ fn run_ir_pipeline(
       generic_sources,
     )
   }
+  // 依赖包按 `#intrinsic` 标注替换函数体，主包不按标注重定向，与官方工具链一致。
+  let dependency_lower_options = { ..lower_options, honor_intrinsic: true }
   let lowered_sources : Map[String, Bool] = Map([])
   for path in source_order {
     let source_item = match analyzed_sources.get(path) {
@@ -462,7 +464,7 @@ fn run_ir_pipeline(
       source_item,
       runtime_declarations,
       target_params,
-      lower_options,
+      dependency_lower_options,
       preserved_names,
       link_signatures,
       link_values,
@@ -495,8 +497,6 @@ fn run_ir_pipeline(
     }
     lowered_sources[path] = true
   }
-  // 依赖包按 `#intrinsic` 标注替换函数体，主包不按标注重定向，与官方工具链一致。
-  let dependency_lower_options = { ..lower_options, honor_intrinsic: true }
   for item in analyzed {
     if item.spec.package_name == main_package {
       continue
@@ -646,7 +646,7 @@ fn run_ir_pipeline(
         source_item,
         runtime_declarations,
         target_params,
-        lower_options,
+        dependency_lower_options,
         preserved_names,
         link_signatures,
         link_values,

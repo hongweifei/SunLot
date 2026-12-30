@@ -301,7 +301,38 @@ fn LowerCtx::specialize_generic_method(
         }
       }
     }
-    _ => ()
+    _ => {
+      // 无调用点时按已检查的期望类型绑定，覆盖关联构造一类没有实参可推断的路径。
+      let mut has_unresolved = false
+      for ty in resolved_args {
+        if ty_equal(ty, @ir.TRawPtr) || ty_equal(ty, @ir.TAny) {
+          has_unresolved = true
+        }
+      }
+      if has_unresolved {
+        let generics : Map[String, Bool] = Map([])
+        for param in impl_type_params {
+          generics[param.name] = true
+        }
+        let bindings : Map[String, Ty] = Map([])
+        match (method.return_type, self.checked_type_of(meta)) {
+          (Some(te), Some(ty)) =>
+            ignore(self.bind_generic_type_expr(te, ty, generics, bindings))
+          _ => ()
+        }
+        for i in 0..<impl_type_params.length() {
+          if i < resolved_args.length() &&
+            (ty_equal(resolved_args[i], @ir.TRawPtr) ||
+              ty_equal(resolved_args[i], @ir.TAny)) {
+            match bindings.get(impl_type_params[i].name) {
+              Some(found) if !ty_equal(found, @ir.TRawPtr) &&
+                !ty_equal(found, @ir.TAny) => resolved_args[i] = found
+              _ => ()
+            }
+          }
+        }
+      }
+    }
   }
   let mut suffix = key
   for ty in resolved_args {

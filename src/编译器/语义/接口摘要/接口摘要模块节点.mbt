@@ -483,6 +483,17 @@ fn api_summary_module_node(
           }
           match external_target {
             Some(target_pkg) => {
+              // 外部类型别名（如 `pub using @builtin {type Iter as Iterator}`）
+              // 在目标包里以原名登记，`Using` 声明必须给出目标包里的名称。
+              let exported_name = match ty_summary.alias_target {
+                Some(@sem.Type::Struct(id)) |
+                Some(@sem.Type::StructInst(id, _)) |
+                Some(@sem.Type::Enum(id)) |
+                Some(@sem.Type::EnumInst(id, _)) |
+                Some(@sem.Type::NamedError(id)) |
+                Some(@sem.Type::NamedErrorInst(id, _)) => id.display_name
+                _ => ty_summary.name
+              }
               items.push(@ast.TopItem::{
                 kind: @ast.TopItemKind::Using(@ast.UsingDecl::{
                   path: target_pkg,
@@ -490,7 +501,7 @@ fn api_summary_module_node(
                     @sem.default_package_alias(target_pkg),
                   ),
                   values: [],
-                  types: [ty_summary.name],
+                  types: [exported_name],
                   traits: [],
                   visibility: ty_summary.visibility,
                   meta: meta,

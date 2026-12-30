@@ -11,14 +11,17 @@ import {
   "sunlot/驱动",
   "sunlot/驱动/工程",
   "sunlot/驱动/生态接口",
+  "sunlot/驱动/编译缓存",
 }
 
 // Values
-pub fn analyze_ecosystem_source(@工程.PackageRoots, @生态接口.EcosystemSourcePackage, Map[String, @接口摘要.LoadedModuleBinding]) -> Result[AnalyzedPackage, Array[@公共.Diagnostic]]
+pub fn analyze_ecosystem_source(@工程.PackageRoots, @生态接口.EcosystemSourcePackage, Map[String, @接口摘要.LoadedModuleBinding], @编译缓存.CacheContext?) -> Result[AnalyzedPackage, Array[@公共.Diagnostic]]
 
 pub fn analyze_package_node(String, @语法树.PackageNode, Array[@语法树.ModuleNode]) -> Result[@语义.SemanticOutput, Array[@公共.Diagnostic]]
 
 pub fn analyze_project_package(@工程.PackageRoots, @工程.PackageSpec, Map[String, @接口摘要.LoadedModuleBinding], Map[String, String]) -> Result[AnalyzedPackage, Array[@公共.Diagnostic]]
+
+pub fn analyze_project_package_cached(@编译缓存.CacheContext?, @工程.PackageRoots, @工程.PackageSpec, Map[String, @接口摘要.LoadedModuleBinding], Map[String, String], Array[String]) -> Result[AnalyzedPackage, Array[@公共.Diagnostic]]
 
 pub fn augment_missing_trait_impl_signatures(@语义.InterfaceSummary, Map[String, @语义.InterfaceTraitSummary], Map[String, @语义.LinkedFunctionSignature]) -> Unit
 
@@ -40,9 +43,9 @@ pub fn compile_ir_module_to_bytes(@中间表示.Module, @公共.Target) -> Resul
 
 pub fn compile_ir_to_bytes(@中间表示.Module, @公共.Target, Int32) -> Result[Bytes, Array[@公共.Diagnostic]]
 
-pub fn compile_runtime_for_target(@公共.Target, @降级.TargetParams) -> Result[(@中间表示.Module, Array[@语法树.TopItem]), Array[@公共.Diagnostic]]
+pub fn compile_runtime_for_target(@公共.Target, @降级.TargetParams, @编译缓存.CacheContext?) -> Result[(@中间表示.Module, Array[@语法树.TopItem]), Array[@公共.Diagnostic]]
 
-pub fn compile_runtime_module(@公共.Target, String, @降级.TargetParams) -> Result[(@中间表示.Module, Array[@语法树.TopItem]), Array[@公共.Diagnostic]]
+pub fn compile_runtime_module(@公共.Target, String, @降级.TargetParams, @编译缓存.CacheContext?) -> Result[(@中间表示.Module, Array[@语法树.TopItem]), Array[@公共.Diagnostic]]
 
 pub fn default_output_path(@工程.SunProject, @驱动.Options) -> String
 
@@ -85,6 +88,8 @@ pub fn merge_runtime_with_user(@中间表示.Module, @中间表示.Module) -> Re
 pub fn optimization_stage(@中间表示.Module, Int32) -> Result[@中间表示.Module, Array[@公共.Diagnostic]]
 
 pub fn parse_package_node(String, Array[String], Map[String, String]) -> Result[@语法树.PackageNode, Array[@公共.Diagnostic]]
+
+pub fn parse_project_package_node(@工程.PackageSpec, Map[String, String]) -> Result[@语法树.PackageNode, Array[@公共.Diagnostic]]
 
 pub fn prefix_ecosystem_module(@中间表示.Module, String, Array[String]) -> @中间表示.Module
 

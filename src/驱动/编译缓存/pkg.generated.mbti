@@ -1,0 +1,741 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "sunlot/驱动/编译缓存"
+
+import {
+  "sunlot/公共",
+  "sunlot/编译器/语义",
+  "sunlot/编译器/语法树",
+}
+
+// Values
+pub const CACHE_FORMAT_VERSION : String = "sunlot-cache/1"
+
+pub fn cache_key(String) -> String
+
+pub fn cache_root(String, String, String) -> String
+
+pub fn decode_append_stmt(Decoder) -> @语法树.AppendStmt
+
+pub fn decode_array_literal(Decoder) -> @语法树.ArrayLiteral
+
+pub fn decode_array_spread_elem(Decoder) -> @语法树.ArraySpreadElem
+
+pub fn decode_array_spread_literal(Decoder) -> @语法树.ArraySpreadLiteral
+
+pub fn decode_assign_op(Decoder) -> @语法树.AssignOp
+
+pub fn decode_assign_stmt(Decoder) -> @语法树.AssignStmt
+
+pub fn decode_binary_expr(Decoder) -> @语法树.BinaryExpr
+
+pub fn decode_binary_op(Decoder) -> @语法树.BinaryOp
+
+pub fn decode_block(Decoder) -> @语法树.Block
+
+pub fn decode_builtin_type_rule(Decoder) -> @语义.BuiltinTypeRule
+
+pub fn decode_call_expr(Decoder) -> @语法树.CallExpr
+
+pub fn decode_call_resolution(Decoder) -> @语义.CallResolution
+
+pub fn decode_call_style(Decoder) -> @语法树.CallStyle
+
+pub fn decode_catch_arm(Decoder) -> @语法树.CatchArm
+
+pub fn decode_catch_expr_arm(Decoder) -> @语法树.CatchExprArm
+
+pub fn decode_checked_declarations(Decoder) -> @语义.CheckedDeclarations
+
+pub fn decode_checked_function_body(Decoder) -> @语义.CheckedFunctionBody
+
+pub fn decode_checked_module_init(Decoder) -> @语义.CheckedModuleInit
+
+pub fn decode_checked_top_level_result(Decoder) -> @语义.CheckedTopLevelResult
+
+pub fn decode_checked_typed_node(Decoder) -> @语义.CheckedTypedNode
+
+pub fn decode_cleanup_kind(Decoder) -> @语法树.CleanupKind
+
+pub fn decode_cleanup_stmt(Decoder) -> @语法树.CleanupStmt
+
+pub fn decode_closure_capture(Decoder) -> @语义.ClosureCapture
+
+pub fn decode_closure_capture_mode(Decoder) -> @语义.ClosureCaptureMode
+
+pub fn decode_closure_expr(Decoder) -> @语法树.ClosureExpr
+
+pub fn decode_closure_metadata(Decoder) -> @语义.ClosureMetadata
+
+pub fn decode_const_decl(Decoder) -> @语法树.ConstDecl
+
+pub fn decode_constraint_expr(Decoder) -> @语法树.ConstraintExpr
+
+pub fn decode_constructor_ref(Decoder) -> @语义.ConstructorRef
+
+pub fn decode_conversion_expr(Decoder) -> @语法树.ConversionExpr
+
+pub fn decode_diagnostic(Decoder) -> @公共.Diagnostic
+
+pub fn decode_diagnostic_note(Decoder) -> @公共.DiagnosticNote
+
+pub fn decode_effect_spec(Decoder) -> @语法树.EffectSpec
+
+pub fn decode_entry(Bytes) -> Result[CacheEntry, String]
+
+pub fn decode_enum_construct_resolution(Decoder) -> @语义.EnumConstructResolution
+
+pub fn decode_enum_decl(Decoder) -> @语法树.EnumDecl
+
+pub fn decode_enum_info(Decoder) -> @语义.EnumInfo
+
+pub fn decode_enum_info_map(Decoder) -> Map[String, @语义.EnumInfo]
+
+pub fn decode_enum_literal_expr(Decoder) -> @语法树.EnumLiteralExpr
+
+pub fn decode_enum_payload(Decoder) -> @语法树.EnumPayload
+
+pub fn decode_enum_variant_decl(Decoder) -> @语法树.EnumVariantDecl
+
+pub fn decode_error_flow_resolution(Decoder) -> @语义.ErrorFlowResolution
+
+pub fn decode_error_propagation_target(Decoder) -> @语义.ErrorPropagationTarget
+
+pub fn decode_expr(Decoder) -> @语法树.Expr
+
+pub fn decode_expr_kind(Decoder) -> @语法树.ExprKind
+
+pub fn decode_extern_name(Decoder) -> @语法树.ExternName
+
+pub fn decode_field_access_resolution(Decoder) -> @语义.FieldAccessResolution
+
+pub fn decode_field_decl(Decoder) -> @语法树.FieldDecl
+
+pub fn decode_field_info(Decoder) -> @语义.FieldInfo
+
+pub fn decode_field_init(Decoder) -> @语法树.FieldInit
+
+pub fn decode_field_owner_kind(Decoder) -> @语义.FieldOwnerKind
+
+pub fn decode_field_pattern(Decoder) -> @语法树.FieldPattern
+
+pub fn decode_float_width(Decoder) -> @语义.FloatWidth
+
+pub fn decode_fold_loop_expr(Decoder) -> @语法树.FoldLoopExpr
+
+pub fn decode_for_loop_expr(Decoder) -> @语法树.ForLoopExpr
+
+pub fn decode_func_type(Decoder) -> @语义.FuncType
+
+pub fn decode_func_type_map(Decoder) -> Map[String, @语义.FuncType]
+
+pub fn decode_function_decl(Decoder) -> @语法树.FunctionDecl
+
+pub fn decode_function_kind(Decoder) -> @语法树.FunctionKind
+
+pub fn decode_if_expr(Decoder) -> @语法树.IfExpr
+
+pub fn decode_if_stmt(Decoder) -> @语法树.IfStmt
+
+pub fn decode_impl_decl(Decoder) -> @语法树.ImplDecl
+
+pub fn decode_import_decl(Decoder) -> @语法树.ImportDecl
+
+pub fn decode_import_kind(Decoder) -> @语法树.ImportKind
+
+pub fn decode_index_expr(Decoder) -> @语法树.IndexExpr
+
+pub fn decode_int_signedness(Decoder) -> @语义.IntSignedness
+
+pub fn decode_int_type(Decoder) -> @语义.IntType
+
+pub fn decode_int_width(Decoder) -> @语义.IntWidth
+
+pub fn decode_is_expr(Decoder) -> @语法树.IsExpr
+
+pub fn decode_lex_match_case(Decoder) -> @语法树.LexMatchCase
+
+pub fn decode_lex_match_expr(Decoder) -> @语法树.LexMatchExpr
+
+pub fn decode_list_comprehension_expr(Decoder) -> @语法树.ListComprehensionExpr
+
+pub fn decode_literal(Decoder) -> @语法树.Literal
+
+pub fn decode_loop_accumulator(Decoder) -> @语法树.LoopAccumulator
+
+pub fn decode_loop_binding(Decoder) -> @语法树.LoopBinding
+
+pub fn decode_loop_step(Decoder) -> @语法树.LoopStep
+
+pub fn decode_loop_stmt(Decoder) -> @语法树.LoopStmt
+
+pub fn decode_loop_stmt_kind(Decoder) -> @语法树.LoopStmtKind
+
+pub fn decode_map_entry(Decoder) -> @语法树.MapEntry
+
+pub fn decode_map_literal(Decoder) -> @语法树.MapLiteral
+
+pub fn decode_map_pattern_elem(Decoder) -> @语法树.MapPatternElem
+
+pub fn decode_match_arm(Decoder) -> @语法树.MatchArm
+
+pub fn decode_match_arm_resolution(Decoder) -> @语义.MatchArmResolution
+
+pub fn decode_match_expr(Decoder) -> @语法树.MatchExpr
+
+pub fn decode_match_resolution(Decoder) -> @语义.MatchResolution
+
+pub fn decode_match_stmt(Decoder) -> @语法树.MatchStmt
+
+pub fn decode_match_stmt_arm(Decoder) -> @语法树.MatchStmtArm
+
+pub fn decode_member_alias(Decoder) -> @语法树.MemberAlias
+
+pub fn decode_member_expr(Decoder) -> @语法树.MemberExpr
+
+pub fn decode_meta(Decoder) -> @语法树.NodeMeta
+
+pub fn decode_method_sig(Decoder) -> @语法树.MethodSig
+
+pub fn decode_module_node(Decoder) -> @语法树.ModuleNode
+
+pub fn decode_named_type_id(Decoder) -> @语义.NamedTypeId
+
+pub fn decode_named_type_map(Decoder) -> Map[String, @语义.NamedTypeId]
+
+pub fn decode_node_semantic_metadata(Decoder) -> @语义.NodeSemanticMetadata
+
+pub fn decode_optional_strings(Decoder) -> Array[String?]
+
+pub fn decode_package_node(Decoder) -> @语法树.PackageNode
+
+pub fn decode_package_scope(Decoder) -> @语义.PackageScope
+
+pub fn decode_package_semantic(Decoder) -> Result[@语义.SemanticOutput, String]
+
+pub fn decode_param(Decoder) -> @语法树.Param
+
+pub fn decode_param_kind(Decoder) -> @语法树.ParamKind
+
+pub fn decode_pattern(Decoder) -> @语法树.Pattern
+
+pub fn decode_pattern_case_resolution(Decoder) -> @语义.PatternCaseResolution
+
+pub fn decode_pattern_kind(Decoder) -> @语法树.PatternKind
+
+pub fn decode_pattern_with_binding(Decoder) -> @语法树.PatternWithBinding
+
+pub fn decode_payload_field_mapping(Decoder) -> @语义.PayloadFieldMapping
+
+pub fn decode_propagate_expr(Decoder) -> @语法树.PropagateExpr
+
+pub fn decode_propagate_mode(Decoder) -> @语法树.PropagateMode
+
+pub fn decode_range_expr(Decoder) -> @语法树.RangeExpr
+
+pub fn decode_range_kind(Decoder) -> @语法树.RangeKind
+
+pub fn decode_refined_type_decl(Decoder) -> @语法树.RefinedTypeDecl
+
+pub fn decode_refinement_check_mode(Decoder) -> @语义.RefinementCheckMode
+
+pub fn decode_refinement_metadata(Decoder) -> @语义.RefinementMetadata
+
+pub fn decode_regex_binding(Decoder) -> @语法树.RegexBinding
+
+pub fn decode_regex_capture_binding(Decoder) -> @语法树.RegexCaptureBinding
+
+pub fn decode_regex_match_expr(Decoder) -> @语法树.RegexMatchExpr
+
+pub fn decode_severity(Decoder) -> @公共.Severity
+
+pub fn decode_slice_expr(Decoder) -> @语法树.SliceExpr
+
+pub fn decode_source_lang(Decoder) -> @语法树.SourceLang
+
+pub fn decode_source_pos(Decoder) -> @公共.SourcePos
+
+pub fn decode_span(Decoder) -> @公共.Span
+
+pub fn decode_stage(Decoder) -> @公共.Stage
+
+pub fn decode_stmt(Decoder) -> @语法树.Stmt
+
+pub fn decode_stmt_kind(Decoder) -> @语法树.StmtKind
+
+pub fn decode_string_interp_expr(Decoder) -> @语法树.StringInterpExpr
+
+pub fn[T] decode_string_keyed_map(Decoder, (Decoder) -> T) -> Map[String, T]
+
+pub fn decode_string_part(Decoder) -> @语法树.StringPart
+
+pub fn decode_strings(Decoder) -> Array[String]
+
+pub fn decode_struct_construct_resolution(Decoder) -> @语义.StructConstructResolution
+
+pub fn decode_struct_decl(Decoder) -> @语法树.StructDecl
+
+pub fn decode_struct_info(Decoder) -> @语义.StructInfo
+
+pub fn decode_struct_info_map(Decoder) -> Map[String, @语义.StructInfo]
+
+pub fn decode_struct_literal(Decoder) -> @语法树.StructLiteral
+
+pub fn decode_symbol(Decoder) -> @语义.Symbol
+
+pub fn decode_symbol_kind(Decoder) -> @语义.SymbolKind
+
+pub fn decode_symbol_reference(Decoder) -> @语义.SymbolReference
+
+pub fn decode_symbol_table(Decoder) -> @语义.SymbolTable
+
+pub fn decode_test_decl(Decoder) -> @语法树.TestDecl
+
+pub fn decode_test_declaration_summary(Decoder) -> @语义.TestDeclarationSummary
+
+pub fn decode_test_filter(Decoder) -> @语法树.TestFilter
+
+pub fn decode_test_marker(Decoder) -> @语义.TestMarker
+
+pub fn decode_top_item(Decoder) -> @语法树.TopItem
+
+pub fn decode_top_item_kind(Decoder) -> @语法树.TopItemKind
+
+pub fn decode_trait_decl(Decoder) -> @语法树.TraitDecl
+
+pub fn decode_trait_info(Decoder) -> @语义.TraitInfo
+
+pub fn decode_try_catch_resolution(Decoder) -> @语义.TryCatchResolution
+
+pub fn decode_try_catch_stmt(Decoder) -> @语法树.TryCatchStmt
+
+pub fn decode_try_expr(Decoder) -> @语法树.TryExpr
+
+pub fn decode_type(Decoder) -> @语义.Type
+
+pub fn decode_type_alias_decl(Decoder) -> @语法树.TypeAliasDecl
+
+pub fn decode_type_expr(Decoder) -> @语法树.TypeExpr
+
+pub fn decode_type_kind(Decoder) -> @语法树.TypeKind
+
+pub fn decode_type_map(Decoder) -> Map[String, @语义.Type]
+
+pub fn decode_type_param(Decoder) -> @语法树.TypeParam
+
+pub fn decode_typed_declaration_summary(Decoder) -> @语义.TypedDeclarationSummary
+
+pub fn decode_types(Decoder) -> Array[@语义.Type]
+
+pub fn decode_unary_expr(Decoder) -> @语法树.UnaryExpr
+
+pub fn decode_unary_op(Decoder) -> @语法树.UnaryOp
+
+pub fn decode_using_decl(Decoder) -> @语法树.UsingDecl
+
+pub fn decode_var_decl(Decoder) -> @语法树.VarDecl
+
+pub fn decode_variant_info(Decoder) -> @语义.VariantInfo
+
+pub fn decode_variant_payload(Decoder) -> @语义.VariantPayload
+
+pub fn decode_visibility(Decoder) -> @语法树.Visibility
+
+pub fn dependency_entry(String, Array[String]) -> String
+
+pub fn encode_append_stmt(Encoder, @语法树.AppendStmt) -> Unit
+
+pub fn encode_array_literal(Encoder, @语法树.ArrayLiteral) -> Unit
+
+pub fn encode_array_spread_elem(Encoder, @语法树.ArraySpreadElem) -> Unit
+
+pub fn encode_array_spread_literal(Encoder, @语法树.ArraySpreadLiteral) -> Unit
+
+pub fn encode_assign_op(Encoder, @语法树.AssignOp) -> Unit
+
+pub fn encode_assign_stmt(Encoder, @语法树.AssignStmt) -> Unit
+
+pub fn encode_binary_expr(Encoder, @语法树.BinaryExpr) -> Unit
+
+pub fn encode_binary_op(Encoder, @语法树.BinaryOp) -> Unit
+
+pub fn encode_block(Encoder, @语法树.Block) -> Unit
+
+pub fn encode_builtin_type_rule(Encoder, @语义.BuiltinTypeRule) -> Unit
+
+pub fn encode_call_expr(Encoder, @语法树.CallExpr) -> Unit
+
+pub fn encode_call_resolution(Encoder, @语义.CallResolution) -> Unit
+
+pub fn encode_call_style(Encoder, @语法树.CallStyle) -> Unit
+
+pub fn encode_catch_arm(Encoder, @语法树.CatchArm) -> Unit
+
+pub fn encode_catch_expr_arm(Encoder, @语法树.CatchExprArm) -> Unit
+
+pub fn encode_checked_declarations(Encoder, @语义.CheckedDeclarations) -> Unit
+
+pub fn encode_checked_function_body(Encoder, @语义.CheckedFunctionBody) -> Unit
+
+pub fn encode_checked_module_init(Encoder, @语义.CheckedModuleInit) -> Unit
+
+pub fn encode_checked_top_level_result(Encoder, @语义.CheckedTopLevelResult) -> Unit
+
+pub fn encode_checked_typed_node(Encoder, @语义.CheckedTypedNode) -> Unit
+
+pub fn encode_cleanup_kind(Encoder, @语法树.CleanupKind) -> Unit
+
+pub fn encode_cleanup_stmt(Encoder, @语法树.CleanupStmt) -> Unit
+
+pub fn encode_closure_capture(Encoder, @语义.ClosureCapture) -> Unit
+
+pub fn encode_closure_capture_mode(Encoder, @语义.ClosureCaptureMode) -> Unit
+
+pub fn encode_closure_expr(Encoder, @语法树.ClosureExpr) -> Unit
+
+pub fn encode_closure_metadata(Encoder, @语义.ClosureMetadata) -> Unit
+
+pub fn encode_const_decl(Encoder, @语法树.ConstDecl) -> Unit
+
+pub fn encode_constraint_expr(Encoder, @语法树.ConstraintExpr) -> Unit
+
+pub fn encode_constructor_ref(Encoder, @语义.ConstructorRef) -> Unit
+
+pub fn encode_conversion_expr(Encoder, @语法树.ConversionExpr) -> Unit
+
+pub fn encode_diagnostic(Encoder, @公共.Diagnostic) -> Unit
+
+pub fn encode_diagnostic_note(Encoder, @公共.DiagnosticNote) -> Unit
+
+pub fn encode_effect_spec(Encoder, @语法树.EffectSpec) -> Unit
+
+pub fn encode_entry(CacheEntry) -> Bytes
+
+pub fn encode_enum_construct_resolution(Encoder, @语义.EnumConstructResolution) -> Unit
+
+pub fn encode_enum_decl(Encoder, @语法树.EnumDecl) -> Unit
+
+pub fn encode_enum_info(Encoder, @语义.EnumInfo) -> Unit
+
+pub fn encode_enum_info_map(Encoder, Map[String, @语义.EnumInfo]) -> Unit
+
+pub fn encode_enum_literal_expr(Encoder, @语法树.EnumLiteralExpr) -> Unit
+
+pub fn encode_enum_payload(Encoder, @语法树.EnumPayload) -> Unit
+
+pub fn encode_enum_variant_decl(Encoder, @语法树.EnumVariantDecl) -> Unit
+
+pub fn encode_error_flow_resolution(Encoder, @语义.ErrorFlowResolution) -> Unit
+
+pub fn encode_error_propagation_target(Encoder, @语义.ErrorPropagationTarget) -> Unit
+
+pub fn encode_expr(Encoder, @语法树.Expr) -> Unit
+
+pub fn encode_expr_kind(Encoder, @语法树.ExprKind) -> Unit
+
+pub fn encode_extern_name(Encoder, @语法树.ExternName) -> Unit
+
+pub fn encode_field_access_resolution(Encoder, @语义.FieldAccessResolution) -> Unit
+
+pub fn encode_field_decl(Encoder, @语法树.FieldDecl) -> Unit
+
+pub fn encode_field_info(Encoder, @语义.FieldInfo) -> Unit
+
+pub fn encode_field_init(Encoder, @语法树.FieldInit) -> Unit
+
+pub fn encode_field_owner_kind(Encoder, @语义.FieldOwnerKind) -> Unit
+
+pub fn encode_field_pattern(Encoder, @语法树.FieldPattern) -> Unit
+
+pub fn encode_float_width(Encoder, @语义.FloatWidth) -> Unit
+
+pub fn encode_fold_loop_expr(Encoder, @语法树.FoldLoopExpr) -> Unit
+
+pub fn encode_for_loop_expr(Encoder, @语法树.ForLoopExpr) -> Unit
+
+pub fn encode_func_type(Encoder, @语义.FuncType) -> Unit
+
+pub fn encode_func_type_map(Encoder, Map[String, @语义.FuncType]) -> Unit
+
+pub fn encode_function_decl(Encoder, @语法树.FunctionDecl) -> Unit
+
+pub fn encode_function_kind(Encoder, @语法树.FunctionKind) -> Unit
+
+pub fn encode_if_expr(Encoder, @语法树.IfExpr) -> Unit
+
+pub fn encode_if_stmt(Encoder, @语法树.IfStmt) -> Unit
+
+pub fn encode_impl_decl(Encoder, @语法树.ImplDecl) -> Unit
+
+pub fn encode_import_decl(Encoder, @语法树.ImportDecl) -> Unit
+
+pub fn encode_import_kind(Encoder, @语法树.ImportKind) -> Unit
+
+pub fn encode_index_expr(Encoder, @语法树.IndexExpr) -> Unit
+
+pub fn encode_int_signedness(Encoder, @语义.IntSignedness) -> Unit
+
+pub fn encode_int_type(Encoder, @语义.IntType) -> Unit
+
+pub fn encode_int_width(Encoder, @语义.IntWidth) -> Unit
+
+pub fn encode_is_expr(Encoder, @语法树.IsExpr) -> Unit
+
+pub fn encode_lex_match_case(Encoder, @语法树.LexMatchCase) -> Unit
+
+pub fn encode_lex_match_expr(Encoder, @语法树.LexMatchExpr) -> Unit
+
+pub fn encode_list_comprehension_expr(Encoder, @语法树.ListComprehensionExpr) -> Unit
+
+pub fn encode_literal(Encoder, @语法树.Literal) -> Unit
+
+pub fn encode_loop_accumulator(Encoder, @语法树.LoopAccumulator) -> Unit
+
+pub fn encode_loop_binding(Encoder, @语法树.LoopBinding) -> Unit
+
+pub fn encode_loop_step(Encoder, @语法树.LoopStep) -> Unit
+
+pub fn encode_loop_stmt(Encoder, @语法树.LoopStmt) -> Unit
+
+pub fn encode_loop_stmt_kind(Encoder, @语法树.LoopStmtKind) -> Unit
+
+pub fn encode_map_entry(Encoder, @语法树.MapEntry) -> Unit
+
+pub fn encode_map_literal(Encoder, @语法树.MapLiteral) -> Unit
+
+pub fn encode_map_pattern_elem(Encoder, @语法树.MapPatternElem) -> Unit
+
+pub fn encode_match_arm(Encoder, @语法树.MatchArm) -> Unit
+
+pub fn encode_match_arm_resolution(Encoder, @语义.MatchArmResolution) -> Unit
+
+pub fn encode_match_expr(Encoder, @语法树.MatchExpr) -> Unit
+
+pub fn encode_match_resolution(Encoder, @语义.MatchResolution) -> Unit
+
+pub fn encode_match_stmt(Encoder, @语法树.MatchStmt) -> Unit
+
+pub fn encode_match_stmt_arm(Encoder, @语法树.MatchStmtArm) -> Unit
+
+pub fn encode_member_alias(Encoder, @语法树.MemberAlias) -> Unit
+
+pub fn encode_member_expr(Encoder, @语法树.MemberExpr) -> Unit
+
+pub fn encode_meta(Encoder, @语法树.NodeMeta) -> Unit
+
+pub fn encode_method_sig(Encoder, @语法树.MethodSig) -> Unit
+
+pub fn encode_module_node(Encoder, @语法树.ModuleNode) -> Unit
+
+pub fn encode_named_type_id(Encoder, @语义.NamedTypeId) -> Unit
+
+pub fn encode_named_type_map(Encoder, Map[String, @语义.NamedTypeId]) -> Unit
+
+pub fn encode_node_semantic_metadata(Encoder, @语义.NodeSemanticMetadata) -> Unit
+
+pub fn encode_optional_strings(Encoder, Array[String?]) -> Unit
+
+pub fn encode_package_node(Encoder, @语法树.PackageNode) -> Unit
+
+pub fn encode_package_scope(Encoder, @语义.PackageScope) -> Unit
+
+pub fn encode_package_semantic(Encoder, @语义.SemanticOutput) -> Unit
+
+pub fn encode_param(Encoder, @语法树.Param) -> Unit
+
+pub fn encode_param_kind(Encoder, @语法树.ParamKind) -> Unit
+
+pub fn encode_pattern(Encoder, @语法树.Pattern) -> Unit
+
+pub fn encode_pattern_case_resolution(Encoder, @语义.PatternCaseResolution) -> Unit
+
+pub fn encode_pattern_kind(Encoder, @语法树.PatternKind) -> Unit
+
+pub fn encode_pattern_with_binding(Encoder, @语法树.PatternWithBinding) -> Unit
+
+pub fn encode_payload_field_mapping(Encoder, @语义.PayloadFieldMapping) -> Unit
+
+pub fn encode_propagate_expr(Encoder, @语法树.PropagateExpr) -> Unit
+
+pub fn encode_propagate_mode(Encoder, @语法树.PropagateMode) -> Unit
+
+pub fn encode_range_expr(Encoder, @语法树.RangeExpr) -> Unit
+
+pub fn encode_range_kind(Encoder, @语法树.RangeKind) -> Unit
+
+pub fn encode_refined_type_decl(Encoder, @语法树.RefinedTypeDecl) -> Unit
+
+pub fn encode_refinement_check_mode(Encoder, @语义.RefinementCheckMode) -> Unit
+
+pub fn encode_refinement_metadata(Encoder, @语义.RefinementMetadata) -> Unit
+
+pub fn encode_regex_binding(Encoder, @语法树.RegexBinding) -> Unit
+
+pub fn encode_regex_capture_binding(Encoder, @语法树.RegexCaptureBinding) -> Unit
+
+pub fn encode_regex_match_expr(Encoder, @语法树.RegexMatchExpr) -> Unit
+
+pub fn encode_severity(Encoder, @公共.Severity) -> Unit
+
+pub fn encode_slice_expr(Encoder, @语法树.SliceExpr) -> Unit
+
+pub fn encode_source_lang(Encoder, @语法树.SourceLang) -> Unit
+
+pub fn encode_source_pos(Encoder, @公共.SourcePos) -> Unit
+
+pub fn encode_span(Encoder, @公共.Span) -> Unit
+
+pub fn encode_stage(Encoder, @公共.Stage) -> Unit
+
+pub fn encode_stmt(Encoder, @语法树.Stmt) -> Unit
+
+pub fn encode_stmt_kind(Encoder, @语法树.StmtKind) -> Unit
+
+pub fn encode_string_interp_expr(Encoder, @语法树.StringInterpExpr) -> Unit
+
+pub fn[T] encode_string_keyed_map(Encoder, Map[String, T], (Encoder, T) -> Unit) -> Unit
+
+pub fn encode_string_part(Encoder, @语法树.StringPart) -> Unit
+
+pub fn encode_strings(Encoder, Array[String]) -> Unit
+
+pub fn encode_struct_construct_resolution(Encoder, @语义.StructConstructResolution) -> Unit
+
+pub fn encode_struct_decl(Encoder, @语法树.StructDecl) -> Unit
+
+pub fn encode_struct_info(Encoder, @语义.StructInfo) -> Unit
+
+pub fn encode_struct_info_map(Encoder, Map[String, @语义.StructInfo]) -> Unit
+
+pub fn encode_struct_literal(Encoder, @语法树.StructLiteral) -> Unit
+
+pub fn encode_symbol(Encoder, @语义.Symbol) -> Unit
+
+pub fn encode_symbol_kind(Encoder, @语义.SymbolKind) -> Unit
+
+pub fn encode_symbol_reference(Encoder, @语义.SymbolReference) -> Unit
+
+pub fn encode_symbol_table(Encoder, @语义.SymbolTable) -> Unit
+
+pub fn encode_test_decl(Encoder, @语法树.TestDecl) -> Unit
+
+pub fn encode_test_declaration_summary(Encoder, @语义.TestDeclarationSummary) -> Unit
+
+pub fn encode_test_filter(Encoder, @语法树.TestFilter) -> Unit
+
+pub fn encode_test_marker(Encoder, @语义.TestMarker) -> Unit
+
+pub fn encode_top_item(Encoder, @语法树.TopItem) -> Unit
+
+pub fn encode_top_item_kind(Encoder, @语法树.TopItemKind) -> Unit
+
+pub fn encode_trait_decl(Encoder, @语法树.TraitDecl) -> Unit
+
+pub fn encode_trait_info(Encoder, @语义.TraitInfo) -> Unit
+
+pub fn encode_try_catch_resolution(Encoder, @语义.TryCatchResolution) -> Unit
+
+pub fn encode_try_catch_stmt(Encoder, @语法树.TryCatchStmt) -> Unit
+
+pub fn encode_try_expr(Encoder, @语法树.TryExpr) -> Unit
+
+pub fn encode_type(Encoder, @语义.Type) -> Unit
+
+pub fn encode_type_alias_decl(Encoder, @语法树.TypeAliasDecl) -> Unit
+
+pub fn encode_type_expr(Encoder, @语法树.TypeExpr) -> Unit
+
+pub fn encode_type_kind(Encoder, @语法树.TypeKind) -> Unit
+
+pub fn encode_type_map(Encoder, Map[String, @语义.Type]) -> Unit
+
+pub fn encode_type_param(Encoder, @语法树.TypeParam) -> Unit
+
+pub fn encode_typed_declaration_summary(Encoder, @语义.TypedDeclarationSummary) -> Unit
+
+pub fn encode_types(Encoder, Array[@语义.Type]) -> Unit
+
+pub fn encode_unary_expr(Encoder, @语法树.UnaryExpr) -> Unit
+
+pub fn encode_unary_op(Encoder, @语法树.UnaryOp) -> Unit
+
+pub fn encode_using_decl(Encoder, @语法树.UsingDecl) -> Unit
+
+pub fn encode_var_decl(Encoder, @语法树.VarDecl) -> Unit
+
+pub fn encode_variant_info(Encoder, @语义.VariantInfo) -> Unit
+
+pub fn encode_variant_payload(Encoder, @语义.VariantPayload) -> Unit
+
+pub fn encode_visibility(Encoder, @语法树.Visibility) -> Unit
+
+pub fn entry_path(String, String) -> String
+
+pub fn file_digest(String) -> String
+
+pub fn make_context(String, String, String, String) -> CacheContext
+
+pub fn package_key(CacheContext, String, Array[String], Array[String]) -> String
+
+pub fn read_entry(String, String) -> CacheEntry?
+
+pub fn remove_entry(String, String) -> Unit
+
+pub fn write_entry(String, String, CacheEntry) -> Unit
+
+// Errors
+
+// Types and methods
+pub struct CacheContext {
+  root : String
+  shared : String
+}
+
+pub(all) enum CacheEntry {
+  Semantic(Bytes)
+  Failure(Array[@公共.Diagnostic])
+}
+
+pub struct Decoder {
+  bytes : Array[Byte]
+  mut index : Int32
+}
+pub fn[T] Decoder::array(Self, (Self) -> T) -> Array[T]
+pub fn Decoder::at_end(Self) -> Bool
+pub fn Decoder::boolean(Self) -> Bool
+pub fn Decoder::byte(Self) -> Int32
+pub fn Decoder::bytes(Self) -> Array[Byte]
+pub fn Decoder::char(Self) -> Char
+pub fn Decoder::double(Self) -> Double
+pub fn Decoder::int(Self) -> Int32
+pub fn Decoder::int64(Self) -> Int64
+pub fn Decoder::new(Array[Byte]) -> Self
+pub fn[T] Decoder::optional(Self, (Self) -> T) -> T?
+pub fn Decoder::string(Self) -> String
+pub fn Decoder::string_array_map(Self) -> Map[String, Array[String]]
+pub fn Decoder::string_map(Self) -> Map[String, String]
+pub fn Decoder::uint64(Self) -> UInt64
+pub fn Decoder::varint(Self) -> UInt64
+
+pub struct Encoder {
+  bytes : Array[Byte]
+}
+pub fn[T] Encoder::array(Self, Array[T], (Self, T) -> Unit) -> Unit
+pub fn Encoder::boolean(Self, Bool) -> Unit
+pub fn Encoder::byte(Self, Int32) -> Unit
+pub fn Encoder::bytes(Self, Array[Byte]) -> Unit
+pub fn Encoder::char(Self, Char) -> Unit
+pub fn Encoder::double(Self, Double) -> Unit
+pub fn Encoder::finish(Self) -> Bytes
+pub fn Encoder::int(Self, Int32) -> Unit
+pub fn Encoder::int64(Self, Int64) -> Unit
+pub fn Encoder::new() -> Self
+pub fn[T] Encoder::optional(Self, T?, (Self, T) -> Unit) -> Unit
+pub fn Encoder::string(Self, String) -> Unit
+pub fn Encoder::string_array_map(Self, Map[String, Array[String]]) -> Unit
+pub fn Encoder::string_map(Self, Map[String, String]) -> Unit
+pub fn Encoder::uint64(Self, UInt64) -> Unit
+pub fn Encoder::varint(Self, UInt64) -> Unit
+
+// Type aliases
+
+// Traits

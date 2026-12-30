@@ -828,14 +828,14 @@ fn LowerCtx::lower_index(
       (r, @ir.TInt(@ir.I8, @ir.Unsigned))
     }
     @ir.TStruct(id) => {
-      if self.is_subscript_alias_call(meta, "_[_]") {
-        match self.resolve_subscript_alias_sig(obj_ty, "_[_]", meta) {
-          Some(sig) =>
-            return self.call_subscript_alias_sig(
-              b, env, sig, obj, [idx], [idx_ty], meta, None,
-            )
-          None => ()
-        }
+      // 调用点元数据只在生产包的语义输出里，跨包单态方法体查不到；直接按接收者
+      // 类型查 `_[_]` 别名方法，查得到就按别名调用，查不到才按元组结构体取字段。
+      match self.resolve_subscript_alias_sig(obj_ty, "_[_]", meta) {
+        Some(sig) =>
+          return self.call_subscript_alias_sig(
+            b, env, sig, obj, [idx], [idx_ty], meta, None,
+          )
+        None => ()
       }
       let field_index = match index.index.kind {
         @sem.ExprKind::Literal(@sem.Literal::Int(value)) => value

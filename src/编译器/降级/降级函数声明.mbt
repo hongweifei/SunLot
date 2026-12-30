@@ -32,7 +32,7 @@ fn LowerCtx::lower_function_impl(
   // 错误指令；返回类型由调用点已检查类型或 trait 签名补齐。
   let primitive_symbol : String? = match decl.intrinsic {
     // `#intrinsic("%符号")` 标注的函数以标注为准，函数体只是占位。
-    Some(found) if found.has_prefix("%") => Some(found)
+    Some(found) if self.honor_intrinsic && found.has_prefix("%") => Some(found)
     _ => match decl.extern_name {
     Some(found) if found.symbol.has_prefix("%") => Some(found.symbol)
     _ => match decl.body {

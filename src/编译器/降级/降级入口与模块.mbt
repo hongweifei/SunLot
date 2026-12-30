@@ -339,6 +339,7 @@ fn lower_semantic_output(
   ctx.current_package_path = current_package
   ctx.assertions_enabled = options.assertions_enabled
   ctx.instrument_frames = options.instrument_frames
+  ctx.honor_intrinsic = options.honor_intrinsic
   ctx.exit_code_limit = target_params.exit_code_limit
   for item in input.runtime_declarations {
     match item.kind {

@@ -32,15 +32,28 @@ pub(all) struct LowerOptions {
   assertions_enabled : Bool
   /// 是否为用户函数插入调用栈进入/离开跟踪；运行库自身编译时关闭，避免诊断函数递归。
   instrument_frames : Bool
+  /// 是否按 `#intrinsic` 标注把函数体替换为原语。仅依赖包开启：官方工具链对用户
+  /// 代码里的标注不作重定向，保持一致。
+  honor_intrinsic : Bool
 }
 
 pub fn default_lower_options() -> LowerOptions {
-  { collect_all_diagnostics: true, assertions_enabled: true, instrument_frames: true }
+  {
+    collect_all_diagnostics: true,
+    assertions_enabled: true,
+    instrument_frames: true,
+    honor_intrinsic: false,
+  }
 }
 
 /// 按构建配置构造降级选项：发布配置不生成断言求值代码。
 pub fn lower_options_for_profile(release : Bool) -> LowerOptions {
-  { collect_all_diagnostics: true, assertions_enabled: !release, instrument_frames: true }
+  {
+    collect_all_diagnostics: true,
+    assertions_enabled: !release,
+    instrument_frames: true,
+    honor_intrinsic: false,
+  }
 }
 
 pub(all) struct TestSourcePosition {
@@ -338,6 +351,8 @@ struct LowerCtx {
   mut temp_id : Int
   mut assertions_enabled : Bool
   mut instrument_frames : Bool
+  /// 是否按 `#intrinsic` 标注替换函数体；仅依赖包为真。
+  mut honor_intrinsic : Bool
   mut exit_code_limit : Int
   runtime_names : Map[String, Bool]
   /// 目标架构名（x86_64 / aarch64），供目标能力相关的内建降级检查使用。

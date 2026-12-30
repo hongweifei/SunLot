@@ -1039,7 +1039,11 @@ fn LowerCtx::lower_fixed_array_from_view(
   let view = lower_coerce(self, b, view_raw, view_raw_ty, view_ty, meta)
   let len = self.runtime_call(b, "运行库_数组视图长度", [view], ty_i32(), meta)
   let len64 = lower_coerce(self, b, len, ty_i32(), ty_i64(), meta)
-  let out = self.runtime_call(b, "运行库_定长数组新建", [len64], result_ty, meta)
+  // 运行库的定长表新建返回地址，先按原始指针取值再强制成目标定长表类型。
+  let 新建 = self.runtime_call(
+    b, "运行库_定长数组新建", [len64], @ir.TRawPtr, meta,
+  )
+  let out = lower_coerce(self, b, 新建, @ir.TRawPtr, result_ty, meta)
   let idx_slot = b.add_slot(self.fresh("复制索引"), ty_i64(), true, false)
   let zero = self.int_const(b, ty_i64(), 0L)
   b.emit(instr_slot_write(idx_slot, zero))

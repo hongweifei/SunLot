@@ -145,13 +145,10 @@ fn mb_expr(
       }
       let meta = mb_meta(file, source, loc)
       if is_iter {
-        if elements.length() == 0 {
-          {
-            kind: @ast.ExprKind::IterLiteral(elements),
-            meta: meta,
-          }
-        } else {
-          unsupported_node(file, source, loc, "非空迭代式数组字面量")
+        // 迭代字面量 `[|a, b|]` 与空写法 `[||]` 同属迭代字面量。
+        {
+          kind: @ast.ExprKind::IterLiteral(elements),
+          meta: meta,
         }
       } else {
         {

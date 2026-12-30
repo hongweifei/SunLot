@@ -651,7 +651,7 @@ fn Checker::resolve_impl_for_type(
                 resolved.push(self.fresh_var())
               }
             }
-            self.named_type_with_args(symbol, resolved, for_type.meta)
+            self.named_type_with_args(symbol, resolved, false, for_type.meta)
           } else {
             self.resolve_type_expr(for_type, false)
           }
@@ -707,7 +707,7 @@ fn Checker::resolve_impl_self_type(
               resolved_args.push(self.resolve_type_expr(arg_expr, false))
             }
             (
-              self.named_type_with_args(symbol, resolved_args, type_expr.meta),
+              self.named_type_with_args(symbol, resolved_args, false, type_expr.meta),
               None,
             )
           }

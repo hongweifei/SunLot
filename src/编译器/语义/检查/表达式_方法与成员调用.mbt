@@ -221,7 +221,7 @@ fn Checker::check_package_type_method_call(
         }
       }
       self.named_type_with_args(
-        symbol, self.fresh_type_args(arity), inner_member.meta,
+        symbol, self.fresh_type_args(arity), false, inner_member.meta,
       )
     }
     _ => self.resolve_type_expr(
@@ -415,16 +415,35 @@ fn Checker::check_call_member(
             member_expr.member_name
           match self.impl_methods.get(impl_key) {
             Some(impl_info) => {
+              // 泛型实现方法在调用点按类型参数实例化为新类型变量，
+              // 使闭包实参的返回类型能回收为类型实参。
+              let mapping = build_type_mapping(
+                impl_info.type_params,
+                self.fresh_type_args(impl_info.type_params.length()),
+              )
+              let param_types : Array[Type] = []
+              for param_ty in impl_info.func_type.params {
+                param_types.push(self.instantiate_generic_type(param_ty, mapping))
+              }
+              let error_types : Array[Type] = []
+              for error_ty in impl_info.func_type.errors {
+                error_types.push(self.instantiate_generic_type(error_ty, mapping))
+              }
+              let instantiated : FuncType = {
+                params: param_types,
+                ret: self.instantiate_generic_type(impl_info.func_type.ret, mapping),
+                errors: error_types,
+              }
               match expected {
                 Some(expected_ty) => ignore(
                   self.subst.unify(
-                    self.subst.apply(impl_info.func_type.ret), expected_ty,
+                    self.subst.apply(instantiated.ret), expected_ty,
                   ),
                 )
                 None => ()
               }
               let result = self.check_function_call(
-                impl_info.func_type, call.args, call.arg_labels,
+                instantiated, call.args, call.arg_labels,
                 Some(impl_info.param_specs), [], call.meta,
               )
               self.record_call_resolution({
@@ -538,16 +557,41 @@ fn Checker::check_call_member(
                 builtin_receiver_key + "::" + member_expr.member_name,
               ) {
                 Some(impl_info) => {
+                  // 泛型实现方法在调用点按类型参数实例化为新类型变量，
+                  // 使闭包实参的返回类型能回收为类型实参。
+                  let mapping = build_type_mapping(
+                    impl_info.type_params,
+                    self.fresh_type_args(impl_info.type_params.length()),
+                  )
+                  let param_types : Array[Type] = []
+                  for param_ty in impl_info.func_type.params {
+                    param_types.push(
+                      self.instantiate_generic_type(param_ty, mapping),
+                    )
+                  }
+                  let error_types : Array[Type] = []
+                  for error_ty in impl_info.func_type.errors {
+                    error_types.push(
+                      self.instantiate_generic_type(error_ty, mapping),
+                    )
+                  }
+                  let instantiated : FuncType = {
+                    params: param_types,
+                    ret: self.instantiate_generic_type(
+                      impl_info.func_type.ret, mapping,
+                    ),
+                    errors: error_types,
+                  }
                   match expected {
                     Some(expected_ty) => ignore(
                       self.subst.unify(
-                        self.subst.apply(impl_info.func_type.ret), expected_ty,
+                        self.subst.apply(instantiated.ret), expected_ty,
                       ),
                     )
                     None => ()
                   }
                   let result = self.check_function_call(
-                    impl_info.func_type, call.args, call.arg_labels,
+                    instantiated, call.args, call.arg_labels,
                     Some(impl_info.param_specs), [], call.meta,
                   )
                   self.record_call_resolution({

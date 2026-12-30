@@ -187,11 +187,41 @@ fn Checker::resolve_builtin_generic_type(
 }
 
 ///|
+/// 判断类型实参中是否含 `_` 推断写法。
+fn type_args_have_infer(args : Array[@ast.TypeExpr]) -> Bool {
+  for arg in args {
+    if arg.kind is @ast.TypeKind::Infer {
+      return true
+    }
+  }
+  false
+}
+
+///|
+/// 类型实参含 `_` 时按声明参数个数补齐为新的推断变量。
+fn Checker::pad_infer_type_args(
+  self : Checker,
+  args : Array[Type],
+  expected : Int,
+  has_infer : Bool,
+) -> Array[Type] {
+  if !has_infer || args.length() >= expected {
+    return args
+  }
+  let result = args.copy()
+  while result.length() < expected {
+    result.push(self.fresh_var())
+  }
+  result
+}
+
+///|
 /// 按符号与类型实参构造命名类型实例，并核对类型参数数量。
 fn Checker::named_type_with_args(
   self : Checker,
   symbol : Symbol,
   resolved_args : Array[Type],
+  has_infer : Bool,
   meta : @ast.NodeMeta,
 ) -> Type raise SemanticError {
   let id = NamedTypeId::{
@@ -205,6 +235,9 @@ fn Checker::named_type_with_args(
         Some(found) => found
         None => abort("内部错误：记录信息缺失")
       }
+      let resolved_args = self.pad_infer_type_args(
+        resolved_args, info.type_params.length(), has_infer,
+      )
       if info.type_params.length() != resolved_args.length() {
         raise SemanticError(
           meta_diagnostic(
@@ -222,6 +255,9 @@ fn Checker::named_type_with_args(
         Some(found) => found
         None => abort("内部错误：枚举信息缺失")
       }
+      let resolved_args = self.pad_infer_type_args(
+        resolved_args, info.type_params.length(), has_infer,
+      )
       if info.type_params.length() != resolved_args.length() {
         raise SemanticError(
           meta_diagnostic(
@@ -239,6 +275,9 @@ fn Checker::named_type_with_args(
         Some(found) => found
         None => abort("内部错误：特质信息缺失（" + id.key() + "）")
       }
+      let resolved_args = self.pad_infer_type_args(
+        resolved_args, info.type_params.length(), has_infer,
+      )
       if info.type_params.length() != resolved_args.length() {
         raise SemanticError(
           meta_diagnostic(
@@ -390,7 +429,10 @@ fn Checker::resolve_type_expr(
                   Found(symbol), name, type_expr.meta,
                 )
               } else {
-                self.named_type_with_args(symbol, resolved_args, type_expr.meta)
+                self.named_type_with_args(
+                  symbol, resolved_args, type_args_have_infer(args),
+                  type_expr.meta,
+                )
               }
             }
             Invisible(symbol) => raise SemanticError(
@@ -457,7 +499,10 @@ fn Checker::resolve_type_expr(
                 for arg in args {
                   resolved_args.push(self.resolve_type_expr(arg, allow_infer))
                 }
-                self.named_type_with_args(symbol, resolved_args, type_expr.meta)
+                self.named_type_with_args(
+                  symbol, resolved_args, type_args_have_infer(args),
+                  type_expr.meta,
+                )
               }
               Invisible(symbol) => raise SemanticError(
                 meta_diagnostic(
@@ -499,7 +544,10 @@ fn Checker::resolve_type_expr(
               for arg in args {
                 resolved_args.push(self.resolve_type_expr(arg, allow_infer))
               }
-              self.named_type_with_args(symbol, resolved_args, type_expr.meta)
+              self.named_type_with_args(
+                  symbol, resolved_args, type_args_have_infer(args),
+                  type_expr.meta,
+                )
             }
             Invisible(symbol) => raise SemanticError(
               meta_diagnostic(

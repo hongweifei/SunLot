@@ -482,6 +482,71 @@ fn LowerCtx::try_lower_primitive_body(
     b.emit(instr_return_unit())
     return true
   }
+  // 浮点原语：算术、取负、比较与转换，逐条按 IR 运算映射。
+  let 浮点二元 : @ir.FloatBinOp? = match symbol {
+    "%f32.add" => Some(@ir.FloatAdd)
+    "%f32.sub" => Some(@ir.FloatSub)
+    "%f32.mul" => Some(@ir.FloatMul)
+    "%f32.div" => Some(@ir.FloatDiv)
+    _ => None
+  }
+  match 浮点二元 {
+    Some(运算) => {
+      let r = b.new_value(sig.ret)
+      b.emit(instr_float_bin(运算, r, 取参数(0), 取参数(1)))
+      b.emit(instr_return(r))
+      return true
+    }
+    None => ()
+  }
+  if symbol == "%f32.neg" {
+    let r = b.new_value(sig.ret)
+    b.emit(instr_float_neg(r, 取参数(0)))
+    b.emit(instr_return(r))
+    return true
+  }
+  let 浮点比较 : @ir.Pred? = match symbol {
+    "%f32.eq" => Some(@ir.PEqual)
+    "%f32.ne" => Some(@ir.PNotEqual)
+    "%f32.lt" => Some(@ir.PLess)
+    "%f32.le" => Some(@ir.PLessEqual)
+    "%f32.gt" => Some(@ir.PGreater)
+    "%f32.ge" => Some(@ir.PGreaterEqual)
+    _ => None
+  }
+  match 浮点比较 {
+    Some(谓词) => {
+      let r = b.new_value(sig.ret)
+      b.emit(instr_float_cmp(谓词, r, 取参数(0), 取参数(1)))
+      b.emit(instr_return(r))
+      return true
+    }
+    None => ()
+  }
+  let 浮点转换 : @ir.ConvertOp? = match symbol {
+    "%f32.to_f64" | "%f64.to_f32" => Some(@ir.FloatCast)
+    "%i32.to_f32" | "%i64.to_f32" | "%u32.to_f32" | "%u64.to_f32" |
+    "%byte.to_f32" => Some(@ir.IntToFloat)
+    "%f32.to_i32" | "%f32.to_i32_saturate" => Some(@ir.FloatToInt)
+    "%f32.to_i32_reinterpret" | "%i32.to_f32_reinterpret" => Some(@ir.Bitcast)
+    _ => None
+  }
+  match 浮点转换 {
+    Some(运算) => {
+      let r = b.new_value(sig.ret)
+      b.emit(instr_convert(运算, r, 取参数(0)))
+      b.emit(instr_return(r))
+      return true
+    }
+    None => ()
+  }
+  if symbol == "%identity" {
+    let 源 = 取参数(0)
+    let 源类型 = if sig.params.length() > 0 { sig.params[0] } else { @ir.TRawPtr }
+    let 结果 = lower_coerce(self, b, 源, 源类型, sig.ret, meta)
+    b.emit(instr_return(结果))
+    return true
+  }
   // 恐慌与中止原语：按文本消息交给运行库终止进程，之后的返回值不会到达。
   if symbol == "%panic" || symbol == "%abort" {
     let 消息原 = 取参数(0)

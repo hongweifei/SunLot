@@ -259,19 +259,33 @@ fn emit_instruction(
       }
     }
     @ir.FloatBin(op~, result~, lhs~, rhs~) => {
-      match func.value_ty_at(lhs) {
-        @ir.TFloat(@ir.F64) => ()
-        _ => abort("x86_64 后端：双精度浮点运算需要双精度操作数。")
+      // 单精度走 addss 一族，位模式按 32 位零扩展回栈单元；双精度走 addsd 一族。
+      let single = match func.value_ty_at(lhs) {
+        @ir.TFloat(@ir.F32) => true
+        @ir.TFloat(@ir.F64) => false
+        _ => abort("x86_64 后端：浮点运算需要浮点操作数。")
       }
-      load_float(asm, value_offsets, lhs, 0)
-      load_float(asm, value_offsets, rhs, 1)
-      match op {
-        @ir.FloatAdd => asm.addsd(0, 1)
-        @ir.FloatSub => asm.subsd(0, 1)
-        @ir.FloatMul => asm.mulsd(0, 1)
-        @ir.FloatDiv => asm.divsd(0, 1)
+      if single {
+        load_float32(asm, value_offsets, lhs, 0)
+        load_float32(asm, value_offsets, rhs, 1)
+        match op {
+          @ir.FloatAdd => asm.addss(0, 1)
+          @ir.FloatSub => asm.subss(0, 1)
+          @ir.FloatMul => asm.mulss(0, 1)
+          @ir.FloatDiv => asm.divss(0, 1)
+        }
+        asm.movd_reg_xmm(RAX, 0)
+      } else {
+        load_float(asm, value_offsets, lhs, 0)
+        load_float(asm, value_offsets, rhs, 1)
+        match op {
+          @ir.FloatAdd => asm.addsd(0, 1)
+          @ir.FloatSub => asm.subsd(0, 1)
+          @ir.FloatMul => asm.mulsd(0, 1)
+          @ir.FloatDiv => asm.divsd(0, 1)
+        }
+        asm.movq_reg_xmm(RAX, 0)
       }
-      asm.movq_reg_xmm(RAX, 0)
       store_value(asm, value_offsets, result, RAX)
     }
     @ir.FloatNeg(result~, src~) => {

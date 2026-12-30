@@ -131,6 +131,16 @@ pub fn Assembler::rep_stosb(self : Assembler) -> Unit {
 }
 
 /// 发出 movq xmm, r64。
+/// 发出 movd reg, xmm：取单精度位模式并按 32 位零扩展写入通用寄存器。
+pub fn Assembler::movd_reg_xmm(self : Assembler, reg : Reg, xmm : Int) -> Unit {
+  let r = reg_code(reg)
+  self.emit_byte(0x66)
+  self.emit_byte(rex(false, xmm >= 8, false, r >= 8))
+  self.emit_byte(0x0F)
+  self.emit_byte(0x7E)
+  self.emit_byte(0xC0 | ((xmm & 7) << 3) | (r & 7))
+}
+
 pub fn Assembler::movq_xmm_reg(self : Assembler, xmm : Int, reg : Reg) -> Unit {
   let r = reg_code(reg)
   self.emit_byte(0x66)
@@ -204,6 +214,22 @@ pub fn Assembler::mulsd(self : Assembler, dst : Int, src : Int) -> Unit {
 
 pub fn Assembler::divsd(self : Assembler, dst : Int, src : Int) -> Unit {
   self.sse_bin(0xF2, 0x5E, dst, src)
+}
+
+pub fn Assembler::addss(self : Assembler, dst : Int, src : Int) -> Unit {
+  self.sse_bin(0xF3, 0x58, dst, src)
+}
+
+pub fn Assembler::subss(self : Assembler, dst : Int, src : Int) -> Unit {
+  self.sse_bin(0xF3, 0x5C, dst, src)
+}
+
+pub fn Assembler::mulss(self : Assembler, dst : Int, src : Int) -> Unit {
+  self.sse_bin(0xF3, 0x59, dst, src)
+}
+
+pub fn Assembler::divss(self : Assembler, dst : Int, src : Int) -> Unit {
+  self.sse_bin(0xF3, 0x5E, dst, src)
 }
 
 pub fn Assembler::ucomisd(self : Assembler, dst : Int, src : Int) -> Unit {

@@ -15,4 +15,7 @@ fn main {
   let 双 : (Double, Double) = Default::default()
   println(双.0)
   println(双.1)
+  let 文本 : (String, String) = Default::default()
+  println(文本.0.length())
+  println(文本.1.length())
 }

@@ -29,6 +29,7 @@ pub fn Assembler::add_label_fixup(Self, Int32, String) -> Unit
 pub fn Assembler::add_reg_reg(Self, Reg, Reg) -> Unit
 pub fn Assembler::add_rsp_imm(Self, Int32) -> Unit
 pub fn Assembler::addsd(Self, Int32, Int32) -> Unit
+pub fn Assembler::addss(Self, Int32, Int32) -> Unit
 pub fn Assembler::and_eax_imm32(Self, Int32) -> Unit
 pub fn Assembler::and_reg_reg(Self, Reg, Reg) -> Unit
 pub fn Assembler::and_rsp_imm8(Self, Int32) -> Unit
@@ -44,6 +45,7 @@ pub fn Assembler::cvttsd2si(Self, Reg, Int32) -> Unit
 pub fn Assembler::define_label(Self, String) -> Unit
 pub fn Assembler::div_reg(Self, Reg) -> Unit
 pub fn Assembler::divsd(Self, Int32, Int32) -> Unit
+pub fn Assembler::divss(Self, Int32, Int32) -> Unit
 pub fn Assembler::emit_byte(Self, Int32) -> Unit
 pub fn Assembler::emit_bytes(Self, Array[Int32]) -> Unit
 pub fn Assembler::emit_u32(Self, Int32) -> Unit
@@ -66,6 +68,7 @@ pub fn Assembler::mov_reg_imm32(Self, Reg, Int32) -> Unit
 pub fn Assembler::mov_reg_imm64(Self, Reg, UInt64) -> Unit
 pub fn Assembler::mov_reg_mem_rbp(Self, Reg, Int32) -> Unit
 pub fn Assembler::mov_reg_reg(Self, Reg, Reg) -> Unit
+pub fn Assembler::movd_reg_xmm(Self, Reg, Int32) -> Unit
 pub fn Assembler::movdqa_reg_reg(Self, Int32, Int32) -> Unit
 pub fn Assembler::movdqu_mem_rbp_xmm(Self, Int32, Int32) -> Unit
 pub fn Assembler::movdqu_mem_reg_xmm(Self, Reg, Int32, Int32) -> Unit
@@ -85,6 +88,7 @@ pub fn Assembler::movzx_rax_ax(Self) -> Unit
 pub fn Assembler::movzx_rax_eax(Self) -> Unit
 pub fn Assembler::movzx_rcx_al(Self) -> Unit
 pub fn Assembler::mulsd(Self, Int32, Int32) -> Unit
+pub fn Assembler::mulss(Self, Int32, Int32) -> Unit
 pub fn Assembler::neg_reg(Self, Reg) -> Unit
 pub fn Assembler::nop(Self) -> Unit
 pub fn Assembler::not_reg(Self, Reg) -> Unit
@@ -156,6 +160,7 @@ pub fn Assembler::store_mem(Self, Reg, Int32, Reg, @中间表示.MemWidth) -> Un
 pub fn Assembler::sub_reg_reg(Self, Reg, Reg) -> Unit
 pub fn Assembler::sub_rsp_imm(Self, Int32) -> Unit
 pub fn Assembler::subsd(Self, Int32, Int32) -> Unit
+pub fn Assembler::subss(Self, Int32, Int32) -> Unit
 pub fn Assembler::syscall(Self) -> Unit
 pub fn Assembler::test_reg_reg(Self, Reg, Reg) -> Unit
 pub fn Assembler::ucomisd(Self, Int32, Int32) -> Unit

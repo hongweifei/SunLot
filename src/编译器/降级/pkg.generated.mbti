@@ -12,6 +12,8 @@ pub fn default_lower_options() -> LowerOptions
 
 pub fn default_target_params() -> TargetParams
 
+pub fn generic_method_key_suffix(String, String) -> String
+
 pub fn lower_options_for_profile(Bool) -> LowerOptions
 
 pub fn test_manifest_to_json(TestManifest) -> String
@@ -51,6 +53,7 @@ pub(all) struct LowerOptions {
   collect_all_diagnostics : Bool
   assertions_enabled : Bool
   instrument_frames : Bool
+  honor_intrinsic : Bool
 }
 
 type LowerParamSpec

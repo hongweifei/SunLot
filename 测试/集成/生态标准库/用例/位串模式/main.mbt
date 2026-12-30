@@ -14,4 +14,21 @@ fn main {
     }
     _ => println(-3)
   }
+  match bytes {
+    [u16le(a), i16le(b), u32le(c), i32le(d), .. tail] => {
+      println(a.to_int())
+      println(b.to_string())
+      println(c.to_int())
+      println(d.to_string())
+      println(tail.length())
+    }
+    _ => println(-4)
+  }
+  match bytes {
+    [u64le(e), i64le(f), ..] => {
+      println(e.to_string())
+      println(f.to_string())
+    }
+    _ => println(-5)
+  }
 }

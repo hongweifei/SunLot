@@ -230,24 +230,20 @@ fn bitstring_pattern_type(
   name : String,
   meta : @ast.NodeMeta,
 ) -> Type raise SemanticError {
+  // 位串模式绑定的类型由读取宽度决定，但不超过机器字长：1/2/4 字节读写
+  // 绑定 `Int`/`UInt`，8 字节绑定 `Int64`/`UInt64`，16 字节绑定 `V128`。
   match @ast.bitstring_pattern_spec(name) {
     Some(spec) => match spec.width_bytes {
       16 => V128
-      1 => if spec.signed { signed_int(Bits8) } else { Byte }
-      2 => if spec.signed {
-        signed_int(Bits16)
-      } else {
-        unsigned_int(Bits16)
-      }
-      4 => if spec.signed {
-        signed_int(Bits32)
-      } else {
-        unsigned_int(Bits32)
-      }
-      _ => if spec.signed {
+      8 => if spec.signed {
         signed_int(Bits64)
       } else {
         unsigned_int(Bits64)
+      }
+      _ => if spec.signed {
+        signed_int(Bits32)
+      } else {
+        unsigned_int(Bits32)
       }
     }
     None =>

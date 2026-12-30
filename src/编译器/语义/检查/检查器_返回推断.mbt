@@ -252,6 +252,11 @@ fn Checker::expr_references_unresolved(
           found = true
         }
       }
+      for step in fold.steps {
+        if !found && self.expr_references_unresolved(step.value) {
+          found = true
+        }
+      }
       match fold.else_block {
         Some(block) => if !found && self.block_references_unresolved(block) {
           found = true

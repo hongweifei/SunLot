@@ -166,6 +166,7 @@ pub(all) struct FoldLoopExpr {
   pattern : Pattern
   source : Expr
   accumulators : Array[LoopAccumulator]
+  steps : Array[LoopStep]
   body : Block
   else_block : Block?
   indexed : Bool

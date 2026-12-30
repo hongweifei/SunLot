@@ -539,6 +539,35 @@ fn Checker::check_fold_loop(
   self.active_loop_state_types.push(accumulator_types)
   self.loop_depth = self.loop_depth + 1
   let body_info = self.check_block(fold.body, Some(Unit))
+  // 步进项：每轮体结束后把累加名称更新为该表达式值；名称须对应已有累加器，
+  // 表达式按对应累加器类型检查（作用域同时含元素模式绑定与全部累加名称）。
+  for step in fold.steps {
+    let mut target_ty : Type? = None
+    for i in 0..<fold.accumulators.length() {
+      if fold.accumulators[i].name == step.name {
+        target_ty = Some(accumulator_types[i])
+      }
+    }
+    match target_ty {
+      Some(acc_ty) => {
+        let step_info = self.check_expr(step.value, Some(acc_ty))
+        effects = merge_effects(effects, step_info.effects)
+        let actual = self.subst.apply(step_info.ty)
+        let expected = self.subst.apply(acc_ty)
+        if !self.subst.unify(actual, expected) {
+          raise SemanticError(
+            type_mismatch_diag(step.meta, expected, actual, "折叠循环步进"),
+          )
+        }
+      }
+      None => raise SemanticError(
+        meta_diagnostic(
+          step.meta, SE_UNDEFINED_NAME,
+          "折叠循环步进名称“" + step.name + "”未对应任何累加名称",
+        ),
+      )
+    }
+  }
   self.loop_depth = self.loop_depth - 1
   effects = merge_effects(effects, body_info.effects)
   let mut result_ty = self.subst.apply(result_target)

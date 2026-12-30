@@ -360,9 +360,6 @@ fn mb_collect_expr(
       let meta = mb_meta(file, source, loc)
       if init.length() != 0 || continue_block.length() != 0 ||
         else_block is Some(_) {
-        if continue_block.length() != 0 {
-          unsupported_node(file, source, loc, "带独立步进列表的折叠循环")
-        }
         let pattern_list = patterns.to_array()
         let indexed = pattern_list.length() == 2
         let pattern = match pattern_list.length() {
@@ -386,6 +383,15 @@ fn mb_collect_expr(
             meta: mb_meta(file, source, binder.loc),
           })
         }
+        let steps : Array[@ast.LoopStep] = []
+        for binding in continue_block.to_array() {
+          let (binder, step_expr) = binding
+          steps.push({
+            name: binder.name,
+            value: mb_expr(file, source, step_expr),
+            meta: mb_meta(file, source, binder.loc),
+          })
+        }
         let body_block = mb_block_of_expr(file, source, body)
         let else_block_ast = match else_block {
           Some(value) => Some(mb_block_of_expr(file, source, value))
@@ -396,6 +402,7 @@ fn mb_collect_expr(
             pattern: pattern,
             source: mb_expr(file, source, iterable),
             accumulators: accumulators,
+            steps: steps,
             body: body_block,
             else_block: else_block_ast,
             indexed: indexed,

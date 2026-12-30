@@ -713,6 +713,7 @@ pub fn encode_fold_loop_expr(encoder : Encoder, value : @ast.FoldLoopExpr) -> Un
   encode_pattern(encoder, value.pattern)
   encode_expr(encoder, value.source)
   encoder.array(value.accumulators, encode_loop_accumulator)
+  encoder.array(value.steps, encode_loop_step)
   encode_block(encoder, value.body)
   encoder.optional(value.else_block, encode_block)
   encoder.boolean(value.indexed)
@@ -725,10 +726,11 @@ pub fn decode_fold_loop_expr(decoder : Decoder) -> @ast.FoldLoopExpr {
   let pattern = decode_pattern(decoder)
   let source = decode_expr(decoder)
   let accumulators = decoder.array(decode_loop_accumulator)
+  let steps = decoder.array(decode_loop_step)
   let body = decode_block(decoder)
   let else_block = decoder.optional(decode_block)
   let indexed = decoder.boolean()
-  { pattern, source, accumulators, body, else_block, indexed, meta: decode_meta(decoder) }
+  { pattern, source, accumulators, steps, body, else_block, indexed, meta: decode_meta(decoder) }
 }
 
 ///|

@@ -247,6 +247,10 @@ fn Checker::check_call_var(
       }
       None => ()
     }
+    match self.check_expected_type_method_ctor_call(name, call, expected) {
+      Some(result) => return result
+      None => ()
+    }
     match self.table.resolve_value(self.current_pkg, name, None) {
       Found(symbol) => match symbol.kind {
         Constructor(_) => match self.select_user_constructor_call(
@@ -753,4 +757,83 @@ fn Checker::check_function_ref(
       ),
     )
   }
+}
+
+///|
+/// 期望类型驱动的构造调用：`T(...)` 在期望类型为其它包的同名类型时，
+/// 按该类型所属实现解析其构造方法。MoonBit 以期望类型消解同名类型
+/// （如 `@cancellable_queue.Queue()` 与本地 `Queue` 并存时按字段类型取用）。
+/// 接口摘要中的私有记录类型以枚举形式出现，故两种类型形态都要处理。
+fn Checker::check_expected_type_method_ctor_call(
+  self : Checker,
+  name : String,
+  call : @ast.CallExpr,
+  expected : Type?,
+) -> ExprInfo? raise SemanticError {
+  let expected_ty = match expected {
+    Some(found) => self.subst.apply(found)
+    None => return None
+  }
+  let (id, expected_args) = match expected_ty {
+    Struct(found) => (found, ([] : Array[Type]))
+    StructInst(found, args) => (found, args)
+    Enum(found) => (found, ([] : Array[Type]))
+    EnumInst(found, args) => (found, args)
+    _ => return None
+  }
+  if id.name != name || id.pkg == self.current_pkg {
+    return None
+  }
+  let impl_info = match self.impl_methods.get(id.key() + "::" + name) {
+    Some(found) => found
+    None => return None
+  }
+  let mut func_type = impl_info.func_type
+  let call_type_arguments : Array[Type] = []
+  if impl_info.type_params.length() > 0 {
+    let type_args : Array[Type] = if expected_args.length() ==
+      impl_info.type_params.length() {
+      expected_args
+    } else {
+      self.fresh_type_args(impl_info.type_params.length())
+    }
+    let mapping = build_type_mapping(impl_info.type_params, type_args)
+    let mapped_params : Array[Type] = []
+    for param_ty in func_type.params {
+      mapped_params.push(self.instantiate_generic_type(param_ty, mapping))
+    }
+    func_type = FuncType::{
+      params: mapped_params,
+      ret: self.instantiate_generic_type(func_type.ret, mapping),
+      errors: instantiate_type_array(self, func_type.errors, mapping),
+    }
+    for ty in type_args {
+      call_type_arguments.push(ty)
+    }
+  }
+  match expected {
+    Some(expected_inner) => ignore(
+      self.subst.unify(self.subst.apply(func_type.ret), expected_inner),
+    )
+    None => ()
+  }
+  let result = self.check_function_call(
+    func_type, call.args, call.arg_labels, Some(impl_info.param_specs), [],
+    call.meta,
+  )
+  let final_type_arguments : Array[Type] = []
+  for argument in call_type_arguments {
+    final_type_arguments.push(self.subst.apply(argument))
+  }
+  self.record_call_resolution({
+    callee_symbol_key: impl_info.symbol_key,
+    callee_display_name: name,
+    is_builtin: false,
+    type_arguments: final_type_arguments,
+    trait_dispatch: impl_info.trait_id is Some(_),
+    trait_id: impl_info.trait_id,
+    trait_method_name: Some(name),
+    impl_target: Some(impl_info.symbol_key),
+  })
+  Some(result)
 }

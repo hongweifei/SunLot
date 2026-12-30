@@ -150,7 +150,11 @@ pub fn EcosystemPackageInfo::has_interface(
 ///|
 /// 判断源文件是否参与原生目标编译：仅保留通用文件与原生变体。
 fn is_target_file_for_native(name : String) -> Bool {
-  let other_targets = ["_wasm", "_wasm_gc", "_wasip1", "_js", "_moonrun"]
+  // 目标变体后缀既有下划线形式（`foo_wasm.mbt`）也有点分形式（`foo.wasm.mbt`）。
+  let other_targets = [
+    "_wasm", ".wasm", "_wasm_gc", ".wasm_gc", "_wasip1", ".wasip1",
+    "_js", ".js", "_moonrun", ".moonrun",
+  ]
   for suffix in other_targets {
     if @pub.text_ends_with(name, suffix + ".mbt") ||
       @pub.text_ends_with(name, suffix + ".moon") ||

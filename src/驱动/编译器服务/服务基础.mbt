@@ -39,11 +39,39 @@ fn parse_package_node_with_options(
     ..@entry.default_parse_config(),
     include_tests,
   }
-  let output = @entry.parse_package(
-    @pub.path_last_segment(package_name),
-    inputs,
-    config,
-  )
+  let output = if files.length() > 1 {
+    let items : Array[@ast.TopItem] = []
+    let diagnostics : Array[@pub.Diagnostic] = []
+    for input in inputs {
+      let started = @env.now()
+      let single = @entry.parse_package(@pub.path_last_segment(package_name), [input], config)
+      println("PROBE 文件 " + input.file + " " + (@env.now() - started).to_string() + " " + single.diagnostics.length().to_string())
+      for item in single.package.items {
+        items.push(item)
+      }
+      for diag in single.diagnostics {
+        diagnostics.push(diag)
+      }
+    }
+    let merged_node : @ast.PackageNode = {
+      name: Some(@pub.path_last_segment(package_name)),
+      items,
+      meta: @ast.meta("<源包>", @ast.SourceLang::MoonBit, 1, 1, 1, 1),
+    }
+    let merged_output : @entry.ParseOutput = {
+      package: merged_node,
+      diagnostics,
+      files: [],
+      success: true,
+    }
+    merged_output
+  } else {
+    @entry.parse_package(
+      @pub.path_last_segment(package_name),
+      inputs,
+      config,
+    )
+  }
   if !output.success || output.diagnostics.length() > 0 {
     Err(output.diagnostics)
   } else {
@@ -118,7 +146,7 @@ fn load_ecosystem_source_binding(
   compiled_bindings : Map[String, @iface.LoadedModuleBinding],
 ) -> Result[@iface.LoadedModuleBinding, Array[@pub.Diagnostic]] {
   let analyzed = match analyze_ecosystem_source(
-    roots, source, compiled_bindings,
+    roots, source, compiled_bindings, None,
   ) {
     Ok(value) => value
     Err(diagnostics) =>
@@ -309,13 +337,11 @@ pub fn load_import_modules(
 }
 
 ///|
-/// 解析并分析单个包，返回语法树与语义输出。
-pub fn analyze_project_package(
-  roots : @proj.PackageRoots,
+/// 解析单个包的语法树：读取源码、按清单注入导入并过滤外部包的测试声明。
+pub fn parse_project_package_node(
   pkg : @proj.PackageSpec,
-  compiled_bindings : Map[String, @iface.LoadedModuleBinding],
   contents_all : Map[String, String],
-) -> Result[AnalyzedPackage, Array[@pub.Diagnostic]] {
+) -> Result[@ast.PackageNode, Array[@pub.Diagnostic]] {
   let contents = match read_source_contents(pkg.files) {
     Ok(value) => value
     Err(diag) => return Err([diag])
@@ -348,6 +374,21 @@ pub fn analyze_project_package(
   } else {
     package_node
   }
+  Ok(package_node)
+}
+
+///|
+/// 解析并分析单个包，返回语法树与语义输出。
+pub fn analyze_project_package(
+  roots : @proj.PackageRoots,
+  pkg : @proj.PackageSpec,
+  compiled_bindings : Map[String, @iface.LoadedModuleBinding],
+  contents_all : Map[String, String],
+) -> Result[AnalyzedPackage, Array[@pub.Diagnostic]] {
+  let package_node = match parse_project_package_node(pkg, contents_all) {
+    Ok(node) => node
+    Err(diagnostics) => return Err(diagnostics)
+  }
   let loaded_modules = match load_import_modules(
     roots,
     pkg,
@@ -365,6 +406,72 @@ pub fn analyze_project_package(
     Err(diagnostics) => return Err(diagnostics)
   }
   Ok({ spec: pkg, package_node, semantic })
+}
+
+///|
+/// 带缓存的包分析：命中时按源码重新解析语法树并还原语义产物；未命中时分析并写入。
+///
+/// 解析失败同样写入缓存，避免每次构建重复付出解析代价；缓存内容不可用时
+/// 删除条目并退回常规分析。
+pub fn analyze_project_package_cached(
+  context : @cache.CacheContext?,
+  roots : @proj.PackageRoots,
+  pkg : @proj.PackageSpec,
+  compiled_bindings : Map[String, @iface.LoadedModuleBinding],
+  contents_all : Map[String, String],
+  dependency_entries : Array[String],
+) -> Result[AnalyzedPackage, Array[@pub.Diagnostic]] {
+  let ctx = match context {
+    Some(value) => value
+    None => return analyze_project_package(roots, pkg, compiled_bindings, contents_all)
+  }
+  let key = @cache.package_key(ctx, pkg.package_name, pkg.files, dependency_entries)
+  match @cache.read_entry(ctx.root, key) {
+    Some(entry) => match entry {
+      @cache.CacheEntry::Failure(diagnostics) => Err(diagnostics)
+      @cache.CacheEntry::Semantic(bytes) => {
+        let decoder = @cache.Decoder::new(bytes.to_array())
+        match @cache.decode_package_semantic(decoder) {
+          Ok(semantic) => {
+            let package_node = semantic.typed_syntax_tree.package_node
+            for file in pkg.files {
+              match contents_all.get(file) {
+                Some(_) => ()
+                None => {
+                  let text = try {
+                    @fs.read_file_to_string(file)
+                  } catch {
+                    @fs.IOError(_) => ""
+                  }
+                  contents_all[file] = text
+                }
+              }
+            }
+            Ok({ spec: pkg, package_node, semantic })
+          }
+          Err(_) => {
+            @cache.remove_entry(ctx.root, key)
+            analyze_project_package(roots, pkg, compiled_bindings, contents_all)
+          }
+        }
+      }
+    }
+    None => {
+      let result = analyze_project_package(roots, pkg, compiled_bindings, contents_all)
+      match result {
+        Ok(item) => {
+          let encoder = @cache.Encoder::new()
+          @cache.encode_package_semantic(encoder, item.semantic)
+          @cache.write_entry(ctx.root, key, @cache.CacheEntry::Semantic(encoder.finish()))
+          Ok(item)
+        }
+        Err(diagnostics) => {
+          @cache.write_entry(ctx.root, key, @cache.CacheEntry::Failure(diagnostics))
+          Err(diagnostics)
+        }
+      }
+    }
+  }
 }
 
 ///|
@@ -516,12 +623,13 @@ pub fn compile_ir_to_bytes(
 pub fn compile_runtime_for_target(
   target : @pub.Target,
   target_params : @lower.TargetParams,
+  cache : @cache.CacheContext?,
 ) -> Result[(@ir.Module, Array[@ast.TopItem]), Array[@pub.Diagnostic]] {
   let runtime_root = match @proj.resolve_runtime_root() {
     Ok(directory) => directory
     Err(diag) => return Err([diag])
   }
-  compile_runtime_module(target, runtime_root, target_params)
+  compile_runtime_module(target, runtime_root, target_params, cache)
 }
 
 ///|

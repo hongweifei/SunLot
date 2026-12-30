@@ -370,10 +370,18 @@ pub fn analyze_ecosystem_source(
   roots : @proj.PackageRoots,
   source : @ecoiface.EcosystemSourcePackage,
   compiled_bindings : Map[String, @iface.LoadedModuleBinding],
+  cache : @cache.CacheContext?,
 ) -> Result[AnalyzedPackage, Array[@pub.Diagnostic]] {
   let spec = ecosystem_package_spec(roots.project_root, source)
   let contents_all : Map[String, String] = Map([])
-  analyze_project_package(roots, spec, compiled_bindings, contents_all)
+  analyze_project_package_cached(
+    cache,
+    roots,
+    spec,
+    compiled_bindings,
+    contents_all,
+    [],
+  )
 }
 
 ///|

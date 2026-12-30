@@ -285,6 +285,7 @@ pub fn run_tests(options : @driver.Options) -> ServiceReport {
     let (module, declarations) = match compile_runtime_for_target(
       test_options.target,
       target_params,
+      None,
     ) {
       Ok(value) => value
       Err(items) =>

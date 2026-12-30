@@ -158,6 +158,64 @@ fn find_analyzed_package(
 }
 
 ///|
+/// 目标参数与优化选项的缓存材料：只由配置决定。
+fn target_params_material(target_params : @lower.TargetParams, opt_level : Int) -> String {
+  let debug_text = if target_params.debug_info { "真" } else { "假" }
+  "指针宽度=" +
+  target_params.pointer_width.to_string() +
+  "；栈对齐=" +
+  target_params.stack_align.to_string() +
+  "；调试信息=" +
+  debug_text +
+  "；退出码上限=" +
+  target_params.exit_code_limit.to_string() +
+  "；优化级别=" +
+  opt_level.to_string()
+}
+
+///|
+/// 运行库缓存上下文：运行库分析不依赖生态接口，材料只含目标与选项。
+fn make_cache_context(
+  project : @proj.SunProject,
+  options : @driver.Options,
+  target_params : @lower.TargetParams,
+) -> @cache.CacheContext? {
+  Some(@cache.make_context(
+    project.root,
+    @pub.target_text(options.target),
+    build_profile_name(options),
+    target_params_material(target_params, options.opt_level),
+  ))
+}
+
+///|
+/// 生态包缓存上下文：材料追加全部基座包的接口摘要，任一接口内容变化即整体失效。
+fn make_ecosystem_cache_context(
+  project : @proj.SunProject,
+  options : @driver.Options,
+  target_params : @lower.TargetParams,
+  ordered_nodes : Array[EcosystemDependencyNode],
+) -> @cache.CacheContext? {
+  let builder = StringBuilder()
+  builder.write_string(target_params_material(target_params, options.opt_level))
+  for node in ordered_nodes {
+    builder.write_char('\n')
+    builder.write_string(node.path)
+    builder.write_char(':')
+    match node.info.interface_file {
+      Some(file) => builder.write_string(@cache.file_digest(file))
+      None => builder.write_string("无接口")
+    }
+  }
+  Some(@cache.make_context(
+    project.root,
+    @pub.target_text(options.target),
+    build_profile_name(options),
+    builder.to_string(),
+  ))
+}
+
+///|
 /// 运行库函数名集合，用于生态包模块合并时保留运行库声明。
 fn runtime_function_names(
   declarations : Array[@ast.TopItem],
@@ -243,9 +301,11 @@ fn run_ir_pipeline(
     options.debug_info || build_profile_name(options) == "debug",
   )
   let lower_options = user_lower_options(options)
+  let cache_context = make_cache_context(project, options, target_params)
   let (runtime_module, runtime_declarations) = match compile_runtime_for_target(
     options.target,
     target_params,
+    cache_context,
   ) {
     Ok(value) => value
     Err(diagnostics) => return Err(diagnostics)
@@ -272,6 +332,12 @@ fn run_ir_pipeline(
     nodes, seeds, project_packages, direct_packages,
   )
   let ordered_nodes = order_ecosystem_dependency_nodes(nodes)
+  let ecosystem_cache_context = make_ecosystem_cache_context(
+    project,
+    options,
+    target_params,
+    ordered_nodes,
+  )
   let signature_registration = source_signature_registration_set(
     ordered_nodes, compile_sources,
   )
@@ -320,6 +386,17 @@ fn run_ir_pipeline(
       !needs_signature_registration {
       continue
     }
+    // 走编译器内建路径的包由内建原语提供实现，接口摘要足够时不再解析源码：
+    // 这类包的源码解析既不产出可用语义，又可能代价高昂。
+    if @lower.生态包使用编译器内建(node.path) {
+      let interface_sufficient = match node.info.binding {
+        Some(binding) => interface_binding_has_symbols(binding)
+        None => false
+      }
+      if interface_sufficient {
+        continue
+      }
+    }
     let analysis = analyze_and_register_ecosystem_source(
       project.package_roots,
       node,
@@ -328,6 +405,7 @@ fn run_ir_pipeline(
       link_values,
       generic_sources,
       imported_types,
+      ecosystem_cache_context,
     )
     match analysis {
       Ok(source_item) => {
@@ -540,6 +618,7 @@ fn run_ir_pipeline(
             link_values,
             generic_sources,
             imported_types,
+            ecosystem_cache_context,
           ) {
             Ok(value) => value
             Err(diagnostics) => return Err(diagnostics)

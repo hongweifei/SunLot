@@ -527,10 +527,11 @@ fn analyze_and_register_ecosystem_source(
   link_values : Map[String, @sem.LinkedValueSignature],
   generic_sources : Map[String, @ast.TopItem],
   imported_types : Map[String, @ast.TopItem],
+  cache : @cache.CacheContext?,
 ) -> Result[AnalyzedPackage, Array[@pub.Diagnostic]] {
   let source = ecosystem_source_from_node(node)
   let source_item = match analyze_ecosystem_source(
-    roots, source, known_bindings,
+    roots, source, known_bindings, cache,
   ) {
     Ok(value) => value
     Err(diagnostics) =>

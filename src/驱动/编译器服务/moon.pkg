@@ -17,6 +17,7 @@ import {
   "moonbitlang/core/env" @env,
   "moonbitlang/core/encoding/utf8" @utf8,
   "sunlot/公共/文件系统" @fs,
+  "sunlot/驱动/编译缓存" @cache,
 }
 
 warnings = "-test_unqualified_package"

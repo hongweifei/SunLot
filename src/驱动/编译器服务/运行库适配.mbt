@@ -129,11 +129,69 @@ fn runtime_function_declarations(
 }
 
 ///|
+/// 运行库包在缓存中的路径标识。
+const RUNTIME_PACKAGE_PATH : String = "运行库/运行时"
+
+///|
+/// 分析运行库并写入缓存：未命中时解析分析，失败结论同样缓存。
+fn analyze_and_store_runtime(
+  ctx : @cache.CacheContext,
+  key : String,
+  runtime_node : @ast.PackageNode,
+) -> Result[@sem.SemanticOutput, Array[@pub.Diagnostic]] {
+  match analyze_runtime_package("运行库", RUNTIME_PACKAGE_PATH, runtime_node) {
+    Ok(semantic) => {
+      let encoder = @cache.Encoder::new()
+      @cache.encode_package_semantic(encoder, semantic)
+      @cache.write_entry(ctx.root, key, @cache.CacheEntry::Semantic(encoder.finish()))
+      Ok(semantic)
+    }
+    Err(diagnostics) => {
+      @cache.write_entry(ctx.root, key, @cache.CacheEntry::Failure(diagnostics))
+      Err(diagnostics)
+    }
+  }
+}
+
+///|
+/// 运行库语义分析：命中缓存时还原语义产物，未命中或缓存不可用时常规分析。
+fn analyze_runtime_package_cached(
+  cache : @cache.CacheContext?,
+  files : Array[String],
+  runtime_node : @ast.PackageNode,
+) -> Result[@sem.SemanticOutput, Array[@pub.Diagnostic]] {
+  match cache {
+    Some(ctx) => {
+      let key = @cache.package_key(ctx, RUNTIME_PACKAGE_PATH, files, [])
+      match @cache.read_entry(ctx.root, key) {
+        Some(entry) =>
+          match entry {
+            @cache.CacheEntry::Failure(diagnostics) => Err(diagnostics)
+            @cache.CacheEntry::Semantic(bytes) => {
+              let decoder = @cache.Decoder::new(bytes.to_array())
+              match @cache.decode_package_semantic(decoder) {
+                Ok(semantic) => Ok(semantic)
+                Err(_) => {
+                  @cache.remove_entry(ctx.root, key)
+                  analyze_and_store_runtime(ctx, key, runtime_node)
+                }
+              }
+            }
+          }
+        None => analyze_and_store_runtime(ctx, key, runtime_node)
+      }
+    }
+    None => analyze_runtime_package("运行库", RUNTIME_PACKAGE_PATH, runtime_node)
+  }
+}
+
+///|
 /// 编译运行库源码为中间表示模块，并返回供用户包降级解析调用签名的函数声明集合。
 pub fn compile_runtime_module(
   target : @pub.Target,
   runtime_root : String,
   target_params : @lower.TargetParams,
+  cache : @cache.CacheContext?,
 ) -> Result[(@ir.Module, Array[@ast.TopItem]), Array[@pub.Diagnostic]] {
   let (core_files, platform_files) = match @proj.runtime_source_lists(runtime_root, target) {
     Ok(files) => files
@@ -154,9 +212,9 @@ pub fn compile_runtime_module(
     Ok(node) => node
     Err(diagnostics) => return Err(diagnostics)
   }
-  let runtime_semantic = match analyze_runtime_package(
-    "运行库",
-    "运行库/运行时",
+  let runtime_semantic = match analyze_runtime_package_cached(
+    cache,
+    files,
     runtime_node,
   ) {
     Ok(output) => output

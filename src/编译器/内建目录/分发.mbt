@@ -57,6 +57,8 @@ fn builtin_function_aliases() -> Array[(String, BuiltinFunction)] {
     ("长整数转数值", Int64ToDouble),
     ("physical_equal", PhysicalEqual),
     ("Bytes::make", BytesMake),
+    ("Int32::to_uint16", ToUInt16),
+    ("Int32::to_uint8", ToUInt8),
   ]
 }
 

@@ -430,6 +430,57 @@ fn LowerCtx::try_lower_primitive_body(
       _ => ()
     }
   }
+  if symbol == "%string.unsafe_from_uint16_fixedarray" {
+    if env.length() == 1 && ty_equal(sig.ret, @ir.TText) {
+      let len = self.runtime_call(
+        b, "运行库_定长数组长度", [first], ty_i32(), meta,
+      )
+      let len64 = lower_coerce(self, b, len, ty_i32(), ty_i64(), meta)
+      let raw = self.runtime_call(
+        b, "运行库_文本新建", [len64], @ir.TRawPtr, meta,
+      )
+      let text = lower_coerce(self, b, raw, @ir.TRawPtr, @ir.TText, meta)
+      let text_ptr = b.new_value(@ir.TRawPtr)
+      b.emit(instr_convert(@ir.RefToPtr, text_ptr, text))
+      let idx_slot = b.add_slot(self.fresh("码元序号"), ty_i64(), true, false)
+      let zero = self.int_const(b, ty_i64(), 0L)
+      b.emit(instr_slot_write(idx_slot, zero))
+      let cond_block = b.add_block(b.fresh_label("码元条件"))
+      let body_block = b.add_block(b.fresh_label("码元体"))
+      let step_block = b.add_block(b.fresh_label("码元步"))
+      let exit_block = b.add_block(b.fresh_label("码元出"))
+      b.emit(instr_jump(cond_block, []))
+      b.set_block(cond_block)
+      let idx = b.new_value(ty_i64())
+      b.emit(instr_slot_read(idx, idx_slot))
+      let cond = b.new_value(@ir.TBool)
+      b.emit(instr_int_cmp(@ir.PLess, cond, idx, len64))
+      b.emit(instr_cond_jump(cond, body_block, [], exit_block, []))
+      b.set_block(body_block)
+      let code = self.runtime_call(
+        b, "运行库_定长数组取", [first, idx], ty_i64(), meta,
+      )
+      let doubled = b.new_value(ty_i64())
+      let two = self.int_const(b, ty_i64(), 2L)
+      b.emit(instr_int_bin(@ir.IntMul, doubled, idx, two))
+      let offset = b.new_value(ty_i64())
+      let base = self.int_const(b, ty_i64(), 24L)
+      b.emit(instr_int_bin(@ir.IntAdd, offset, doubled, base))
+      let addr = b.new_value(@ir.TRawPtr)
+      b.emit(instr_ptr_offset(addr, text_ptr, offset))
+      b.emit(instr_mem_store(addr, code, @ir.W16))
+      b.emit(instr_jump(step_block, []))
+      b.set_block(step_block)
+      let one = self.int_const(b, ty_i64(), 1L)
+      let next = b.new_value(ty_i64())
+      b.emit(instr_int_bin(@ir.IntAdd, next, idx, one))
+      b.emit(instr_slot_write(idx_slot, next))
+      b.emit(instr_jump(cond_block, []))
+      b.set_block(exit_block)
+      b.emit(instr_return(text))
+      return true
+    }
+  }
   self.report(
     meta,
     "原语函数“" + decl.name + "”的函数体“" + symbol + "”尚未实现对应降级。",

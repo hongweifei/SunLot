@@ -484,6 +484,15 @@ fn Checker::check_call_member(
                 ),
               )
             }
+            StructType => match self.check_tuple_struct_call(
+              type_symbol, call.args, call.meta,
+            ) {
+              Some(info) => info
+              None => self.check_method_call(
+                member_expr.object, member_expr.member_name, call.args,
+                call.arg_labels, call.meta, expected,
+              )
+            }
             _ => self.check_method_call(
               member_expr.object, member_expr.member_name, call.args,
               call.arg_labels, call.meta, expected,

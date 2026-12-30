@@ -142,6 +142,34 @@ fn LowerCtx::lower_array_spread_literal(
 
 ///|
 /// 折叠循环以范围表达式为数据源：按边界生成计数循环。
+///|
+/// 折叠步进：按步进列表的顺序把各步进表达式的结果写回同名累加器。
+/// 步进块位于循环体正常结束之后、索引推进之前，带值 `continue` 直接跳索引推进，
+/// 因此只走一次步进；未列出的累加器保持原值。
+fn LowerCtx::lower_fold_step_values(
+  self : LowerCtx,
+  b : FuncBuilder,
+  fold : @sem.FoldLoopExpr,
+  body_env : Array[LowerVar],
+  acc_slots : Array[@ir.SlotId],
+  acc_tys : Array[Ty],
+  meta : @sem.NodeMeta,
+) -> Unit {
+  for step in fold.steps {
+    let mut found = -1
+    for k in 0..<fold.accumulators.length() {
+      if found < 0 && fold.accumulators[k].name == step.name {
+        found = k
+      }
+    }
+    if found >= 0 && found < acc_slots.length() && found < acc_tys.length() {
+      let (value, _) = self.lower_expr(b, body_env, step.value, None)
+      let value2 = lower_coerce(self, b, value, b.value_ty(value), acc_tys[found], meta)
+      b.emit(instr_slot_write(acc_slots[found], value2))
+    }
+  }
+}
+
 fn LowerCtx::lower_fold_range_expr(
   self : LowerCtx,
   b : FuncBuilder,
@@ -288,7 +316,11 @@ fn LowerCtx::lower_fold_range_expr(
     b, body_env, fold.body, None, inner_loops, loop_depth,
   )
   ignore(self.fold_contexts.pop())
-  if !b.current_terminated() { b.emit(instr_jump(step_block, [])) }
+  let advance_block = b.add_block(b.fresh_label("折叠步进"))
+  if !b.current_terminated() { b.emit(instr_jump(advance_block, [])) }
+  b.set_block(advance_block)
+  self.lower_fold_step_values(b, fold, body_env, acc_slots, acc_tys, meta)
+  b.emit(instr_jump(step_block, []))
   b.set_block(step_block)
   let cur2 = b.new_value(start_ty)
   b.emit(instr_slot_read(cur2, idx_slot))
@@ -759,7 +791,11 @@ fn LowerCtx::lower_fold_loop_expr(
       self.lower_stmts_inner(b, body_env, fold.body.stmts, inner_loops, loop_depth)
       self.lower_loop_tail(b, body_env, fold.body.tail, inner_loops, loop_depth)
       ignore(self.fold_contexts.pop())
-      if !b.current_terminated() { b.emit(instr_jump(step_block, [])) }
+      let advance_block = b.add_block(b.fresh_label("迭代步进"))
+      if !b.current_terminated() { b.emit(instr_jump(advance_block, [])) }
+      b.set_block(advance_block)
+      self.lower_fold_step_values(b, fold, body_env, acc_slots, acc_tys, meta)
+      b.emit(instr_jump(step_block, []))
       b.set_block(step_block)
       b.emit(instr_jump(cond_block, []))
       b.set_block(none_block)
@@ -901,7 +937,11 @@ fn LowerCtx::lower_fold_loop_expr(
     b, body_env, fold.body, None, inner_loops, loop_depth,
   )
   ignore(self.fold_contexts.pop())
-  if !b.current_terminated() { b.emit(instr_jump(step_block, [])) }
+  let advance_block = b.add_block(b.fresh_label("折叠步进"))
+  if !b.current_terminated() { b.emit(instr_jump(advance_block, [])) }
+  b.set_block(advance_block)
+  self.lower_fold_step_values(b, fold, body_env, acc_slots, acc_tys, meta)
+  b.emit(instr_jump(step_block, []))
   b.set_block(step_block)
   let iv2 = b.new_value(ty_i64())
   b.emit(instr_slot_read(iv2, idx_slot))

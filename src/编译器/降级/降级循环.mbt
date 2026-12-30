@@ -88,13 +88,16 @@ fn LowerCtx::lower_loop(
       let exit_block = b.add_block(b.fresh_label("当出"))
       b.emit(instr_jump(cond_block, []))
       b.set_block(cond_block)
-      let (cv, ct) = self.lower_expr(b, env, cond_expr, Some(@ir.TBool))
+      // 条件里 `is` 模式绑定的变量要在循环体里可见：条件与循环体同处一个函数，
+      // 槽位在条件块里初始化后经条件跳转带进循环体，与 `if` 的做法一致。
+      let cond_env = env.copy()
+      let (cv, ct) = self.lower_expr(b, cond_env, cond_expr, Some(@ir.TBool))
       let cond = lower_coerce(self, b, cv, ct, @ir.TBool, meta)
       b.emit(instr_cond_jump(cond, body_block, [], exit_block, []))
       b.set_block(body_block)
       let inner_loops = loops.copy()
       inner_loops.push({ break_block: exit_block, continue_block: cond_block, cleanup_depth: depth, result_slot: -1, result_ty: @ir.TUnit, label: loop_stmt.label })
-      let body_env = env.copy()
+      let body_env = cond_env.copy()
       self.lower_stmts_inner(b, body_env, body.stmts, inner_loops, depth)
       self.lower_loop_tail(b, body_env, body.tail, inner_loops, depth)
       if !b.current_terminated() { b.emit(instr_jump(cond_block, [])) }

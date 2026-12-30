@@ -317,6 +317,8 @@ struct LowerCtx {
   mut current_package_path : String
   mut generic_params : Map[String, Bool]
   globals : Map[String, Ty]
+  /// 模块级整型固定名称的字面量取值，供常量模式按等值比较使用。
+  const_int_values : Map[String, Int64]
   diagnostics : Array[@pub.Diagnostic]
   source_file : String
   package_aliases : Map[String, String]

@@ -242,6 +242,10 @@ fn LowerCtx::collect_globals_and_entry(
           col: decl.meta.span.start.column,
         }))
         self.globals[decl.name] = ty
+        match self.const_int_literal_value(decl.value) {
+          Some(value) => self.const_int_values[decl.name] = value
+          None => ()
+        }
         entry.push(lower_global_init_stmt(decl.name, decl.value, decl.meta))
       }
       @sem.TopItemKind::Statement(stmt) => entry.push(stmt)

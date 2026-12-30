@@ -39,6 +39,51 @@ fn LowerCtx::find_variant_in_owner(
   None
 }
 
+///|
+/// 取出整型字面量固定名称的取值：正负号包裹的整数字面量按符号求值。
+fn LowerCtx::const_int_literal_value(self : LowerCtx, expr : @sem.Expr) -> Int64? {
+  let _ = self
+  match expr.kind {
+    @sem.ExprKind::Literal(@sem.Literal::Int(value)) => Some(value.to_int64())
+    @sem.ExprKind::Unary(un) => match un.op {
+      @sem.UnaryOp::Neg => match self.const_int_literal_value(un.operand) {
+        Some(value) => Some(-value)
+        None => None
+      }
+      @sem.UnaryOp::Pos => self.const_int_literal_value(un.operand)
+      _ => None
+    }
+    @sem.ExprKind::Constraint(c) => self.const_int_literal_value(c.expr)
+    _ => None
+  }
+}
+
+///|
+/// 常量模式：模式名解析为模块级整型固定名称时，按等值比较生成匹配分支。
+/// 语义侧已保证此类模式的名称是不可变全局且类型与判别值一致，此处只取字面量取值。
+fn LowerCtx::lower_const_pattern_test(
+  self : LowerCtx,
+  b : FuncBuilder,
+  value : @ir.ValueId,
+  value_ty : Ty,
+  name : String,
+  meta : @sem.NodeMeta,
+) -> (@ir.ValueId, Array[PatternBind])? {
+  match self.const_int_values.get(name) {
+    Some(constant) => match value_ty {
+      @ir.TInt(_, _) | @ir.TChar => {
+        let expected = self.int_const(b, ty_i64(), constant)
+        let left = lower_coerce(self, b, value, value_ty, ty_i64(), meta)
+        let cond = b.new_value(@ir.TBool)
+        b.emit(instr_int_cmp(@ir.PEqual, cond, left, expected))
+        Some((cond, []))
+      }
+      _ => None
+    }
+    None => None
+  }
+}
+
 fn LowerCtx::resolve_pattern_ctor(
   self : LowerCtx,
   value_ty : Ty,
@@ -919,6 +964,18 @@ fn LowerCtx::lower_pattern_test(
       (out, binds)
     }
     @sem.PatternKind::Constructor(name, _, args) => {
+      // 常量模式：名字不是构造子而是模块级整型固定名称时按等值比较匹配。
+      // 构造子优先，避免与同名的模块固定名称冲突。
+      let 非常量名 = match self.resolve_pattern_ctor(value_ty, name) {
+        Some(_) => true
+        None => args.length() != 0
+      }
+      if !非常量名 {
+        match self.lower_const_pattern_test(b, value, value_ty, name, pat.meta) {
+          Some(found) => return found
+          None => ()
+        }
+      }
       match value_ty {
         @ir.TStruct(id) => {
           let sname = self.struct_name_of(id)

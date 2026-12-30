@@ -423,6 +423,12 @@ fn Checker::resolve_type_expr(
     )
     @ast.TypeKind::Named(name, surface_alias, args) => match surface_alias {
       None => {
+        // 显式声明的类型形参可以叫 `Self`（如 `fn[Self : Debug] to_repr(Self)`），
+        // 此时按类型形参解析，不当作方法接收者类型。
+        if name == "Self" &&
+          self.current_type_params.get(map_type_param_name(name)) is Some(_) {
+          return GenericParam(map_type_param_name(name))
+        }
         if name == "Self" {
           match self.current_self_type {
             Some(self_ty) =>

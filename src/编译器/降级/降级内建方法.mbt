@@ -897,9 +897,32 @@ fn LowerCtx::lower_builtin_receiver_method(
         return Some(self.make_indexed_iterator_closure(b, receiver, rv_ty, elem_ty, meta))
       }
       if name == "pop" && call.args.length() == 0 {
+        // `Array::pop` 的结果是可选：空表为无值，非空表取末尾元素。
+        // 运行库在空表上直接返回零，因此先按长度判定再取值。
+        let option_ty = @ir.TOption(elem_ty)
+        let len32 = self.runtime_call(b, "运行库_数组长度", [receiver], ty_i32(), meta)
+        let zero = self.int_const(b, ty_i32(), 0L)
+        let non_empty = b.new_value(@ir.TBool)
+        b.emit(instr_int_cmp(@ir.PGreater, non_empty, len32, zero))
+        let slot = b.add_slot(self.fresh("弹出结果"), option_ty, true, false)
+        let some_block = b.add_block(b.fresh_label("弹出有"))
+        let none_block = b.add_block(b.fresh_label("弹出无"))
+        let merge = b.add_block(b.fresh_label("弹出合"))
+        b.emit(instr_cond_jump(non_empty, some_block, [], none_block, []))
+        b.set_block(some_block)
         let raw = self.runtime_call(b, "运行库_数组弹出", [receiver], ty_i64(), meta)
-        let result = self.ty_from_i64_bits(b, raw, elem_ty, meta)
-        return Some((result, elem_ty))
+        let value = self.ty_from_i64_bits(b, raw, elem_ty, meta)
+        let some = self.lower_option_some(b, value, option_ty, meta)
+        b.emit(instr_slot_write(slot, some))
+        b.emit(instr_jump(merge, []))
+        b.set_block(none_block)
+        let none = self.lower_option_none(b, option_ty, meta)
+        b.emit(instr_slot_write(slot, none))
+        b.emit(instr_jump(merge, []))
+        b.set_block(merge)
+        let result = b.new_value(option_ty)
+        b.emit(instr_slot_read(result, slot))
+        return Some((result, option_ty))
       }
       // `Array::clear` 等价于把长度置零，元素槽留在缓冲区里由后续写入覆盖。
       if name == "clear" && call.args.length() == 0 {

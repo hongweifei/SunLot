@@ -313,6 +313,12 @@ fn Checker::check_function_effects(
   for effect in effects {
     let actual = self.subst.apply(effect.ty)
     if info.func_type.errors.length() == 0 {
+      // 入口 `main` 的错误交给运行时：与 `moonc` 一致，入口函数可不声明错误类型，
+      // 其余函数仍需声明或捕获（`moonc` 对后者报
+      // 「Function with error can only be used inside …」）。
+      if function_name == "main" {
+        continue
+      }
       raise SemanticError(
         meta_diagnostic(
           effect.pos, SE_ERROR_EFFECT,

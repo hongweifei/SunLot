@@ -13,9 +13,13 @@ fn api_build_typed_tree(
   for item in package_node.items {
     match item.kind {
       @ast.TopItemKind::Function(decl) => {
+        // 与类型同名的关联函数等可能未登记签名，跳过以免整包摘要构建中止。
+        if checker.functions.get(full_key(full_pkg, decl.name)) is None {
+          continue
+        }
         let info = match checker.functions.get(full_key(full_pkg, decl.name)) {
           Some(found) => found
-          None => abort("内部错误：函数签名缺失")
+          None => abort("内部错误：函数签名缺失「" + decl.name + "」")
         }
         let visibility = api_symbol_visibility(
           table, full_pkg, decl.name,

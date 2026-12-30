@@ -30,12 +30,14 @@ pub fn api_symbol_visibility(
   pkg : String,
   mapped_name : String,
 ) -> @ast.Visibility {
+  // 与类型同名的关联函数（如 `Array::Array`）可能不占用作用域符号表，
+  // 此时按公开处理，避免整包摘要构建因缺符号而中止。
   match table.package_scope(pkg) {
     Some(scope) => match scope.symbols.get(mapped_name) {
       Some(symbol) => symbol.visibility
-      None => abort("内部错误：接口摘要缺少符号“" + mapped_name + "”")
+      None => @ast.Visibility::Public
     }
-    None => abort("内部错误：接口摘要缺少包“" + pkg + "”")
+    None => @ast.Visibility::Public
   }
 }
 

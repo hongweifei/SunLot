@@ -34,6 +34,25 @@ fn Checker::resolve_pattern_ctor_entity(
       _ => ()
     }
   }
+  // 期望类型为内置枚举（`Option`/`Result`）时优先匹配内置构造子，
+  // 避免与内置构造子同名的用户变体（如 `UnixPrefix::None`）将其遮蔽。
+  if qualifier is None {
+    match self.subst.apply(expected) {
+      Option(_) | Result(_, _) =>
+        match resolve_builtin_constructor(name) {
+          Some(ctor) => return PreludeCtor(ctor)
+          None => ()
+        }
+      Enum(id) | EnumInst(id, _) =>
+        if id.pkg == "moonbitlang/core/builtin" {
+          match resolve_builtin_constructor(name) {
+            Some(ctor) => return PreludeCtor(ctor)
+            None => ()
+          }
+        }
+      _ => ()
+    }
+  }
   match self.table.resolve_constructor(self.current_pkg, name, qualifier) {
     Found(ctor) => UserCtor(ctor)
     Invisible(ctor) => raise SemanticError(

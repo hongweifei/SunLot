@@ -303,13 +303,14 @@ fn LowerCtx::try_lower_primitive_body(
     return true
   }
   // 字节串与字节视图的精确视图原语：区间非法时按中止终止。
-  let 精确视图函数名 = match symbol {
-    "%bytes.view" => Some("运行库_字节串长度")
-    "%bytesview.view" => Some("运行库_字节视图长度")
+  let 精确视图函数名 : (String, String)? = match symbol {
+    "%array.view" => Some(("运行库_数组长度", "运行库_数组视图构造"))
+    "%bytes.view" => Some(("运行库_字节串长度", "运行库_字节视图构造"))
+    "%bytesview.view" => Some(("运行库_字节视图长度", "运行库_字节视图构造"))
     _ => None
   }
   match 精确视图函数名 {
-    Some(长度函数名) => {
+    Some((长度函数名, 构造函数名)) => {
       let 源 = 取参数(0)
       let 起始原 = 取参数(1)
       let 结束选项 = 取参数(2)
@@ -355,7 +356,7 @@ fn LowerCtx::try_lower_primitive_body(
       let 起始长 = lower_coerce(self, b, 起始, ty_i32(), ty_i64(), meta)
       let 末位长 = lower_coerce(self, b, 末位, ty_i32(), ty_i64(), meta)
       let 视图 = self.runtime_call(
-        b, "运行库_字节视图构造", [源, 起始长, 末位长], @ir.TRawPtr, meta,
+        b, 构造函数名, [源, 起始长, 末位长], @ir.TRawPtr, meta,
       )
       b.emit(instr_return(视图))
       return true
@@ -364,6 +365,7 @@ fn LowerCtx::try_lower_primitive_body(
   }
   // 字节串与字节视图的钳制视图原语：偏移夹到范围内后交给运行库构造视图。
   let 钳制视图函数名 = match symbol {
+    "%array.clamped_view" => Some("运行库_数组钳制视图")
     "%bytes.clamped_view" => Some("运行库_字节串钳制视图")
     "%bytesview.clamped_view" => Some("运行库_字节视图钳制视图")
     _ => None
@@ -391,13 +393,14 @@ fn LowerCtx::try_lower_primitive_body(
     None => ()
   }
   // 字节串与字节视图的可选视图原语：区间合法时包装视图，否则包装无值。
-  let 可选视图函数名 = match symbol {
-    "%bytes.view_opt" => Some("运行库_字节串长度")
-    "%bytesview.view_opt" => Some("运行库_字节视图长度")
+  let 可选视图函数名 : (String, String)? = match symbol {
+    "%array.view_opt" => Some(("运行库_数组长度", "运行库_数组视图构造"))
+    "%bytes.view_opt" => Some(("运行库_字节串长度", "运行库_字节视图构造"))
+    "%bytesview.view_opt" => Some(("运行库_字节视图长度", "运行库_字节视图构造"))
     _ => None
   }
   match 可选视图函数名 {
-    Some(长度函数名) => {
+    Some((长度函数名, 构造函数名)) => {
       let 源 = 取参数(0)
       let 起始原 = 取参数(1)
       let 结束选项 = 取参数(2)
@@ -443,7 +446,7 @@ fn LowerCtx::try_lower_primitive_body(
       let 起始长 = lower_coerce(self, b, 起始, ty_i32(), ty_i64(), meta)
       let 末位长 = lower_coerce(self, b, 末位, ty_i32(), ty_i64(), meta)
       let 视图 = self.runtime_call(
-        b, "运行库_字节视图构造", [源, 起始长, 末位长], @ir.TRawPtr, meta,
+        b, 构造函数名, [源, 起始长, 末位长], @ir.TRawPtr, meta,
       )
       let 有 = self.lower_option_some(b, 视图, option_ty, meta)
       b.emit(instr_slot_write(槽, 有))

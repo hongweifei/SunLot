@@ -2,6 +2,34 @@
 
 ///|
 /// 检查特质默认方法在具体类型上的调用。
+///|
+/// 判断接收者类型实现的特质是否声明了指定方法名。
+fn Checker::implemented_trait_declares_method(
+  self : Checker,
+  receiver_ty : Type,
+  method_name : String,
+) -> Bool {
+  let receiver_key = type_identity_key(receiver_ty)
+  for trait_key in self.traits.keys() {
+    let info = match self.traits.get(trait_key) {
+      Some(found) => found
+      None => continue
+    }
+    let impl_key = info.id.key() + "::" + receiver_key
+    if self.trait_impls.get(impl_key) is None {
+      continue
+    }
+    for method in info.methods {
+      if method.name == method_name {
+        return true
+      }
+    }
+  }
+  false
+}
+
+///|
+/// 检查特质缺省方法调用。
 fn Checker::check_trait_default_method_call(
   self : Checker,
   receiver : @ast.Expr,
@@ -789,11 +817,18 @@ fn Checker::check_method_call(
       ) {
         Some(result) => return result
         None => raise SemanticError(
-          meta_diagnostic(
-            meta, SE_UNSUPPORTED,
-            "当前版本尚未支持方法调用“" + type_text(receiver_ty) + "·" +
-            method_name + "”（trait 方法尚未支持）",
-          ),
+          if self.implemented_trait_declares_method(receiver_ty, method_name) {
+            meta_diagnostic(
+              meta, SE_UNSUPPORTED,
+              "当前版本尚未支持方法调用“" + type_text(receiver_ty) + "·" +
+              method_name + "”（trait 方法尚未支持）",
+            )
+          } else {
+            meta_diagnostic(
+              meta, SE_MEMBER_ERROR,
+              "类型“" + type_text(receiver_ty) + "”没有方法“" + method_name + "”",
+            )
+          },
         )
       }
     }

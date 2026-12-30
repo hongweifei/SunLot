@@ -164,6 +164,130 @@ fn LowerCtx::try_lower_primitive_body(
     return true
   }
   // 表视图原语：视图载荷按持有缓冲、起始、结束布局，由运行库函数承担。
+  // 字节串的按宽度读写原语：载荷按长度十六、数据二十四布局，按字节逐个组合。
+  let 字节读取宽度 : Int? = match symbol {
+    "%bytes.unsafe_read_uint16_le" | "%bytes.unsafe_read_uint16_be" => Some(2)
+    "%bytes.unsafe_read_uint32_le" | "%bytes.unsafe_read_uint32_be" => Some(4)
+    "%bytes.unsafe_read_uint64_le" | "%bytes.unsafe_read_uint64_be" => Some(8)
+    _ => None
+  }
+  match 字节读取宽度 {
+    Some(宽度) => {
+      let 大写 = symbol.has_suffix("_be")
+      let 基址 = 取参数(0)
+      let idx_raw = 取参数(1)
+      let idx_ty = if sig.params.length() > 1 { sig.params[1] } else { ty_i32() }
+      let idx = lower_coerce(self, b, idx_raw, idx_ty, ty_i64(), meta)
+      let 累加槽 = b.add_slot(self.fresh("字节读取累加"), ty_i64(), true, false)
+      b.emit(instr_slot_write(累加槽, self.int_const(b, ty_i64(), 0L)))
+      for 序号 in 0..<宽度 {
+        let 偏移 = if 大写 { 宽度 - 1 - 序号 } else { 序号 }
+        let 索引值 = b.new_value(ty_i64())
+        b.emit(instr_int_bin(
+          @ir.IntAdd, 索引值, idx, self.int_const(b, ty_i64(), 偏移.to_int64()),
+        ))
+        let 字节 = self.runtime_call(
+          b, "运行库_字节串取字节", [基址, 索引值], ty_i32(), meta,
+        )
+        let 字节长 = lower_coerce(self, b, 字节, ty_i32(), ty_i64(), meta)
+        let 移后 = b.new_value(ty_i64())
+        b.emit(instr_int_bin(
+          @ir.IntShl, 移后, 字节长, self.int_const(b, ty_i64(), (序号 * 8).to_int64()),
+        ))
+        let 原值 = b.new_value(ty_i64())
+        b.emit(instr_slot_read(原值, 累加槽))
+        let 新的 = b.new_value(ty_i64())
+        b.emit(instr_int_bin(@ir.IntOr, 新的, 原值, 移后))
+        b.emit(instr_slot_write(累加槽, 新的))
+      }
+      let 累加 = b.new_value(ty_i64())
+      b.emit(instr_slot_read(累加, 累加槽))
+      let 结果 = self.ty_from_i64_bits(b, 累加, sig.ret, meta)
+      b.emit(instr_return(结果))
+      return true
+    }
+    None => ()
+  }
+  let 字节写入宽度 : Int? = match symbol {
+    "%bytes.unsafe_write_uint16_le" | "%bytes.unsafe_write_uint16_be" => Some(2)
+    "%bytes.unsafe_write_uint32_le" | "%bytes.unsafe_write_uint32_be" => Some(4)
+    "%bytes.unsafe_write_uint64_le" | "%bytes.unsafe_write_uint64_be" => Some(8)
+    _ => None
+  }
+  match 字节写入宽度 {
+    Some(宽度) => {
+      let 大写 = symbol.has_suffix("_be")
+      let 基址 = 取参数(0)
+      let idx_raw = 取参数(1)
+      let idx_ty = if sig.params.length() > 1 { sig.params[1] } else { ty_i32() }
+      let idx = lower_coerce(self, b, idx_raw, idx_ty, ty_i64(), meta)
+      let 值原 = 取参数(2)
+      let 值类型 = if sig.params.length() > 2 { sig.params[2] } else { ty_i32() }
+      let 值 = lower_coerce(self, b, 值原, 值类型, ty_i64(), meta)
+      for 序号 in 0..<宽度 {
+        let 偏移 = if 大写 { 宽度 - 1 - 序号 } else { 序号 }
+        let 索引值 = b.new_value(ty_i64())
+        b.emit(instr_int_bin(
+          @ir.IntAdd, 索引值, idx, self.int_const(b, ty_i64(), 偏移.to_int64()),
+        ))
+        let 右移 = b.new_value(ty_i64())
+        b.emit(instr_int_bin(
+          @ir.IntShr, 右移, 值, self.int_const(b, ty_i64(), (序号 * 8).to_int64()),
+        ))
+        let 字节 = lower_coerce(
+          self, b, 右移, ty_i64(), @ir.TInt(@ir.I8, @ir.Unsigned), meta,
+        )
+        ignore(self.runtime_call(
+          b, "运行库_字节串设置字节", [基址, 索引值, 字节], @ir.TUnit, meta,
+        ))
+      }
+      b.emit(instr_return_unit())
+      return true
+    }
+    None => ()
+  }
+  if symbol == "%bytes.get_opt" {
+    let 基址 = 取参数(0)
+    let idx_raw = 取参数(1)
+    let idx_ty = if sig.params.length() > 1 { sig.params[1] } else { ty_i32() }
+    let elem_ty = match sig.ret {
+      @ir.TOption(inner) => inner
+      _ => @ir.TInt(@ir.I8, @ir.Unsigned)
+    }
+    let option_ty = @ir.TOption(elem_ty)
+    let len = self.runtime_call(b, "运行库_字节串长度", [基址], ty_i32(), meta)
+    let idx32 = lower_coerce(self, b, idx_raw, idx_ty, ty_i32(), meta)
+    let zero32 = self.int_const(b, ty_i32(), 0L)
+    let non_negative = b.new_value(@ir.TBool)
+    b.emit(instr_int_cmp(@ir.PGreaterEqual, non_negative, idx32, zero32))
+    let below_len = b.new_value(@ir.TBool)
+    b.emit(instr_int_cmp(@ir.PLess, below_len, idx32, len))
+    let in_bounds = b.new_value(@ir.TBool)
+    b.emit(instr_bool_bin(@ir.BoolAnd, in_bounds, non_negative, below_len))
+    let 槽 = b.add_slot(self.fresh("字节取结果"), option_ty, true, false)
+    let 有块 = b.add_block(b.fresh_label("字节取有"))
+    let 无块 = b.add_block(b.fresh_label("字节取无"))
+    let 合块 = b.add_block(b.fresh_label("字节取合"))
+    b.emit(instr_cond_jump(in_bounds, 有块, [], 无块, []))
+    b.set_block(有块)
+    let idx64 = lower_coerce(self, b, idx32, ty_i32(), ty_i64(), meta)
+    let 字节 = self.runtime_call(
+      b, "运行库_字节串取字节", [基址, idx64], ty_i32(), meta,
+    )
+    let 值 = lower_coerce(self, b, 字节, ty_i32(), elem_ty, meta)
+    let 有 = self.lower_option_some(b, 值, option_ty, meta)
+    b.emit(instr_slot_write(槽, 有))
+    b.emit(instr_jump(合块, []))
+    b.set_block(无块)
+    let 无 = self.lower_option_none(b, option_ty, meta)
+    b.emit(instr_slot_write(槽, 无))
+    b.emit(instr_jump(合块, []))
+    b.set_block(合块)
+    let 结果 = b.new_value(option_ty)
+    b.emit(instr_slot_read(结果, 槽))
+    b.emit(instr_return(结果))
+    return true
+  }
   if symbol == "%arrayview.length" {
     let len = self.runtime_call(b, "运行库_数组视图长度", [first], ty_i32(), meta)
     b.emit(instr_return(len))

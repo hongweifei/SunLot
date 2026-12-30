@@ -74,6 +74,8 @@ fn Checker::enter_type_params(
         ) {
           Found(symbol) => match symbol.kind {
             TraitType => ()
+            // `E : Error` 这类约束约束的是内建错误类型而非特质，按已满足处理。
+            ErrorType => ()
             _ => raise SemanticError(
               meta_diagnostic(
                 constraint.meta, SE_TYPE_MISMATCH,
@@ -87,12 +89,16 @@ fn Checker::enter_type_params(
               "特质“" + symbol.display_name + "”在当前包不可见",
             ),
           )
-          _ => raise SemanticError(
-            meta_diagnostic(
-              constraint.meta, SE_UNDEFINED_NAME,
-              "未定义的特质“" + trait_name + "”",
-            ),
-          )
+          _ => match resolve_builtin_scalar_type(trait_name) {
+            // `E : Error` 这类约束约束内建错误类型，按已满足处理。
+            Some(ErrorType) => ()
+            _ => raise SemanticError(
+              meta_diagnostic(
+                constraint.meta, SE_UNDEFINED_NAME,
+                "未定义的特质“" + trait_name + "”",
+              ),
+            )
+          }
         }
         _ => raise SemanticError(
           meta_diagnostic(
@@ -161,6 +167,8 @@ fn Checker::enter_extra_type_params(
         ) {
           Found(symbol) => match symbol.kind {
             TraitType => ()
+            // `E : Error` 这类约束约束的是内建错误类型而非特质，按已满足处理。
+            ErrorType => ()
             _ => raise SemanticError(
               meta_diagnostic(
                 constraint.meta, SE_TYPE_MISMATCH,
@@ -174,12 +182,16 @@ fn Checker::enter_extra_type_params(
               "特质“" + symbol.display_name + "”在当前包不可见",
             ),
           )
-          _ => raise SemanticError(
-            meta_diagnostic(
-              constraint.meta, SE_UNDEFINED_NAME,
-              "未定义的特质：“" + trait_name + "”",
-            ),
-          )
+          _ => match resolve_builtin_scalar_type(trait_name) {
+            // `E : Error` 这类约束约束内建错误类型，按已满足处理。
+            Some(ErrorType) => ()
+            _ => raise SemanticError(
+              meta_diagnostic(
+                constraint.meta, SE_UNDEFINED_NAME,
+                "未定义的特质：“" + trait_name + "”",
+              ),
+            )
+          }
         }
         _ => raise SemanticError(
           meta_diagnostic(

@@ -760,6 +760,8 @@ fn Checker::register_impl_decl(
         pkg, trait_name, surface_alias,
       ) {
         Found(symbol) => match symbol.kind {
+          // `E : Error` 约束内建错误类型，不按特质处理。
+          ErrorType => ()
           TraitType => {
             let found_info = match self.traits.get(full_key(symbol.pkg, symbol.name)) {
               Some(found) => found
@@ -798,12 +800,16 @@ fn Checker::register_impl_decl(
             "特质“" + symbol.display_name + "”在当前包不可见",
           ),
         )
-        _ => raise SemanticError(
-          meta_diagnostic(
-            type_expr.meta, SE_UNDEFINED_NAME,
-            "未定义的特质：“" + trait_name + "”",
-          ),
-        )
+        _ => match resolve_builtin_scalar_type(trait_name) {
+          // `E : Error` 这类约束约束内建错误类型，按已满足处理。
+          Some(ErrorType) => ()
+          _ => raise SemanticError(
+            meta_diagnostic(
+              type_expr.meta, SE_UNDEFINED_NAME,
+              "未定义的特质：“" + trait_name + "”",
+            ),
+          )
+        }
       }
       _ => raise SemanticError(
         meta_diagnostic(

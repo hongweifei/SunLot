@@ -495,6 +495,8 @@ fn run_ir_pipeline(
     }
     lowered_sources[path] = true
   }
+  // 依赖包按 `#intrinsic` 标注替换函数体，主包不按标注重定向，与官方工具链一致。
+  let dependency_lower_options = { ..lower_options, honor_intrinsic: true }
   for item in analyzed {
     if item.spec.package_name == main_package {
       continue
@@ -507,7 +509,7 @@ fn run_ir_pipeline(
       link_values,
       generic_sources,
       imported_types,
-      lower_options,
+      dependency_lower_options,
       shared_checked,
     ) {
       Ok(value) => value

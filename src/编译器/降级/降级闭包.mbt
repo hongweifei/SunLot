@@ -201,6 +201,11 @@ fn collect_expr_vars(expr : @sem.Expr, names : Map[String, Bool]) -> Unit {
         None => ()
       }
     }
+    @sem.ExprKind::IterLiteral(items) => {
+      for item in items {
+        collect_expr_vars(item, names)
+      }
+    }
     @sem.ExprKind::FoldLoop(fold) => {
       collect_pattern_vars(fold.pattern, names)
       collect_expr_vars(fold.source, names)
@@ -280,6 +285,16 @@ fn collect_stmt_vars(stmt : @sem.Stmt, names : Map[String, Bool]) -> Unit {
     }
     @sem.StmtKind::Sequence(stmts) => {
       for inner in stmts { collect_stmt_vars(inner, names) }
+    }
+    @sem.StmtKind::BreakValue(value) => collect_expr_vars(value, names)
+    @sem.StmtKind::LabeledBreak(_, expr_opt) => match expr_opt {
+      Some(value) => collect_expr_vars(value, names)
+      None => ()
+    }
+    @sem.StmtKind::LabeledContinue(_, values) => {
+      for value in values {
+        collect_expr_vars(value, names)
+      }
     }
     @sem.StmtKind::Return(expr_opt) => match expr_opt {
       Some(expr) => collect_expr_vars(expr, names)

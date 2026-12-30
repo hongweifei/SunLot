@@ -766,8 +766,19 @@ fn mb_expr(
       }
       result
     }
-    @mb_ast.Expr::As(loc~, ..) =>
-      unsupported_node(file, source, loc, "trait 转换表达式")
+    // `表达式 as &特质` 把具体值转换为特质对象，与类型标注走同一条转换路径。
+    @mb_ast.Expr::As(expr~, trait_~, loc~) => {
+      let meta = mb_meta(file, source, loc)
+      let result : @ast.Expr = {
+        kind: @ast.ExprKind::Constraint({
+          expr: mb_expr(file, source, expr),
+          type_expr: mb_type_name_expr(file, source, trait_),
+          meta: meta,
+        }),
+        meta: meta,
+      }
+      result
+    }
     @mb_ast.Expr::LexScan(
       streaming~,
       strategy~,

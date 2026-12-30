@@ -510,20 +510,25 @@ fn api_summary_module_node(
               })
             }
             None => {
+              // 内建类型名的再导出别名会让别名目标（如 `ArrayView[T]`、`BytesView`）
+              // 指回自身而无法解析，这里不生成别名项，直接由内建路径解析。
+              let builtin_view = @sem.is_builtin_type_name(ty_summary.name)
               let target = match ty_summary.alias_target {
                 Some(ty) => api_summary_type_expr(ty, current_pkg, meta)
                 None => @ast.TypeExpr::{ kind: @ast.TypeKind::Unit, meta: meta }
               }
-              items.push(@ast.TopItem::{
-                kind: @ast.TopItemKind::TypeAlias(@ast.TypeAliasDecl::{
-                  name: ty_summary.name,
-                  type_params: api_summary_type_params(ty_summary.type_params, meta),
-                  target: target,
-                  visibility: ty_summary.visibility,
+              if !builtin_view {
+                items.push(@ast.TopItem::{
+                  kind: @ast.TopItemKind::TypeAlias(@ast.TypeAliasDecl::{
+                    name: ty_summary.name,
+                    type_params: api_summary_type_params(ty_summary.type_params, meta),
+                    target: target,
+                    visibility: ty_summary.visibility,
+                    meta: meta,
+                  }),
                   meta: meta,
-                }),
-                meta: meta,
-              })
+                })
+              }
             }
           }
         }

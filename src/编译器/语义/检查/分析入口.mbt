@@ -221,7 +221,7 @@ fn api_build_typed_tree(
         )
         let ty = match checker.globals.get(full_key(full_pkg, mapped)) {
           Some(info) => info.ty
-          None => abort("内部错误：全局名称类型缺失")
+          None => continue
         }
         declarations.push({
           node_id: full_key(full_pkg, mapped),
@@ -243,7 +243,7 @@ fn api_build_typed_tree(
         )
         let ty = match checker.globals.get(full_key(full_pkg, mapped)) {
           Some(info) => info.ty
-          None => abort("内部错误：全局名称类型缺失")
+          None => continue
         }
         declarations.push({
           node_id: full_key(full_pkg, mapped),
@@ -270,7 +270,7 @@ fn api_build_typed_tree(
           )
           let ty = match checker.globals.get(full_key(full_pkg, mapped)) {
             Some(info) => info.ty
-            None => abort("内部错误：全局名称类型缺失")
+            None => continue
           }
           declarations.push({
             node_id: full_key(full_pkg, mapped),
@@ -292,7 +292,7 @@ fn api_build_typed_tree(
           )
           let ty = match checker.globals.get(full_key(full_pkg, mapped)) {
             Some(info) => info.ty
-            None => abort("内部错误：全局名称类型缺失")
+            None => continue
           }
           declarations.push({
             node_id: full_key(full_pkg, mapped),

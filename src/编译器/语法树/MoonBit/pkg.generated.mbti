@@ -7,11 +7,16 @@ import {
 }
 
 // Values
+pub fn line_index_build_count() -> Int32
+
 pub fn parse_mbt(String, String, include_tests? : Bool) -> @语法树.PackageNode raise @公共.CompileError
+
+pub fn reset_line_index(String) -> Unit
 
 // Errors
 
 // Types and methods
+type SourceLineIndex
 
 // Type aliases
 

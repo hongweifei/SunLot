@@ -76,6 +76,8 @@ pub fn relative_path(String, String) -> String
 
 pub fn replace_extension(String, String) -> String
 
+pub fn source_line_starts(String) -> Array[Int32]
+
 pub fn source_line_text(String, Int32) -> String
 
 pub fn span(Int32, Int32, Int32, Int32) -> Span

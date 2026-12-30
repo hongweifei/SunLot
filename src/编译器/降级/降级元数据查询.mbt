@@ -208,11 +208,9 @@ fn LowerCtx::impl_linked_signature_for(
 }
 
 fn LowerCtx::resolve_decl_type(self : LowerCtx, decl : @sem.FunctionDecl) -> (Ty, Array[Ty]) {
-  let semantic = if self.ignore_checked_metadata {
-    None
-  } else {
-    self.checked_function_types.get(checked_meta_key(decl.meta))
-  }
+  // 单态化时仍要查已检查的函数签名：局部函数没有返回标注，推断签名只在这里，
+  // 跳过会让局部调用退化成单元类型。
+  let semantic = self.checked_function_types.get(checked_meta_key(decl.meta))
   let params : Array[Ty] = []
   for i in 0..<decl.params.length() {
     let p = decl.params[i]

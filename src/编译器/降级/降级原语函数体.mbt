@@ -723,6 +723,18 @@ fn LowerCtx::try_lower_primitive_body(
     None => ()
   }
   // 字节视图原语：长度与按字节取，越界取返回无值。
+  if symbol == "%refeq" {
+    let a_raw = 取参数(0)
+    let b_raw = 取参数(1)
+    let a_ty = if sig.params.length() > 0 { sig.params[0] } else { b.value_ty(a_raw) }
+    let b_ty = if sig.params.length() > 1 { sig.params[1] } else { b.value_ty(b_raw) }
+    let a_word = self.value_to_word(b, a_raw, a_ty, meta)
+    let b_word = self.value_to_word(b, b_raw, b_ty, meta)
+    let r = b.new_value(@ir.TBool)
+    b.emit(instr_int_cmp(@ir.PEqual, r, a_word, b_word))
+    b.emit(instr_return(r))
+    return true
+  }
   if symbol == "%bytesview.length" {
     let len = self.runtime_call(b, "运行库_字节视图长度", [first], ty_i32(), meta)
     b.emit(instr_return(len))

@@ -5,3 +5,4 @@
 
 [导入]
 "moonbitlang/core/double" = "double"
+"moonbitlang/core/float" = "float"

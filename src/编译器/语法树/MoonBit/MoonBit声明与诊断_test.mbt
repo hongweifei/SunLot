@@ -393,3 +393,29 @@ test "MoonBit 内建原语属性进入函数声明" {
     _ => assert_true(false)
   }
 }
+
+test "节点密集源文件的解析只构建一次行表" {
+  let mut source = ""
+  for index in 0..<200 {
+    source = source + "fn 函数" + index.to_string() + "() -> Int {\n  " +
+      index.to_string() + "\n}\n"
+  }
+  let before = line_index_build_count()
+  let pkg = mbt_parse_ok("密集.mbt", source)
+  assert_eq(pkg.items.length(), 200)
+  assert_eq(line_index_build_count() - before, 1)
+  match pkg.items[0].kind {
+    @ast.TopItemKind::Function(decl) => {
+      assert_eq(decl.meta.span.start.line, 1)
+      assert_eq(decl.meta.span.start.column, 1)
+    }
+    _ => assert_true(false)
+  }
+  match pkg.items[199].kind {
+    @ast.TopItemKind::Function(decl) => {
+      assert_eq(decl.meta.span.start.line, 598)
+      assert_eq(decl.meta.span.start.column, 1)
+    }
+    _ => assert_true(false)
+  }
+}

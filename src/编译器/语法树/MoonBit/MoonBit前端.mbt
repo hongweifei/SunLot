@@ -10,6 +10,8 @@ pub fn parse_mbt(
   if reports.length() > 0 {
     raise @pub.CompileError(mb_report_diagnostic(file, source, reports[0]))
   }
+  // 行表按源文件建立一次，位置换算不再逐节点扫描整份源文本。
+  reset_line_index(source)
   let items : Array[@ast.TopItem] = []
   for impl_ in impls.to_array() {
     let converted = mb_impl_items(file, source, impl_, include_tests)

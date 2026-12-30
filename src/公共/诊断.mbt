@@ -157,17 +157,42 @@ pub fn span(
 }
 
 ///|
-/// 取源文本中指定行的内容，行号从 1 开始；内容以行尾回车符或换行符为界。
-pub fn source_line_text(source : String, line : Int) -> String {
-  let chars = source.to_array()
-  let mut current_line = 1
+/// 按字符序列计算每行首个标量的下标。
+fn source_line_starts_of(chars : Array[Char]) -> Array[Int] {
+  let starts : Array[Int] = [0]
   let mut index = 0
-  while index < chars.length() && current_line < line {
-    if chars[index] == '\n' {
-      current_line = current_line + 1
+  while index < chars.length() {
+    let ch = chars[index]
+    if ch == '\n' {
+      starts.push(index + 1)
+    } else if ch == '\r' {
+      if index + 1 < chars.length() && chars[index + 1] == '\n' {
+        index = index + 1
+      }
+      starts.push(index + 1)
     }
     index = index + 1
   }
+  starts
+}
+
+///|
+/// 返回源文本每行首个标量在字符序列中的下标，第 0 项对应第 1 行。
+/// 行分隔符按 `\n`、`\r\n` 与单独的 `\r` 处理。
+pub fn source_line_starts(source : String) -> Array[Int] {
+  source_line_starts_of(source.to_array())
+}
+
+///|
+/// 取指定行（从 1 起）的文本，不含行分隔符；行号越界时返回空文本。
+pub fn source_line_text(source : String, line : Int) -> String {
+  let chars = source.to_array()
+  let starts = source_line_starts_of(chars)
+  let target = if line < 1 { 1 } else { line }
+  if target > starts.length() {
+    return ""
+  }
+  let mut index = starts[target - 1]
   let start = index
   while index < chars.length() &&
     chars[index] != '\n' &&

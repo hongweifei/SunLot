@@ -4,10 +4,55 @@
 /// 节点转换失败时抛出统一中文诊断，保持显式失败。
 
 ///|
-/// 计算一行文本中指定 UTF-8 字节偏移左侧包含的 Unicode 标量数量，返回从 1 开始的列号。
-fn scalar_column_at_byte(line_text : String, byte_offset : Int) -> Int {
-  let chars = line_text.to_array()
-  let mut index = 0
+/// 源文本行表：同一源文本只构建一次字符数组与行首下标。
+/// 逐节点重建整份字符数组会使解析代价随节点数平方增长，故按源文本缓存一项。
+struct SourceLineIndex {
+  mut source : String
+  mut chars : Array[Char]
+  mut line_starts : Array[Int]
+  mut builds : Int
+  mut ready : Bool
+}
+
+///|
+/// 当前源文本的行表；解析按文件进行，同一时刻只有一份源文本在转换。
+let line_index_cache : SourceLineIndex = {
+  source: "",
+  chars: [],
+  line_starts: [],
+  builds: 0,
+  ready: false,
+}
+
+///|
+/// 为即将转换的源文本建立行表；每个源文件转换前调用一次。
+pub fn reset_line_index(source : String) -> Unit {
+  line_index_cache.source = source
+  line_index_cache.chars = source.to_array()
+  line_index_cache.line_starts = @pub.source_line_starts(source)
+  line_index_cache.builds = line_index_cache.builds + 1
+  line_index_cache.ready = true
+}
+
+///|
+/// 取当前源文本的行表；未经 `reset_line_index` 建立时按传入源文本补建。
+fn line_index_of(source : String) -> SourceLineIndex {
+  if !line_index_cache.ready {
+    reset_line_index(source)
+  }
+  line_index_cache
+}
+
+///|
+/// 返回行表缓存的构建次数，供测试断言解析未逐节点重建行表。
+pub fn line_index_build_count() -> Int {
+  line_index_cache.builds
+}
+
+///|
+/// 计算字符序列中从指定下标记起的字节区间内的 Unicode 标量数量，返回从 1 开始的列号。
+fn scalar_column_from(chars : Array[Char], start : Int, byte_offset : Int) -> Int {
+  let mut index = start
   let mut bytes = 0
   let mut scalars = 0
   while index < chars.length() && bytes < byte_offset {
@@ -39,16 +84,21 @@ fn scalar_column_at_byte(line_text : String, byte_offset : Int) -> Int {
 
 ///|
 fn mb_position(source : String, position : @mb_basic.Position) -> @pub.SourcePos {
-  let line = position.lnum.to_int()
-  let line_text = @pub.source_line_text(source, line)
+  let raw_line = position.lnum.to_int()
+  let line = if raw_line < 1 { 1 } else { raw_line }
   let byte_offset = (position.cnum - position.bol).to_int()
   let safe_offset = if byte_offset < 0 {
     0
   } else {
     byte_offset
   }
-  let column = scalar_column_at_byte(line_text, safe_offset)
-  { line: if line < 1 { 1 } else { line }, column: column }
+  let index = line_index_of(source)
+  let column = if line > index.line_starts.length() {
+    1
+  } else {
+    scalar_column_from(index.chars, index.line_starts[line - 1], safe_offset)
+  }
+  { line: line, column: column }
 }
 
 ///|

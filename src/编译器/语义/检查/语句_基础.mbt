@@ -836,7 +836,8 @@ fn Checker::check_assign_stmt(
       { ty: Unit, effects: effects }
     }
     _ => {
-      let value_info = self.check_expr(assign.value, None)
+      // 复合改写的右侧按目标类型定向，数值字面量因此按目标宽度解释。
+      let value_info = self.check_expr(assign.value, Some(target_ty))
       let effects = merge_effects(target_effects, value_info.effects)
       let binary_op = assign_op_to_binary(assign.op)
       let result_ty = self.binary_result_type(

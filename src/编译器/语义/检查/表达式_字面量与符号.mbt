@@ -60,6 +60,23 @@ fn Checker::bigint_literal_type(
 }
 
 ///|
+/// 判断整数字面量能否按给定整数类型的位型表示。字面量在语法树中保存的是已按
+/// 三十二位回绕的位型，因此负数在期望无符号类型时按其补码位型接受。
+fn int_literal_fits_bits(int_type : IntType, value : Int64) -> Bool {
+  if int_type_contains(int_type, value) {
+    true
+  } else {
+    match (int_type.signedness, int_type.width) {
+      (Unsigned, Bits8) => value >= -128L
+      (Unsigned, Bits16) => value >= -32768L
+      (Unsigned, Bits32) => value >= -2147483648L
+      (Unsigned, Bits64) => true
+      _ => false
+    }
+  }
+}
+
+///|
 /// 检查字面量类型。数字字面量按期望类型重载，默认整数；数值字面量默认数值。
 fn Checker::check_literal(
   self : Checker,
@@ -152,7 +169,9 @@ fn Checker::check_literal(
         self.subst.apply(expected_ty)
       None => signed_int(Bits32)
       Some(expected_ty) => match self.subst.apply(expected_ty) {
-        Int(int_type) => if int_type_contains(int_type, value.to_int64()) {
+        Int(int_type) => if int_literal_fits_bits(
+          int_type, value.to_int64(),
+        ) {
           Int(int_type)
         } else {
           raise SemanticError(

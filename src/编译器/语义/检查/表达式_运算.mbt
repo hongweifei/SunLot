@@ -420,15 +420,8 @@ fn Checker::binary_result_type(
     }
     @ast.BinaryOp::Eq | @ast.BinaryOp::Ne => match (left, right) {
       (Address, Address) => Bool
-      (Int(a), Int(b)) => match promote_integers(a, b) {
-        Some(_) => Bool
-        None => raise SemanticError(
-          meta_diagnostic(
-            meta, SE_OPERATOR_TYPE,
-            "有符号与无符号整数宽度相同时不能直接比较，请显式转换",
-          ),
-        )
-      }
+      // 同宽有符号与无符号整数按位型比较，宽度不同时取较宽者。
+      (Int(_), Int(_)) => Bool
       (Float(a), Float(b)) => if a == b {
         Bool
       } else {
@@ -458,15 +451,8 @@ fn Checker::binary_result_type(
     @ast.BinaryOp::Ge => match (left, right) {
       (Byte, Byte) => Bool
       (Address, Address) => Bool
-      (Int(a), Int(b)) => match promote_integers(a, b) {
-        Some(_) => Bool
-        None => raise SemanticError(
-          meta_diagnostic(
-            meta, SE_OPERATOR_TYPE,
-            "有符号与无符号整数宽度相同时不能直接比较大小，请显式转换",
-          ),
-        )
-      }
+      // 同宽有符号与无符号整数按位型比较大小，宽度不同时取较宽者。
+      (Int(_), Int(_)) => Bool
       (Float(a), Float(b)) => if a == b {
         Bool
       } else {
@@ -571,6 +557,7 @@ fn block_is_flexible_number(block : @ast.Block) -> Bool {
 fn expr_is_flexible_number_literal(expr : @ast.Expr) -> Bool {
   match expr.kind {
     @ast.ExprKind::Literal(@ast.Literal::Int(_)) |
+    @ast.ExprKind::Literal(@ast.Literal::UInt(_)) |
     @ast.ExprKind::Literal(@ast.Literal::Float(_)) |
     @ast.ExprKind::Literal(@ast.Literal::BigInt(_)) => true
     @ast.ExprKind::IfExpr(if_expr) => {
@@ -630,13 +617,18 @@ fn Checker::check_binary(
       effects: merge_effects(left_info.effects, right_info.effects),
     }
   }
-  let left_literal = expr_is_flexible_number_literal(binary.left)
-  let right_literal = expr_is_flexible_number_literal(binary.right)
+  // 移位运算的结果类型由左操作数决定，右操作数只是位数，不参与字面量定向。
+  let adapts_literal = binary.op != @ast.BinaryOp::Shl &&
+    binary.op != @ast.BinaryOp::Shr
+  let left_literal = adapts_literal &&
+    expr_is_flexible_number_literal(binary.left)
+  let right_literal = adapts_literal &&
+    expr_is_flexible_number_literal(binary.right)
   let (left_info, right_info) = if left_literal && !right_literal {
     let right_info = self.check_expr(binary.right, None)
     let right_ty = self.subst.apply(right_info.ty)
-      let expected_left = match right_ty {
-      Int(_) | Float(_) | Byte => Some(right_ty)
+    let expected_left = match right_ty {
+      Int(_) | Float(_) | Byte | BigInt => Some(right_ty)
       _ => if is_bigint_literal_named_type(right_ty) {
         Some(right_ty)
       } else {
@@ -649,7 +641,7 @@ fn Checker::check_binary(
     let left_info = self.check_expr(binary.left, None)
     let left_ty = self.subst.apply(left_info.ty)
     let expected_right = match left_ty {
-      Int(_) | Float(_) | Byte => Some(left_ty)
+      Int(_) | Float(_) | Byte | BigInt => Some(left_ty)
       _ => if is_bigint_literal_named_type(left_ty) {
         Some(left_ty)
       } else {

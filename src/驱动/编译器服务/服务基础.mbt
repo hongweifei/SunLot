@@ -43,9 +43,7 @@ fn parse_package_node_with_options(
     let items : Array[@ast.TopItem] = []
     let diagnostics : Array[@pub.Diagnostic] = []
     for input in inputs {
-      let started = @env.now()
       let single = @entry.parse_package(@pub.path_last_segment(package_name), [input], config)
-      println("PROBE 文件 " + input.file + " " + (@env.now() - started).to_string() + " " + single.diagnostics.length().to_string())
       for item in single.package.items {
         items.push(item)
       }

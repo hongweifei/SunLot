@@ -397,6 +397,8 @@ fn Checker::register_function_signature(
     type_param_constraints: constraints,
     raise_polymorphic: raise_polymorphic,
     inferred_errors: [],
+    intrinsic: decl.intrinsic,
+    extern_name: decl.extern_name,
   }
   self.functions[full_key(pkg, decl.name)] = info
   self.result_functions[full_key(pkg, decl.name)] = func_type
@@ -574,6 +576,8 @@ fn Checker::register_trait_decl(
         errors: errors,
       },
       param_specs: param_specs_of(method.params),
+      intrinsic: None,
+      extern_name: None,
     })
   }
   let id : NamedTypeId = {
@@ -1008,6 +1012,8 @@ fn Checker::register_impl_decl(
       type_params: method_type_param_names,
       func_type: func_type,
       param_specs: param_specs_of(method.params),
+      intrinsic: method.intrinsic,
+      extern_name: method.extern_name,
     })
     let info : FunctionInfo = {
       pkg: pkg,
@@ -1019,6 +1025,8 @@ fn Checker::register_impl_decl(
       type_param_constraints: method_constraints,
       raise_polymorphic: false,
       inferred_errors: [],
+      intrinsic: method.intrinsic,
+      extern_name: method.extern_name,
     }
     self.functions[full_key(pkg, synthetic_name)] = info
     self.restore_type_params(self.type_params_with(impl_type_param_names))

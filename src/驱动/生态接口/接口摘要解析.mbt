@@ -670,6 +670,8 @@ fn mbti_method_summary(
     signature: @iface.api_func_signature_text(
       name, type_params, params.types, ret, errors,
     ),
+    intrinsic: None,
+    extern_name: None,
   }
 }
 
@@ -956,6 +958,8 @@ fn mbti_to_summary(
               signature: @iface.api_func_signature_text(
                 func.name.name, type_params, params.types, ret_ty, errors,
               ),
+              intrinsic: None,
+              extern_name: None,
             })
           }
           Some(self_type_name) => {
@@ -1046,6 +1050,8 @@ fn mbti_to_summary(
                 signature: @iface.api_func_signature_text(
                   free_name, type_params, params.types, ret_ty, errors,
                 ),
+                intrinsic: None,
+                extern_name: None,
               })
             }
           }

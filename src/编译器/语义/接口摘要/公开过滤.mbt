@@ -101,6 +101,8 @@ pub fn api_method_summary(
   func_type : FuncType,
   param_labels : Array[String?],
   param_kinds : Array[String],
+  intrinsic : String?,
+  extern_name : @ast.ExternName?,
 ) -> InterfaceMethodSummary {
   {
     name: name,
@@ -113,6 +115,8 @@ pub fn api_method_summary(
     signature: api_func_signature_text(
       name, type_params, func_type.params, func_type.ret, func_type.errors,
     ),
+    intrinsic: intrinsic,
+    extern_name: extern_name,
   }
 }
 

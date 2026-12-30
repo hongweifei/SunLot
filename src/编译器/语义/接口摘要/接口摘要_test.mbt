@@ -23,6 +23,8 @@ fn metadata_test_summary(
       return_type: Type::GenericParam("T"),
       error_effects: [],
       signature: "选取",
+      intrinsic: None,
+      extern_name: None,
     }],
     values: [],
     types: [],
@@ -87,6 +89,8 @@ test "接口摘要往返保留标签、可选默认元数据与泛型错误效�
       return_type: Type::GenericParam("T"),
       error_effects: [Type::GenericParam("__raise_polymorphic__")],
       signature: "调用",
+      intrinsic: None,
+      extern_name: None,
     }],
     values: [],
     types: [{
@@ -150,6 +154,8 @@ test "接口摘要结构与文本可往返加载" {
       return_type: Type::GenericParam("T"),
       error_effects: [],
       signature: "恒等<T>(T) -> T",
+      intrinsic: Some("%demo.value"),
+      extern_name: Some({ library: "", symbol: "%demo.value" }),
     }],
     values: [],
     types: [],
@@ -159,13 +165,21 @@ test "接口摘要结构与文本可往返加载" {
     digest: "fnv1a64-0",
   }
   let text = interface_summary_to_text(summary)
-  assert_eq(text.has_prefix("5:SUNI1\n"), true)
+  assert_eq(text.has_prefix("5:SUNI2\n"), true)
   let parsed = match interface_summary_from_text(text) {
     Ok(value) => value
     Err(diagnostics) => abort("接口摘要解析失败：" + diagnostics[0].message)
   }
   assert_eq(parsed.package_path, "示例/库")
   assert_eq(parsed.functions.length(), 1)
+  assert_eq(parsed.functions[0].intrinsic, Some("%demo.value"))
+  match parsed.functions[0].extern_name {
+    Some(name) => {
+      assert_eq(name.library, "")
+      assert_eq(name.symbol, "%demo.value")
+    }
+    None => assert_true(false)
+  }
   assert_eq(interface_summary_to_text(parsed), text)
   let binding = match load_interface_summary_text(text) {
     Ok(value) => value
@@ -176,6 +190,27 @@ test "接口摘要结构与文本可往返加载" {
   assert_eq(modules.length(), 1)
   assert_eq(modules[0].name, Some("示例"))
   assert_eq(modules[0].packages[0].name, Some("库"))
+  // 消费包一侧重建出的声明保留原语符号，供降级分派读取。
+  let mut intrinsic_seen = false
+  let mut extern_seen = false
+  for item in modules[0].packages[0].items {
+    match item.kind {
+      @ast.TopItemKind::Function(decl) => {
+        assert_eq(decl.intrinsic, Some("%demo.value"))
+        match decl.extern_name {
+          Some(name) => {
+            assert_eq(name.symbol, "%demo.value")
+            extern_seen = true
+          }
+          None => assert_true(false)
+        }
+        intrinsic_seen = true
+      }
+      _ => ()
+    }
+  }
+  assert_true(intrinsic_seen)
+  assert_true(extern_seen)
 }
 
 test "接口摘要可往返视图与128位向量类型" {
@@ -195,6 +230,8 @@ test "接口摘要可往返视图与128位向量类型" {
       return_type: Type::ArrayView(Type::Text),
       error_effects: [Type::BytesView, Type::StringView, Type::V128],
       signature: "切片(表[文本], 字节串, 文本) -> 表视图[文本]",
+      intrinsic: None,
+      extern_name: None,
     }],
     values: [],
     types: [],

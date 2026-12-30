@@ -44,6 +44,8 @@ pub(all) struct InterfaceFunctionSummary {
   return_type : Type
   error_effects : Array[Type]
   signature : String
+  intrinsic : String?
+  extern_name : @ast.ExternName?
 }
 
 ///|
@@ -112,6 +114,8 @@ pub(all) struct InterfaceMethodSummary {
   return_type : Type
   error_effects : Array[Type]
   signature : String
+  intrinsic : String?
+  extern_name : @ast.ExternName?
 }
 
 ///|

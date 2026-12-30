@@ -33,6 +33,8 @@ struct FunctionInfo {
   type_param_constraints : Map[String, Array[NamedTypeId]]
   raise_polymorphic : Bool
   mut inferred_errors : Array[Type]
+  intrinsic : String?
+  extern_name : @ast.ExternName?
 }
 
 ///|
@@ -42,6 +44,8 @@ struct TraitMethodInfo {
   type_params : Array[String]
   func_type : FuncType
   param_specs : Array[ParamSpec]
+  intrinsic : String?
+  extern_name : @ast.ExternName?
 }
 
 ///|
@@ -234,6 +238,8 @@ fn Checker::ensure_prelude_debug(self : Checker) -> Unit {
       kind: @ast.ParamKind::Positional,
       default_value: None,
     }],
+    intrinsic: None,
+    extern_name: None,
   }
   self.traits[debug_id.key()] = {
     id: debug_id,

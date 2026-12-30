@@ -1,4 +1,4 @@
-// SunLot 语义层 · 职责：接口摘要 SUNI1 文本编码写出。
+// SunLot 语义层 · 职责：接口摘要 SUNI2 文本编码写出。
 
 ///|
 /// 接口摘要加载诊断使用的合成节点元信息。
@@ -328,6 +328,22 @@ fn api_write_type_summary(
 }
 
 ///|
+/// 写入外部符号名；库名与符号名各占一个记号。
+fn api_write_extern_name(
+  builder : StringBuilder,
+  value : @ast.ExternName?,
+) -> Unit {
+  match value {
+    Some(name) => {
+      api_write_token(builder, "1")
+      api_write_token(builder, name.library)
+      api_write_token(builder, name.symbol)
+    }
+    None => api_write_token(builder, "0")
+  }
+}
+
+///|
 /// 写入方法摘要。
 fn api_write_method_summary(
   builder : StringBuilder,
@@ -341,6 +357,8 @@ fn api_write_method_summary(
   api_write_type(builder, method.return_type)
   api_write_types(builder, method.error_effects)
   api_write_token(builder, method.signature)
+  api_write_optional_string(builder, method.intrinsic)
+  api_write_extern_name(builder, method.extern_name)
 }
 
 ///|
@@ -358,13 +376,15 @@ fn api_write_function_summary(
   api_write_type(builder, item.return_type)
   api_write_types(builder, item.error_effects)
   api_write_token(builder, item.signature)
+  api_write_optional_string(builder, item.intrinsic)
+  api_write_extern_name(builder, item.extern_name)
 }
 
 ///|
 /// 序列化接口摘要为 `.suni` 文本。
 pub fn interface_summary_to_text(summary : InterfaceSummary) -> String {
   let builder = StringBuilder()
-  api_write_token(builder, "SUNI1")
+  api_write_token(builder, "SUNI2")
   api_write_token(builder, summary.module_name)
   api_write_token(builder, summary.package_name)
   api_write_token(builder, summary.package_path)

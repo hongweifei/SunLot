@@ -602,8 +602,8 @@ fn api_summary_module_node(
           is_async: false,
           effect: api_summary_effect(method.error_effects, current_pkg, meta),
           extern_platform: None,
-    extern_name: None,
-    intrinsic: None,
+          extern_name: method.extern_name,
+          intrinsic: method.intrinsic,
           meta: meta,
         })
       }
@@ -642,8 +642,8 @@ fn api_summary_module_node(
             function_summary.error_effects, current_pkg, meta,
           ),
           extern_platform: None,
-    extern_name: None,
-    intrinsic: None,
+          extern_name: function_summary.extern_name,
+          intrinsic: function_summary.intrinsic,
           meta: meta,
         }),
         meta: meta,

@@ -479,6 +479,8 @@ fn api_build_interface_summary(
               info.func_type.ret,
               error_effects,
             ),
+            intrinsic: info.intrinsic,
+            extern_name: info.extern_name,
           })
         }
         Constant | GlobalVariable(_) => {
@@ -610,6 +612,7 @@ fn api_build_interface_summary(
               method.name, method.type_params, method.func_type,
               api_param_labels(method.param_specs),
               api_param_kinds(method.param_specs),
+              method.intrinsic, method.extern_name,
             ))
           }
           let method_texts : Array[String] = []
@@ -709,6 +712,7 @@ fn api_build_interface_summary(
             method.name, method.type_params, method.func_type,
             api_param_labels(method.param_specs),
             api_param_kinds(method.param_specs),
+            method.intrinsic, method.extern_name,
           )
           method_texts.push(summary.signature)
           methods.push(summary)

@@ -10,7 +10,7 @@ fn summary_has_function(summary : @sem.InterfaceSummary, name : String) -> Bool 
 }
 
 ///|
-test "接口摘要生成 SUNI1 文本并可往返解析" {
+test "接口摘要生成 SUNI2 文本并可往返解析" {
   let source = "公开平方函数接受甲（整数），返回类型为整数：\n" +
     "    返回甲乘甲。\n" +
     "私有加法函数接受甲（整数）、乙（整数），返回甲加乙。\n"
@@ -20,7 +20,7 @@ test "接口摘要生成 SUNI1 文本并可往返解析" {
       abort("接口摘要分析失败：" + diagnostics[0].message)
     }
   }
-  assert_eq(text.has_prefix("5:SUNI1\n"), true)
+  assert_eq(text.has_prefix("5:SUNI2\n"), true)
   assert_eq(text.contains("平方"), true)
   let summary = match @iface.interface_summary_from_text(text) {
     Ok(value) => value
@@ -82,6 +82,8 @@ test "接口摘要构造链接签名保留参数标签、方法元数据与方�
       return_type: @sem.Type::Unit,
       error_effects: [@sem.Type::ErrorType],
       signature: "调用",
+      intrinsic: None,
+      extern_name: None,
     }],
     values: [],
     types: [],
@@ -105,6 +107,8 @@ test "接口摘要构造链接签名保留参数标签、方法元数据与方�
         }),
         error_effects: [],
         signature: "长度",
+        intrinsic: None,
+        extern_name: None,
       }],
       signature: "固有实现",
     }],
@@ -169,6 +173,8 @@ test "链接签名按规范接收者基名生成实现方法键" {
           return_type: @sem.Type::Unit,
           error_effects: [],
           signature: "绝对值",
+          intrinsic: None,
+          extern_name: None,
         }],
         signature: "固有实现",
       },
@@ -187,6 +193,8 @@ test "链接签名按规范接收者基名生成实现方法键" {
           return_type: @sem.Type::Unit,
           error_effects: [],
           signature: "置",
+          intrinsic: None,
+          extern_name: None,
         }],
         signature: "固有实现",
       },
@@ -205,6 +213,8 @@ test "链接签名按规范接收者基名生成实现方法键" {
           return_type: @sem.Type::Unit,
           error_effects: [],
           signature: "读取",
+          intrinsic: None,
+          extern_name: None,
         }],
         signature: "固有实现",
       },
@@ -223,6 +233,8 @@ test "链接签名按规范接收者基名生成实现方法键" {
           return_type: @sem.Type::Unit,
           error_effects: [],
           signature: "比较",
+          intrinsic: None,
+          extern_name: None,
         }],
         signature: "固有实现",
       },

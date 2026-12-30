@@ -1,4 +1,4 @@
-// SunLot 语义层 · 职责：接口摘要 SUNI1 文本记号读取、类型解码与摘要结构解析。
+// SunLot 语义层 · 职责：接口摘要 SUNI2 文本记号读取、类型解码与摘要结构解析。
 
 ///|
 /// 接口摘要记号读取器。
@@ -383,6 +383,20 @@ fn SummaryTokenReader::read_optional_strings(
 }
 
 ///|
+/// 读取外部符号名。
+fn SummaryTokenReader::read_extern_name(
+  self : SummaryTokenReader,
+) -> @ast.ExternName? raise SemanticError {
+  if self.read_bool() {
+    let library = self.read_token()
+    let symbol = self.read_token()
+    Some({ library: library, symbol: symbol })
+  } else {
+    None
+  }
+}
+
+///|
 /// 读取方法摘要。
 fn SummaryTokenReader::read_method_summary(
   self : SummaryTokenReader,
@@ -396,6 +410,8 @@ fn SummaryTokenReader::read_method_summary(
     return_type: self.read_type(),
     error_effects: self.read_types(),
     signature: self.read_token(),
+    intrinsic: self.read_optional_string(),
+    extern_name: self.read_extern_name(),
   }
 }
 
@@ -414,6 +430,8 @@ fn SummaryTokenReader::read_function_summary(
     return_type: self.read_type(),
     error_effects: self.read_types(),
     signature: self.read_token(),
+    intrinsic: self.read_optional_string(),
+    extern_name: self.read_extern_name(),
   }
 }
 
@@ -425,7 +443,7 @@ pub fn interface_summary_from_text(
   try {
     let reader = SummaryTokenReader::new(text)
     let header = reader.read_token()
-    if header != "SUNI1" {
+    if header != "SUNI2" {
       raise api_summary_error("不支持的接口摘要格式版本：“" + header + "”")
     }
     let module_name = reader.read_token()

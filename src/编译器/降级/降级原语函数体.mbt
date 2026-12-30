@@ -288,6 +288,65 @@ fn LowerCtx::try_lower_primitive_body(
     b.emit(instr_return(结果))
     return true
   }
+  // 字节视图原语：长度与按字节取，越界取返回无值。
+  if symbol == "%bytesview.length" {
+    let len = self.runtime_call(b, "运行库_字节视图长度", [first], ty_i32(), meta)
+    b.emit(instr_return(len))
+    return true
+  }
+  if symbol == "%bytesview.unsafe_get" || symbol == "%bytesview.get" {
+    let idx_raw = 取参数(1)
+    let idx_ty = if sig.params.length() > 1 { sig.params[1] } else { ty_i32() }
+    let idx = lower_coerce(self, b, idx_raw, idx_ty, ty_i32(), meta)
+    let 字节 = self.runtime_call(
+      b, "运行库_字节视图取字节", [first, idx], ty_i32(), meta,
+    )
+    let 值 = lower_coerce(
+      self, b, 字节, ty_i32(), @ir.TInt(@ir.I8, @ir.Unsigned), meta,
+    )
+    b.emit(instr_return(值))
+    return true
+  }
+  if symbol == "%bytesview.get_opt" {
+    let idx_raw = 取参数(1)
+    let idx_ty = if sig.params.length() > 1 { sig.params[1] } else { ty_i32() }
+    let elem_ty = match sig.ret {
+      @ir.TOption(inner) => inner
+      _ => @ir.TInt(@ir.I8, @ir.Unsigned)
+    }
+    let option_ty = @ir.TOption(elem_ty)
+    let len = self.runtime_call(b, "运行库_字节视图长度", [first], ty_i32(), meta)
+    let idx32 = lower_coerce(self, b, idx_raw, idx_ty, ty_i32(), meta)
+    let zero32 = self.int_const(b, ty_i32(), 0L)
+    let non_negative = b.new_value(@ir.TBool)
+    b.emit(instr_int_cmp(@ir.PGreaterEqual, non_negative, idx32, zero32))
+    let below_len = b.new_value(@ir.TBool)
+    b.emit(instr_int_cmp(@ir.PLess, below_len, idx32, len))
+    let in_bounds = b.new_value(@ir.TBool)
+    b.emit(instr_bool_bin(@ir.BoolAnd, in_bounds, non_negative, below_len))
+    let 槽 = b.add_slot(self.fresh("字节视图取结果"), option_ty, true, false)
+    let 有块 = b.add_block(b.fresh_label("字节视图取有"))
+    let 无块 = b.add_block(b.fresh_label("字节视图取无"))
+    let 合块 = b.add_block(b.fresh_label("字节视图取合"))
+    b.emit(instr_cond_jump(in_bounds, 有块, [], 无块, []))
+    b.set_block(有块)
+    let 字节 = self.runtime_call(
+      b, "运行库_字节视图取字节", [first, idx32], ty_i32(), meta,
+    )
+    let 值 = lower_coerce(self, b, 字节, ty_i32(), elem_ty, meta)
+    let 有 = self.lower_option_some(b, 值, option_ty, meta)
+    b.emit(instr_slot_write(槽, 有))
+    b.emit(instr_jump(合块, []))
+    b.set_block(无块)
+    let 无 = self.lower_option_none(b, option_ty, meta)
+    b.emit(instr_slot_write(槽, 无))
+    b.emit(instr_jump(合块, []))
+    b.set_block(合块)
+    let 结果 = b.new_value(option_ty)
+    b.emit(instr_slot_read(结果, 槽))
+    b.emit(instr_return(结果))
+    return true
+  }
   if symbol == "%arrayview.length" {
     let len = self.runtime_call(b, "运行库_数组视图长度", [first], ty_i32(), meta)
     b.emit(instr_return(len))

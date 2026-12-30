@@ -251,6 +251,7 @@ pub(all) enum EnumPayload {
 pub(all) struct EnumVariantDecl {
   name : String
   payload : EnumPayload
+  tag : String?
   meta : NodeMeta
 }
 

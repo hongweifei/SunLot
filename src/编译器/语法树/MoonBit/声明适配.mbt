@@ -258,9 +258,6 @@ fn mb_constr_variant(
   source : String,
   constr : @mb_ast.ConstrDecl,
 ) -> @ast.EnumVariantDecl raise @pub.CompileError {
-  if constr.tag is Some(_) {
-    unsupported_node(file, source, constr.loc, "带显式序号的枚举构造子")
-  }
   let payload : @ast.EnumPayload = match constr.args {
     None => @ast.EnumPayload::Unit
     Some(params) => {
@@ -307,9 +304,14 @@ fn mb_constr_variant(
       }
     }
   }
+  let tag : String? = match constr.tag {
+    Some((text, _)) => Some(text)
+    None => None
+  }
   {
     name: constr.name.name,
     payload: payload,
+    tag: tag,
     meta: mb_meta(file, source, constr.name.loc),
   }
 }

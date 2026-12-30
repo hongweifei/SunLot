@@ -210,6 +210,7 @@ test "泛型枚举构造、字面量与模式替换" {
       @ast.EnumVariantDecl::{
         name: "空箱",
         payload: @ast.EnumPayload::Unit,
+        tag: None,
         meta: meta,
       },
     ],

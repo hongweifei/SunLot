@@ -550,6 +550,7 @@ pub fn encode_enum_variant_decl(
 ) -> Unit {
   encoder.string(value.name)
   encode_enum_payload(encoder, value.payload)
+  encoder.optional(value.tag, (e, text) => e.string(text))
   encode_meta(encoder, value.meta)
 }
 
@@ -558,7 +559,8 @@ pub fn encode_enum_variant_decl(
 pub fn decode_enum_variant_decl(decoder : Decoder) -> @ast.EnumVariantDecl {
   let name = decoder.string()
   let payload = decode_enum_payload(decoder)
-  { name, payload, meta: decode_meta(decoder) }
+  let tag = decoder.optional((inner) => inner.string())
+  { name, payload, tag, meta: decode_meta(decoder) }
 }
 
 ///|

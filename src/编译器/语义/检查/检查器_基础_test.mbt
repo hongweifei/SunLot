@@ -273,6 +273,7 @@ fn variant_field(
   @ast.EnumVariantDecl::{
     name: name,
     payload: @ast.EnumPayload::Record(fields),
+    tag: None,
     meta: meta,
   }
 }
@@ -285,6 +286,7 @@ fn variant_tuple(
   @ast.EnumVariantDecl::{
     name: name,
     payload: @ast.EnumPayload::Tuple(types),
+    tag: None,
     meta: meta,
   }
 }

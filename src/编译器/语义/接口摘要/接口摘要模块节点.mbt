@@ -425,6 +425,7 @@ fn api_summary_module_node(
             variants.push(@ast.EnumVariantDecl::{
               name: variant.name,
               payload: payload,
+              tag: None,
               meta: meta,
             })
           }

@@ -102,6 +102,8 @@ pub(all) enum EnumPayload {
 pub(all) struct EnumVariantDecl {
   name : String
   payload : EnumPayload
+  /// 显式枚举序号（`A = 0`）的原始文本；无显式序号时为 None。
+  tag : String?
   meta : NodeMeta
 }
 

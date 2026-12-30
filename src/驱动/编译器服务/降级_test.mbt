@@ -156,6 +156,7 @@ test "降级：记录与枚举声明建立类型描述" {
   let variant : @ast.EnumVariantDecl = {
     name: "空",
     payload: @ast.EnumPayload::Unit,
+    tag: None,
     meta,
   }
   let enum_decl : @ast.EnumDecl = {

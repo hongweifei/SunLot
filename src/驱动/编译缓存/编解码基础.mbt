@@ -2,7 +2,7 @@
 
 ///|
 /// 缓存条目版本标记：格式变化时递增，使旧缓存自然失效。
-pub const CACHE_FORMAT_VERSION : String = "sunlot-cache/1"
+pub const CACHE_FORMAT_VERSION : String = "sunlot-cache/2"
 
 ///|
 /// 字节写入器：整数按小端定长写出，计数与文本长度按变长整数写出。

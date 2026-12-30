@@ -124,6 +124,7 @@ fn Parser::build_enum_item(
     variants.push({
       name: variant_name,
       payload: @ast.EnumPayload::Unit,
+      tag: None,
       meta: meta,
     })
   }

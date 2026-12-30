@@ -97,6 +97,7 @@ fn enum_item(
   let variant = @ast.EnumVariantDecl::{
     name: variant_name,
     payload: payload,
+    tag: None,
     meta: m,
   }
   let decl = @ast.EnumDecl::{

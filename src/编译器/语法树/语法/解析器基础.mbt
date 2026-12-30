@@ -365,6 +365,7 @@ fn Parser::try_attach_payload(self : Parser, items : Array[@ast.TopItem]) -> Boo
       let updated : @ast.EnumVariantDecl = {
         name: variant.name,
         payload: @ast.EnumPayload::Record(fields),
+        tag: variant.tag,
         meta: variant.meta,
       }
       new_variants.push(updated)

@@ -133,6 +133,21 @@ fn LowerCtx::lower_semantic_builtin(
       self.lower_physical_equal(b, env, args, meta)
     @builtin.BuiltinFunction::ArrayMakei =>
       self.lower_array_makei_expr(b, env, args, meta, expected)
+    @builtin.BuiltinFunction::ToUInt16 | @builtin.BuiltinFunction::ToUInt8 => {
+      let target_ty = if func is @builtin.BuiltinFunction::ToUInt16 {
+        @ir.TInt(@ir.I16, @ir.Unsigned)
+      } else {
+        @ir.TInt(@ir.I8, @ir.Unsigned)
+      }
+      if args.length() == 1 {
+        let (value, value_ty) = self.lower_expr(b, env, args[0], Some(ty_i32()))
+        let out = lower_coerce(self, b, value, value_ty, target_ty, meta)
+        (out, target_ty)
+      } else {
+        self.report(meta, "整数截断需要一个实参。")
+        (lower_default_value(self, b, target_ty, meta), target_ty)
+      }
+    }
     @builtin.BuiltinFunction::StringParseInt |
     @builtin.BuiltinFunction::StringParseInt64 |
     @builtin.BuiltinFunction::StringParseUint |

@@ -151,6 +151,23 @@ fn Checker::type_from_resolution(
 }
 
 ///|
+/// 把类型实参应用到当前接收者类型上，保持其命名类型标识。
+fn Checker::apply_self_type_args(
+  self : Checker,
+  self_ty : Type,
+  args : Array[Type],
+) -> Type {
+  match self_ty {
+    Struct(id) | StructInst(id, _) => StructInst(id, args)
+    Enum(id) | EnumInst(id, _) => EnumInst(id, args)
+    NamedError(id) | NamedErrorInst(id, _) => NamedErrorInst(id, args)
+    TraitObject(id) | TraitObjectInst(id, _) => TraitObjectInst(id, args)
+    Refined(_, base) => self.apply_self_type_args(base, args)
+    _ => self_ty
+  }
+}
+
+///|
 /// 检查泛型类型实参数量并返回对应内建容器类型。
 fn Checker::resolve_builtin_generic_type(
   self : Checker,
@@ -408,7 +425,17 @@ fn Checker::resolve_type_expr(
       None => {
         if name == "Self" {
           match self.current_self_type {
-            Some(self_ty) => self_ty
+            Some(self_ty) =>
+              if args.length() == 0 {
+                self_ty
+              } else {
+                // `Self[实参]` 表示把实参应用到当前接收者类型上。
+                let resolved_args : Array[Type] = []
+                for arg in args {
+                  resolved_args.push(self.resolve_type_expr(arg, allow_infer))
+                }
+                self.apply_self_type_args(self_ty, resolved_args)
+              }
             None => raise SemanticError(
               meta_diagnostic(
                 type_expr.meta, SE_TYPE_MISMATCH,

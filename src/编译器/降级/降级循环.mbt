@@ -1,5 +1,63 @@
 ///|
 /// 按自定义 `next` 协议展开遍历循环：反复调用接收者的 `next` 方法并匹配 `Some` 值。
+///|
+/// 按 `next` 协议取元素类型：要求 `next` 存在于具体实现表、签名可查、返回可选。
+/// 判定与 `lower_next_protocol_loop` 完全一致，供 `for-in` 的数据源判定复用。
+fn LowerCtx::next_protocol_elem_type(self : LowerCtx, coll_ty : Ty) -> Ty? {
+  let symbol = match self.lower_find_impl_method(coll_ty, "next") {
+    Some(found) => found
+    None => return None
+  }
+  let sig = match self.find_sig(symbol) {
+    Some(found) => found
+    None => return None
+  }
+  match sig.ret {
+    @ir.TOption(inner) => Some(inner)
+    _ => None
+  }
+}
+
+///|
+/// 遍历数据源是否已有直接展开路径：已知集合、`Iter` 闭包，或带可用 `next` 的类型。
+/// 判定与下游一致，避免「判定支持但展开不了」落空到报错。
+fn LowerCtx::for_in_source_supported(self : LowerCtx, ty : Ty) -> Bool {
+  match ty {
+    @ir.TArray(_) | @ir.TFixedArray(_, _) | @ir.TArrayView(_, _) |
+    @ir.TText | @ir.TBytes | @ir.TStringView | @ir.TBytesView |
+    @ir.TMap(_, _) => true
+    @ir.TFunc([], @ir.TOption(_), _) => true
+    _ => match self.next_protocol_elem_type(ty) {
+      Some(_) => true
+      None => false
+    }
+  }
+}
+
+///|
+/// 按 `iter` 方法把集合展开为 `Iter` 闭包：`for x in E` 与列表推导共用。
+/// 语义侧已保证 `E` 上有返回 `Iter`/`Iter2` 的 `iter`，此处按名字解析；
+/// 泛型方法（`List::iter` 一类）不在 `impl_methods`，走泛型来源。
+fn LowerCtx::lower_iter_adapter(
+  self : LowerCtx,
+  b : FuncBuilder,
+  env : Array[LowerVar],
+  coll : @ir.ValueId,
+  coll_ty : Ty,
+  meta : @sem.NodeMeta,
+) -> (@ir.ValueId, Ty)? {
+  match self.resolve_member_sig(coll_ty, "iter", meta) {
+    Some(签名) => {
+      let (vals, tys) = self.lower_call_sig_arguments(
+        b, env, 签名, [], [], [], Some(coll), meta,
+      )
+      let (结果, 结果类型) = self.call_named(b, 签名.name, vals, tys, meta, None)
+      Some((结果, 结果类型))
+    }
+    None => None
+  }
+}
+
 fn LowerCtx::lower_next_protocol_loop(
   self : LowerCtx,
   b : FuncBuilder,
@@ -13,6 +71,10 @@ fn LowerCtx::lower_next_protocol_loop(
   depth : Int,
   loops : Array[LowerLoop],
 ) -> Bool {
+  let elem_ty = match self.next_protocol_elem_type(coll_ty) {
+    Some(found) => found
+    None => return false
+  }
   let symbol = match self.lower_find_impl_method(coll_ty, "next") {
     Some(found) => found
     None => return false
@@ -21,14 +83,7 @@ fn LowerCtx::lower_next_protocol_loop(
     Some(found) => found
     None => return false
   }
-  let option_ty = @ir.TOption(match sig.ret {
-    @ir.TOption(inner) => inner
-    _ => return false
-  })
-  let elem_ty = match option_ty {
-    @ir.TOption(inner) => inner
-    _ => return false
-  }
+  let option_ty = @ir.TOption(elem_ty)
   let cond_block = b.add_block(b.fresh_label("迭代条件"))
   let step_block = b.add_block(b.fresh_label("迭代步"))
   let exit_block = b.add_block(b.fresh_label("迭代出"))
@@ -191,6 +246,15 @@ fn LowerCtx::lower_loop(
         _ => "元素"
       }
       let (coll, coll_ty) = self.lower_expr(b, env, coll_expr, None)
+      // `for x in E` 等价于 `for x in E.iter()`：集合与迭代器以外的类型按 `iter` 展开。
+      let (coll, coll_ty) = if self.for_in_source_supported(coll_ty) {
+        (coll, coll_ty)
+      } else {
+        match self.lower_iter_adapter(b, env, coll, coll_ty, meta) {
+          Some(found) => found
+          None => (coll, coll_ty)
+        }
+      }
       match coll_ty {
         @ir.TFunc([], @ir.TOption(elem_ty), _) => {
           let cond_block = b.add_block(b.fresh_label("迭代条件"))

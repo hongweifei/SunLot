@@ -714,6 +714,33 @@ fn LowerCtx::resolve_subscript_alias_sig(
 }
 
 ///|
+/// 按接收者类型解析成员方法签名：泛型方法走泛型来源与单态化，其余走具体实现表。
+fn LowerCtx::resolve_member_sig(
+  self : LowerCtx,
+  receiver_ty : Ty,
+  method_name : String,
+  meta : @sem.NodeMeta,
+) -> LowerSig? {
+  match self.generic_type_origin(receiver_ty) {
+    Some((base, type_args)) =>
+      match self.find_generic_method_key(base, method_name) {
+        Some(generic_key) => match self.specialize_generic_method(
+          generic_key, method_name, type_args, receiver_ty, meta,
+        ) {
+          Some(found) => return Some(found)
+          None => ()
+        }
+        None => ()
+      }
+    None => ()
+  }
+  match self.lower_find_impl_method(receiver_ty, method_name) {
+    Some(symbol) => self.find_sig(symbol)
+    None => None
+  }
+}
+
+///|
 /// 使用已求值的接收者与下标/值实参调用别名下标方法。
 fn LowerCtx::call_subscript_alias_sig(
   self : LowerCtx,

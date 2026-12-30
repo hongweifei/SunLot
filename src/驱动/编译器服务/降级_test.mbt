@@ -42,6 +42,7 @@ fn lower_test_runtime_decl(name : String, params : Array[(String, String)], ret 
       effect: None,
       extern_platform: None,
       extern_name: None,
+      intrinsic: None,
       meta,
     }), meta }
 }
@@ -109,6 +110,7 @@ test "降级：函数、参数与算术表达式生成合法 IR 模块" {
     effect: None,
     extern_platform: None,
     extern_name: None,
+    intrinsic: None,
     meta,
   }
   let item : @ast.TopItem = { kind: @ast.TopItemKind::Function(func), meta }
@@ -234,6 +236,7 @@ fn lower_test_function(
     effect: None,
     extern_platform: None,
     extern_name: None,
+    intrinsic: None,
     meta,
   }
 }

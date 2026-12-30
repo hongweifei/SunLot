@@ -50,6 +50,7 @@ fn fn_item(
     effect: None,
     extern_platform: None,
     extern_name: None,
+    intrinsic: None,
     meta: m,
   }
   @ast.TopItem::{ kind: @ast.TopItemKind::Function(decl), meta: m }

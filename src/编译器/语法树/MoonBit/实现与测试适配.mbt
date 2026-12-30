@@ -145,6 +145,7 @@ fn mb_impl_decl(
       effect: effect,
       extern_platform: extern_platform,
       extern_name: extern_name,
+      intrinsic: None,
       meta: mb_meta(file, source, loc),
     })
   }

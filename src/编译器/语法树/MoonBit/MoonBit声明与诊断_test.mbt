@@ -355,3 +355,41 @@ test "外部源码包跳过测试体中的未支持节点" {
   }
   assert_true(error is Some(_))
 }
+
+test "MoonBit 内建原语属性进入函数声明" {
+  let source =
+    "#intrinsic(\"%array.length\")\n" +
+    "pub fn[T] Array::length(self : Array[T]) -> Int32 {\n" +
+    "  self.len\n" +
+    "}\n" +
+    "#intrinsic(\"%string.unsafe_from_uint16_fixedarray\")\n" +
+    "fn 取文本(buffer : FixedArray[UInt16]) -> String = \"%string.unsafe_from_uint16_fixedarray\"\n" +
+    "fn 普通函数() -> Int32 {\n" +
+    "  1\n" +
+    "}\n"
+  let pkg = mbt_parse_ok("内建.mbt", source)
+  assert_eq(pkg.items.length(), 3)
+  match pkg.items[0].kind {
+    @ast.TopItemKind::Impl(实现) => {
+      assert_eq(实现.methods.length(), 1)
+      assert_eq(实现.methods[0].name, "length")
+      assert_eq(实现.methods[0].intrinsic, Some("%array.length"))
+    }
+    _ => assert_true(false)
+  }
+  match pkg.items[1].kind {
+    @ast.TopItemKind::Function(decl) => {
+      assert_eq(decl.name, "取文本")
+      assert_eq(decl.intrinsic, Some("%string.unsafe_from_uint16_fixedarray"))
+      assert_eq(decl.kind, @ast.FunctionKind::Extern)
+    }
+    _ => assert_true(false)
+  }
+  match pkg.items[2].kind {
+    @ast.TopItemKind::Function(decl) => {
+      assert_eq(decl.name, "普通函数")
+      assert_eq(decl.intrinsic, None)
+    }
+    _ => assert_true(false)
+  }
+}

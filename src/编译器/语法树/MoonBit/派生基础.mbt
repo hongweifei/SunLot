@@ -219,6 +219,7 @@ fn derive_method(
     effect: None,
     extern_platform: None,
     extern_name: None,
+    intrinsic: None,
     meta,
   }
 }

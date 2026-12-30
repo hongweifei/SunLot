@@ -25,6 +25,7 @@ fn mb_func_from_ast(
     effect: mb_effect(file, source, func.error_type),
     extern_platform: None,
     extern_name: None,
+    intrinsic: None,
     meta: mb_meta(file, source, loc),
   }
 }
@@ -139,6 +140,7 @@ fn mb_function_from_top(
     effect: mb_effect(file, source, fun_decl.error_type),
     extern_platform: extern_platform,
     extern_name: extern_name,
+    intrinsic: mb_string_attribute(fun_decl.attrs, "intrinsic"),
     meta: mb_meta(file, source, loc),
   }
 }
@@ -168,6 +170,32 @@ fn mb_derive_attribute_name(expr : @mb_attribute.Expr) -> String? {
     }
     _ => None
   }
+}
+
+///|
+/// 从属性列表读取指定名称的单字符串参数属性，例如 `#intrinsic("%array.length")`。
+/// 同名属性出现多次时取最后一次，与属性覆盖语义一致。
+fn mb_string_attribute(
+  attrs : @list.List[@mb_attribute.Attribute],
+  name : String,
+) -> String? {
+  let mut result : String? = None
+  for attr in attrs.to_array() {
+    match attr.parsed {
+      Some(@mb_attribute.Expr::Apply(id, props)) =>
+        if id.qual is None && id.name == name {
+          for prop in props.to_array() {
+            match prop {
+              @mb_attribute.Prop::Expr(@mb_attribute.Expr::String(value)) =>
+                result = Some(value)
+              _ => ()
+            }
+          }
+        }
+      _ => ()
+    }
+  }
+  result
 }
 
 ///|

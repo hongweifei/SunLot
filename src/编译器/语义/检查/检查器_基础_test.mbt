@@ -205,6 +205,7 @@ fn fn_top(
     effect: effect,
     extern_platform: None,
     extern_name: None,
+    intrinsic: None,
     meta: meta,
   }
   @ast.TopItem::{ kind: @ast.TopItemKind::Function(decl), meta: meta }
@@ -1074,6 +1075,7 @@ test "语义错误诊断覆盖" {
     effect: None,
     extern_platform: None,
     extern_name: None,
+    intrinsic: None,
     meta: meta,
   }
   expect_ok(
@@ -1121,6 +1123,7 @@ fn extern_fn_top(
     effect: None,
     extern_platform: None,
     extern_name: Some({ library: "", symbol: symbol }),
+    intrinsic: None,
     meta: meta,
   }
   @ast.TopItem::{ kind: @ast.TopItemKind::Function(decl), meta: meta }

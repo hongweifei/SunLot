@@ -70,6 +70,7 @@ test "生态源码默认参数：常量初值与字面量折叠为静态默认�
     effect: None,
     extern_platform: None,
     extern_name: None,
+    intrinsic: None,
     meta,
   }
   let (labels, kinds, defaults, exprs) = source_param_metadata(decl, constants)
@@ -109,6 +110,7 @@ test "生态源码默认参数：非字面量保留表达式且不伪造默认�
     effect: None,
     extern_platform: None,
     extern_name: None,
+    intrinsic: None,
     meta,
   }
   let (_, _, defaults, exprs) = source_param_metadata(decl, Map([]))
@@ -151,6 +153,7 @@ test "生态源码默认参数：位置与标签参数不携带默认元数据" 
     effect: None,
     extern_platform: None,
     extern_name: None,
+    intrinsic: None,
     meta,
   }
   let (labels, kinds, defaults, exprs) = source_param_metadata(decl, Map([]))

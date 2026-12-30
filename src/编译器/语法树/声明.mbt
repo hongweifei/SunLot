@@ -60,6 +60,7 @@ pub(all) struct FunctionDecl {
   effect : EffectSpec?
   extern_platform : String?
   extern_name : ExternName?
+  intrinsic : String?
   meta : NodeMeta
 }
 

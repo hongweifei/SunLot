@@ -315,6 +315,7 @@ test "语义公开入口分析并过滤接口摘要" {
     effect: None,
     extern_platform: None,
     extern_name: None,
+    intrinsic: None,
     meta: meta,
   }
   let impl_item = api_impl_decl(
@@ -730,6 +731,7 @@ test "包限定特质方法调用按特质静态派发" {
     effect: None,
     extern_platform: None,
     extern_name: None,
+    intrinsic: None,
     meta: meta,
   }
   let impl_read = api_impl_decl(
@@ -854,6 +856,7 @@ test "接口摘要跨包实现方法采用规范符号键并记录派发元数�
     effect: None,
     extern_platform: None,
     extern_name: None,
+    intrinsic: None,
     meta: meta,
   }
   let inherent_impl = @ast.TopItem::{

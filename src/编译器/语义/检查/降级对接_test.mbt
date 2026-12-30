@@ -444,6 +444,7 @@ test "降级对接：特质方法分派与具体实现目标" {
         effect: None,
         extern_platform: None,
     extern_name: None,
+        intrinsic: None,
         meta: meta,
       },
     ],

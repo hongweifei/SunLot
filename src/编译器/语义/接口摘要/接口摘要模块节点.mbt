@@ -603,6 +603,7 @@ fn api_summary_module_node(
           effect: api_summary_effect(method.error_effects, current_pkg, meta),
           extern_platform: None,
     extern_name: None,
+    intrinsic: None,
           meta: meta,
         })
       }
@@ -642,6 +643,7 @@ fn api_summary_module_node(
           ),
           extern_platform: None,
     extern_name: None,
+    intrinsic: None,
           meta: meta,
         }),
         meta: meta,

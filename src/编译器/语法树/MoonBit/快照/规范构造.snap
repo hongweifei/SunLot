@@ -346,6 +346,7 @@
           effect: None,
           extern_platform: None,
           extern_name: None,
+          intrinsic: None,
           meta: {
             file: "快照.mbt",
             span: { start: { line: 2, column: 1 }, end: { line: 10, column: 2 } },
@@ -435,6 +436,7 @@
           effect: None,
           extern_platform: None,
           extern_name: None,
+          intrinsic: None,
           meta: {
             file: "快照.mbt",
             span: { start: { line: 11, column: 1 }, end: { line: 14, column: 2 } },
@@ -724,6 +726,7 @@
           effect: None,
           extern_platform: None,
           extern_name: None,
+          intrinsic: None,
           meta: {
             file: "快照.mbt",
             span: { start: { line: 1, column: 1 }, end: { line: 14, column: 2 } },
@@ -856,6 +859,7 @@
           effect: Some(RaiseAny),
           extern_platform: None,
           extern_name: None,
+          intrinsic: None,
           meta: {
             file: "快照.mbt",
             span: { start: { line: 15, column: 1 }, end: { line: 20, column: 2 } },
@@ -992,6 +996,7 @@
           effect: None,
           extern_platform: None,
           extern_name: None,
+          intrinsic: None,
           meta: {
             file: "快照.mbt",
             span: { start: { line: 21, column: 1 }, end: { line: 27, column: 2 } },
@@ -1130,6 +1135,7 @@
           effect: None,
           extern_platform: None,
           extern_name: None,
+          intrinsic: None,
           meta: {
             file: "快照.mbt",
             span: { start: { line: 28, column: 1 }, end: { line: 33, column: 2 } },
@@ -1298,6 +1304,7 @@
           effect: None,
           extern_platform: None,
           extern_name: None,
+          intrinsic: None,
           meta: {
             file: "快照.mbt",
             span: { start: { line: 34, column: 1 }, end: { line: 38, column: 2 } },

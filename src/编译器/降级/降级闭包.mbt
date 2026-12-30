@@ -186,6 +186,21 @@ fn collect_expr_vars(expr : @sem.Expr, names : Map[String, Bool]) -> Unit {
       collect_expr_vars(lm.subject, names)
       for case in lm.cases { collect_expr_vars(case.body, names) }
     }
+    @sem.ExprKind::ForLoop(loop_expr) => {
+      for binding in loop_expr.bindings {
+        collect_expr_vars(binding.init, names)
+      }
+      match loop_expr.condition {
+        Some(cond) => collect_expr_vars(cond, names)
+        None => ()
+      }
+      for step in loop_expr.steps { collect_expr_vars(step.value, names) }
+      collect_block_vars(loop_expr.body, names)
+      match loop_expr.else_block {
+        Some(block) => collect_block_vars(block, names)
+        None => ()
+      }
+    }
     @sem.ExprKind::FoldLoop(fold) => {
       collect_pattern_vars(fold.pattern, names)
       collect_expr_vars(fold.source, names)

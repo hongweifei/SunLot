@@ -378,6 +378,24 @@ fn LowerCtx::package_member_is_value(
   }
 }
 
+///|
+/// 把纯十进制数字的成员名解析成元组下标；含非数字字符时返回无值。
+fn decimal_member_index(name : String) -> Int? {
+  let chars = name.to_array()
+  if chars.length() == 0 {
+    return None
+  }
+  let mut value = 0
+  for i in 0..<chars.length() {
+    let code = chars[i].to_int()
+    if code < 48 || code > 57 {
+      return None
+    }
+    value = value * 10 + (code - 48)
+  }
+  Some(value)
+}
+
 fn LowerCtx::lower_member(
   self : LowerCtx,
   b : FuncBuilder,
@@ -476,6 +494,23 @@ fn LowerCtx::lower_member(
   }
   let (obj, obj_ty) = self.lower_expr(b, env, member.object, None)
   let name = member.member_name
+  // 元组的数字成员（如 `pair.0`）按元组下标取值，越界时报告。
+  match decimal_member_index(name) {
+    Some(field_index) => match obj_ty {
+      @ir.TTuple(elements) => {
+        if field_index < 0 || field_index >= elements.length() {
+          self.report(meta, "元组字段下标超出范围。")
+          return (lower_default_value(self, b, @ir.TRawPtr, meta), @ir.TRawPtr)
+        }
+        let field_ty = elements[field_index]
+        let r = b.new_value(field_ty)
+        b.emit(instr_tuple_get(r, obj, field_index))
+        return (r, field_ty)
+      }
+      _ => ()
+    }
+    None => ()
+  }
   if name == "length" || name == "长度" {
     match obj_ty {
       @ir.TText => {

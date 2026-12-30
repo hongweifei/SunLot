@@ -753,7 +753,8 @@ fn LowerCtx::lower_optional_bound(
   fallback : Int,
   meta : @sem.NodeMeta,
 ) -> @ir.ValueId {
-  match call_optional_arg(call, label, 0) {
+  // 标签参数不做位置回退：位置 0 往往是集合本身，误当偏移会被强转成整数。
+  match call_optional_arg(call, label, call.args.length()) {
     Some(expr) => {
       let (v, vt) = self.lower_expr(b, env, expr, Some(ty_i32()))
       lower_coerce(self, b, v, vt, ty_i32(), meta)

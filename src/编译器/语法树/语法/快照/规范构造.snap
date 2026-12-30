@@ -203,6 +203,7 @@
                   },
                 ],
               ),
+              tag: None,
               meta: {
                 file: "快照.sun",
                 span: { start: { line: 8, column: 1 }, end: { line: 8, column: 11 } },
@@ -212,6 +213,7 @@
             {
               name: "矩形",
               payload: Unit,
+              tag: None,
               meta: {
                 file: "快照.sun",
                 span: { start: { line: 8, column: 1 }, end: { line: 8, column: 11 } },
@@ -265,6 +267,7 @@
                   },
                 ],
               ),
+              tag: None,
               meta: {
                 file: "快照.sun",
                 span: { start: { line: 10, column: 1 }, end: { line: 10, column: 17 } },
@@ -274,6 +277,7 @@
             {
               name: "溢出",
               payload: Unit,
+              tag: None,
               meta: {
                 file: "快照.sun",
                 span: { start: { line: 10, column: 1 }, end: { line: 10, column: 17 } },
@@ -2676,6 +2680,7 @@
                   },
                 ],
               ),
+              tag: None,
               meta: {
                 file: "快照.sun",
                 span: { start: { line: 1, column: 1 }, end: { line: 1, column: 11 } },
@@ -2724,6 +2729,7 @@
                   },
                 ],
               ),
+              tag: None,
               meta: {
                 file: "快照.sun",
                 span: { start: { line: 1, column: 1 }, end: { line: 1, column: 11 } },

@@ -127,8 +127,12 @@ fn MbtiCtx::register_local_type(
   // 接口摘要中的抽象 `pub type 内建名` 是语言内建类型的声明标记（如
   // core/int16 的 Int16、core/float 的 Float），不是包内新类型；
   // 核心包中带结构的同名声明（如 core/ref 的 Ref、core/json 的 Json）仍保留包身份。
+  // 抽象内建名只在真正提供该内建类型的包里当作声明标记跳过：`core/bigint`
+  // 的 `type BigInt` 是包内类型本身，`prelude` 的 `using @bigint {type BigInt}`
+  // 需要它出现在 bigint 的摘要里。
   if (@sem.is_builtin_type_name(name) &&
-    (is_abstract || !@sem.is_core_builtin_shadow_package(self.package_path))) ||
+    ((is_abstract && is_core_builtin_provider_package(self.package_path)) ||
+      !@sem.is_core_builtin_shadow_package(self.package_path))) ||
     (self.package_path == "moonbitlang/core/builtin" &&
       (name == "Failure" || name == "Option" || name == "Result")) {
     self.skip_types[name] = true
@@ -144,6 +148,19 @@ fn MbtiCtx::register_local_type(
     self.local_kinds[name] = kind
   }
   self.local_arity[name] = arity
+}
+
+///|
+/// 判断包是否为内建类型的提供者：这些包里的抽象内建名（`Int16`、`Float` 等）
+/// 是语言内建类型的声明标记，而不是包内新类型。
+fn is_core_builtin_provider_package(pkg : String) -> Bool {
+  match pkg {
+    "moonbitlang/core/builtin" | "moonbitlang/core/float" |
+    "moonbitlang/core/double" | "moonbitlang/core/int16" |
+    "moonbitlang/core/uint16" | "moonbitlang/core/int64" |
+    "moonbitlang/core/uint64" => true
+    _ => false
+  }
 }
 
 ///|

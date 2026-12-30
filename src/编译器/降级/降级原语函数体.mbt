@@ -288,6 +288,80 @@ fn LowerCtx::try_lower_primitive_body(
     b.emit(instr_return(结果))
     return true
   }
+  // 恐慌与中止原语：按文本消息交给运行库终止进程，之后的返回值不会到达。
+  if symbol == "%panic" || symbol == "%abort" {
+    let 消息原 = 取参数(0)
+    let 消息类型 = if sig.params.length() > 0 { sig.params[0] } else { @ir.TText }
+    let 消息 = lower_coerce(self, b, 消息原, 消息类型, @ir.TText, meta)
+    let 运行库名 = if symbol == "%panic" { "运行库_恐慌" } else { "运行库_中止" }
+    ignore(self.runtime_call(b, 运行库名, [消息], @ir.TUnit, meta))
+    if ty_equal(sig.ret, @ir.TUnit) {
+      b.emit(instr_return_unit())
+    } else {
+      b.emit(instr_return(lower_default_value(self, b, sig.ret, meta)))
+    }
+    return true
+  }
+  // 字节串与字节视图的精确视图原语：区间非法时按中止终止。
+  let 精确视图函数名 = match symbol {
+    "%bytes.view" => Some("运行库_字节串长度")
+    "%bytesview.view" => Some("运行库_字节视图长度")
+    _ => None
+  }
+  match 精确视图函数名 {
+    Some(长度函数名) => {
+      let 源 = 取参数(0)
+      let 起始原 = 取参数(1)
+      let 结束选项 = 取参数(2)
+      let len = self.runtime_call(b, 长度函数名, [源], ty_i32(), meta)
+      let 有错误 = self.lower_error_flag(b, 结束选项, meta)
+      let 有结束 = b.new_value(@ir.TBool)
+      b.emit(instr_bool_not(有结束, 有错误))
+      let 有结束整 = self.lower_bool_int(b, 有结束)
+      let 结束载荷 = b.new_value(ty_i32())
+      b.emit(instr_unwrap_normal(结束载荷, 结束选项))
+      let 差 = b.new_value(ty_i32())
+      b.emit(instr_int_bin(@ir.IntSub, 差, 结束载荷, len))
+      let 调整 = b.new_value(ty_i32())
+      b.emit(instr_int_bin(@ir.IntMul, 调整, 差, 有结束整))
+      let 末位 = b.new_value(ty_i32())
+      b.emit(instr_int_bin(@ir.IntAdd, 末位, len, 调整))
+      let 起始 = lower_coerce(self, b, 起始原, ty_i32(), ty_i32(), meta)
+      let 零 = self.int_const(b, ty_i32(), 0L)
+      let 起始非负 = b.new_value(@ir.TBool)
+      b.emit(instr_int_cmp(@ir.PGreaterEqual, 起始非负, 起始, 零))
+      let 起始不超末位 = b.new_value(@ir.TBool)
+      b.emit(instr_int_cmp(@ir.PLessEqual, 起始不超末位, 起始, 末位))
+      let 末位不超长 = b.new_value(@ir.TBool)
+      b.emit(instr_int_cmp(@ir.PLessEqual, 末位不超长, 末位, len))
+      let 前段 = b.new_value(@ir.TBool)
+      b.emit(instr_bool_bin(@ir.BoolAnd, 前段, 起始非负, 起始不超末位))
+      let 合法 = b.new_value(@ir.TBool)
+      b.emit(instr_bool_bin(@ir.BoolAnd, 合法, 前段, 末位不超长))
+      let 合法块 = b.add_block(b.fresh_label("视图合法"))
+      let 非法块 = b.add_block(b.fresh_label("视图非法"))
+      b.emit(instr_cond_jump(合法, 合法块, [], 非法块, []))
+      b.set_block(非法块)
+      let 提示索引 = self.module.add_constant(@ir.CText("Invalid index for View"))
+      let 提示 = b.new_value(@ir.TText)
+      b.emit(instr_const_text(提示, 提示索引))
+      ignore(self.runtime_call(b, "运行库_中止", [提示], @ir.TUnit, meta))
+      if ty_equal(sig.ret, @ir.TUnit) {
+        b.emit(instr_return_unit())
+      } else {
+        b.emit(instr_return(lower_default_value(self, b, sig.ret, meta)))
+      }
+      b.set_block(合法块)
+      let 起始长 = lower_coerce(self, b, 起始, ty_i32(), ty_i64(), meta)
+      let 末位长 = lower_coerce(self, b, 末位, ty_i32(), ty_i64(), meta)
+      let 视图 = self.runtime_call(
+        b, "运行库_字节视图构造", [源, 起始长, 末位长], @ir.TRawPtr, meta,
+      )
+      b.emit(instr_return(视图))
+      return true
+    }
+    None => ()
+  }
   // 字节串与字节视图的钳制视图原语：偏移夹到范围内后交给运行库构造视图。
   let 钳制视图函数名 = match symbol {
     "%bytes.clamped_view" => Some("运行库_字节串钳制视图")

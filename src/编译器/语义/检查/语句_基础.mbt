@@ -922,9 +922,34 @@ fn Checker::check_local_function(
     effect: decl.effect,
     meta: decl.meta,
   }
-  let _ = self.check_closure(
+  let closure_info = self.check_closure(
     closure, Some(Func(provisional)), decl.meta,
   )
+  // 局部函数的返回类型可以省略（从函数体推断），降级按声明元数据查签名，
+  // 这里把解析后的函数签名导出到已检查函数体集合，键与 `resolve_decl_type`
+  // 使用的 `decl.meta` 一致；`symbol_name` 加前缀以免与顶层函数同名误配。
+  match self.subst.apply(closure_info.ty) {
+    Func(func_type) => {
+      let params : Array[Type] = []
+      for param_ty in func_type.params {
+        params.push(self.subst.apply(param_ty))
+      }
+      self.checked_functions.push({
+        pkg: self.current_pkg,
+        name: decl.name,
+        symbol_name: "#局部:" + decl.name,
+        signature: {
+          params: params,
+          ret: self.subst.apply(func_type.ret),
+          errors: func_type.errors,
+        },
+        root_node_id: 0,
+        node_ids: [],
+        meta: decl.meta,
+      })
+    }
+    _ => ()
+  }
   let _ = meta
   { ty: Unit, effects: [] }
 }

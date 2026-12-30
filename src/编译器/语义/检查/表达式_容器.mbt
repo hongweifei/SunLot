@@ -183,7 +183,7 @@ fn Checker::check_index(
       _ => raise SemanticError(
         meta_diagnostic(
           index.index.meta, SE_TYPE_MISMATCH,
-          "元组字段下标必须为常量整数",
+          "该类型没有方法“op_get”，不能用非常量下标访问",
         ),
       )
     }

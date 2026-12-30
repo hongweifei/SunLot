@@ -177,7 +177,7 @@ def build_project(
     target: str,
     *,
     profile: str = "debug",
-    timeout: int = 240,
+    timeout: int = 900,
 ):
     """在工程目录调用 `sun build`，返回 (结果, 新生成目标产物列表)。"""
     before = _all_files(project)

@@ -259,10 +259,22 @@ fn mb_pattern(
       }
       result
     }
-    @mb_ast.Pattern::ConstrAny(loc~, ..) =>
-      unsupported_node(file, source, loc, "构造子通配模式")
-    @mb_ast.Pattern::ConstrUnknown(loc~, ..) =>
-      unsupported_node(file, source, loc, "构造子未知模式")
+    @mb_ast.Pattern::ConstrAny(loc~, type_name~, ..) => {
+      // `T::_`（仅 suberror）与 `T::..`（开枚举/余下构造子）都匹配该类型任意构造子，
+      // 映射为通配模式。
+      let _ = type_name
+      {
+        kind: @ast.PatternKind::Wildcard,
+        meta: mb_meta(file, source, loc),
+      }
+    }
+    @mb_ast.Pattern::ConstrUnknown(loc~, type_name~, ..) => {
+      let _ = type_name
+      {
+        kind: @ast.PatternKind::Wildcard,
+        meta: mb_meta(file, source, loc),
+      }
+    }
     @mb_ast.Pattern::SpecialConstr(binder~, args~, loc~) => {
       let items = args.to_array()
       if items.length() != 1 {

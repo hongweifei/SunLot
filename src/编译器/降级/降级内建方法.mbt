@@ -1419,6 +1419,29 @@ fn LowerCtx::lower_builtin_receiver_method(
         )
         return Some((-1, @ir.TUnit))
       }
+      if name == "blit_from_string" && call.args.length() >= 4 {
+        // 把文本的码元按小端写入定长表；成员调用的实参不含接收者，故为四个。
+        let (dst_off, dst_off_ty) = self.lower_expr(
+          b, env, call.args[0], Some(ty_i32()),
+        )
+        let dst_off32 = lower_coerce(self, b, dst_off, dst_off_ty, ty_i32(), meta)
+        let (src, src_ty) = self.lower_expr(b, env, call.args[1], Some(@ir.TText))
+        let src_text = lower_coerce(self, b, src, src_ty, @ir.TText, meta)
+        let (src_off, src_off_ty) = self.lower_expr(
+          b, env, call.args[2], Some(ty_i32()),
+        )
+        let src_off32 = lower_coerce(self, b, src_off, src_off_ty, ty_i32(), meta)
+        let (len, len_ty) = self.lower_expr(b, env, call.args[3], Some(ty_i32()))
+        let len32 = lower_coerce(self, b, len, len_ty, ty_i32(), meta)
+        ignore(self.runtime_call(
+          b,
+          "运行库_定长数组写入文本",
+          [receiver, dst_off32, src_text, src_off32, len32],
+          @ir.TUnit,
+          meta,
+        ))
+        return Some((@ir.ValueId::from_int(-1), @ir.TUnit))
+      }
       if name == "blit_to" && call.args.length() >= 1 {
         let (dst_raw, _) = self.lower_expr(b, env, call.args[0], Some(rv_ty))
         let len = self.lower_optional_bound(b, env, call, "len", 0, meta)

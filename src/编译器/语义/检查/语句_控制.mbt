@@ -267,6 +267,17 @@ fn Checker::check_raise_stmt(
   let error_ty = match ty {
     ErrorType | NamedError(_) | NamedErrorInst(_, _) => ty
     Text => ErrorType
+    // 受 `Error` 约束的类型形参（`fn[T, Err : Error] … raise err`）按错误值处理。
+    GenericParam(name) => if self.type_param_constrained_by_error(name) {
+      ErrorType
+    } else {
+      raise SemanticError(
+        meta_diagnostic(
+          meta, SE_ERROR_EFFECT,
+          "报错表达式的类型必须为错误值或说明文本，实际为“" + type_text(ty) + "”",
+        ),
+      )
+    }
     _ => raise SemanticError(
       meta_diagnostic(
         meta, SE_ERROR_EFFECT,
@@ -279,6 +290,33 @@ fn Checker::check_raise_stmt(
     self.make_error_flow_resolution(effects, ErrorPropagateToCaller),
   )
   { ty: Bottom, effects: effects }
+}
+
+///|
+/// 判断类型形参是否受 `Error` 约束（如 `fn[T, Err : Error]`）。
+fn Checker::type_param_constrained_by_error(
+  self : Checker,
+  name : String,
+) -> Bool {
+  let mapped = map_type_param_name(name)
+  if self.current_type_params.get(mapped) is None {
+    return false
+  }
+  let constraints : Array[NamedTypeId] = match self.functions.get(
+    self.current_function_symbol,
+  ) {
+    Some(info) => match info.type_param_constraints.get(mapped) {
+      Some(items) => items
+      None => []
+    }
+    None => []
+  }
+  for id in constraints {
+    if id.name == "Error" || id.display_name == "Error" || id.name == "错误" {
+      return true
+    }
+  }
+  false
 }
 
 ///|

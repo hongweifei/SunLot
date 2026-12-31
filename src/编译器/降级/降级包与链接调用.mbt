@@ -912,16 +912,3 @@ fn LowerCtx::lower_package_call(
   )
   (lower_default_value(self, b, fallback_ty, meta), fallback_ty)
 }
-
-///|
-/// 判断包是否由编译器内建原语提供，避免源码编译与内建原语重复。
-///|
-/// builtin 声明语言内建原语，env 由平台层提供，string/bytes 的公开入口由
-/// 文本/字节串内建原语与专用降级承担；其余 core 包按源码编译。
-pub fn 生态包使用编译器内建(pkg_path : String) -> Bool {
-  match pkg_path {
-    "moonbitlang/core/builtin" | "moonbitlang/core/env" |
-    "moonbitlang/core/string" | "moonbitlang/core/bytes" => true
-    _ => false
-  }
-}

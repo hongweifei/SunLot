@@ -60,9 +60,6 @@ fn collect_ecosystem_dependency_nodes(
     }
     let dependencies = sorted_unique_paths(info.dependencies)
     nodes[path] = { path, info }
-    if @lower.生态包使用编译器内建(path) {
-      continue
-    }
     for dependency in dependencies {
       if queued.get(dependency) is None &&
         project_packages.get(dependency) is None {
@@ -363,9 +360,6 @@ fn inject_generic_reexport_using(
   let using_items : Array[@ast.TopItem] = []
   for pair in source_reexport_targets(info) {
     let (target, names) = pair
-    if @lower.生态包使用编译器内建(target) {
-      continue
-    }
     let target_info = match @ecoiface.ecosystem_package_info(roots, target) {
       Ok(value) => value
       Err(_) => continue
@@ -461,9 +455,6 @@ fn generic_reexport_targets(
     let targets : Array[String] = []
     for pair in source_reexport_targets(node.info) {
       let (target, names) = pair
-      if @lower.生态包使用编译器内建(target) {
-        continue
-      }
       let target_node = match nodes.get(target) {
         Some(value) => value
         None => continue
@@ -489,7 +480,7 @@ fn generic_reexport_targets(
 /// 判断节点是否需要源码分析以取得完整接口符号：
 /// 接口缺失符号或源码含 `#doc(hidden)` 公开函数。仅登记接口绑定，不决定源码降级。
 fn node_requires_symbol_analysis(node : EcosystemDependencyNode) -> Bool {
-  if @lower.生态包使用编译器内建(node.path) || !node.info.has_source() {
+  if !node.info.has_source() {
     return false
   }
   match node.info.binding {
@@ -507,9 +498,6 @@ fn dependency_requires_source(
   dependency : String,
   reexport_targets : Map[String, Array[String]],
 ) -> Bool {
-  if @lower.生态包使用编译器内建(dependency) {
-    return false
-  }
   // 直接依赖包把泛型函数再导出自该依赖时，声明包必须源码编译：
   // 单态化按声明包登记，仅凭接口摘要取不到函数体。
   match reexport_targets.get(parent) {
@@ -557,7 +545,6 @@ fn ecosystem_source_compile_set(
     let path = queue[index]
     index = index + 1
     if project_packages.get(path) is Some(_) ||
-      @lower.生态包使用编译器内建(path) ||
       compile.get(path) is Some(_) {
       continue
     }
@@ -575,8 +562,7 @@ fn ecosystem_source_compile_set(
         continue
       }
       if queued.get(dependency) is None &&
-        project_packages.get(dependency) is None &&
-        !@lower.生态包使用编译器内建(dependency) {
+        project_packages.get(dependency) is None {
         queued[dependency] = true
         queue.push(dependency)
       }
@@ -671,9 +657,6 @@ fn register_ecosystem_interface_metadata(
           collect_imported_types(
             node.path, package_node.items, imported_types,
           )
-        }
-        if @lower.生态包使用编译器内建(node.path) {
-          continue
         }
         let signatures = match link_signatures_from_summary(
           binding.interface_summary,

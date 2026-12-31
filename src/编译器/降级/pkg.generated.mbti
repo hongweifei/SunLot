@@ -18,7 +18,6 @@ pub fn lower_options_for_profile(Bool) -> LowerOptions
 
 pub fn test_manifest_to_json(TestManifest) -> String
 
-pub fn 生态包使用编译器内建(String) -> Bool
 
 pub fn 生成测试清单(@语义.SemanticOutput, String, String, Array[String], String) -> TestManifest
 

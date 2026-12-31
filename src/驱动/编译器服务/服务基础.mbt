@@ -218,7 +218,6 @@ fn load_ecosystem_import_binding(
   match info.binding {
     Some(binding) if binding_usable => {
       let require_source = direct_import && info.has_source() &&
-        !@lower.生态包使用编译器内建(path) &&
         source_mentions_hidden_public_function(info, source_files)
       if require_source {
         match cached {

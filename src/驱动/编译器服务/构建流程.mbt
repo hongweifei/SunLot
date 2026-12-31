@@ -406,17 +406,6 @@ fn run_ir_pipeline(
       !needs_signature_registration {
       continue
     }
-    // 走编译器内建路径的包由内建原语提供实现，接口摘要足够时不再解析源码：
-    // 这类包的源码解析既不产出可用语义，又可能代价高昂。
-    if @lower.生态包使用编译器内建(node.path) {
-      let interface_sufficient = match node.info.binding {
-        Some(binding) => interface_binding_has_symbols(binding)
-        None => false
-      }
-      if interface_sufficient {
-        continue
-      }
-    }
     let analysis = analyze_and_register_ecosystem_source(
       project.package_roots,
       node,
@@ -617,8 +606,7 @@ fn run_ir_pipeline(
       }
       match nodes.get(path) {
         Some(node) =>
-          if node.info.has_source() &&
-            !@lower.生态包使用编译器内建(path) {
+          if node.info.has_source() {
             pending.push(path)
           }
         None => ()

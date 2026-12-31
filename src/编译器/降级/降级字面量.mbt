@@ -298,7 +298,7 @@ fn LowerCtx::lower_array_literal(
     return (result, @ir.TArray(json_ty))
   }
   // 元素为字符、目标为文本时按码元直接构造文本（如 `[to_hex_digit(a), to_hex_digit(b)]`）。
-  if expected is Some(@ir.TText) {
+  if expected is Some(@ir.TText) || expected is Some(@ir.TStringView) {
     let len64 = self.int_const(b, ty_i64(), arr.elements.length().to_int64())
     let raw = self.runtime_call(b, "运行库_文本新建", [len64], @ir.TRawPtr, meta)
     let text = lower_coerce(self, b, raw, @ir.TRawPtr, @ir.TText, meta)
@@ -314,6 +314,10 @@ fn LowerCtx::lower_array_literal(
       let addr = b.new_value(@ir.TRawPtr)
       b.emit(instr_ptr_offset(addr, text_ptr, offset))
       b.emit(instr_mem_store(addr, code, @ir.W16))
+    }
+    if expected is Some(@ir.TStringView) {
+      let view = lower_coerce(self, b, text, @ir.TText, @ir.TStringView, meta)
+      return (view, @ir.TStringView)
     }
     return (text, @ir.TText)
   }

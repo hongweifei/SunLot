@@ -2,7 +2,7 @@
 /// 降级包与链接调用：包限定调用映射、链接默认值与外部调用。
 
 fn LowerCtx::resolve_package_target(self : LowerCtx, alias : String) -> String? {
-  match self.package_aliases.get(alias) {
+  match self.lookup_package_alias(alias) {
     Some(target) => Some(target)
     None => if alias == "env" { Some("moonbitlang/core/env") } else { None }
   }

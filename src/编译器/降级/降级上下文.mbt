@@ -57,6 +57,7 @@ fn new_lower_ctx(
     diagnostics: [],
     source_file,
     package_aliases,
+    all_package_aliases: Map([]),
     package_member_aliases,
     checked_types: Map([]),
     checked_errors: Map([]),

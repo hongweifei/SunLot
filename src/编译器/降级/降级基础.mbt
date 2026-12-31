@@ -322,6 +322,8 @@ struct LowerCtx {
   diagnostics : Array[@pub.Diagnostic]
   source_file : String
   package_aliases : Map[String, String]
+  /// 各包的导入别名表，单态化切到声明包后按它解析包引用。
+  mut all_package_aliases : Map[String, Map[String, String]]
   package_member_aliases : Map[String, String]
   checked_types : Map[String, Ty]
   checked_errors : Map[String, Array[@ir.TypeId]]
@@ -583,6 +585,20 @@ fn LowerCtx::call_named(
     }
     b.emit(instr_call(sig.index, values, result))
     (result, sig.ret)
+  }
+}
+
+///|
+/// 查导入别名：先按当前包，未命中时按单态化切换后的声明包。
+/// 再导出与跨包泛型单态化会让声明包与当前包的别名表不同。
+fn LowerCtx::lookup_package_alias(self : LowerCtx, alias : String) -> String? {
+  match self.package_aliases.get(alias) {
+    Some(target) => return Some(target)
+    None => ()
+  }
+  match self.all_package_aliases.get(self.type_context_package) {
+    Some(aliases) => aliases.get(alias)
+    None => None
   }
 }
 

@@ -784,6 +784,37 @@ pub fn lower_ecosystem_source(
 }
 
 ///|
+/// 降级语义输出，并按包路径传入导入别名表。
+/// 单态化切到声明包后，包引用要按声明包的别名表解析。
+pub fn lower_semantic_with_generic_and_aliases(
+  semantic_output : @sem.SemanticOutput,
+  runtime_declarations : Array[@ast.TopItem],
+  target_params : @lower.TargetParams,
+  linked_signatures : Map[String, @sem.LinkedFunctionSignature],
+  linked_values : Map[String, @sem.LinkedValueSignature],
+  generic_sources : Map[String, @ast.TopItem],
+  imported_types : Map[String, @ast.TopItem],
+  required_link_symbols : Map[String, Bool],
+  lower_options : @lower.LowerOptions,
+  shared_checked_declarations : Array[@sem.CheckedDeclarations],
+  all_package_aliases : Map[String, Map[String, String]],
+) -> Result[@ir.Module, Array[@pub.Diagnostic]] {
+  @lower.降级(
+    @sem.lowering_input(semantic_output)
+      .with_runtime_declarations(runtime_declarations)
+      .with_linked_signatures(linked_signatures)
+      .with_linked_values(linked_values)
+      .with_generic_sources(generic_sources)
+      .with_imported_types(imported_types)
+      .with_required_link_symbols(required_link_symbols)
+      .with_shared_checked_declarations(shared_checked_declarations)
+      .with_all_package_aliases(all_package_aliases),
+    target_params,
+    lower_options,
+  )
+}
+
+///|
 /// 把可静态求值的默认表达式转换为链接默认常量。
 fn link_default_value(
   expr : @ast.Expr,

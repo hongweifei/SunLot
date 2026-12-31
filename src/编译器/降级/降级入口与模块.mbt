@@ -334,9 +334,30 @@ fn lower_semantic_output(
     }
     None => ()
   }
+  // 各包的导入别名表：单态化切到声明包后，包引用要按声明包的别名表解析。
+  // 调用方显式传入的优先，其余从本次语义输出的包作用域补齐。
+  let all_package_aliases : Map[String, Map[String, String]] =
+    input.all_package_aliases
+  for pkg in semantic_output.symbol_table.packages.keys() {
+    if all_package_aliases.get(pkg) is None {
+      match semantic_output.symbol_table.package_scope(pkg) {
+        Some(scope) => {
+          let aliases : Map[String, String] = Map([])
+          for alias in scope.imports.keys() {
+            if scope.imports.get(alias) is Some(target) {
+              aliases[alias] = target
+            }
+          }
+          all_package_aliases[pkg] = aliases
+        }
+        None => ()
+      }
+    }
+  }
   let ctx = new_lower_ctx(module, package_node.meta.file, package_aliases, package_member_aliases)
   ctx.arch = target_params.arch
   ctx.current_package_path = current_package
+  ctx.all_package_aliases = all_package_aliases
   ctx.assertions_enabled = options.assertions_enabled
   ctx.instrument_frames = options.instrument_frames
   ctx.honor_intrinsic = options.honor_intrinsic

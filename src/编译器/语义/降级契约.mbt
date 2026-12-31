@@ -119,6 +119,18 @@ pub(all) struct LoweringInput {
   required_link_symbols : Map[String, Bool]
   /// 同一模块中其他已检查源码包的声明元数据，供跨包泛型单态化查询。
   shared_checked_declarations : Array[CheckedDeclarations]
+  /// 各包的导入别名表（包路径 → 别名 → 目标包）。单态化切到声明包后，
+  /// 包引用要按声明包的别名表解析。
+  all_package_aliases : Map[String, Map[String, String]]
+}
+
+///|
+/// 设置各包的导入别名表。
+pub fn LoweringInput::with_all_package_aliases(
+  self : LoweringInput,
+  all_package_aliases : Map[String, Map[String, String]],
+) -> LoweringInput {
+  { ..self, all_package_aliases }
 }
 
 ///|
@@ -130,6 +142,7 @@ pub fn lowering_input(semantic : SemanticOutput) -> LoweringInput {
     selected_test: None,
     linked_signatures: Map([]),
     linked_values: Map([]),
+    all_package_aliases: Map([]),
     generic_sources: Map([]),
     imported_types: Map([]),
     required_link_symbols: Map([]),

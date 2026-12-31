@@ -315,6 +315,25 @@ fn run_ir_pipeline(
   let link_signatures : Map[String, @sem.LinkedFunctionSignature] = Map([])
   let link_values : Map[String, @sem.LinkedValueSignature] = Map([])
   let generic_sources : Map[String, @ast.TopItem] = Map([])
+  // 各包的导入别名表：单态化切到声明包后，包引用要按声明包的别名表解析。
+  let all_package_aliases : Map[String, Map[String, String]] = Map([])
+  for item in analyzed {
+    let pkg_path = item.semantic.interface_summary.package_path
+    if pkg_path.length() > 0 && all_package_aliases.get(pkg_path) is None {
+      match item.semantic.symbol_table.package_scope(pkg_path) {
+        Some(scope) => {
+          let aliases : Map[String, String] = Map([])
+          for alias in scope.imports.keys() {
+            if scope.imports.get(alias) is Some(target) {
+              aliases[alias] = target
+            }
+          }
+          all_package_aliases[pkg_path] = aliases
+        }
+        None => ()
+      }
+    }
+  }
   let imported_types : Map[String, @ast.TopItem] = Map([])
   let project_packages = project_package_set(analyzed)
   let seeds = ecosystem_graph_seeds(analyzed)
@@ -502,7 +521,7 @@ fn run_ir_pipeline(
     if item.spec.package_name == main_package {
       continue
     }
-    let lowered = match lower_semantic_with_runtime_links_values_generic(
+    let lowered = match lower_semantic_with_generic_and_aliases(
       item.semantic,
       runtime_declarations,
       target_params,
@@ -510,8 +529,10 @@ fn run_ir_pipeline(
       link_values,
       generic_sources,
       imported_types,
+      Map([]),
       dependency_lower_options,
       shared_checked,
+      all_package_aliases,
     ) {
       Ok(value) => value
       Err(diagnostics) => return Err(diagnostics)
@@ -550,7 +571,7 @@ fn run_ir_pipeline(
       Some(value) => value
       None => return Err([@driver.config_error("未找到主可执行包「" + main_package + "」。")])
     }
-    let main_ir = match lower_semantic_with_runtime_links_values_generic(
+    let main_ir = match lower_semantic_with_generic_and_aliases(
       main_item.semantic,
       runtime_declarations,
       target_params,
@@ -558,8 +579,10 @@ fn run_ir_pipeline(
       link_values,
       generic_sources,
       imported_types,
+      Map([]),
       lower_options,
       shared_checked,
+      all_package_aliases,
     ) {
       Ok(value) => value
       Err(diagnostics) => return Err(diagnostics)

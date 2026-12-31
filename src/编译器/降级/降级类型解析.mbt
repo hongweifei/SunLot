@@ -72,7 +72,7 @@ fn LowerCtx::imported_type_candidate(
   }
   match surface_alias {
     Some(alias) => {
-      let candidate = match self.package_aliases.get(alias) {
+      let candidate = match self.lookup_package_alias(alias) {
         Some(target) => Some(target + "::" + name)
         None => Some(alias + "::" + name)
       }

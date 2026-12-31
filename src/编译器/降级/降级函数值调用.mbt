@@ -342,7 +342,7 @@ fn LowerCtx::resolve_function_value_target(
   if name.contains("::") {
     let qualifier = lower_name_prefix(name)
     let member = lower_last_name_segment(name)
-    match self.package_aliases.get(qualifier) {
+    match self.lookup_package_alias(qualifier) {
       Some(_) => match self.resolve_package_function_value_target(
         qualifier, member, func_ty, meta,
       ) {

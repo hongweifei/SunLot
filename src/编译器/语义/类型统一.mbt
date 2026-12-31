@@ -16,15 +16,17 @@ pub fn Subst::new() -> Subst {
 /// 递归应用替换表，得到当前解析后的类型。
 pub fn Subst::apply(self : Subst, ty : Type) -> Type {
   match ty {
-    TypeVar(id) => match self.bindings.get(id) {
-      Some(bound) => {
-        let resolved = self.apply(bound)
-        // 路径压缩：把中间变量直接指向最终类型，避免链长随 unify 次数线性增长
-        // （`apply` 调用极频繁，无压缩时整体退化到平方量级）。
-        self.bindings[id] = resolved
-        resolved
+    TypeVar(id) => {
+      // 迭代解引用：变量链可能很长（unify 次数多时），递归解引用会打穿默认栈。
+      let resolved = self.deref_var(id)
+      match resolved {
+        TypeVar(_) => resolved
+        _ => {
+          // 路径压缩：把该变量直接指向最终类型。
+          self.bindings[id] = resolved
+          self.apply(resolved)
+        }
       }
-      None => ty
     }
     Range(inner) => Range(self.apply(inner))
     Refined(id, base) => Refined(id, self.apply(base))
@@ -92,6 +94,29 @@ pub fn Subst::apply(self : Subst, ty : Type) -> Type {
 
 ///|
 /// 发生检查：类型变量是否出现在类型内部。
+///|
+/// 迭代解引用类型变量链，返回最终类型（链长与递归深度无关）。
+fn Subst::deref_var(self : Subst, var_id : Int) -> Type {
+  let mut current = var_id
+  let mut steps = 0
+  while true {
+    match self.bindings.get(current) {
+      Some(TypeVar(next)) => if next == current {
+        return TypeVar(current)
+      } else {
+        current = next
+      }
+      Some(other) => return other
+      None => return TypeVar(current)
+    }
+    steps = steps + 1
+    if steps > 100000 {
+      return TypeVar(current)
+    }
+  }
+  TypeVar(current)
+}
+
 pub fn Subst::occurs(self : Subst, var_id : Int, ty : Type) -> Bool {
   match self.apply(ty) {
     TypeVar(id) => id == var_id

@@ -941,6 +941,12 @@ fn Checker::check_field_access(
 ) -> ExprInfo raise SemanticError {
   let object_info = self.check_expr(member_expr.object, None)
   let object_ty = self.strip_refined(object_info.ty)
+  // `Hasher`、`Iter` 一类内建映射类型的字段布局取自本包源码结构体声明，
+  // 名称解析仍走内建规则，因此先按布局解析字段读取。
+  match self.layout_field_read(object_ty, member_expr, object_info.effects) {
+    Some(found) => return found
+    None => ()
+  }
   match object_ty {
     Type::Any => {
       self.record_field_resolution({
@@ -1042,6 +1048,11 @@ fn Checker::check_field_access(
         { ty: signed_int(Bits32), effects: object_info.effects }
       }
       _ => {
+        // `Hasher` 一类内建映射类型的字段布局取自本包源码结构体声明。
+        match self.layout_field_read(object_ty, member_expr, object_info.effects) {
+          Some(found) => return found
+          None => ()
+        }
         let info = match self.enums.get(id.key()) {
           Some(found) => found
           None => abort("内部错误：枚举信息缺失")

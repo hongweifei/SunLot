@@ -599,7 +599,10 @@ fn Checker::check_assign_target(
             "错误值的字段不可改写",
           ),
         )
-        Enum(id) | EnumInst(id, _) => {
+        Enum(id) | EnumInst(id, _) =>
+          match self.layout_field_target(object_ty, member, object_info.effects) {
+            Some(found) => found
+            None => {
           let info = match self.enums.get(id.key()) {
             Some(found) => found
             None => abort("内部错误：枚举信息缺失")
@@ -643,7 +646,8 @@ fn Checker::check_assign_target(
               )
             }
           }
-        }
+            }
+          }
         Ref(inner) => if member.member_name == "val" {
           (inner, object_info.effects)
         } else {

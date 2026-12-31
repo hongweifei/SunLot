@@ -93,6 +93,17 @@ fn Checker::source_builtin_struct_layout(
 }
 
 ///|
+/// 判断类型是否为接口摘要里的抽象核心类型（`Iter`、`StringBuilder`、`Hasher` 等）。
+/// 这类类型只有源码结构体提供字段布局。
+fn is_abstract_core_type(ty : Type) -> Bool {
+  match ty {
+    Enum(id) | EnumInst(id, _) | Struct(id) | StructInst(id, _) =>
+      abstract_core_type_of_source_name(id.name, []) is Some(_)
+    _ => false
+  }
+}
+
+///|
 /// 取内建容器类型在源码中的结构体布局：名称解析仍走内建规则，这里只提供字段布局。
 fn Checker::builtin_source_layout(
   self : Checker,
@@ -105,6 +116,72 @@ fn Checker::builtin_source_layout(
     }
   }
   None
+}
+
+///|
+/// 按本包源码结构体布局解析内建映射类型的字段读取。
+fn Checker::layout_field_read(
+  self : Checker,
+  object_ty : Type,
+  member : @ast.MemberExpr,
+  effects : Array[ErrorEffect],
+) -> ExprInfo? raise SemanticError {
+  // 只对摘要里的抽象核心类型（`Iter`、`StringBuilder`、`Hasher`）走源码布局：
+  // 其余类型（如 `Ref`）的字段已由常规结构体登记提供，不应被布局覆盖。
+  if !is_abstract_core_type(object_ty) {
+    return None
+  }
+  match self.builtin_source_layout(object_ty) {
+    Some(info) => {
+      let fields = self.instantiate_struct_fields(
+        info, builtin_source_type_args(object_ty),
+      )
+      match find_field_info(fields, member.member_name) {
+        Some(field) => Some({
+          ty: self.subst.apply(field.ty),
+          effects: effects,
+        })
+        None => None
+      }
+    }
+    None => None
+  }
+}
+
+///|
+/// 按本包源码结构体布局解析内建映射类型的字段改写目标。
+/// `Hasher`、`Iter` 一类类型在语义层按摘要登记为抽象类型，字段布局取自源码结构体。
+fn Checker::layout_field_target(
+  self : Checker,
+  object_ty : Type,
+  member : @ast.MemberExpr,
+  effects : Array[ErrorEffect],
+) -> (Type, Array[ErrorEffect])? raise SemanticError {
+  if !is_abstract_core_type(object_ty) {
+    return None
+  }
+  match self.builtin_source_layout(object_ty) {
+    Some(info) => {
+      let fields = self.instantiate_struct_fields(
+        info, builtin_source_type_args(object_ty),
+      )
+      match find_field_info(fields, member.member_name) {
+        Some(field) => if field.mutable {
+          Some((self.subst.apply(field.ty), effects))
+        } else {
+          raise SemanticError(
+            meta_diagnostic(
+              member.meta, SE_IMMUTABLE_BINDING,
+              "记录“" + info.id.display_name + "”的字段“" + member.member_name +
+              "”不可改写",
+            ),
+          )
+        }
+        None => None
+      }
+    }
+    None => None
+  }
 }
 
 ///|
@@ -200,6 +277,16 @@ fn builtin_type_source_names(ty : Type) -> Array[String] {
     Option(_) => ["Option", "可选"]
     Result(_, _) => ["Result", "成败"]
     Ref(_) => ["Ref", "引用"]
+    // `Hasher`、`Iter`、`StringBuilder` 一类按名解析的内建映射类型：语义层按摘要登记为
+    // 抽象类型，字段布局取自本包源码结构体声明。
+    Enum(id) | EnumInst(id, _) | Struct(id) | StructInst(id, _) =>
+      if is_builtin_mapped_type_name(id.name) {
+        [id.name, id.display_name]
+      } else if is_builtin_mapped_type_name(id.display_name) {
+        [id.name, id.display_name]
+      } else {
+        []
+      }
     _ => []
   }
 }

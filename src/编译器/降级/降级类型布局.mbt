@@ -6,10 +6,13 @@ fn LowerCtx::collect_types(self : LowerCtx, items : Array[@sem.TopItem]) -> Unit
   let mut next_id = 0
   for item in items {
     match item.kind {
-      @sem.TopItemKind::Struct(decl) => {
-        self.struct_ids[decl.name] = next_id
-        next_id = next_id + 1
-      }
+      @sem.TopItemKind::Struct(decl) =>
+        // 内建容器名（Array/FixedArray/ArrayView/Map…）在 IR 里是内建表示，
+        // 不登记成源码结构体，避免结构体字面量路径拿到源码结构体 id。
+        if !lower_is_builtin_container_name(decl.name) {
+          self.struct_ids[decl.name] = next_id
+          next_id = next_id + 1
+        }
       @sem.TopItemKind::Enum(decl) => {
         self.enum_ids[decl.name] = next_id
         next_id = next_id + 1
@@ -68,6 +71,9 @@ fn LowerCtx::collect_types(self : LowerCtx, items : Array[@sem.TopItem]) -> Unit
   for item in items {
     match item.kind {
       @sem.TopItemKind::Struct(decl) => {
+        if lower_is_builtin_container_name(decl.name) {
+          continue
+        }
         self.struct_decls[decl.name] = decl
         self.generic_params = Map([])
         for param in decl.type_params {
@@ -895,5 +901,14 @@ fn LowerCtx::lower_value_type_key(self : LowerCtx, ty : Ty) -> String {
     @ir.TUnit => "Unit"
     @ir.TError(_) => "Error"
     _ => ty_name(ty)
+  }
+}
+
+fn lower_is_builtin_container_name(name : String) -> Bool {
+  match name {
+    "Array" | "表" | "FixedArray" | "定长表" | "ArrayView" | "ReadOnlyArray" |
+    "只读表视图" | "ArrayViewMut" | "MutArrayView" | "可变表视图" | "可变数组视图" |
+    "Map" | "映射" => true
+    _ => false
   }
 }

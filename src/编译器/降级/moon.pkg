@@ -4,4 +4,5 @@ import {
   "sunlot/公共" @pub,
   "sunlot/编译器/语义" @sem,
   "sunlot/编译器/语义/内建" @builtin,
+  "sunlot/编译器/内建目录" @catalog,
 }

@@ -104,6 +104,64 @@ fn lower_primitive_binary_kind(symbol : String) -> String? {
   None
 }
 
+///|
+/// 整数二元原语到 IR 算术指令的映射；移位按操作数类型的符号性在 instr_int_bin 内选择。
+fn lower_integer_bin_op(symbol : String) -> @ir.IntBinOp? {
+  for (name, op) in [
+    ("%i32_shl", @ir.IntShl), ("%u32.shl", @ir.IntShl),
+    ("%i64_shl", @ir.IntShl), ("%u64.shl", @ir.IntShl),
+    ("%i32_shr", @ir.IntShr), ("%u32.shr", @ir.IntShr),
+    ("%i64_shr", @ir.IntShr), ("%u64.shr", @ir.IntShr),
+    ("%i32_mod", @ir.IntRem), ("%u32.mod", @ir.IntRem),
+    ("%i64_mod", @ir.IntRem), ("%u64.mod", @ir.IntRem),
+    ("%i32_and", @ir.IntAnd), ("%u32.bitand", @ir.IntAnd),
+    ("%i64_and", @ir.IntAnd), ("%u64.bitand", @ir.IntAnd),
+    ("%i32_or", @ir.IntOr), ("%u32.bitor", @ir.IntOr),
+    ("%i64_or", @ir.IntOr), ("%u64.bitor", @ir.IntOr),
+    ("%i32_xor", @ir.IntXor), ("%u32.bitxor", @ir.IntXor),
+    ("%i64_xor", @ir.IntXor), ("%u64.bitxor", @ir.IntXor),
+    ("%i32_div", @ir.IntDiv), ("%u32.div", @ir.IntDiv),
+    ("%i64_div", @ir.IntDiv), ("%u64.div", @ir.IntDiv),
+    ("%i64_sub", @ir.IntSub), ("%u64.sub", @ir.IntSub),
+    ("%i32_sub", @ir.IntSub), ("%u32.sub", @ir.IntSub),
+    ("%i64_mul", @ir.IntMul), ("%u64.mul", @ir.IntMul),
+    ("%i32_mul", @ir.IntMul), ("%u32.mul", @ir.IntMul),
+    ("%i64_add", @ir.IntAdd), ("%i32_add", @ir.IntAdd),
+    ("%i64_lxor", @ir.IntXor), ("%i32_lxor", @ir.IntXor),
+    ("%i64_lor", @ir.IntOr), ("%i32_lor", @ir.IntOr),
+    ("%i64_land", @ir.IntAnd), ("%i32_land", @ir.IntAnd),
+  ] {
+    if name == symbol {
+      return Some(op)
+    }
+  }
+  None
+}
+
+///|
+/// 整数比较原语到 IR 谓词的映射。
+fn lower_integer_cmp_op(symbol : String) -> @ir.Pred? {
+  for (name, pred) in [
+    ("%i32_eq", @ir.PEqual), ("%u32.eq", @ir.PEqual),
+    ("%i64_eq", @ir.PEqual), ("%u64.eq", @ir.PEqual),
+    ("%i32_ne", @ir.PNotEqual), ("%u32.ne", @ir.PNotEqual),
+    ("%i64_ne", @ir.PNotEqual), ("%u64.ne", @ir.PNotEqual),
+    ("%i32_lt", @ir.PLess), ("%u32.lt", @ir.PLess),
+    ("%i64_lt", @ir.PLess), ("%u64.lt", @ir.PLess),
+    ("%i32_le", @ir.PLessEqual), ("%u32.le", @ir.PLessEqual),
+    ("%i64_le", @ir.PLessEqual), ("%u64.le", @ir.PLessEqual),
+    ("%i32_gt", @ir.PGreater), ("%u32.gt", @ir.PGreater),
+    ("%i64_gt", @ir.PGreater), ("%u64.gt", @ir.PGreater),
+    ("%i32_ge", @ir.PGreaterEqual), ("%u32.ge", @ir.PGreaterEqual),
+    ("%i64_ge", @ir.PGreaterEqual), ("%u64.ge", @ir.PGreaterEqual),
+  ] {
+    if name == symbol {
+      return Some(pred)
+    }
+  }
+  None
+}
+
 fn LowerCtx::try_lower_primitive_body(
   self : LowerCtx,
   b : FuncBuilder,
@@ -1210,6 +1268,50 @@ fn LowerCtx::try_lower_primitive_body(
   // 仍按未实现报告。
   if decl.intrinsic is Some(_) && decl.body is Some(_) {
     return false
+  }
+  if symbol == "%ignore" {
+    b.emit(instr_return_unit())
+    return true
+  }
+  // 整数二元原语：算术走 instr_int_bin，比较走 instr_int_cmp。
+  match lower_integer_bin_op(symbol) {
+    Some(op) => {
+      if decl.params.length() >= 2 && sig.params.length() >= 2 {
+        let r = b.new_value(sig.ret)
+        b.emit(instr_int_bin(op, r, 取参数(0), 取参数(1)))
+        b.emit(instr_return(r))
+        return true
+      }
+    }
+    None => ()
+  }
+  match lower_integer_cmp_op(symbol) {
+    Some(pred) => {
+      if decl.params.length() >= 2 && sig.params.length() >= 2 {
+        let r = b.new_value(@ir.TBool)
+        b.emit(instr_int_cmp(pred, r, 取参数(0), 取参数(1)))
+        b.emit(instr_return(r))
+        return true
+      }
+    }
+    None => ()
+  }
+  // 兜底：按内建目录登记的运行库符号发调用，覆盖尚未逐条实现的原语。
+  match @catalog.lookup_builtin_spec(symbol) {
+    Some(spec) => if spec.runtime_symbol.length() > 0 {
+      let args : Array[@ir.ValueId] = []
+      for i in 0..<decl.params.length() {
+        args.push(取参数(i))
+      }
+      let r = self.runtime_call(b, spec.runtime_symbol, args, sig.ret, meta)
+      if ty_equal(sig.ret, @ir.TUnit) {
+        b.emit(instr_return_unit())
+      } else {
+        b.emit(instr_return(r))
+      }
+      return true
+    }
+    None => ()
   }
   self.report(
     meta,

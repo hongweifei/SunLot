@@ -391,12 +391,12 @@ fn Checker::enforce_expected(
                       } else {
                         None
                       }
-                    (Array(elem), Text) =>
+                    (Array(elem), Text) | (Array(elem), StringView) =>
                       match expr.kind {
                         @ast.ExprKind::ArrayLiteral(_) |
                         @ast.ExprKind::ArraySpreadLiteral(_) =>
                           if type_equal(self.subst.apply(elem), Char) {
-                            Some(Text)
+                            Some(target)
                           } else {
                             None
                           }

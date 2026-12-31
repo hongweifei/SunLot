@@ -151,6 +151,32 @@ fn builtin_source_type_args(ty : Type) -> Array[Type] {
 }
 
 ///|
+/// 把源码结构体名映射到接口摘要提供的核心抽象类型：
+/// `Iter`、`StringBuilder`、`Hasher` 等在摘要里是抽象类型，按名与实参构造。
+fn abstract_core_type_of_source_name(
+  name : String,
+  args : Array[Type],
+) -> Type? {
+  let mapped = match name {
+    "Iter" | "Iterator" | "StringBuilder" | "Hasher" => name
+    _ => ""
+  }
+  if mapped.length() == 0 {
+    return None
+  }
+  let id : NamedTypeId = {
+    pkg: "moonbitlang/core/builtin",
+    name: mapped,
+    display_name: mapped,
+  }
+  if args.length() == 0 {
+    Some(Enum(id))
+  } else {
+    Some(EnumInst(id, args))
+  }
+}
+
+///|
 /// 把源码结构体名映射到对应内建类型；非内建映射类型时返回无值。
 fn builtin_type_of_source_name(name : String, args : Array[Type]) -> Type? {
   match resolve_builtin_generic(name) {

@@ -399,6 +399,7 @@ fn Checker::check_tuple_struct_call(
   self : Checker,
   symbol : Symbol,
   args : Array[@ast.Expr],
+  expected : Type?,
   meta : @ast.NodeMeta,
 ) -> ExprInfo? raise SemanticError {
   match symbol.kind {
@@ -433,10 +434,24 @@ fn Checker::check_tuple_struct_call(
       ),
     )
   }
-  let type_args : Array[Type] = if info.type_params.length() > 0 {
-    self.fresh_type_args(info.type_params.length())
-  } else {
-    []
+  // 期望类型给出类型实参时直接采用：`Iter2[X, Y]` 的唯一字段 `Iter[(X, Y)]`
+  // 依赖它才能与实参一致；否则按类型参数个数生成新变量。
+  let type_args : Array[Type] = match expected {
+    Some(expected_ty) => match self.subst.apply(expected_ty) {
+      StructInst(found_id, found_args) if found_id.key() == id.key() =>
+        found_args
+      Struct(found_id) if found_id.key() == id.key() => []
+      _ => if info.type_params.length() > 0 {
+        self.fresh_type_args(info.type_params.length())
+      } else {
+        []
+      }
+    }
+    None => if info.type_params.length() > 0 {
+      self.fresh_type_args(info.type_params.length())
+    } else {
+      []
+    }
   }
   let mapping = build_type_mapping(info.type_params, type_args)
   let mut effects : Array[ErrorEffect] = []

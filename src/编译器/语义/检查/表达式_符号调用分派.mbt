@@ -309,7 +309,7 @@ fn Checker::check_call_var(
         ),
       )
       NotAType(symbol) => match self.check_tuple_struct_call(
-        symbol, call.args, call.meta,
+        symbol, call.args, expected, call.meta,
       ) {
         Some(info) => info
         None => self.dispatch_symbol_call(
@@ -448,7 +448,7 @@ fn Checker::dispatch_symbol_call(
   meta : @ast.NodeMeta,
   expected : Type?,
 ) -> ExprInfo raise SemanticError {
-  if self.check_tuple_struct_call(symbol, args, meta) is Some(result) {
+  if self.check_tuple_struct_call(symbol, args, expected, meta) is Some(result) {
     return result
   }
   match symbol.kind {

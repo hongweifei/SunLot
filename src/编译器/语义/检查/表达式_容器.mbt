@@ -779,10 +779,14 @@ fn Checker::check_struct_literal(
     }
   }
   let fields = self.instantiate_struct_fields(info, type_args)
-  // 内建容器按期望类型出结果时取内建类型本身，其余按结构体类型。
+  // 内建容器按期望类型出结果时取内建类型本身；摘要里按抽象类型提供的核心类型
+  // （`Iter`、`StringBuilder`、`Hasher`）同样按抽象类型出结果，其余按结构体类型。
   let result_ty = match builtin_result {
     Some(ty) => ty
-    None => make_struct_type(info.id, type_args)
+    None => match abstract_core_type_of_source_name(info.id.name, type_args) {
+      Some(ty) => ty
+      None => make_struct_type(info.id, type_args)
+    }
   }
   if info.id.pkg != self.current_pkg {
     match info.visibility {

@@ -789,6 +789,19 @@ fn LowerCtx::lower_builtin_receiver_method(
     }
     _ => ()
   }
+  // 结构体迭代器（`Iter[T]`）取出 `f` 槽闭包，按闭包形态走后面的迭代器方法分派。
+  let (receiver, rv_ty) = match rv_ty {
+    @ir.TStruct(id) => match self.iter_struct_elems.get(id) {
+      Some(elem) => {
+        let closure_ty = @ir.TFunc([], @ir.TOption(elem), [])
+        let closure = b.new_value(closure_ty)
+        b.emit(instr_struct_get(closure, receiver, 0))
+        (closure, closure_ty)
+      }
+      None => (receiver, rv_ty)
+    }
+    _ => (receiver, rv_ty)
+  }
   match rv_ty {
     @ir.TFunc([], @ir.TOption(_), _) => {
       if name == "next" {

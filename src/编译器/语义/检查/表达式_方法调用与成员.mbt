@@ -456,6 +456,15 @@ fn Checker::check_method_call(
           call_type_arguments.push(self.subst.apply(ty))
         }
       }
+      // 接收者已经求值过，先用它的实际类型统一方法首个形参（接收者形参），
+      // 避免后续重查接收者表达式时用摘要里的泛型参数名把接收者级类型参定死。
+      if func_type.params.length() > 0 {
+        ignore(
+          self.subst.unify(
+            self.subst.apply(func_type.params[0]), receiver_info.ty,
+          ),
+        )
+      }
       let result = self.check_function_call(
         func_type, all_args, all_labels, Some(impl_info.param_specs), [], meta,
       )

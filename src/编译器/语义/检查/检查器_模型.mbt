@@ -129,6 +129,11 @@ struct Checker {
   table : SymbolTable
   package_nodes : Map[String, @ast.PackageNode]
   structs : Map[String, StructInfo]
+  /// 仅布局用的源码结构体表：内建映射类型（`Array`、`ArrayView` 等）的名称仍由内建规则解析，
+  /// 这里只保存其源码声明，供记录字面量与字段访问求字段布局。
+  source_struct_layouts : Map[String, StructInfo]
+  /// 源码包节点表：内建映射类型的字段布局取自这里，不参与符号登记。
+  source_package_nodes : Map[String, @ast.PackageNode]
   enums : Map[String, EnumInfo]
   aliases : Map[String, Type]
   alias_params : Map[String, Array[String]]
@@ -252,11 +257,14 @@ fn Checker::ensure_prelude_debug(self : Checker) -> Unit {
 fn Checker::make(
   table : SymbolTable,
   package_nodes : Map[String, @ast.PackageNode],
+  source_package_nodes? : Map[String, @ast.PackageNode] = Map([]),
 ) -> Checker {
   let checker : Checker = {
     table: table,
     package_nodes: package_nodes,
     structs: Map([]),
+    source_struct_layouts: Map([]),
+    source_package_nodes: source_package_nodes,
     enums: Map([]),
     aliases: Map([]),
     alias_params: Map([]),

@@ -111,6 +111,7 @@ using @sem {
   int_type_text,
   int_width_text,
   is_builtin_constructor_name,
+  is_builtin_mapped_type_name,
   is_builtin_type_name,
   join_text,
   load_symbol_table,

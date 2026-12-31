@@ -617,6 +617,8 @@ fn Checker::check_struct_literal(
   meta : @ast.NodeMeta,
 ) -> ExprInfo raise SemanticError {
   let mut pre_spread : ExprInfo? = None
+  // 期望类型为内建容器时，记录字面量按源码结构体布局检查，结果类型取期望类型本身。
+  let mut builtin_result : Type? = None
   let expected_concrete = match expected {
     Some(exp) => match self.subst.apply(exp) {
       Refined(_, inner) => match self.subst.apply(inner) {
@@ -627,6 +629,23 @@ fn Checker::check_struct_literal(
       _ => false
     }
     None => false
+  }
+  // 期望类型本身是内建容器（`Array`、`ArrayView` 等）时，按源码结构体布局检查，
+  // 结果类型取内建类型本身；内建类型没有结构体符号，须在此单独取布局。
+  let builtin_expected : (StructInfo, Type)? = if struct_lit.type_name is Some(_) ||
+    expected_concrete {
+    None
+  } else {
+    match expected {
+      Some(exp) => {
+        let subject = self.subst.apply(exp)
+        match self.builtin_source_layout(subject) {
+          Some(found) => Some((found, subject))
+          None => None
+        }
+      }
+      None => None
+    }
   }
   let effective_expected : Type? = if struct_lit.type_name is None &&
     !expected_concrete {
@@ -700,48 +719,71 @@ fn Checker::check_struct_literal(
         )
       }
     }
-    None => match effective_expected {
-      Some(exp) => {
-        let subject = match self.subst.apply(exp) {
-          Refined(_, base) => self.subst.apply(base)
-          other => other
+    None => {
+      match builtin_expected {
+        Some((found, subject)) => {
+          builtin_result = Some(subject)
+          found
         }
-        match subject {
-          Struct(id) => match self.structs.get(id.key()) {
-            Some(found) => found
-            None => abort("内部错误：记录信息缺失")
+        None => match effective_expected {
+          Some(exp) => {
+            let subject = match self.subst.apply(exp) {
+              Refined(_, base) => self.subst.apply(base)
+              other => other
+            }
+            match subject {
+              Struct(id) => match self.structs.get(id.key()) {
+                Some(found) => found
+                None => abort("内部错误：记录信息缺失")
+              }
+              StructInst(id, _) => match self.structs.get(id.key()) {
+                Some(found) => found
+                None => abort("内部错误：记录信息缺失")
+              }
+              TypeVar(_) | GenericParam(_) | Any =>
+                self.infer_struct_from_fields(struct_lit)
+              _ => raise SemanticError(
+                meta_diagnostic(
+                  meta, SE_CONSTRUCT_ERROR,
+                  "记录字面量缺少类型名时必须能从期望类型推断记录类型",
+                ),
+              )
+            }
           }
-          StructInst(id, _) => match self.structs.get(id.key()) {
+          None => match self.infer_builtin_source_layout_by_fields(struct_lit.fields) {
+            Some(found) => {
+              builtin_result = builtin_type_of_source_name(
+                found.id.name, self.fresh_type_args(found.type_params.length()),
+              )
+              found
+            }
+            None => match self.infer_struct_by_fields(struct_lit.fields, meta) {
             Some(found) => found
-            None => abort("内部错误：记录信息缺失")
+            None => raise SemanticError(
+              meta_diagnostic(
+                meta, SE_CONSTRUCT_ERROR,
+                "记录字面量缺少类型名时必须能从期望类型推断记录类型",
+              ),
+            )
           }
-          TypeVar(_) | GenericParam(_) | Any =>
-            self.infer_struct_from_fields(struct_lit)
-          _ => raise SemanticError(
-            meta_diagnostic(
-              meta, SE_CONSTRUCT_ERROR,
-              "记录字面量缺少类型名时必须能从期望类型推断记录类型",
-            ),
-          )
+          }
         }
-      }
-      None => match self.infer_struct_by_fields(struct_lit.fields, meta) {
-        Some(found) => found
-        None => raise SemanticError(
-          meta_diagnostic(
-            meta, SE_CONSTRUCT_ERROR,
-            "记录字面量缺少类型名时必须能从期望类型推断记录类型",
-          ),
-        )
       }
     }
   }
-  let type_args : Array[Type] = match self.expected_named_args(effective_expected, info.id) {
-    Some(found) => found
-    None => self.fresh_type_args(info.type_params.length())
+  let type_args : Array[Type] = match builtin_result {
+    Some(ty) => builtin_source_type_args(ty)
+    None => match self.expected_named_args(effective_expected, info.id) {
+      Some(found) => found
+      None => self.fresh_type_args(info.type_params.length())
+    }
   }
   let fields = self.instantiate_struct_fields(info, type_args)
-  let result_ty = make_struct_type(info.id, type_args)
+  // 内建容器按期望类型出结果时取内建类型本身，其余按结构体类型。
+  let result_ty = match builtin_result {
+    Some(ty) => ty
+    None => make_struct_type(info.id, type_args)
+  }
   if info.id.pkg != self.current_pkg {
     match info.visibility {
       @ast.Visibility::PublicAll => ()

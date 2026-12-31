@@ -374,6 +374,139 @@ fn api_build_typed_tree(
 }
 
 ///|
+/// 取顶层类型声明的类型名；非类型声明时返回空串。
+fn type_item_name(item : @ast.TopItem) -> String {
+  match item.kind {
+    @ast.TopItemKind::Struct(decl) => map_type_name(decl.name)
+    @ast.TopItemKind::Enum(decl) | @ast.TopItemKind::ErrorType(decl) =>
+      map_type_name(decl.name)
+    @ast.TopItemKind::TypeAlias(decl) => map_type_name(decl.name)
+    @ast.TopItemKind::RefinedType(decl) => map_type_name(decl.name)
+    @ast.TopItemKind::Trait(decl) => map_type_name(decl.name)
+    _ => ""
+  }
+}
+///|
+/// 判断顶层项是否为内建映射类型的源码声明：
+/// 这类声明只作字段布局来源，类型名仍由内建规则与摘要提供。
+fn is_builtin_mapped_type_item(item : @ast.TopItem) -> Bool {
+  let name = type_item_name(item)
+  name.length() > 0 && is_builtin_mapped_type_name(name)
+}
+///|
+/// 取实现声明目标类型的基名；无法识别时返回空串。
+fn impl_type_expr_base(ty : @ast.TypeExpr) -> String {
+  match ty.kind {
+    @ast.TypeKind::Named(name, _, _) => name
+    _ => ""
+  }
+}
+///|
+/// 判断摘要类型声明是否由源码声明覆盖：
+/// 内建映射类型保留摘要的抽象声明，其余类型以源码为准。
+fn keeps_source_shadow(name : String, source_types : Map[String, Bool]) -> Bool {
+  source_types.get(name) is Some(_) && !is_builtin_mapped_type_name(name)
+}
+///|
+/// 合并同包的接口摘要声明与源码声明：源码优先，摘要补缺。
+/// 摘要侧的接口标记不再保留，使源码函数体参与检查与返回类型推断。
+fn merge_interface_and_source_items(
+  interface_items : Array[@ast.TopItem],
+  source_items : Array[@ast.TopItem],
+) -> Array[@ast.TopItem] {
+  let source_functions : Map[String, Bool] = Map([])
+  let source_types : Map[String, Bool] = Map([])
+  let source_values : Map[String, Bool] = Map([])
+  let source_impls : Map[String, Bool] = Map([])
+  let source_imports : Map[String, Bool] = Map([])
+  for item in source_items {
+    match item.kind {
+      @ast.TopItemKind::Function(decl) => source_functions[decl.name] = true
+      @ast.TopItemKind::Struct(decl) => source_types[map_type_name(decl.name)] = true
+      @ast.TopItemKind::Enum(decl) | @ast.TopItemKind::ErrorType(decl) =>
+        source_types[map_type_name(decl.name)] = true
+      @ast.TopItemKind::TypeAlias(decl) => source_types[map_type_name(decl.name)] = true
+      @ast.TopItemKind::RefinedType(decl) => source_types[map_type_name(decl.name)] = true
+      @ast.TopItemKind::Trait(decl) => source_types[map_type_name(decl.name)] = true
+      @ast.TopItemKind::VarDecl(decl) => source_values[decl.name] = true
+      @ast.TopItemKind::ConstDecl(decl) =>
+        source_values[map_constant_name(decl.name)] = true
+      @ast.TopItemKind::Impl(decl) =>
+        source_impls[impl_type_expr_base(decl.for_type)] = true
+      @ast.TopItemKind::Import(decl) => {
+        let surface_alias = match decl.package_alias {
+          Some(name) => name
+          None => default_package_alias(decl.path)
+        }
+        source_imports[surface_alias] = true
+      }
+      _ => ()
+    }
+  }
+  let result : Array[@ast.TopItem] = []
+  for item in interface_items {
+    match item.kind {
+      @ast.TopItemKind::Statement(stmt) => match stmt.kind {
+        @ast.StmtKind::Comment(text) => if text != SUNI_INTERFACE_PACKAGE_MARKER {
+          result.push(item)
+        }
+        _ => result.push(item)
+      }
+      @ast.TopItemKind::Import(decl) => {
+        let surface_alias = match decl.package_alias {
+          Some(name) => name
+          None => default_package_alias(decl.path)
+        }
+        if source_imports.get(surface_alias) is None {
+          result.push(item)
+        }
+      }
+      @ast.TopItemKind::Function(decl) =>
+        if source_functions.get(decl.name) is None {
+          result.push(item)
+        }
+      @ast.TopItemKind::Struct(decl) =>
+        if !keeps_source_shadow(map_type_name(decl.name), source_types) {
+          result.push(item)
+        }
+      @ast.TopItemKind::Enum(decl) | @ast.TopItemKind::ErrorType(decl) =>
+        if !keeps_source_shadow(map_type_name(decl.name), source_types) {
+          result.push(item)
+        }
+      @ast.TopItemKind::TypeAlias(decl) =>
+        if !keeps_source_shadow(map_type_name(decl.name), source_types) {
+          result.push(item)
+        }
+      @ast.TopItemKind::RefinedType(decl) =>
+        if !keeps_source_shadow(map_type_name(decl.name), source_types) {
+          result.push(item)
+        }
+      @ast.TopItemKind::Trait(decl) =>
+        if !keeps_source_shadow(map_type_name(decl.name), source_types) {
+          result.push(item)
+        }
+      @ast.TopItemKind::VarDecl(decl) =>
+        if source_values.get(decl.name) is None {
+          result.push(item)
+        }
+      @ast.TopItemKind::Impl(decl) =>
+        if source_impls.get(impl_type_expr_base(decl.for_type)) is None {
+          result.push(item)
+        }
+      _ => result.push(item)
+    }
+  }
+  for item in source_items {
+    // 内建映射类型（`Array`、`ArrayView`、`Iter` 等）的源码声明只作字段布局来源，
+    // 类型名仍由内建规则与摘要的抽象声明提供。
+    if !is_builtin_mapped_type_item(item) {
+      result.push(item)
+    }
+  }
+  result
+}
+
+///|
 /// 组装模块表，并使当前包存在且名称正确。
 fn api_prepare_modules(
   input : PackageAnalysisInput,
@@ -401,8 +534,35 @@ fn api_prepare_modules(
   }
   let result : Array[@ast.ModuleNode] = []
   if found_package {
+    // 摘要与源码同包：合并两侧声明后仍作为本包的包节点，
+    // 使源码里的私有声明与函数体参与检查与降级。
     for module in input.loaded_modules {
-      result.push(module)
+      match module.name {
+        Some(name) => if name == module_name {
+          let packages : Array[@ast.PackageNode] = []
+          for pkg in module.packages {
+            match pkg.name {
+              Some(pkg_name) => if pkg_name == short_name {
+                 let merged = merge_interface_and_source_items(
+                  pkg.items, package_node.items,
+                )
+                packages.push({ ..pkg, items: merged })
+              } else {
+                packages.push(pkg)
+              }
+              None => packages.push(pkg)
+            }
+          }
+          result.push(@ast.ModuleNode::{
+            name: module.name,
+            packages: packages,
+            meta: module.meta,
+          })
+        } else {
+          result.push(module)
+        }
+        None => result.push(module)
+      }
     }
     return result
   }
@@ -517,7 +677,10 @@ fn analyze_package_internal(
         ),
       ])
     }
-    let checker = Checker::make(table, package_nodes)
+    let source_nodes : Map[String, @ast.PackageNode] = Map([
+      (full_pkg, normalized_node),
+    ])
+    let checker = Checker::make(table, package_nodes, source_package_nodes=source_nodes)
     checker.check_all()
     let combined_tests : Array[TestDeclarationInput] = []
     for item in api_tests_from_package(normalized_node) {

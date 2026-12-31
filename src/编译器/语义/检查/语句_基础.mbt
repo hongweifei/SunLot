@@ -685,6 +685,43 @@ fn Checker::check_assign_target(
             }
           }
         }
+        Array(_) | FixedArray(_) | ArrayView(_) | ArrayViewMut(_) | Map(_, _) |
+        Option(_) | Result(_, _) | Ref(_) =>
+          // 内建容器类型的字段布局取自本包源码结构体声明。
+          match self.builtin_source_layout(object_ty) {
+            Some(info) => {
+              let fields = self.instantiate_struct_fields(
+                info, builtin_source_type_args(object_ty),
+              )
+              match find_field_info(fields, member.member_name) {
+                None => raise SemanticError(
+                  meta_diagnostic(
+                    member.meta, SE_MEMBER_ERROR,
+                    "类型“" + type_text(object_ty) + "”不存在字段“" +
+                    member.member_name + "”",
+                  ),
+                )
+                Some(field) => {
+                  if !field.mutable {
+                    raise SemanticError(
+                      meta_diagnostic(
+                        member.meta, SE_IMMUTABLE_BINDING,
+                        "字段“" + field.name + "”不可变，不能改写",
+                      ),
+                    )
+                  }
+                  (self.subst.apply(field.ty), object_info.effects)
+                }
+              }
+            }
+            None => raise SemanticError(
+              meta_diagnostic(
+                member.meta, SE_ASSIGN_TARGET,
+                "类型“" + type_text(object_ty) + "”不存在可写字段“" +
+                member.member_name + "”",
+              ),
+            )
+          }
         TypeVar(_) => raise SemanticError(
           meta_diagnostic(
             member.meta, SE_ASSIGN_TARGET,

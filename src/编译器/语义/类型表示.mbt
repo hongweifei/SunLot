@@ -52,6 +52,21 @@ pub fn is_core_iter_type(id : NamedTypeId) -> Bool {
 }
 
 ///|
+/// 判断类型名是否由内建规则或核心抽象类型提供：
+/// 内建标量与内建泛型（`Array`、`Map`、`ArrayView` 等），以及遍历协议、
+/// 字符串构建器、哈希器等核心抽象类型（`Iter`、`StringBuilder`、`Hasher` 等）。
+/// 这类类型名不登记源码声明，只把源码结构体当作字段布局来源。
+pub fn is_builtin_mapped_type_name(name : String) -> Bool {
+  if is_builtin_type_name(name) {
+    return true
+  }
+  match name {
+    "Iter" | "Iterator" | "Iter2" | "Iterator2" | "StringBuilder" | "Hasher" => true
+    _ => false
+  }
+}
+
+///|
 /// 判断包是否属于可声明核心内建同名类型的 MoonBit 核心包。
 /// `core/builtin` 只提供语言内建类型声明，不允许源码覆盖内建类型名。
 pub fn is_core_builtin_shadow_package(pkg : String) -> Bool {

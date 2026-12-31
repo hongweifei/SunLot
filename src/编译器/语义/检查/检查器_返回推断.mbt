@@ -483,6 +483,8 @@ fn Checker::make_probe_checker(self : Checker) -> Checker {
     table: self.table,
     package_nodes: self.package_nodes,
     structs: self.structs,
+    source_struct_layouts: self.source_struct_layouts,
+    source_package_nodes: self.source_package_nodes,
     enums: self.enums,
     aliases: self.aliases,
     alias_params: self.alias_params,

@@ -3,11 +3,13 @@
 
 ///|
 /// 检查并登记记录类型定义。
-fn Checker::register_struct_info(
+///|
+/// 按源码记录声明构造布局信息（不登记符号表）。
+fn Checker::struct_layout_of(
   self : Checker,
   pkg : String,
   decl : @ast.StructDecl,
-) -> Unit raise SemanticError {
+) -> StructInfo raise SemanticError {
   let id : NamedTypeId = {
     pkg: pkg,
     name: map_type_name(decl.name),
@@ -15,14 +17,6 @@ fn Checker::register_struct_info(
   }
   let saved_type_params = self.current_type_params
   let type_param_names = self.enter_type_params(decl.type_params)
-  self.structs[id.key()] = {
-    id: id,
-    fields: [],
-    visibility: decl.visibility,
-    type_params: type_param_names,
-    derives: decl.derives,
-    meta: decl.meta,
-  }
   let fields : Array[FieldInfo] = []
   for field in decl.fields {
     for existing in fields {
@@ -45,7 +39,7 @@ fn Checker::register_struct_info(
     })
   }
   self.restore_type_params(saved_type_params)
-  self.structs[id.key()] = {
+  {
     id: id,
     fields: fields,
     visibility: decl.visibility,
@@ -53,7 +47,135 @@ fn Checker::register_struct_info(
     derives: decl.derives,
     meta: decl.meta,
   }
-  self.result_types[id.key()] = id
+}
+
+///|
+/// 检查并登记记录类型定义。
+fn Checker::register_struct_info(
+  self : Checker,
+  pkg : String,
+  decl : @ast.StructDecl,
+) -> Unit raise SemanticError {
+  let info = self.struct_layout_of(pkg, decl)
+  self.structs[info.id.key()] = info
+  self.result_types[info.id.key()] = info.id
+}
+
+///|
+/// 取内建映射类型的源码布局：名称解析仍走内建规则，这里只提供字段布局。
+/// 当前包源码未声明该类型时返回无值。
+fn Checker::source_builtin_struct_layout(
+  self : Checker,
+  name : String,
+) -> StructInfo? raise SemanticError {
+  match self.source_struct_layouts.get(name) {
+    Some(found) => return Some(found)
+    None => ()
+  }
+  let node = match self.source_package_nodes.get(self.current_pkg) {
+    Some(found) => found
+    None => match self.package_nodes.get(self.current_pkg) {
+      Some(fallback) => fallback
+      None => return None
+    }
+  }
+  for item in node.items {
+    match item.kind {
+      @ast.TopItemKind::Struct(decl) => if map_type_name(decl.name) == name {
+        let info = self.struct_layout_of(self.current_pkg, decl)
+        self.source_struct_layouts[name] = info
+        return Some(info)
+      }
+      _ => ()
+    }
+  }
+  None
+}
+
+///|
+/// 取内建容器类型在源码中的结构体布局：名称解析仍走内建规则，这里只提供字段布局。
+fn Checker::builtin_source_layout(
+  self : Checker,
+  ty : Type,
+) -> StructInfo? raise SemanticError {
+  for name in builtin_type_source_names(ty) {
+    match self.source_builtin_struct_layout(name) {
+      Some(found) => return Some(found)
+      None => ()
+    }
+  }
+  None
+}
+
+///|
+/// 按字段集合推断内建映射类型的源码布局：
+/// 供没有期望类型、也没有类型名的记录字面量使用（结果类型随后映射为内建类型）。
+fn Checker::infer_builtin_source_layout_by_fields(
+  self : Checker,
+  fields : Array[@ast.FieldInit],
+) -> StructInfo? raise SemanticError {
+  let node = match self.source_package_nodes.get(self.current_pkg) {
+    Some(found) => found
+    None => return None
+  }
+  let mut found : StructInfo? = None
+  let mut count = 0
+  for item in node.items {
+    match item.kind {
+      @ast.TopItemKind::Struct(decl) =>
+        if is_builtin_mapped_type_name(map_type_name(decl.name)) {
+          let info = self.struct_layout_of(self.current_pkg, decl)
+          if struct_fields_match_literal(info, fields) {
+            count = count + 1
+            found = Some(info)
+          }
+        }
+      _ => ()
+    }
+  }
+  if count > 1 {
+    abort("内部错误：内建映射类型的源码结构体字段集合不唯一")
+  }
+  found
+}
+
+///|
+/// 取内建容器类型的类型实参，顺序与源码结构体的类型参数一致。
+fn builtin_source_type_args(ty : Type) -> Array[Type] {
+  match ty {
+    Array(inner) | FixedArray(inner) | ArrayView(inner) | ArrayViewMut(inner) |
+    Option(inner) | Ref(inner) => [inner]
+    Map(key, value) | Result(key, value) => [key, value]
+    _ => []
+  }
+}
+
+///|
+/// 把源码结构体名映射到对应内建类型；非内建映射类型时返回无值。
+fn builtin_type_of_source_name(name : String, args : Array[Type]) -> Type? {
+  match resolve_builtin_generic(name) {
+    Some(kind) => Some(make_builtin_generic_type(kind, args))
+    None => match resolve_builtin_generic(map_type_name(name)) {
+      Some(kind) => Some(make_builtin_generic_type(kind, args))
+      None => None
+    }
+  }
+}
+
+///|
+/// 取内建容器类型在源码中的结构体名候选，按源码声明顺序匹配。
+fn builtin_type_source_names(ty : Type) -> Array[String] {
+  match ty {
+    Array(_) => ["Array", "表"]
+    FixedArray(_) => ["UninitializedArray", "FixedArray", "定长表"]
+    ArrayView(_) => ["ArrayView", "表视图", "数组视图", "ReadOnlyArray"]
+    ArrayViewMut(_) => ["MutArrayView", "ArrayViewMut", "可变数组视图", "可变表视图"]
+    Map(_, _) => ["Map", "映射"]
+    Option(_) => ["Option", "可选"]
+    Result(_, _) => ["Result", "成败"]
+    Ref(_) => ["Ref", "引用"]
+    _ => []
+  }
 }
 
 ///|

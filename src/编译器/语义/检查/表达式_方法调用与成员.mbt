@@ -1125,6 +1125,44 @@ fn Checker::check_field_access(
         }
       }
     }
+    Array(_) | FixedArray(_) | ArrayView(_) | ArrayViewMut(_) | Map(_, _) |
+    Option(_) | Result(_, _) | Ref(_) =>
+      // 内建容器类型的名称由内建规则解析，字段布局取自本包源码结构体声明。
+      match self.builtin_source_layout(object_ty) {
+        Some(info) => {
+          let fields = self.instantiate_struct_fields(
+            info, builtin_source_type_args(object_ty),
+          )
+          match find_field_info(fields, member_expr.member_name) {
+            None => raise SemanticError(
+              meta_diagnostic(
+                meta, SE_MEMBER_ERROR,
+                "类型“" + type_text(object_ty) + "”不存在字段“" +
+                member_expr.member_name + "”",
+              ),
+            )
+            Some(field) => {
+              let field_ty = self.subst.apply(field.ty)
+              self.record_field_resolution({
+                owner_type_id: Some(info.id),
+                owner_kind: FieldOwnerRecord,
+                field_name: field.name,
+                field_type: Some(field_ty),
+                mutable: field.mutable,
+                method_target: None,
+              })
+              { ty: field_ty, effects: object_info.effects }
+            }
+          }
+        }
+        None => raise SemanticError(
+          meta_diagnostic(
+            meta, SE_MEMBER_ERROR,
+            "类型“" + type_text(object_ty) + "”不存在字段“" +
+            member_expr.member_name + "”",
+          ),
+        )
+      }
     Tuple(elements) => {
       match member_decimal_index(member_expr.member_name) {
         Some(found) => if found >= 0 && found < elements.length() {

@@ -819,13 +819,21 @@ fn Checker::check_method_call(
         })
         result
       }
-      None => raise SemanticError(
-        meta_diagnostic(
-          meta, SE_UNSUPPORTED,
-          "当前版本尚未支持方法调用“" + type_text(receiver_ty) + "·" +
-          method_name + "”（trait 方法尚未支持）",
-        ),
-      )
+      // 内建容器没有该名字的编译器内建方法时，还可能是核心库为它实现的
+      // 特质方法（如 `Array` 的 `Show::to_string`、`Hash::hash`），按特质默认
+      // 方法分派；都不成立才报未支持。
+      None => match self.check_trait_default_method_call(
+        receiver, receiver_info, method_name, args, labels, meta,
+      ) {
+        Some(result) => return result
+        None => raise SemanticError(
+          meta_diagnostic(
+            meta, SE_UNSUPPORTED,
+            "当前版本尚未支持方法调用“" + type_text(receiver_ty) + "·" +
+            method_name + "”（trait 方法尚未支持）",
+          ),
+        )
+      }
     }
     None => match receiver_ty {
       TraitObject(_) => raise SemanticError(

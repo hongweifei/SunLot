@@ -1398,12 +1398,23 @@ fn LowerCtx::lower_call(
         return (text, @ir.TText)
       }
       if name == "hash" {
+        // 标量与文本直接取哈希；容器按元素折叠（与核心库 `Hash for Array`
+        // 的 `hash_combine` 语义一致：逐元素累积）。
         let result = match rv_ty {
           @ir.TInt(_, _) => lower_coerce(self, b, rv, rv_ty, ty_i32(), meta)
           @ir.TChar => lower_coerce(self, b, rv, rv_ty, ty_i32(), meta)
           @ir.TBool => self.lower_bool_int(b, rv)
           @ir.TText => self.runtime_call(
             b, "运行库_文本哈希", [rv], ty_i32(), meta,
+          )
+          @ir.TArray(elem) => self.lower_container_hash(
+            b, rv, elem, 0, meta,
+          )
+          @ir.TFixedArray(elem, _) => self.lower_container_hash(
+            b, rv, elem, 1, meta,
+          )
+          @ir.TArrayView(elem, mutable) => self.lower_container_hash(
+            b, rv, elem, 2, meta,
           )
           _ => {
             self.report(meta, "类型“" + ty_name(rv_ty) + "”没有哈希成员。")
@@ -1430,6 +1441,24 @@ fn LowerCtx::lower_call(
               return (eq, @ir.TBool)
             }
             @ir.TFloat(_) => b.emit(instr_float_cmp(@ir.PEqual, out, rv, right))
+            @ir.TArray(elem) => {
+              return (
+                self.lower_container_equal(b, rv, right, elem, 0, meta),
+                @ir.TBool,
+              )
+            }
+            @ir.TFixedArray(elem, _) => {
+              return (
+                self.lower_container_equal(b, rv, right, elem, 1, meta),
+                @ir.TBool,
+              )
+            }
+            @ir.TArrayView(elem, _) => {
+              return (
+                self.lower_container_equal(b, rv, right, elem, 2, meta),
+                @ir.TBool,
+              )
+            }
             _ => b.emit(instr_int_cmp(@ir.PEqual, out, rv, right))
           }
           return (out, @ir.TBool)
@@ -1445,6 +1474,15 @@ fn LowerCtx::lower_call(
             b.emit(instr_float_cmp(@ir.PGreater, greater, rv, right))
             self.lower_three_way(b, less, greater, meta)
           }
+          @ir.TArray(elem) => self.lower_container_compare(
+            b, rv, right, elem, 0, meta,
+          )
+          @ir.TFixedArray(elem, _) => self.lower_container_compare(
+            b, rv, right, elem, 1, meta,
+          )
+          @ir.TArrayView(elem, _) => self.lower_container_compare(
+            b, rv, right, elem, 2, meta,
+          )
           _ => {
             let less = b.new_value(@ir.TBool)
             b.emit(instr_int_cmp(@ir.PLess, less, rv, right))

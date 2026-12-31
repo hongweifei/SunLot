@@ -2252,3 +2252,305 @@ fn LowerCtx::lower_qualified_scalar_call(
   }
   None
 }
+
+///|
+/// 取单个值的哈希值：标量与文本直接取哈希，其余类型报缺少哈希成员。
+fn LowerCtx::lower_value_hash(
+  self : LowerCtx,
+  b : FuncBuilder,
+  value : @ir.ValueId,
+  ty : @ir.Ty,
+  meta : @sem.NodeMeta,
+) -> @ir.ValueId {
+  match ty {
+    @ir.TInt(_, _) => lower_coerce(self, b, value, ty, ty_i32(), meta)
+    @ir.TChar => lower_coerce(self, b, value, ty, ty_i32(), meta)
+    @ir.TBool => self.lower_bool_int(b, value)
+    @ir.TText => self.runtime_call(b, "运行库_文本哈希", [value], ty_i32(), meta)
+    _ => {
+      self.report(meta, "类型“" + ty_name(ty) + "”没有哈希成员。")
+      self.int_const(b, ty_i32(), 0L)
+    }
+  }
+}
+
+///|
+/// 按元素折叠求容器哈希：`acc = acc * 31 + 元素哈希`，与核心库
+/// `Hash for Array` 的 `hash_combine` 语义一致。
+/// 种类取值：0 表、1 定长表、2 表视图、3 可变表视图。
+fn LowerCtx::lower_container_hash(
+  self : LowerCtx,
+  b : FuncBuilder,
+  value : @ir.ValueId,
+  elem_ty : @ir.Ty,
+  kind : Int,
+  meta : @sem.NodeMeta,
+) -> @ir.ValueId {
+  let len = match kind {
+    0 => {
+      let out = b.new_value(ty_i32())
+      b.emit(instr_array_len(out, value))
+      out
+    }
+    1 => {
+      let out = b.new_value(ty_i32())
+      b.emit(instr_fixed_array_len(out, value))
+      out
+    }
+    _ => self.runtime_call(b, "运行库_数组视图长度", [value], ty_i32(), meta)
+  }
+  let len64 = lower_coerce(self, b, len, ty_i32(), ty_i64(), meta)
+  let zero = self.int_const(b, ty_i64(), 0L)
+  let one64 = self.int_const(b, ty_i64(), 1L)
+  let c31 = self.int_const(b, ty_i32(), 31L)
+  let zero32 = self.int_const(b, ty_i32(), 0L)
+  let acc_slot = b.add_slot(self.fresh("容器哈希"), ty_i32(), true, false)
+  let index_slot = b.add_slot(self.fresh("容器哈希序号"), ty_i64(), true, false)
+  b.emit(instr_slot_write(acc_slot, zero32))
+  b.emit(instr_slot_write(index_slot, zero))
+  let header = b.add_block(b.fresh_label("容器哈希头"))
+  let body = b.add_block(b.fresh_label("容器哈希体"))
+  let done = b.add_block(b.fresh_label("容器哈希尾"))
+  b.emit(instr_jump(header, []))
+  b.set_block(header)
+  let current = b.new_value(ty_i64())
+  b.emit(instr_slot_read(current, index_slot))
+  let cond = b.new_value(@ir.TBool)
+  b.emit(instr_int_cmp(@ir.PLess, cond, current, len64))
+  b.emit(instr_cond_jump(cond, body, [], done, []))
+  b.set_block(body)
+  let index = b.new_value(ty_i64())
+  b.emit(instr_slot_read(index, index_slot))
+  let raw = match kind {
+    0 => self.runtime_call(b, "运行库_数组取", [value, index], ty_i64(), meta)
+    1 => self.runtime_call(b, "运行库_定长数组取", [value, index], ty_i64(), meta)
+    _ => self.runtime_call(b, "运行库_数组视图取", [value, index], ty_i64(), meta)
+  }
+  let elem = self.ty_from_i64_bits(b, raw, elem_ty, meta)
+  let elem_hash = self.lower_value_hash(b, elem, elem_ty, meta)
+  let acc = b.new_value(ty_i32())
+  b.emit(instr_slot_read(acc, acc_slot))
+  let mixed = b.new_value(ty_i32())
+  b.emit(instr_int_bin(@ir.IntMul, mixed, acc, c31))
+  let next = b.new_value(ty_i32())
+  b.emit(instr_int_bin(@ir.IntAdd, next, mixed, elem_hash))
+  b.emit(instr_slot_write(acc_slot, next))
+  let next_index = b.new_value(ty_i64())
+  b.emit(instr_int_bin(@ir.IntAdd, next_index, index, one64))
+  b.emit(instr_slot_write(index_slot, next_index))
+  b.emit(instr_jump(header, []))
+  b.set_block(done)
+  let result = b.new_value(ty_i32())
+  b.emit(instr_slot_read(result, acc_slot))
+  result
+}
+
+///|
+/// 取容器长度（种类取值同 `lower_container_hash`）。
+fn LowerCtx::lower_container_len(
+  self : LowerCtx,
+  b : FuncBuilder,
+  value : @ir.ValueId,
+  kind : Int,
+  meta : @sem.NodeMeta,
+) -> @ir.ValueId {
+  match kind {
+    0 => {
+      let out = b.new_value(ty_i32())
+      b.emit(instr_array_len(out, value))
+      out
+    }
+    1 => {
+      let out = b.new_value(ty_i32())
+      b.emit(instr_fixed_array_len(out, value))
+      out
+    }
+    _ => self.runtime_call(b, "运行库_数组视图长度", [value], ty_i32(), meta)
+  }
+}
+
+///|
+/// 取容器第 `index` 个元素（`index` 为长整数）。
+fn LowerCtx::lower_container_item(
+  self : LowerCtx,
+  b : FuncBuilder,
+  value : @ir.ValueId,
+  index : @ir.ValueId,
+  elem_ty : @ir.Ty,
+  kind : Int,
+  meta : @sem.NodeMeta,
+) -> @ir.ValueId {
+  let raw = match kind {
+    0 => self.runtime_call(b, "运行库_数组取", [value, index], ty_i64(), meta)
+    1 => self.runtime_call(b, "运行库_定长数组取", [value, index], ty_i64(), meta)
+    _ => self.runtime_call(b, "运行库_数组视图取", [value, index], ty_i64(), meta)
+  }
+  self.ty_from_i64_bits(b, raw, elem_ty, meta)
+}
+
+///|
+/// 逐个比较两个元素的相等性。
+fn LowerCtx::lower_elem_equal(
+  self : LowerCtx,
+  b : FuncBuilder,
+  left : @ir.ValueId,
+  right : @ir.ValueId,
+  elem_ty : @ir.Ty,
+  meta : @sem.NodeMeta,
+) -> @ir.ValueId {
+  match elem_ty {
+    @ir.TText => self.runtime_call(
+      b, "运行库_文本相等", [left, right], @ir.TBool, meta,
+    )
+    @ir.TFloat(_) => {
+      let out = b.new_value(@ir.TBool)
+      b.emit(instr_float_cmp(@ir.PEqual, out, left, right))
+      out
+    }
+    _ => {
+      let out = b.new_value(@ir.TBool)
+      b.emit(instr_int_cmp(@ir.PEqual, out, left, right))
+      out
+    }
+  }
+}
+
+///|
+/// 逐元素比较两个容器是否相等：长度不等直接为假，否则逐项比较。
+fn LowerCtx::lower_container_equal(
+  self : LowerCtx,
+  b : FuncBuilder,
+  left : @ir.ValueId,
+  right : @ir.ValueId,
+  elem_ty : @ir.Ty,
+  kind : Int,
+  meta : @sem.NodeMeta,
+) -> @ir.ValueId {
+  let left_len = self.lower_container_len(b, left, kind, meta)
+  let right_len = self.lower_container_len(b, right, kind, meta)
+  let same_len = b.new_value(@ir.TBool)
+  b.emit(instr_int_cmp(@ir.PEqual, same_len, left_len, right_len))
+  let result_slot = b.add_slot(self.fresh("容器相等"), @ir.TBool, true, false)
+  // 初始化为长度相等，随后在循环中按元素收缩。
+  b.emit(instr_slot_write(result_slot, same_len))
+  let index_slot = b.add_slot(self.fresh("容器相等序号"), ty_i64(), true, false)
+  let zero = self.int_const(b, ty_i64(), 0L)
+  let one64 = self.int_const(b, ty_i64(), 1L)
+  let len64 = lower_coerce(self, b, left_len, ty_i32(), ty_i64(), meta)
+  b.emit(instr_slot_write(index_slot, zero))
+  let header = b.add_block(b.fresh_label("容器相等头"))
+  let body = b.add_block(b.fresh_label("容器相等体"))
+  let done = b.add_block(b.fresh_label("容器相等尾"))
+  b.emit(instr_jump(header, []))
+  b.set_block(header)
+  let current = b.new_value(ty_i64())
+  b.emit(instr_slot_read(current, index_slot))
+  let cond = b.new_value(@ir.TBool)
+  b.emit(instr_int_cmp(@ir.PLess, cond, current, len64))
+  let keep = b.new_value(@ir.TBool)
+  b.emit(instr_slot_read(keep, result_slot))
+  let go = b.new_value(@ir.TBool)
+  b.emit(instr_bool_bin(@ir.BoolAnd, go, cond, keep))
+  b.emit(instr_cond_jump(go, body, [], done, []))
+  b.set_block(body)
+  let index = b.new_value(ty_i64())
+  b.emit(instr_slot_read(index, index_slot))
+  let left_item = self.lower_container_item(
+    b, left, index, elem_ty, kind, meta,
+  )
+  let right_item = self.lower_container_item(
+    b, right, index, elem_ty, kind, meta,
+  )
+  let item_equal = self.lower_elem_equal(
+    b, left_item, right_item, elem_ty, meta,
+  )
+  let next_keep = b.new_value(@ir.TBool)
+  b.emit(instr_bool_bin(@ir.BoolAnd, next_keep, keep, item_equal))
+  b.emit(instr_slot_write(result_slot, next_keep))
+  let next_index = b.new_value(ty_i64())
+  b.emit(instr_int_bin(@ir.IntAdd, next_index, index, one64))
+  b.emit(instr_slot_write(index_slot, next_index))
+  b.emit(instr_jump(header, []))
+  b.set_block(done)
+  let out = b.new_value(@ir.TBool)
+  b.emit(instr_slot_read(out, result_slot))
+  out
+}
+
+///|
+/// 逐元素三路比较两个容器：先比长度，长度相同再逐项比较。
+fn LowerCtx::lower_container_compare(
+  self : LowerCtx,
+  b : FuncBuilder,
+  left : @ir.ValueId,
+  right : @ir.ValueId,
+  elem_ty : @ir.Ty,
+  kind : Int,
+  meta : @sem.NodeMeta,
+) -> @ir.ValueId {
+  let left_len = self.lower_container_len(b, left, kind, meta)
+  let right_len = self.lower_container_len(b, right, kind, meta)
+  let zero32 = self.int_const(b, ty_i32(), 0L)
+  let less_len = b.new_value(@ir.TBool)
+  b.emit(instr_int_cmp(@ir.PLess, less_len, left_len, right_len))
+  let greater_len = b.new_value(@ir.TBool)
+  b.emit(instr_int_cmp(@ir.PGreater, greater_len, left_len, right_len))
+  let len_result = self.lower_three_way(b, less_len, greater_len, meta)
+  let result_slot = b.add_slot(self.fresh("容器比较"), ty_i32(), true, false)
+  b.emit(instr_slot_write(result_slot, len_result))
+  let index_slot = b.add_slot(self.fresh("容器比较序号"), ty_i64(), true, false)
+  let zero = self.int_const(b, ty_i64(), 0L)
+  let one64 = self.int_const(b, ty_i64(), 1L)
+  let len64 = lower_coerce(self, b, left_len, ty_i32(), ty_i64(), meta)
+  b.emit(instr_slot_write(index_slot, zero))
+  let header = b.add_block(b.fresh_label("容器比较头"))
+  let body = b.add_block(b.fresh_label("容器比较体"))
+  let done = b.add_block(b.fresh_label("容器比较尾"))
+  b.emit(instr_jump(header, []))
+  b.set_block(header)
+  let current = b.new_value(ty_i64())
+  b.emit(instr_slot_read(current, index_slot))
+  let in_range = b.new_value(@ir.TBool)
+  b.emit(instr_int_cmp(@ir.PLess, in_range, current, len64))
+  let acc = b.new_value(ty_i32())
+  b.emit(instr_slot_read(acc, result_slot))
+  let acc_zero = b.new_value(@ir.TBool)
+  b.emit(instr_int_cmp(@ir.PEqual, acc_zero, acc, zero32))
+  let go = b.new_value(@ir.TBool)
+  b.emit(instr_bool_bin(@ir.BoolAnd, go, in_range, acc_zero))
+  b.emit(instr_cond_jump(go, body, [], done, []))
+  b.set_block(body)
+  let index = b.new_value(ty_i64())
+  b.emit(instr_slot_read(index, index_slot))
+  let left_item = self.lower_container_item(b, left, index, elem_ty, kind, meta)
+  let right_item = self.lower_container_item(b, right, index, elem_ty, kind, meta)
+  let less = b.new_value(@ir.TBool)
+  let greater = b.new_value(@ir.TBool)
+  match elem_ty {
+    @ir.TText => {
+      let cmp = self.runtime_call(
+        b, "运行库_文本比较", [left_item, right_item], ty_i32(), meta,
+      )
+      b.emit(instr_int_cmp(@ir.PLess, less, cmp, zero32))
+      b.emit(instr_int_cmp(@ir.PGreater, greater, cmp, zero32))
+    }
+    @ir.TFloat(_) => {
+      b.emit(instr_float_cmp(@ir.PLess, less, left_item, right_item))
+      b.emit(instr_float_cmp(@ir.PGreater, greater, left_item, right_item))
+    }
+    _ => {
+      b.emit(instr_int_cmp(@ir.PLess, less, left_item, right_item))
+      b.emit(instr_int_cmp(@ir.PGreater, greater, left_item, right_item))
+    }
+  }
+  let compared = self.lower_three_way(b, less, greater, meta)
+  b.emit(instr_slot_write(result_slot, compared))
+  let next_index = b.new_value(ty_i64())
+  b.emit(instr_int_bin(@ir.IntAdd, next_index, index, one64))
+  b.emit(instr_slot_write(index_slot, next_index))
+  b.emit(instr_jump(header, []))
+  b.set_block(done)
+  let out = b.new_value(ty_i32())
+  b.emit(instr_slot_read(out, result_slot))
+  out
+}

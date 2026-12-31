@@ -362,13 +362,27 @@ fn Checker::check_pattern(
         )
         merge_pattern_bindings(bindings, field_bindings)
       }
-      other => raise SemanticError(
-        meta_diagnostic(
-          pattern.meta, SE_PATTERN_TYPE,
-          "模式类型不匹配：记录模式需要记录类型，实际为“" +
-          type_text(other) + "”",
-        ),
-      )
+      other => {
+        // 按名解析的内建类型（`Map`、`Array`、`Iter`、`Hasher` 等）字段布局取自本包
+        // 源码结构体声明，记录模式按该布局解构。
+        match self.builtin_source_layout(expected) {
+          Some(info) => {
+            let type_args = builtin_source_type_args(self.subst.apply(expected))
+            let fields = self.instantiate_struct_fields(info, type_args)
+            let field_bindings = self.collect_record_pattern_bindings(
+              info, fields, field_patterns, is_open, pattern.meta,
+            )
+            merge_pattern_bindings(bindings, field_bindings)
+          }
+          None => raise SemanticError(
+            meta_diagnostic(
+              pattern.meta, SE_PATTERN_TYPE,
+              "模式类型不匹配：记录模式需要记录类型，实际为“" +
+              type_text(other) + "”",
+            ),
+          )
+        }
+      }
     }
     @ast.PatternKind::RecordTyped(type_name, field_patterns) => {
       let kind = match self.table.resolve_type(self.current_pkg, type_name, None) {

@@ -382,7 +382,22 @@ fn Checker::enforce_expected(
                 if type_equal(actual, Text) && is_source_loc_type(target) {
                   { ty: self.subst.apply(info.ty), effects: info.effects }
                 } else {
-                  raise SemanticError(type_mismatch_diag(meta, target, actual, ""))
+                  // 可变视图按宽化传入只读视图形参（`MutArrayView` 当 `ArrayView` 用）。
+                  let widened = match (actual, target) {
+                    (ArrayViewMut(elem), ArrayView(other)) =>
+                      if self.subst.unify(self.subst.apply(elem), self.subst.apply(other)) {
+                        Some(target)
+                      } else {
+                        None
+                      }
+                    _ => None
+                  }
+                  match widened {
+                    Some(ty) => { ty: self.subst.apply(ty), effects: info.effects }
+                    None => raise SemanticError(
+                      type_mismatch_diag(meta, target, actual, ""),
+                    )
+                  }
                 }
               } else {
                 { ty: self.subst.apply(info.ty), effects: info.effects }

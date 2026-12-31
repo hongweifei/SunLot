@@ -1,3 +1,44 @@
+struct SpecCycleGuard {
+  counts : Map[String, Int]
+  firsts : Map[String, String]
+}
+
+let spec_cycle_guard : SpecCycleGuard = {
+  counts: Map([]),
+  firsts: Map([]),
+}
+
+///|
+/// 同一泛型方法连续派生超过上限时视为类型实参在展开中不断增生，
+/// 复用首次特化的结果，避免无限递归打穿栈。
+fn spec_cycle_guard_hit(key : String) -> String? {
+  let count = match spec_cycle_guard.counts.get(key) {
+    Some(found) => found
+    None => 0
+  }
+  if count < 8 {
+    return None
+  }
+  match spec_cycle_guard.firsts.get(key) {
+    Some(first) => Some(first)
+    None => None
+  }
+}
+
+///|
+/// 登记一次新的特化后缀。
+fn spec_cycle_guard_record(key : String, suffix : String) -> Unit {
+  let count = match spec_cycle_guard.counts.get(key) {
+    Some(found) => found
+    None => 0
+  }
+  spec_cycle_guard.counts[key] = count + 1
+  match spec_cycle_guard.firsts.get(key) {
+    Some(_) => ()
+    None => spec_cycle_guard.firsts[key] = suffix
+  }
+}
+
 ///|
 /// 降级泛型特化：泛型源码函数与实现方法的单态实例化。
 
@@ -217,6 +258,48 @@ fn LowerCtx::complete_generic_method_type_args(
 ///|
 /// 为泛型实现方法按具体类型实参生成单态函数。
 fn LowerCtx::specialize_generic_method(
+  self : LowerCtx,
+  key : String,
+  method_name : String,
+  type_args : Array[Ty],
+  receiver_ty : Ty,
+  meta : @sem.NodeMeta,
+  call~ : @sem.CallExpr? = None,
+  env~ : Array[LowerVar]? = None,
+) -> LowerSig? {
+  // 同一方法在特化过程中又被要求特化同一方法时，说明类型实参在展开中不断增生，
+  // 复用首次特化的结果终止递归；完成后清零，正常的多实例化不受影响。
+  let count = match spec_cycle_guard.counts.get(key) {
+    Some(found) => found
+    None => 0
+  }
+  if count >= 8 {
+    match spec_cycle_guard.firsts.get(key) {
+      Some(first_suffix) => match self.specialized_functions.get(first_suffix) {
+        Some(existing) => return self.find_sig(existing)
+        None => ()
+      }
+      None => ()
+    }
+  }
+  if count == 0 {
+    let mut suffix = key
+    for ty in type_args {
+      suffix = suffix + "|" + ty_name(ty)
+    }
+    spec_cycle_guard.firsts[key] = suffix
+  }
+  spec_cycle_guard.counts[key] = count + 1
+  let result = self.specialize_generic_method_inner(
+    key, method_name, type_args, receiver_ty, meta, call~, env~,
+  )
+  spec_cycle_guard.counts[key] = 0
+  result
+}
+
+///|
+/// 泛型实现方法的单态实例化主体。
+fn LowerCtx::specialize_generic_method_inner(
   self : LowerCtx,
   key : String,
   method_name : String,

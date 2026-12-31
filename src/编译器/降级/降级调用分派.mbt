@@ -1815,10 +1815,60 @@ fn LowerCtx::lower_call(
       )
       self.call_named(b, name, vals, tys, meta, expected)
     }
-    None => {
-      self.report(meta, "未定义的函数“" + name + "”。")
-      let ty = match expected { Some(t) => t; None => @ir.TRawPtr }
-      (lower_default_value(self, b, ty, meta), ty)
+    None => match self.trait_function_decls.get(name) {
+      Some(trait_decl) => {
+        let mut use_env = env
+        let mut use_call = call
+        match receiver {
+          Some(rv) => {
+            let rv_ty = b.value_ty(rv)
+            let temp_name = self.fresh("方法接收者")
+            let temp_slot = b.add_slot(temp_name, rv_ty, true, false)
+            b.emit(instr_slot_write(temp_slot, rv))
+            let synthetic_args : Array[@sem.Expr] = [{
+              kind: @sem.ExprKind::Var(temp_name),
+              meta,
+            }]
+            for arg in call.args {
+              synthetic_args.push(arg)
+            }
+            let synthetic_labels : Array[String?] = [None]
+            for label in call.arg_labels {
+              synthetic_labels.push(label)
+            }
+            let synthetic_optionals : Array[Bool] = [false]
+            for opt in call.arg_optionals {
+              synthetic_optionals.push(opt)
+            }
+            let temp_env = env.copy()
+            temp_env.push({
+              name: temp_name,
+              slot: temp_slot,
+              ty: rv_ty,
+              mutable: true,
+            })
+            use_env = temp_env
+            use_call = {
+              callee: call.callee,
+              args: synthetic_args,
+              arg_labels: synthetic_labels,
+              arg_optionals: synthetic_optionals,
+              style: call.style,
+              type_args: call.type_args,
+              meta: call.meta,
+            }
+          }
+          None => ()
+        }
+        self.lower_trait_object_function_call(
+          b, use_env, use_call, trait_decl, meta, expected,
+        )
+      }
+      None => {
+        self.report(meta, "未定义的函数“" + name + "”。")
+        let ty = match expected { Some(t) => t; None => @ir.TRawPtr }
+        (lower_default_value(self, b, ty, meta), ty)
+      }
     }
   }
 }

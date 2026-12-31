@@ -843,7 +843,9 @@ fn LowerCtx::lower_fold_loop_expr(
     @ir.TArrayView(elem, _) => elem
     @ir.TInt(_, _) => @ir.TInt(@ir.I32, @ir.Signed)
     @ir.TText => @ir.TChar
+    @ir.TStringView => @ir.TInt(@ir.I16, @ir.Unsigned)
     @ir.TBytes => @ir.TInt(@ir.I8, @ir.Unsigned)
+    @ir.TBytesView => @ir.TInt(@ir.I8, @ir.Unsigned)
     @ir.TMap(key, value) => @ir.TTuple([key, value])
     _ => {
       self.report(meta, "折叠循环数据源必须为数组、定长数组、数组视图、映射或文本。")

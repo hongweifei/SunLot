@@ -146,6 +146,7 @@ fn mb_impl_decl(
       extern_platform: extern_platform,
       extern_name: extern_name,
       intrinsic: None,
+      autofill_labels: [],
       meta: mb_meta(file, source, loc),
     })
   }

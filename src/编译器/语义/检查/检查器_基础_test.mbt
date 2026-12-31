@@ -194,6 +194,7 @@ fn fn_top(
   meta : @ast.NodeMeta,
 ) -> @ast.TopItem {
   let decl = @ast.FunctionDecl::{
+    autofill_labels: [],
     name: name,
     kind: kind,
     type_params: [],
@@ -1060,6 +1061,7 @@ test "语义错误诊断覆盖" {
     ]),
   )
   let generic_fn = @ast.FunctionDecl::{
+    autofill_labels: [],
     name: "恒等",
     kind: @ast.FunctionKind::Normal,
     type_params: [
@@ -1114,6 +1116,7 @@ fn extern_fn_top(
   meta : @ast.NodeMeta,
 ) -> @ast.TopItem {
   let decl = @ast.FunctionDecl::{
+    autofill_labels: [],
     name: name,
     kind: @ast.FunctionKind::Extern,
     type_params: [],

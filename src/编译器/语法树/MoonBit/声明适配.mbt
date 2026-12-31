@@ -26,6 +26,7 @@ fn mb_func_from_ast(
     extern_platform: None,
     extern_name: None,
     intrinsic: None,
+    autofill_labels: [],
     meta: mb_meta(file, source, loc),
   }
 }
@@ -141,8 +142,45 @@ fn mb_function_from_top(
     extern_platform: extern_platform,
     extern_name: extern_name,
     intrinsic: mb_string_attribute(fun_decl.attrs, "intrinsic"),
+    autofill_labels: mb_callsite_autofill_labels(fun_decl.attrs),
     meta: mb_meta(file, source, loc),
   }
+}
+
+///|
+/// 读取 `#callsite(autofill(a, b))` 标注的自动填充标签名。
+fn mb_callsite_autofill_labels(
+  attrs : @list.List[@mb_attribute.Attribute],
+) -> Array[String] {
+  let result : Array[String] = []
+  for attr in attrs.to_array() {
+    match attr.parsed {
+      Some(@mb_attribute.Expr::Apply(id, props)) =>
+        if id.qual is None && id.name == "callsite" {
+          for prop in props.to_array() {
+            match prop {
+              // `#callsite(autofill(loc))` 的参数是属性应用，取其中的标识名。
+              @mb_attribute.Prop::Expr(@mb_attribute.Expr::Apply(inner_id, items)) =>
+                if inner_id.qual is None && inner_id.name == "autofill" {
+                  for item in items.to_array() {
+                    match item {
+                      @mb_attribute.Prop::Expr(expr) =>
+                        match mb_derive_attribute_name(expr) {
+                          Some(name) if name.length() > 0 => result.push(name)
+                          _ => ()
+                        }
+                      _ => ()
+                    }
+                  }
+                }
+              _ => ()
+            }
+          }
+        }
+      _ => ()
+    }
+  }
+  result
 }
 
 ///|

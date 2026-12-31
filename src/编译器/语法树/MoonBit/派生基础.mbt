@@ -218,6 +218,7 @@ fn derive_method(
     is_async: false,
     effect: None,
     extern_platform: None,
+    autofill_labels: [],
     extern_name: None,
     intrinsic: None,
     meta,

@@ -419,6 +419,7 @@ test "降级对接：特质方法分派与具体实现目标" {
     for_type: type_named("盒", meta),
     methods: [
       @ast.FunctionDecl::{
+        autofill_labels: [],
         name: "读取",
         kind: @ast.FunctionKind::Normal,
         type_params: [],

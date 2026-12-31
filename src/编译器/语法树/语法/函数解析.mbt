@@ -177,6 +177,7 @@ fn Parser::parse_function_common(
     extern_platform: None,
     extern_name: None,
     intrinsic: None,
+    autofill_labels: [],
     meta: meta,
   }
 }
@@ -273,6 +274,7 @@ fn Parser::parse_extern_function_rest(
     extern_platform: None,
     extern_name: Some(resolved_name),
     intrinsic: None,
+    autofill_labels: [],
     meta: meta,
   }
   {

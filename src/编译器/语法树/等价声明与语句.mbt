@@ -177,6 +177,7 @@ fn eq_function_decl(left : FunctionDecl, right : FunctionDecl) -> Bool {
     left.extern_platform != right.extern_platform ||
     left.extern_name != right.extern_name ||
     left.intrinsic != right.intrinsic ||
+    left.autofill_labels.length() != right.autofill_labels.length() ||
     !eq_type_params(left.type_params, right.type_params) ||
     !eq_params(left.params, right.params) ||
     !eq_opt_type(left.return_type, right.return_type) ||

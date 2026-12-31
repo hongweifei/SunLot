@@ -31,6 +31,7 @@ fn fn_decl_node(
 ) -> @ast.TopItem {
   @ast.TopItem::{
     kind: @ast.TopItemKind::Function(@ast.FunctionDecl::{
+      autofill_labels: [],
       name: name,
       kind: @ast.FunctionKind::Normal,
       type_params: type_params,
@@ -394,6 +395,7 @@ test "泛型特质实现签名替换与泛型函数约束" {
     for_type: type_named("整数盒", meta),
     methods: [
       @ast.FunctionDecl::{
+        autofill_labels: [],
         name: "取出",
         kind: @ast.FunctionKind::Normal,
         type_params: [],
@@ -435,6 +437,7 @@ test "泛型特质实现签名替换与泛型函数约束" {
     for_type: type_named("整数盒", meta),
     methods: [
       @ast.FunctionDecl::{
+        autofill_labels: [],
         name: "取出",
         kind: @ast.FunctionKind::Normal,
         type_params: [],

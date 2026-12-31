@@ -439,6 +439,7 @@ pub fn encode_function_decl(encoder : Encoder, value : @ast.FunctionDecl) -> Uni
   encoder.optional(value.extern_platform, (item_encoder, item) => item_encoder.string(item))
   encoder.optional(value.extern_name, encode_extern_name)
   encoder.optional(value.intrinsic, (item_encoder, item) => item_encoder.string(item))
+  encoder.array(value.autofill_labels, (item_encoder, item) => item_encoder.string(item))
   encode_meta(encoder, value.meta)
 }
 
@@ -457,6 +458,7 @@ pub fn decode_function_decl(decoder : Decoder) -> @ast.FunctionDecl {
   let extern_platform = decoder.optional((inner) => inner.string())
   let extern_name = decoder.optional(decode_extern_name)
   let intrinsic = decoder.optional((inner) => inner.string())
+  let autofill_labels = decoder.array((inner) => inner.string())
   {
     name,
     kind,
@@ -470,6 +472,7 @@ pub fn decode_function_decl(decoder : Decoder) -> @ast.FunctionDecl {
     extern_platform,
     extern_name,
     intrinsic,
+    autofill_labels,
     meta: decode_meta(decoder),
   }
 }

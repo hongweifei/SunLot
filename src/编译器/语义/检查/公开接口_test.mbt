@@ -293,6 +293,7 @@ test "语义公开入口分析并过滤接口摘要" {
     meta,
   )
   let impl_method = @ast.FunctionDecl::{
+    autofill_labels: [],
     name: "呈现",
     kind: @ast.FunctionKind::Normal,
     type_params: [],
@@ -709,6 +710,7 @@ test "包限定特质方法调用按特质静态派发" {
     meta,
   )
   let read_fn = @ast.FunctionDecl::{
+    autofill_labels: [],
     name: "读取",
     kind: @ast.FunctionKind::Normal,
     type_params: [],
@@ -831,6 +833,7 @@ test "接口摘要跨包实现方法采用规范符号键并记录派发元数�
     meta,
   )
   let impl_method = @ast.FunctionDecl::{
+    autofill_labels: [],
     name: "取横",
     kind: @ast.FunctionKind::Normal,
     type_params: [],

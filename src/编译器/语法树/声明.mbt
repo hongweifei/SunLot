@@ -61,6 +61,8 @@ pub(all) struct FunctionDecl {
   extern_platform : String?
   extern_name : ExternName?
   intrinsic : String?
+  /// `#callsite(autofill(...))` 标注的自动填充标签名：调用点省略这些标签时由编译器补实参。
+  autofill_labels : Array[String]
   meta : NodeMeta
 }
 

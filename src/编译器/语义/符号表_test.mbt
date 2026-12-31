@@ -39,6 +39,7 @@ fn fn_item(
   m : @ast.NodeMeta,
 ) -> @ast.TopItem {
   let decl = @ast.FunctionDecl::{
+    autofill_labels: [],
     name: name,
     kind: @ast.FunctionKind::Normal,
     type_params: [],

@@ -604,6 +604,7 @@ fn api_summary_module_node(
       let methods : Array[@ast.FunctionDecl] = []
       for method in impl_summary.methods {
         methods.push(@ast.FunctionDecl::{
+          autofill_labels: [],
           name: method.name,
           kind: @ast.FunctionKind::Extern,
           type_params: api_summary_type_params(method.type_params, meta),
@@ -640,6 +641,7 @@ fn api_summary_module_node(
     for function_summary in summary.functions {
       items.push(@ast.TopItem::{
         kind: @ast.TopItemKind::Function(@ast.FunctionDecl::{
+          autofill_labels: [],
           name: function_summary.name,
           kind: @ast.FunctionKind::Extern,
           type_params: api_summary_type_params(

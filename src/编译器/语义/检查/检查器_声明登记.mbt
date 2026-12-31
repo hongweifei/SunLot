@@ -427,9 +427,6 @@ fn Checker::register_function_signature(
         type_params: type_param_names,
       }
       self.impl_methods[identity_key] = method_info
-      if written_key != identity_key {
-        self.impl_methods[written_key] = method_info
-      }
     }
     _ => ()
   }
@@ -968,8 +965,16 @@ fn Checker::register_impl_decl(
           self.resolve_type_expr(type_expr, false),
         )
         None => match expected_opt {
-          Some(expected) if index < expected.params.length() =>
-            param_types.push(expected.params[index])
+          Some(expected) if index < expected.params.length() => {
+            // 形参省略类型标注时按特质签名补齐，并把类型写回语法树，
+            // 使降级按同一份签名生成参数类型。
+            let filled = expected.params[index]
+            match @sem.semantic_type_to_ast(filled, param.meta) {
+              Some(te) => method.params[index] = { ..param, type_expr: Some(te) }
+              None => ()
+            }
+            param_types.push(filled)
+          }
           _ => if index == 0 && trait_info is None {
             param_types.push(self_type)
           } else {

@@ -412,15 +412,23 @@ fn Checker::register_function_signature(
   self.result_functions[full_key(pkg, decl.name)] = func_type
   self.table.set_symbol_type(pkg, decl.name, Func(func_type))
   match (method_qualifier, method_receiver) {
-    (Some(_), Some(receiver_ty)) => {
+    (Some(qualifier), Some(receiver_ty)) => {
       let method_name = name_parts[name_parts.length() - 1]
-      self.impl_methods[type_identity_key(receiver_ty) + "::" + method_name] = {
+      // 源码用类型别名书写接收者时（`UninitializedArray`、`MutArrayView` 等），
+      // 按声明书写的限定名再登记一份，使 `别名::方法` 形式的调用可解析。
+      let identity_key = type_identity_key(receiver_ty) + "::" + method_name
+      let written_key = qualifier + "::" + method_name
+      let method_info : ImplMethodInfo = {
         trait_id: None,
         trait_arguments: [],
         symbol_key: full_key(pkg, decl.name),
         func_type: func_type,
         param_specs: param_specs_of(decl.params),
         type_params: type_param_names,
+      }
+      self.impl_methods[identity_key] = method_info
+      if written_key != identity_key {
+        self.impl_methods[written_key] = method_info
       }
     }
     _ => ()

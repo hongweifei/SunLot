@@ -745,6 +745,19 @@ fn LowerCtx::lower_fold_loop_expr(
     return self.lower_fold_range_expr(b, env, fold, meta, expected)
   }
   let (src, src_ty) = self.lower_expr(b, env, fold.source, None)
+  // 结构体迭代器（`Iter[T]`）取出 `f` 槽闭包后走同一条迭代折叠路径。
+  let (src, src_ty) = match src_ty {
+    @ir.TStruct(id) => match self.iter_struct_elems.get(id) {
+      Some(elem) => {
+        let closure_ty = @ir.TFunc([], @ir.TOption(elem), [])
+        let closure = b.new_value(closure_ty)
+        b.emit(instr_struct_get(closure, src, 0))
+        (closure, closure_ty)
+      }
+      None => (src, src_ty)
+    }
+    _ => (src, src_ty)
+  }
   match src_ty {
     @ir.TFunc([], @ir.TOption(elem_ty), _) => {
       let acc_slots : Array[@ir.SlotId] = []

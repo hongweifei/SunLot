@@ -27,6 +27,7 @@ fn LowerCtx::for_in_source_supported(self : LowerCtx, ty : Ty) -> Bool {
     @ir.TText | @ir.TBytes | @ir.TStringView | @ir.TBytesView |
     @ir.TMap(_, _) => true
     @ir.TFunc([], @ir.TOption(_), _) => true
+    @ir.TStruct(id) => self.iter_struct_elems.get(id) is Some(_)
     _ => match self.next_protocol_elem_type(ty) {
       Some(_) => true
       None => false
@@ -254,6 +255,18 @@ fn LowerCtx::lower_loop(
           Some(found) => found
           None => (coll, coll_ty)
         }
+      }
+      let (coll, coll_ty) = match coll_ty {
+        @ir.TStruct(id) => match self.iter_struct_elems.get(id) {
+          Some(elem) => {
+            let closure_ty = @ir.TFunc([], @ir.TOption(elem), [])
+            let closure = b.new_value(closure_ty)
+            b.emit(instr_struct_get(closure, coll, 0))
+            (closure, closure_ty)
+          }
+          None => (coll, coll_ty)
+        }
+        _ => (coll, coll_ty)
       }
       match coll_ty {
         @ir.TFunc([], @ir.TOption(elem_ty), _) => {

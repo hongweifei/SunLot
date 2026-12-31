@@ -221,6 +221,18 @@ fn LowerCtx::call_closure_value(
       b.emit(instr_call_indirect(callee, args, result))
       (result, ret_ty)
     }
+    @ir.TStruct(id) => match self.iter_struct_elems.get(id) {
+      Some(elem) => {
+        let closure_ty = @ir.TFunc([], @ir.TOption(elem), [])
+        let closure = b.new_value(closure_ty)
+        b.emit(instr_struct_get(closure, callee, 0))
+        self.call_closure_value(b, closure, closure_ty, args, meta)
+      }
+      None => {
+        self.report(meta, "调用目标不是函数值。")
+        (lower_default_value(self, b, @ir.TRawPtr, meta), @ir.TRawPtr)
+      }
+    }
     _ => {
       self.report(meta, "调用目标不是函数值。")
       (lower_default_value(self, b, @ir.TRawPtr, meta), @ir.TRawPtr)
@@ -1293,9 +1305,9 @@ fn LowerCtx::lower_iter_collect(
   meta : @sem.NodeMeta,
   expected : Ty?,
 ) -> (@ir.ValueId, Ty)? {
-  let elem_ty = match rv_ty {
-    @ir.TFunc([], @ir.TOption(elem), _) => elem
-    _ => return None
+  let elem_ty = match self.iter_elem_of_ty(rv_ty) {
+    Some(elem) => elem
+    None => return None
   }
   let result_elem = match self.method_result_elem_type(meta, expected) {
     Some(found) => found
@@ -1931,10 +1943,16 @@ fn LowerCtx::iter_option_elem_type(
   expected : Ty?,
 ) -> Ty? {
   match expected {
-    Some(@ir.TFunc([], @ir.TOption(elem), _)) => Some(elem)
-    _ => match self.checked_type_of(meta) {
-      Some(@ir.TFunc([], @ir.TOption(elem), _)) => Some(elem)
-      _ => None
+    Some(ty) => match self.iter_elem_of_ty(ty) {
+      Some(elem) => Some(elem)
+      None => match self.checked_type_of(meta) {
+        Some(checked) => self.iter_elem_of_ty(checked)
+        None => None
+      }
+    }
+    None => match self.checked_type_of(meta) {
+      Some(checked) => self.iter_elem_of_ty(checked)
+      None => None
     }
   }
 }
@@ -1962,9 +1980,9 @@ fn LowerCtx::lower_iter_contains(
   call : @sem.CallExpr,
   meta : @sem.NodeMeta,
 ) -> (@ir.ValueId, Ty) {
-  let elem_ty = match rv_ty {
-    @ir.TFunc([], @ir.TOption(elem), _) => elem
-    _ => @ir.TRawPtr
+  let elem_ty = match self.iter_elem_of_ty(rv_ty) {
+    Some(elem) => elem
+    None => @ir.TRawPtr
   }
   if call.args.length() < 1 {
     self.report(meta, "迭代器包含需要一个目标实参。")
@@ -2008,9 +2026,9 @@ fn LowerCtx::lower_iter_map(
   meta : @sem.NodeMeta,
   expected : Ty?,
 ) -> (@ir.ValueId, Ty) {
-  let elem_ty = match rv_ty {
-    @ir.TFunc([], @ir.TOption(elem), _) => elem
-    _ => @ir.TRawPtr
+  let elem_ty = match self.iter_elem_of_ty(rv_ty) {
+    Some(elem) => elem
+    None => @ir.TRawPtr
   }
   let mut result_elem = match self.iter_option_elem_type(meta, expected) {
     Some(found) => found
@@ -2099,9 +2117,9 @@ fn LowerCtx::lower_iter_filter(
   expected : Ty?,
   filter_map : Bool,
 ) -> (@ir.ValueId, Ty) {
-  let elem_ty = match rv_ty {
-    @ir.TFunc([], @ir.TOption(elem), _) => elem
-    _ => @ir.TRawPtr
+  let elem_ty = match self.iter_elem_of_ty(rv_ty) {
+    Some(elem) => elem
+    None => @ir.TRawPtr
   }
   let mut result_elem = match self.iter_option_elem_type(meta, expected) {
     Some(found) => found

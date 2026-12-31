@@ -939,6 +939,33 @@ fn LowerCtx::lower_builtin_receiver_method(
         b.emit(instr_slot_read(result, slot))
         return Some((result, option_ty))
       }
+      if name == "clamped_view" {
+        // 整表视图；`start~`/`end~` 给定时按区间取，越界由运行库钳制。
+        let len = self.runtime_call(b, "运行库_数组长度", [receiver], ty_i32(), meta)
+        let start32 = match call_optional_arg(call, "start", 0) {
+          Some(expr) => {
+            let (v, t) = self.lower_expr(b, env, expr, Some(ty_i32()))
+            lower_coerce(self, b, v, t, ty_i32(), meta)
+          }
+          None => self.int_const(b, ty_i32(), 0L)
+        }
+        let end32 = match call_optional_arg(call, "end", 0) {
+          Some(expr) => {
+            let (v, t) = self.lower_expr(b, env, expr, Some(ty_i32()))
+            lower_coerce(self, b, v, t, ty_i32(), meta)
+          }
+          None => len
+        }
+        let start64 = lower_coerce(self, b, start32, ty_i32(), ty_i64(), meta)
+        let end64 = lower_coerce(self, b, end32, ty_i32(), ty_i64(), meta)
+        let raw = self.runtime_call(
+          b, "运行库_数组视图构造", [receiver, start64, end64], @ir.TRawPtr, meta,
+        )
+        let view_ty = @ir.TArrayView(elem_ty, @ir.ViewMutable)
+        let view = lower_coerce(self, b, raw, @ir.TRawPtr, view_ty, meta)
+        let _ = len
+        return Some((view, view_ty))
+      }
       if name == "rev" && call.args.length() == 0 {
         // 反转表：先按原长度新建一张表，再按下标倒序逐个复制元素。
         let len32 = self.runtime_call(b, "运行库_数组长度", [receiver], ty_i32(), meta)

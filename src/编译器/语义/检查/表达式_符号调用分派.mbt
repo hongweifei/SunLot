@@ -393,8 +393,18 @@ fn Checker::check_expected_type_associated_call(
   }
   let receiver_key = type_identity_key(expected_ty)
   let impl_key = receiver_key + "::" + name
-  match self.impl_methods.get(impl_key) {
-    Some(impl_info) => {
+  let impl_info = match self.impl_methods.get(impl_key) {
+    Some(found) => found
+    None => return None
+  }
+  // 期望类型上的关联方法若首个形参就是期望类型本身，说明它是带接收者的方法
+  // （如 `Iter::iter(self : Iter[X])`）；没有接收者的自由调用不能按它分派，
+  // 否则自由函数 `iter(...)` 会被误当成方法调用。
+  if impl_info.func_type.params.length() > 0 &&
+    type_identity_key(self.subst.apply(impl_info.func_type.params[0])) == receiver_key {
+    return None
+  }
+  {
       let mut func_type = impl_info.func_type
       let call_type_arguments = impl_info.trait_arguments.copy()
       if impl_info.type_params.length() > 0 {
@@ -432,9 +442,7 @@ fn Checker::check_expected_type_associated_call(
         trait_method_name: Some(name),
         impl_target: Some(impl_info.symbol_key),
       })
-      Some(result)
-    }
-    None => None
+    Some(result)
   }
 }
 

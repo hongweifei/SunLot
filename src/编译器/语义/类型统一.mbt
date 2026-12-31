@@ -17,7 +17,13 @@ pub fn Subst::new() -> Subst {
 pub fn Subst::apply(self : Subst, ty : Type) -> Type {
   match ty {
     TypeVar(id) => match self.bindings.get(id) {
-      Some(bound) => self.apply(bound)
+      Some(bound) => {
+        let resolved = self.apply(bound)
+        // 路径压缩：把中间变量直接指向最终类型，避免链长随 unify 次数线性增长
+        // （`apply` 调用极频繁，无压缩时整体退化到平方量级）。
+        self.bindings[id] = resolved
+        resolved
+      }
       None => ty
     }
     Range(inner) => Range(self.apply(inner))

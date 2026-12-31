@@ -432,7 +432,7 @@ fn mb_expr(
       }
       result
     }
-    @mb_ast.Expr::DotApply(self~, method_name~, args~, loc~, ..) => {
+    @mb_ast.Expr::DotApply(self~, method_name~, args~, return_self~, loc~) => {
       let meta = mb_meta(file, source, loc)
       let object = mb_expr(file, source, self)
       let callee : @ast.Expr = {
@@ -455,11 +455,17 @@ fn mb_expr(
         type_args: [],
         meta: meta,
       }
-      let result : @ast.Expr = {
-        kind: @ast.ExprKind::Call(call),
-        meta: meta,
+      if return_self {
+        // 级联调用 `x..f(a)`：先求值 `x.f(a)` 并丢弃其结果，整个表达式取接收者 `x`；
+        // 后续 `.g(b)` 因此作用在 `x` 上，链的值为最后一个调用的结果。
+        // 用临时绑定保证接收者只求值一次。
+        cascade_call(file, source, loc, method_name, object, call)
+      } else {
+        {
+          kind: @ast.ExprKind::Call(call),
+          meta: meta,
+        }
       }
-      result
     }
     @mb_ast.Expr::Map(elems~, loc~) => {
       let entries : Array[@ast.MapEntry] = []
@@ -941,5 +947,61 @@ fn mb_expr(
     }
     @mb_ast.Expr::StaticAssert(..) =>
       unsupported_node(file, source, @mb_ast.no_location, "静态断言表达式")
+  }
+}
+
+///|
+/// 级联调用的反糖化：`x..f(a)` 求值 `x.f(a)`（结果丢弃），整体取接收者 `x`。
+/// 以临时绑定承接接收者，保证其只求值一次。
+fn cascade_call(
+  file : String,
+  source : String,
+  loc : @mb_basic.Location,
+  method_name : @mb_ast.Label,
+  object : @ast.Expr,
+  call : @ast.CallExpr,
+) -> @ast.Expr {
+  let meta = mb_meta(file, source, loc)
+  let receiver_name = "#级联接收者_" + loc.start.lnum.to_string() + "_" +
+    loc.start.cnum.to_string()
+  let receiver_var : @ast.Expr = {
+    kind: @ast.ExprKind::Var(receiver_name),
+    meta: meta,
+  }
+  let member_of_var : @ast.Expr = {
+    kind: @ast.ExprKind::Member({
+      object: receiver_var,
+      member_name: method_name.name,
+      meta: meta,
+    }),
+    meta: meta,
+  }
+  let call_of_var : @ast.CallExpr = { ..call, callee: member_of_var }
+  let binding : @ast.Stmt = {
+    kind: @ast.StmtKind::VarDecl({
+      name: receiver_name,
+      pattern: None,
+      type_expr: None,
+      value: Some(object),
+      is_mut: false,
+      visibility: @ast.Visibility::Public,
+      meta: meta,
+    }),
+    meta: meta,
+  }
+  let call_stmt : @ast.Stmt = {
+    kind: @ast.StmtKind::ExprStmt({
+      kind: @ast.ExprKind::Call(call_of_var),
+      meta: meta,
+    }),
+    meta: meta,
+  }
+  {
+    kind: @ast.ExprKind::BlockExpr({
+      stmts: [binding, call_stmt],
+      tail: Some(receiver_var),
+      meta: meta,
+    }),
+    meta: meta,
   }
 }

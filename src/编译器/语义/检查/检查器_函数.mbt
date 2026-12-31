@@ -148,7 +148,8 @@ fn Checker::check_function_body_decl(
       param.meta,
       param_type,
     )
-    if !self.scopes.define(symbol) {
+    let defined = self.scopes.define(symbol)
+    if !defined && param.name != "_" {
       raise SemanticError(
         meta_diagnostic(
           param.meta, SE_DUPLICATE_DEFINITION,

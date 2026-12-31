@@ -366,7 +366,10 @@ fn Checker::resolve_type_expr(
 ) -> Type raise SemanticError {
   match type_expr.kind {
     @ast.TypeKind::Unit => Unit
-    @ast.TypeKind::Infer => if allow_infer {
+    // 接口摘要里语义层的类型变量会投影成推断占位（`接口摘要模块节点` 的投影），
+    // 摘要派生的签名因此允许推断，按新变量处理。
+    @ast.TypeKind::Infer => if allow_infer ||
+      type_expr.meta.file == "<接口摘要>" {
       self.fresh_var()
     } else {
       raise SemanticError(

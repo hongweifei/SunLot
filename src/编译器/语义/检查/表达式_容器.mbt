@@ -783,7 +783,7 @@ fn Checker::check_struct_literal(
   // （`Iter`、`StringBuilder`、`Hasher`）同样按抽象类型出结果，其余按结构体类型。
   let result_ty = match builtin_result {
     Some(ty) => ty
-    None => match abstract_core_type_of_source_name(info.id.name, type_args) {
+    None => match abstract_core_type_of_source_name(info.id, type_args) {
       Some(ty) => ty
       None => make_struct_type(info.id, type_args)
     }

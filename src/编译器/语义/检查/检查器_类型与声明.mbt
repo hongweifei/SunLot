@@ -98,7 +98,7 @@ fn Checker::source_builtin_struct_layout(
 fn is_abstract_core_type(ty : Type) -> Bool {
   match ty {
     Enum(id) | EnumInst(id, _) | Struct(id) | StructInst(id, _) =>
-      abstract_core_type_of_source_name(id.name, []) is Some(_)
+      abstract_core_type_of_source_name(id, []) is Some(_)
     _ => false
   }
 }
@@ -242,9 +242,15 @@ fn builtin_source_type_args(ty : Type) -> Array[Type] {
 /// 把源码结构体名映射到接口摘要提供的核心抽象类型：
 /// `Iter`、`StringBuilder`、`Hasher` 等在摘要里是抽象类型，按名与实参构造。
 fn abstract_core_type_of_source_name(
-  name : String,
+  id : NamedTypeId,
   args : Array[Type],
 ) -> Type? {
+  // 只有核心内建包里的这几个类型才映射为接口摘要里的抽象类型；
+  // 用户自己声明的同名结构体（如用例里的 `Iter`）必须保持为普通结构体。
+  if id.pkg != "moonbitlang/core/builtin" {
+    return None
+  }
+  let name = id.name
   let mapped = match name {
     "Iter" | "Iterator" | "StringBuilder" | "Hasher" => name
     _ => ""

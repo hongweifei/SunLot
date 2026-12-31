@@ -104,6 +104,14 @@ fn Checker::expect_pattern_type(
 ) -> Unit raise SemanticError {
   let e = self.subst.apply(expected)
   let r = self.subst.apply(required)
+  // 通用错误值上允许匹配具体 suberror 的构造子（`match err { Failure(..) => }`）。
+  let suberror_on_error = match (e, r) {
+    (ErrorType, NamedError(_)) | (ErrorType, NamedErrorInst(_, _)) => true
+    _ => false
+  }
+  if suberror_on_error {
+    return
+  }
   if !self.subst.unify(e, r) {
     raise SemanticError(
       meta_diagnostic(

@@ -138,6 +138,7 @@ fn mb_collect_loop_expr(
     ) => {
       if init.length() != 0 ||
         continue_block.length() != 0 ||
+        else_block is Some(_) ||
         patterns.length() < 1 ||
         patterns.length() > 2 {
         unsupported_node(
@@ -160,74 +161,6 @@ fn mb_collect_loop_expr(
       let loop_label : String? = match label {
         Some(found) => Some(found.name)
         None => None
-      }
-      match else_block {
-        Some(else_expr) => {
-          // MoonBit `for x in E { … } nobreak { … }` 是带结果值的遍历循环：
-          // 参照 `while … nobreak` 的适配，转成状态循环——绑定游标（初值 E）、
-          // 条件为 `游标.next() is <模式>`，自然结束时走 `nobreak` 块求结果。
-          let cursor_name = "$遍历"
-          let cursor_expr : @ast.Expr = {
-            kind: @ast.ExprKind::Var(cursor_name),
-            meta: meta,
-          }
-          let next_member : @ast.Expr = {
-            kind: @ast.ExprKind::Member({
-              object: cursor_expr,
-              member_name: "next",
-              meta: meta,
-            }),
-            meta: meta,
-          }
-          let next_call : @ast.Expr = {
-            kind: @ast.ExprKind::Call({
-              callee: next_member,
-              args: [],
-              arg_labels: [],
-              arg_optionals: [],
-              style: @ast.CallStyle::Direct,
-              type_args: [],
-              meta: meta,
-            }),
-            meta: meta,
-          }
-          let condition : @ast.Expr = {
-            kind: @ast.ExprKind::IsExpr({
-              expr: next_call,
-              pattern: pattern,
-              meta: meta,
-            }),
-            meta: meta,
-          }
-          let loop_expr : @ast.Expr = {
-            kind: @ast.ExprKind::ForLoop({
-              bindings: [
-                {
-                  name: cursor_name,
-                  type_expr: None,
-                  init: iterable,
-                  meta: meta,
-                },
-              ],
-              condition: Some(condition),
-              steps: [],
-              body: body_block,
-              else_block: Some(mb_block_of_expr(file, source, else_expr)),
-              label: loop_label,
-              meta: meta,
-            }),
-            meta: meta,
-          }
-          if allow_tail {
-            return Some(loop_expr)
-          }
-          stmts.push({
-            kind: @ast.StmtKind::ExprStmt(loop_expr),
-            meta: meta,
-          })
-          return None
-        }
-        None => ()
       }
       let loop_stmt : @ast.LoopStmt = match iterable.kind {
         @ast.ExprKind::Range(range) => {

@@ -897,6 +897,18 @@ fn api_build_interface_summary(
 }
 
 ///|
+/// 已检查节点的排序键（按节点编号升序）。
+fn compare_typed_node_id(a : CheckedTypedNode, b : CheckedTypedNode) -> Int {
+  if a.node_id < b.node_id {
+    -1
+  } else if a.node_id > b.node_id {
+    1
+  } else {
+    0
+  }
+}
+
+///|
 /// 构建当前包完整已检查声明体集合。
 fn api_build_checked_declarations(
   checker : Checker,
@@ -970,15 +982,8 @@ fn api_build_checked_declarations(
       })
     }
   }
-  for i in 1..<nodes.length() {
-    let current = nodes[i]
-    let mut j = i
-    while j > 0 && nodes[j - 1].node_id > current.node_id {
-      nodes[j] = nodes[j - 1]
-      j = j - 1
-    }
-    nodes[j] = current
-  }
+  // 按节点编号稳定排序（节点数上万时插入排序是 O(n²)，会让核心包编译长时间空转）。
+  nodes.mut_view().stable_sort_by(compare_typed_node_id)
   let refinements : Map[String, RefinementMetadata] = Map([])
   let prefix = full_pkg + "::"
   for key, metadata in checker.refinements {

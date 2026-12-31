@@ -290,6 +290,117 @@ fn Checker::check_bitstring_pattern(
 
 ///|
 /// 检查模式并返回其绑定名称列表；绑定名称由调用者在分支作用域中定义。
+///|
+/// 记录模式（`{ field: p }`）的检查，独立成函数以缩小 `check_pattern` 的栈帧。
+fn Checker::check_record_pattern(
+  self : Checker,
+  field_patterns : Array[@ast.FieldPattern],
+  is_open : Bool,
+  pattern : @ast.Pattern,
+  expected : Type,
+  bindings : Array[Symbol],
+) -> Unit raise SemanticError {
+  match self.subst.apply(expected) {
+    Struct(id) | StructInst(id, _) => {
+      let info = match self.structs.get(id.key()) {
+        Some(found) => found
+        None => abort("内部错误：记录信息缺失")
+      }
+      let type_args : Array[Type] = match self.subst.apply(expected) {
+        StructInst(_, args) => args
+        _ => []
+      }
+      let fields = self.instantiate_struct_fields(info, type_args)
+      let field_bindings = self.collect_record_pattern_bindings(
+        info, fields, field_patterns, is_open, pattern.meta,
+      )
+      merge_pattern_bindings(bindings, field_bindings)
+    }
+    other => {
+      // 按名解析的内建类型（`Map`、`Array`、`Iter`、`Hasher` 等）字段布局取自本包
+      // 源码结构体声明，记录模式按该布局解构。
+      match self.builtin_source_layout(expected) {
+        Some(info) => {
+          let type_args = builtin_source_type_args(self.subst.apply(expected))
+          let fields = self.instantiate_struct_fields(info, type_args)
+          let field_bindings = self.collect_record_pattern_bindings(
+            info, fields, field_patterns, is_open, pattern.meta,
+          )
+          merge_pattern_bindings(bindings, field_bindings)
+        }
+        None => raise SemanticError(
+          meta_diagnostic(
+            pattern.meta, SE_PATTERN_TYPE,
+            "模式类型不匹配：记录模式需要记录类型，实际为“" +
+            type_text(other) + "”",
+          ),
+        )
+      }
+    }
+  }
+}
+
+///|
+/// 具名记录模式（`Type:: { field: p }`）的检查，独立成函数以缩小 `check_pattern` 的栈帧。
+fn Checker::check_record_typed_pattern(
+  self : Checker,
+  type_name : String,
+  field_patterns : Array[@ast.FieldPattern],
+  pattern : @ast.Pattern,
+  expected : Type,
+  bindings : Array[Symbol],
+) -> Unit raise SemanticError {
+  let kind = match self.table.resolve_type(self.current_pkg, type_name, None) {
+    Found(symbol) => symbol.kind
+    Invisible(symbol) => raise SemanticError(
+      meta_diagnostic(
+        pattern.meta, SE_MEMBER_ERROR,
+        "记录类型“" + symbol.display_name + "”在当前包不可见",
+      ),
+    )
+    NotAType(symbol) => raise SemanticError(
+      meta_diagnostic(
+        pattern.meta, SE_PATTERN_TYPE,
+        "名称“" + symbol.display_name + "”不属于记录类型",
+      ),
+    )
+    NotFound => raise SemanticError(
+      meta_diagnostic(
+        pattern.meta, SE_UNDEFINED_NAME,
+        "未定义的记录类型：“" + type_name + "”",
+      ),
+    )
+  }
+  let id = match kind {
+    StructType => NamedTypeId::{
+      pkg: self.current_pkg,
+      name: map_type_name(type_name),
+      display_name: type_name,
+    }
+    _ => raise SemanticError(
+      meta_diagnostic(
+        pattern.meta, SE_PATTERN_TYPE,
+        "名称“" + type_name + "”不属于记录类型",
+      ),
+    )
+  }
+  let info = match self.structs.get(id.key()) {
+    Some(found) => found
+    None => abort("内部错误：记录信息缺失")
+  }
+  let type_args : Array[Type] = match self.expected_named_args(Some(expected), info.id) {
+    Some(found) => found
+    None => self.fresh_type_args(info.type_params.length())
+  }
+  let required_ty = make_struct_type(info.id, type_args)
+  self.expect_pattern_type(expected, required_ty, pattern.meta, "记录模式")
+  let fields = self.instantiate_struct_fields(info, type_args)
+  let field_bindings = self.collect_record_pattern_bindings(
+    info, fields, field_patterns, false, pattern.meta,
+  )
+  merge_pattern_bindings(bindings, field_bindings)
+}
+
 fn Checker::check_pattern(
   self : Checker,
   pattern : @ast.Pattern,
@@ -346,97 +457,12 @@ fn Checker::check_pattern(
         merge_pattern_bindings(bindings, sub)
       }
     }
-    @ast.PatternKind::Record(field_patterns, is_open) => match self.subst.apply(expected) {
-      Struct(id) | StructInst(id, _) => {
-        let info = match self.structs.get(id.key()) {
-          Some(found) => found
-          None => abort("内部错误：记录信息缺失")
-        }
-        let type_args : Array[Type] = match self.subst.apply(expected) {
-          StructInst(_, args) => args
-          _ => []
-        }
-        let fields = self.instantiate_struct_fields(info, type_args)
-        let field_bindings = self.collect_record_pattern_bindings(
-          info, fields, field_patterns, is_open, pattern.meta,
-        )
-        merge_pattern_bindings(bindings, field_bindings)
-      }
-      other => {
-        // 按名解析的内建类型（`Map`、`Array`、`Iter`、`Hasher` 等）字段布局取自本包
-        // 源码结构体声明，记录模式按该布局解构。
-        match self.builtin_source_layout(expected) {
-          Some(info) => {
-            let type_args = builtin_source_type_args(self.subst.apply(expected))
-            let fields = self.instantiate_struct_fields(info, type_args)
-            let field_bindings = self.collect_record_pattern_bindings(
-              info, fields, field_patterns, is_open, pattern.meta,
-            )
-            merge_pattern_bindings(bindings, field_bindings)
-          }
-          None => raise SemanticError(
-            meta_diagnostic(
-              pattern.meta, SE_PATTERN_TYPE,
-              "模式类型不匹配：记录模式需要记录类型，实际为“" +
-              type_text(other) + "”",
-            ),
-          )
-        }
-      }
-    }
-    @ast.PatternKind::RecordTyped(type_name, field_patterns) => {
-      let kind = match self.table.resolve_type(self.current_pkg, type_name, None) {
-        Found(symbol) => symbol.kind
-        Invisible(symbol) => raise SemanticError(
-          meta_diagnostic(
-            pattern.meta, SE_MEMBER_ERROR,
-            "记录类型“" + symbol.display_name + "”在当前包不可见",
-          ),
-        )
-        NotAType(symbol) => raise SemanticError(
-          meta_diagnostic(
-            pattern.meta, SE_PATTERN_TYPE,
-            "名称“" + symbol.display_name + "”不属于记录类型",
-          ),
-        )
-        NotFound => raise SemanticError(
-          meta_diagnostic(
-            pattern.meta, SE_UNDEFINED_NAME,
-            "未定义的记录类型：“" + type_name + "”",
-          ),
-        )
-      }
-      let id = match kind {
-        StructType => NamedTypeId::{
-          pkg: self.current_pkg,
-          name: map_type_name(type_name),
-          display_name: type_name,
-        }
-        _ => raise SemanticError(
-          meta_diagnostic(
-            pattern.meta, SE_PATTERN_TYPE,
-            "名称“" + type_name + "”不属于记录类型",
-          ),
-        )
-      }
-      let info = match self.structs.get(id.key()) {
-        Some(found) => found
-        None => abort("内部错误：记录信息缺失")
-      }
-      let type_args : Array[Type] = match self.expected_named_args(Some(expected), info.id) {
-        Some(found) => found
-        None => self.fresh_type_args(info.type_params.length())
-      }
-      let required_ty = make_struct_type(info.id, type_args)
-      self.expect_pattern_type(
-        expected, required_ty, pattern.meta, "记录模式",
+    @ast.PatternKind::Record(field_patterns, is_open) =>
+      self.check_record_pattern(field_patterns, is_open, pattern, expected, bindings)
+    @ast.PatternKind::RecordTyped(type_name, field_patterns) =>
+      self.check_record_typed_pattern(
+        type_name, field_patterns, pattern, expected, bindings,
       )
-      let fields = self.instantiate_struct_fields(info, type_args)
-      let field_bindings = self.collect_record_pattern_bindings(
-        info, fields, field_patterns, false, pattern.meta,
-      )
-      merge_pattern_bindings(bindings, field_bindings)
-    }
     @ast.PatternKind::Map(elems, is_open) => {
       let _ = is_open
       let subject = self.subst.apply(expected)

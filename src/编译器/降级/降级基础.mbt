@@ -352,6 +352,8 @@ struct LowerCtx {
   mut untyped_error_layout : @ir.TypeId
   mut current_hidden_env : @ir.ValueId
   mut current_function_name : String
+  /// 迭代器结构体类型 id → 元素类型。
+  iter_struct_elems : Map[@ir.TypeId, Ty]
   mut active_loops : Array[LowerLoop]
   mut active_cleanup_depth : Int
   mut temp_id : Int

@@ -83,6 +83,7 @@ fn new_lower_ctx(
     untyped_error_layout: @ir.TypeId::from_int(-1),
     current_hidden_env: @ir.ValueId::from_int(-1),
     current_function_name: "",
+    iter_struct_elems: {},
     active_loops: [],
     active_cleanup_depth: 0,
     temp_id: 0,

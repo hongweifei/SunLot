@@ -750,9 +750,13 @@ fn LowerCtx::make_indexed_iterator_closure(
   let env_tuple = b.new_value(env_ty)
   b.emit(instr_tuple_new(env_tuple, [coll, box]))
   let env_ptr = lower_coerce(self, b, env_tuple, env_ty, @ir.TRawPtr, meta)
-  let result = b.new_value(iter_ty)
-  b.emit(instr_closure_new(result, func_index, env_ptr))
-  (result, iter_ty)
+  let closure_val = b.new_value(iter_ty)
+  b.emit(instr_closure_new(closure_val, func_index, env_ptr))
+  let iter_elem = match option_ty {
+    @ir.TOption(e) => e
+    _ => @ir.TRawPtr
+  }
+  self.wrap_iter_closure(b, closure_val, iter_elem, meta)
 }
 
 ///|
@@ -1270,9 +1274,13 @@ fn LowerCtx::lower_map_iter(
   let env_tuple = b.new_value(env_ty)
   b.emit(instr_tuple_new(env_tuple, [receiver, box]))
   let env_ptr = lower_coerce(self, b, env_tuple, env_ty, @ir.TRawPtr, meta)
-  let result = b.new_value(iter_ty)
-  b.emit(instr_closure_new(result, func_index, env_ptr))
-  (result, iter_ty)
+  let closure_val = b.new_value(iter_ty)
+  b.emit(instr_closure_new(closure_val, func_index, env_ptr))
+  let iter_elem = match option_ty {
+    @ir.TOption(e) => e
+    _ => @ir.TRawPtr
+  }
+  self.wrap_iter_closure(b, closure_val, iter_elem, meta)
 }
 
 ///|
@@ -1813,9 +1821,13 @@ fn LowerCtx::lower_text_iter(
   let env_tuple = b.new_value(env_ty)
   b.emit(instr_tuple_new(env_tuple, [receiver, box]))
   let env_ptr = lower_coerce(self, b, env_tuple, env_ty, @ir.TRawPtr, meta)
-  let result = b.new_value(iter_ty)
-  b.emit(instr_closure_new(result, func_index, env_ptr))
-  (result, iter_ty)
+  let closure_val = b.new_value(iter_ty)
+  b.emit(instr_closure_new(closure_val, func_index, env_ptr))
+  let iter_elem = match option_ty {
+    @ir.TOption(e) => e
+    _ => @ir.TRawPtr
+  }
+  self.wrap_iter_closure(b, closure_val, iter_elem, meta)
 }
 
 ///|
@@ -2065,9 +2077,13 @@ fn LowerCtx::lower_iter_map(
   let env_tuple_v = b.new_value(env_ty)
   b.emit(instr_tuple_new(env_tuple_v, [receiver, closure_val]))
   let env_ptr = lower_coerce(self, b, env_tuple_v, env_ty, @ir.TRawPtr, meta)
-  let result = b.new_value(iter_ty)
-  b.emit(instr_closure_new(result, func_index, env_ptr))
-  (result, iter_ty)
+  let closure_val = b.new_value(iter_ty)
+  b.emit(instr_closure_new(closure_val, func_index, env_ptr))
+  let iter_elem = match option_ty {
+    @ir.TOption(e) => e
+    _ => @ir.TRawPtr
+  }
+  self.wrap_iter_closure(b, closure_val, iter_elem, meta)
 }
 
 ///|
@@ -2178,9 +2194,13 @@ fn LowerCtx::lower_iter_filter(
   let env_tuple_v = b.new_value(env_ty)
   b.emit(instr_tuple_new(env_tuple_v, [receiver, closure_val]))
   let env_ptr = lower_coerce(self, b, env_tuple_v, env_ty, @ir.TRawPtr, meta)
-  let result = b.new_value(iter_ty)
-  b.emit(instr_closure_new(result, func_index, env_ptr))
-  (result, iter_ty)
+  let closure_val = b.new_value(iter_ty)
+  b.emit(instr_closure_new(closure_val, func_index, env_ptr))
+  let iter_elem = match option_ty {
+    @ir.TOption(e) => e
+    _ => @ir.TRawPtr
+  }
+  self.wrap_iter_closure(b, closure_val, iter_elem, meta)
 }
 
 ///|
@@ -2768,4 +2788,69 @@ fn LowerCtx::lower_uninitialized_make_and_blit(
   let result_ty = @ir.TFixedArray(elem, 0)
   let result = lower_coerce(self, b, raw, @ir.TRawPtr, result_ty, meta)
   (result, result_ty)
+}
+
+/// 迭代器值的类型：核心库源码里 `Iter[X]` 是结构体（`f : () -> X?` 闭包槽 +
+/// `size_hint` 槽）；无真实声明时退回旧的闭包表示。
+fn LowerCtx::iter_value_ty(self : LowerCtx, elem_ty : Ty) -> Ty {
+  if self.struct_ids.get("Iter") is Some(_) && self.struct_decls.get("Iter") is Some(_) {
+    let id = self.specialize_struct_type("Iter", [elem_ty])
+    self.iter_struct_elems[id] = elem_ty
+    return @ir.TStruct(id)
+  }
+  match self.imported_type_candidate("Iter", None) {
+    Some(key) => {
+      let id = self.ensure_imported_layout(key, [elem_ty])
+      self.iter_struct_elems[id] = elem_ty
+      @ir.TStruct(id)
+    }
+    None => @ir.TFunc([], @ir.TOption(elem_ty), [])
+  }
+}
+
+/// 从迭代器类型取元素类型（结构体与旧闭包两种形态都认）。
+fn LowerCtx::iter_elem_of_ty(self : LowerCtx, ty : Ty) -> Ty? {
+  match ty {
+    @ir.TFunc([], @ir.TOption(elem), _) => Some(elem)
+    @ir.TStruct(id) => self.iter_struct_elems.get(id)
+    _ => None
+  }
+}
+
+/// 把迭代闭包包成迭代器值：结构体形态下 `f` 槽放闭包、`size_hint` 槽放缺省值。
+fn LowerCtx::wrap_iter_closure(
+  self : LowerCtx,
+  b : FuncBuilder,
+  closure : @ir.ValueId,
+  elem_ty : Ty,
+  meta : @sem.NodeMeta,
+) -> (@ir.ValueId, Ty) {
+  let iter_ty = self.iter_value_ty(elem_ty)
+  match iter_ty {
+    @ir.TStruct(id) => {
+      let field_key = self.layout_type_name(id)
+      let fields = match self.struct_fields.get(field_key) {
+        Some(list) => list
+        None => []
+      }
+      let field_types = match self.struct_field_types.get(field_key) {
+        Some(list) => list
+        None => []
+      }
+      let closure_ty = @ir.TFunc([], @ir.TOption(elem_ty), [])
+      let vals : Array[@ir.ValueId] = []
+      for i in 0..<fields.length() {
+        let fty = if i < field_types.length() { field_types[i] } else { @ir.TRawPtr }
+        if fields[i] == "f" {
+          vals.push(lower_coerce(self, b, closure, closure_ty, fty, meta))
+        } else {
+          vals.push(lower_default_value(self, b, fty, meta))
+        }
+      }
+      let result = b.new_value(iter_ty)
+      b.emit(instr_struct_new(result, id, vals))
+      (result, iter_ty)
+    }
+    _ => (closure, iter_ty)
+  }
 }

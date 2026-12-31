@@ -1004,11 +1004,18 @@ fn LowerCtx::lower_iter_literal(
   meta : @sem.NodeMeta,
   expected : Ty?,
 ) -> (@ir.ValueId, Ty) {
-  let elem_ty = match self.checked_type_of(meta) {
-    Some(@ir.TFunc([], @ir.TOption(elem), _)) => elem
-    _ => match expected {
-      Some(@ir.TFunc([], @ir.TOption(elem), _)) => elem
-      _ => @ir.TRawPtr
+  let from_checked = match self.checked_type_of(meta) {
+    Some(ty) => self.iter_elem_of_ty(ty)
+    None => None
+  }
+  let elem_ty = match from_checked {
+    Some(e) => e
+    None => match expected {
+      Some(ty) => match self.iter_elem_of_ty(ty) {
+        Some(e) => e
+        None => @ir.TRawPtr
+      }
+      None => @ir.TRawPtr
     }
   }
   if elements.length() > 0 {
@@ -1030,7 +1037,7 @@ fn LowerCtx::lower_iter_literal(
   cb.emit(instr_return(none))
   self.module.replace_function(index, cb.finish())
   let env_ptr = lower_default_value(self, b, @ir.TRawPtr, meta)
-  let result = b.new_value(iter_ty)
-  b.emit(instr_closure_new(result, index, env_ptr))
-  (result, iter_ty)
+  let closure_val = b.new_value(iter_ty)
+  b.emit(instr_closure_new(closure_val, index, env_ptr))
+  self.wrap_iter_closure(b, closure_val, elem_ty, meta)
 }

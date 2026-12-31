@@ -237,8 +237,10 @@ fn LowerCtx::resolve_type(self : LowerCtx, te : @sem.TypeExpr) -> Ty {
         return @ir.TMap(key, value)
       }
       if name == "Iter" || name == "Iterator" {
-        let elem = if args.length() > 0 { self.resolve_type(args[0]) } else { @ir.TRawPtr }
-        return @ir.TFunc([], @ir.TOption(elem), [])
+        if package_type_candidate is None && self.struct_ids.get(name) is None {
+          let elem = if args.length() > 0 { self.resolve_type(args[0]) } else { @ir.TRawPtr }
+          return self.iter_value_ty(elem)
+        }
       }
       if name == "Iter2" || name == "Iterator2" {
         let idx = if args.length() > 0 { self.resolve_type(args[0]) } else { ty_i32() }

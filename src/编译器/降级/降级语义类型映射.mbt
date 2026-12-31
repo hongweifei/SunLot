@@ -414,7 +414,7 @@ fn LowerCtx::semantic_ty_to_ir(self : LowerCtx, ty : @sem.Type) -> Ty {
         return @ir.TText
       }
       if is_builtin_iter(id) {
-        return @ir.TFunc([], @ir.TOption(@ir.TRawPtr), [])
+        return self.iter_value_ty(@ir.TRawPtr)
       }
       if is_builtin_string_builder(id) {
         return @ir.TStruct(self.ensure_string_builder_layout())
@@ -434,7 +434,7 @@ fn LowerCtx::semantic_ty_to_ir(self : LowerCtx, ty : @sem.Type) -> Ty {
         } else {
           @ir.TRawPtr
         }
-        return @ir.TFunc([], @ir.TOption(elem), [])
+        return self.iter_value_ty(elem)
       }
       if is_builtin_iter2(id) {
         let idx = if args.length() > 0 {

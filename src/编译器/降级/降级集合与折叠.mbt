@@ -805,13 +805,29 @@ fn LowerCtx::lower_fold_loop_expr(
         cleanup_depth: 0,
         label: None,
       })
+      let result_ty = match self.checked_type_of(meta) {
+        Some(found) => found
+        None => match expected {
+          Some(found) => found
+          None => @ir.TUnit
+        }
+      }
+      let unit_result = ty_equal(result_ty, @ir.TUnit)
+      let result_slot = if unit_result {
+        @ir.SlotId::from_int(-1)
+      } else {
+        let slot = b.add_slot(self.fresh("折叠值"), result_ty, true, false)
+        let init = lower_default_value(self, b, result_ty, meta)
+        b.emit(instr_slot_write(slot, init))
+        slot
+      }
       let inner_loops = self.active_loops.copy()
       inner_loops.push({
         break_block: exit_block,
         continue_block: step_block,
         cleanup_depth: self.active_cleanup_depth,
-        result_slot: -1,
-        result_ty: @ir.TUnit,
+        result_slot,
+        result_ty,
         label: None,
       })
       let loop_depth = self.active_cleanup_depth
@@ -825,29 +841,28 @@ fn LowerCtx::lower_fold_loop_expr(
       b.emit(instr_jump(step_block, []))
       b.set_block(step_block)
       b.emit(instr_jump(cond_block, []))
+      // 自然结束（迭代器耗尽）走 `nobreak` 块；`break 值` 直接跳 exit_block 从结果槽取值。
       b.set_block(none_block)
-      b.emit(instr_jump(exit_block, []))
-      b.set_block(exit_block)
-      let result_ty = match self.checked_type_of(meta) {
-        Some(found) => found
-        None => match expected {
-          Some(found) => found
-          None => @ir.TUnit
-        }
-      }
       match fold.else_block {
         Some(block) => {
           let (value, value_ty) = self.lower_block_value(
             b, loop_env, block, Some(result_ty), [], 0,
           )
-          if ty_equal(result_ty, @ir.TUnit) {
+          if unit_result {
             return (-1, @ir.TUnit)
           }
           let coerced = lower_coerce(self, b, value, value_ty, result_ty, meta)
           return (coerced, result_ty)
         }
-        None => return (-1, @ir.TUnit)
+        None => b.emit(instr_jump(exit_block, []))
       }
+      b.set_block(exit_block)
+      if unit_result {
+        return (-1, @ir.TUnit)
+      }
+      let out = b.new_value(result_ty)
+      b.emit(instr_slot_read(out, result_slot))
+      return (out, result_ty)
     }
     _ => ()
   }

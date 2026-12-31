@@ -1688,9 +1688,13 @@ fn LowerCtx::lower_expr_inner(
               }
               @sem.StringPart::Expr(e) => {
                 let sink_ty = b.value_ty(sink)
-                let (v, ty) = self.lower_expr(
-                  b, env, e, Some(@ir.TFunc([sink_ty], @ir.TUnit, [])),
-                )
+                // 只有闭包片段才期望「写入接收者」的函数类型；普通片段按自身类型求值。
+                let part_expected : Ty? = if e.kind is @sem.ExprKind::Closure(_) {
+                  Some(@ir.TFunc([sink_ty], @ir.TUnit, []))
+                } else {
+                  None
+                }
+                let (v, ty) = self.lower_expr(b, env, e, part_expected)
                 match ty {
                   @ir.TFunc(params, ret, _) => if params.length() == 1 &&
                     ty_equal(ret, @ir.TUnit) {

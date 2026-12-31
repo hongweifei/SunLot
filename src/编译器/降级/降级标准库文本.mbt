@@ -299,9 +299,13 @@ fn LowerCtx::make_text_split_iterator(
   let env_tuple = b.new_value(tuple_ty)
   b.emit(instr_tuple_new(env_tuple, [segments, box]))
   let env_ptr = lower_coerce(self, b, env_tuple, tuple_ty, @ir.TRawPtr, meta)
-  let result = b.new_value(iter_ty)
-  b.emit(instr_closure_new(result, func_index, env_ptr))
-  (result, iter_ty)
+  let closure_val = b.new_value(iter_ty)
+  b.emit(instr_closure_new(closure_val, func_index, env_ptr))
+  let iter_elem = match option_ty {
+    @ir.TOption(e) => e
+    _ => @ir.TRawPtr
+  }
+  self.wrap_iter_closure(b, closure_val, iter_elem, meta)
 }
 
 ///|

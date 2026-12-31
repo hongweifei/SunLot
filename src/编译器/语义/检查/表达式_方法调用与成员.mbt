@@ -390,6 +390,19 @@ fn Checker::check_method_call(
     }
     found => found
   }
+  // 字段持有函数值（如 `Iter` 的 `f`）时，`对象.字段(实参)` 按字段读取后调用；
+  // 用已解析的对象类型判定，不再重查对象表达式。
+  match self.layout_field_read_named(
+    receiver_ty, method_name, receiver_info.effects,
+  ) {
+    Some(found) => match self.subst.apply(found.ty) {
+      Func(func_type) => return self.check_function_call(
+        func_type, args, labels, None, [], meta,
+      )
+      _ => ()
+    }
+    None => ()
+  }
   let receiver_key = type_identity_key(receiver_ty)
   match self.impl_methods.get(receiver_key + "::" + method_name) {
     Some(impl_info) => {

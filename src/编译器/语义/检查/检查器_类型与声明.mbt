@@ -126,6 +126,17 @@ fn Checker::layout_field_read(
   member : @ast.MemberExpr,
   effects : Array[ErrorEffect],
 ) -> ExprInfo? raise SemanticError {
+  self.layout_field_read_named(object_ty, member.member_name, effects)
+}
+
+///|
+/// 按名取抽象核心类型的源码布局字段（供方法调用分派前的字段判定使用）。
+fn Checker::layout_field_read_named(
+  self : Checker,
+  object_ty : Type,
+  field_name : String,
+  effects : Array[ErrorEffect],
+) -> ExprInfo? raise SemanticError {
   // 只对摘要里的抽象核心类型（`Iter`、`StringBuilder`、`Hasher`）走源码布局：
   // 其余类型（如 `Ref`）的字段已由常规结构体登记提供，不应被布局覆盖。
   if !is_abstract_core_type(object_ty) {
@@ -136,7 +147,7 @@ fn Checker::layout_field_read(
       let fields = self.instantiate_struct_fields(
         info, builtin_source_type_args(object_ty),
       )
-      match find_field_info(fields, member.member_name) {
+      match find_field_info(fields, field_name) {
         Some(field) => Some({
           ty: self.subst.apply(field.ty),
           effects: effects,

@@ -1526,7 +1526,7 @@ fn LowerCtx::lower_builtin_receiver_method(
       }
     }
     @ir.TArrayView(elem_ty, mutability) => {
-      if name == "each" || name == "for_each" {
+      if name == "each" {
         return Some(self.lower_sequence_each(b, env, receiver, rv_ty, call, meta))
       }
       if name == "fold" && call.args.length() >= 2 {

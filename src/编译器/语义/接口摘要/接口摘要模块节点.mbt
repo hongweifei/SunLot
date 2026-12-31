@@ -344,6 +344,33 @@ fn api_summary_true_block(meta : @ast.NodeMeta) -> @ast.Block {
 }
 
 ///|
+/// 取接口摘要里函数的语法树名称：类型关联方法按 `类型::方法` 书写，
+/// 与源码声明保持一致，避免多个接收者的同名方法互相覆盖。
+fn api_summary_function_name(function_summary : @sem.InterfaceFunctionSummary) -> String {
+  let symbol_name = function_summary.symbol_name
+  let mut cut = -1
+  let chars = symbol_name.to_array()
+  let mut i = chars.length() - 2
+  while i >= 0 {
+    if chars[i] == ':' && chars[i + 1] == ':' {
+      cut = i
+      break
+    }
+    i = i - 1
+  }
+  if cut <= 0 {
+    return function_summary.name
+  }
+  let base = String::from_array(chars[0:cut])
+  let last = @pub.path_last_segment(@pub.normalize_slashes(base))
+  if last == function_summary.name || base.length() == 0 {
+    function_summary.name
+  } else {
+    last + "::" + function_summary.name
+  }
+}
+
+///|
 /// 由接口摘要构造合成模块节点，承载注入的公开声明。
 fn api_summary_module_node(
   summary : InterfaceSummary,
@@ -642,7 +669,7 @@ fn api_summary_module_node(
       items.push(@ast.TopItem::{
         kind: @ast.TopItemKind::Function(@ast.FunctionDecl::{
           autofill_labels: [],
-          name: function_summary.name,
+          name: api_summary_function_name(function_summary),
           kind: @ast.FunctionKind::Extern,
           type_params: api_summary_type_params(
             function_summary.type_params, meta,

@@ -131,6 +131,14 @@ fn Checker::check_function_body_decl(
   self.scopes = ScopeStack::new()
   for i in 0..<decl.params.length() {
     let param = decl.params[i]
+    let param_type = if i < info.param_types.length() {
+      Some(info.param_types[i])
+    } else {
+      match param.type_expr {
+        Some(type_expr) => Some(self.resolve_type_expr(type_expr, false))
+        None => None
+      }
+    }
     let symbol = make_symbol(
       pkg,
       param.name,
@@ -138,7 +146,7 @@ fn Checker::check_function_body_decl(
       LocalVariable(param.is_mut),
       @ast.Visibility::Public,
       param.meta,
-      Some(info.param_types[i]),
+      param_type,
     )
     if !self.scopes.define(symbol) {
       raise SemanticError(
@@ -153,7 +161,11 @@ fn Checker::check_function_body_decl(
   for i in 0..<decl.params.length() {
     match decl.params[i].default_value {
       Some(default_expr) =>
-        ignore(self.check_expr(default_expr, Some(info.param_types[i])))
+        if i < info.param_types.length() {
+          ignore(self.check_expr(default_expr, Some(info.param_types[i])))
+        } else {
+          ignore(self.check_expr(default_expr, None))
+        }
       None => ()
     }
   }

@@ -421,7 +421,12 @@ fn merge_interface_and_source_items(
   let source_imports : Map[String, Bool] = Map([])
   for item in source_items {
     match item.kind {
-      @ast.TopItemKind::Function(decl) => source_functions[decl.name] = true
+      // 接口摘要把类型关联方法记作裸方法名，源码按 `类型::方法` 声明，
+      // 两者视为同一函数，保留源码声明。
+      @ast.TopItemKind::Function(decl) => {
+        source_functions[decl.name] = true
+        source_functions[@pub.path_last_segment(decl.name)] = true
+      }
       @ast.TopItemKind::Struct(decl) => source_types[map_type_name(decl.name)] = true
       @ast.TopItemKind::Enum(decl) | @ast.TopItemKind::ErrorType(decl) =>
         source_types[map_type_name(decl.name)] = true
@@ -688,17 +693,17 @@ fn analyze_package_internal(
       file_prefix=input.file_prefix,
     )
     checker.check_all()
-    let combined_tests : Array[TestDeclarationInput] = []
+      let combined_tests : Array[TestDeclarationInput] = []
     for item in api_tests_from_package(normalized_node) {
       combined_tests.push(item)
     }
     for item in tests {
       combined_tests.push(item)
     }
-    let test_summaries = api_check_test_declarations(
+      let test_summaries = api_check_test_declarations(
       checker, full_pkg, combined_tests,
     )
-    Ok(api_build_output(
+      Ok(api_build_output(
       checker,
       input,
       normalized_node,

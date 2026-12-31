@@ -166,11 +166,10 @@ pub fn semantic_type_to_ast(
       Some(synthetic_type_expr(
         @ast.TypeKind::Named("StringView", None, []), meta,
       ))
+    // 引用类型按引用种类写回：按名投影会被当成未知名而退回「空」。
     Type::Ref(inner) =>
       match semantic_type_to_ast(inner, meta) {
-        Some(found) => Some(synthetic_type_expr(
-          @ast.TypeKind::Named("Ref", None, [found]), meta,
-        ))
+        Some(found) => Some(synthetic_type_expr(@ast.TypeKind::Ref(found), meta))
         None => None
       }
     Type::Refined(_, base) => semantic_type_to_ast(base, meta)

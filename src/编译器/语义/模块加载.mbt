@@ -117,7 +117,9 @@ fn register_enum_like(
   visibility : @ast.Visibility,
 ) -> Unit raise SemanticError {
   let mapped = map_type_name(decl.name)
-  if is_builtin_type_name(mapped) &&
+  // 声明的错误类型（`suberror`）可以共用内建错误别名（如 `Failure` 之于 `Error`），
+  // 不视为内建类型冲突。
+  if !is_error && is_builtin_type_name(mapped) &&
     !is_core_builtin_shadow_package(package_full) {
     raise SemanticError(
       meta_diagnostic(

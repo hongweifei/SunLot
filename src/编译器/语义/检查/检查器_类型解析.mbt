@@ -450,6 +450,15 @@ fn Checker::resolve_type_expr(
             )
           }
         } else {
+        // 声明的错误类型（`suberror`）优先于内建错误别名：`Failure` 既是内建 `Error`
+        // 的别名，也可能是本包声明的具体错误类型。子错误类型的类型符号由模块加载登记，
+        // 这里再按语义层的错误类型登记兜底，保证自身类型落到具体类型上。
+        match self.enums.get(full_key(self.current_pkg, map_type_name(name))) {
+          Some(info) => if info.is_error && args.length() == 0 {
+            return NamedError(info.id)
+          }
+          None => ()
+        }
         if is_builtin_type_name(name) {
           match self.table.resolve_type(self.current_pkg, name, None) {
             Found(symbol) => {

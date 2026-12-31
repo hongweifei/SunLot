@@ -390,8 +390,20 @@ fn type_item_name(item : @ast.TopItem) -> String {
 /// 判断顶层项是否为内建映射类型的源码声明：
 /// 这类声明只作字段布局来源，类型名仍由内建规则与摘要提供。
 fn is_builtin_mapped_type_item(item : @ast.TopItem) -> Bool {
+  // 声明的错误类型（如核心包的 `pub(all) suberror Failure`）是具体类型，
+  // 即使名字与内建错误别名同名也按源码声明保留。
+  let declared_error = is_declared_error_item(item)
   let name = type_item_name(item)
-  name.length() > 0 && is_builtin_mapped_type_name(name)
+  !declared_error && name.length() > 0 && is_builtin_mapped_type_name(name)
+}
+///|
+/// 判断类型声明是否为声明的错误类型（`suberror`）。
+/// 这类声明不按内建错误别名处理，名字可以与之同名。
+fn is_declared_error_item(item : @ast.TopItem) -> Bool {
+  match item.kind {
+    @ast.TopItemKind::ErrorType(decl) => decl.is_error
+    _ => false
+  }
 }
 ///|
 /// 取实现声明目标类型的基名；无法识别时返回空串。

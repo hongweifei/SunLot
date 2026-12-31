@@ -558,6 +558,8 @@ fn expr_is_flexible_number_literal(expr : @ast.Expr) -> Bool {
   match expr.kind {
     @ast.ExprKind::Literal(@ast.Literal::Int(_)) |
     @ast.ExprKind::Literal(@ast.Literal::UInt(_)) |
+    @ast.ExprKind::Literal(@ast.Literal::UInt64(_)) |
+    @ast.ExprKind::Literal(@ast.Literal::Int64(_)) |
     @ast.ExprKind::Literal(@ast.Literal::Float(_)) |
     @ast.ExprKind::Literal(@ast.Literal::BigInt(_)) => true
     // 带符号的数字字面量（如 `-9223372036854775808`）同样按灵活字面量处理，

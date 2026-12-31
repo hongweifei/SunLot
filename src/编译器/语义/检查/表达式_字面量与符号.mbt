@@ -234,6 +234,8 @@ fn Checker::check_literal(
     @ast.Literal::Int64(value) => match expected {
       None => signed_int(Bits64)
       Some(expected_ty) => match self.subst.apply(expected_ty) {
+        // 裸长整数字面量可定向到浮点侧（`Double` 与 `-9223372036854775808` 比较）。
+        Float(width) => Float(width)
         Int(int_type) => if int_type_contains(int_type, value) {
           Int(int_type)
         } else {
@@ -269,6 +271,8 @@ fn Checker::check_literal(
     @ast.Literal::UInt64(value) => match expected {
       None => unsigned_int(Bits64)
       Some(expected_ty) => match self.subst.apply(expected_ty) {
+        // 裸无符号字面量可定向到浮点侧（`Double` 与 `9223372036854775807` 比较）。
+        Float(width) => Float(width)
         Int(int_type) => if uint64_literal_contains(int_type, value) {
           Int(int_type)
         } else {

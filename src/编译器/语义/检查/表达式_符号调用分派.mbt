@@ -216,13 +216,28 @@ fn Checker::check_call_var(
       Some(symbol) => match symbol.ty {
         Some(ty) => match self.subst.apply(ty) {
           Func(func_type) => {
-            let specs = match self.functions.get(full_key(symbol.pkg, symbol.name)) {
-              Some(info) => Some(info.param_specs)
-              None => None
+            // 局部函数与局部函数值按自身签名对齐实参：
+            // 再查包级签名表会让同名顶层函数覆盖局部签名（参数个数不同）。
+            let is_local = match symbol.kind {
+              LocalVariable(_) => true
+              _ => false
+            }
+            let specs = if is_local {
+              None
+            } else {
+              match self.functions.get(full_key(symbol.pkg, symbol.name)) {
+                Some(info) => Some(info.param_specs)
+                None => None
+              }
+            }
+            let autofill_labels = if is_local {
+              []
+            } else {
+              self.autofill_labels_of(symbol.pkg, symbol.name)
             }
             let result = self.check_function_call(
               func_type, call.args, call.arg_labels, specs, [], call.meta,
-              autofill_labels=self.autofill_labels_of(symbol.pkg, symbol.name),
+              autofill_labels=autofill_labels,
             )
             self.record_call_resolution({
               callee_symbol_key: full_key(symbol.pkg, symbol.name),

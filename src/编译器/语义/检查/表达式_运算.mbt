@@ -433,6 +433,19 @@ fn Checker::binary_result_type(
         )
       }
       (Char, Int(_)) | (Int(_), Char) => Bool
+      // 可变视图与只读视图按宽化比较（`MutArrayView` 的 `self[:] == other`）。
+      (ArrayViewMut(a), ArrayView(b)) | (ArrayView(a), ArrayViewMut(b)) =>
+        if self.subst.unify(self.subst.apply(a), self.subst.apply(b)) {
+          Bool
+        } else {
+          raise SemanticError(
+            meta_diagnostic(
+              meta, SE_OPERATOR_TYPE,
+              "运算符“" + op_text + "”两侧类型不一致：“" + type_text(left) +
+              "”与“" + type_text(right) + "”",
+            ),
+          )
+        }
       _ => if !self.subst.unify(left, right) {
         raise SemanticError(
           meta_diagnostic(

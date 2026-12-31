@@ -297,6 +297,26 @@ fn LowerCtx::lower_array_literal(
     }
     return (result, @ir.TArray(json_ty))
   }
+  // 元素为字符、目标为文本时按码元直接构造文本（如 `[to_hex_digit(a), to_hex_digit(b)]`）。
+  if expected is Some(@ir.TText) {
+    let len64 = self.int_const(b, ty_i64(), arr.elements.length().to_int64())
+    let raw = self.runtime_call(b, "运行库_文本新建", [len64], @ir.TRawPtr, meta)
+    let text = lower_coerce(self, b, raw, @ir.TRawPtr, @ir.TText, meta)
+    let text_ptr = b.new_value(@ir.TRawPtr)
+    b.emit(instr_convert(@ir.RefToPtr, text_ptr, text))
+    let base = self.int_const(b, ty_i64(), 24L)
+    for i in 0..<arr.elements.length() {
+      let (value, value_ty) = self.lower_expr(b, env, arr.elements[i], Some(@ir.TChar))
+      let code = lower_coerce(self, b, value, value_ty, ty_i32(), meta)
+      let doubled = self.int_const(b, ty_i64(), 2L * i.to_int64())
+      let offset = b.new_value(ty_i64())
+      b.emit(instr_int_bin(@ir.IntAdd, offset, doubled, base))
+      let addr = b.new_value(@ir.TRawPtr)
+      b.emit(instr_ptr_offset(addr, text_ptr, offset))
+      b.emit(instr_mem_store(addr, code, @ir.W16))
+    }
+    return (text, @ir.TText)
+  }
   // JSON 数组字面量直接构造 core/json 的 Array 构造子。
   if expected is Some(@ir.TEnum(id)) &&
     lower_type_is_package_enum(self.enum_name_of(id), "moonbitlang/core/json", "Json") {

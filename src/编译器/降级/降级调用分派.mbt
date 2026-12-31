@@ -695,6 +695,7 @@ fn LowerCtx::lower_call(
               self.enum_ids.get(type_name) is Some(_) ||
               self.aliases.get(type_name) is Some(_) ||
               @sem.resolve_builtin_generic(type_name) is Some(_) ||
+              @sem.is_builtin_type_name(type_name) ||
               builtin_error_ctor || context_type_visible
             match self.impl_methods.get(type_name + "::" + member.member_name) {
               Some(symbol) => {

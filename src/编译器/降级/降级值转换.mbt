@@ -327,6 +327,15 @@ fn lower_coerce(
       )
       lower_coerce(ctx, b, raw, @ir.TRawPtr, @ir.TText, meta)
     }
+    // 可变视图宽化为只读视图：两者载荷同为 (ref, start, end) 三槽，只差可变性标记，
+    // 因此用 RefToPtr + PtrToRef 做一次无操作的重新定型，让结果值带目标类型。
+    (@ir.TArrayView(elem, @ir.ViewMutable), @ir.TArrayView(target_elem, @ir.ViewReadOnly)) if lower_ty_equal(elem, target_elem) => {
+      let ptr = b.new_value(@ir.TRawPtr)
+      b.emit(instr_convert(@ir.RefToPtr, ptr, value))
+      let out = b.new_value(to_ty)
+      b.emit(instr_convert(@ir.PtrToRef, out, ptr))
+      out
+    }
     (@ir.TArray(elem), @ir.TArrayView(target_elem, _)) if lower_ty_equal(elem, target_elem) => {
       let len = ctx.runtime_call(b, "运行库_数组长度", [value], ty_i32(), meta)
       let len64 = lower_coerce(ctx, b, len, ty_i32(), ty_i64(), meta)

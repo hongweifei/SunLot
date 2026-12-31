@@ -211,7 +211,8 @@ fn Checker::check_constraint(
   constraint : @ast.ConstraintExpr,
   meta : @ast.NodeMeta,
 ) -> ExprInfo raise SemanticError {
-  let ann_ty = self.resolve_type_expr(constraint.type_expr, false)
+  // 表达式级类型约束允许推断占位（`([] : FixedArray[_])`）。
+  let ann_ty = self.resolve_type_expr(constraint.type_expr, true)
   let info = self.check_expr(constraint.expr, Some(ann_ty))
   { ty: self.subst.apply(ann_ty), effects: info.effects }
 }

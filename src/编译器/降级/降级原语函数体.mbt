@@ -719,7 +719,9 @@ fn LowerCtx::try_lower_primitive_body(
     }
     None => ()
   }
-  if symbol == "%identity" {
+  // 源位置的 IR 表示就是位置文本（`降级类型解析` 把 SourceLoc 映射为 TText），
+  // 转文本即原样返回，与 `%identity` 同一实现。
+  if symbol == "%identity" || symbol == "%loc_to_string" {
     let 源 = 取参数(0)
     let 源类型 = if sig.params.length() > 0 { sig.params[0] } else { @ir.TRawPtr }
     let 结果 = lower_coerce(self, b, 源, 源类型, sig.ret, meta)

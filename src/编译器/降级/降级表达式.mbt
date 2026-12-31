@@ -131,6 +131,24 @@ fn LowerCtx::lower_semantic_builtin(
   match func {
     @builtin.BuiltinFunction::PhysicalEqual =>
       self.lower_physical_equal(b, env, args, meta)
+    @builtin.BuiltinFunction::Assert => {
+      // `assert_true` 与名字分派走同一实现：开关关闭时只求值不判。
+      if args.length() == 1 {
+        if self.assertions_enabled {
+          let (value, value_ty) = self.lower_expr(b, env, args[0], Some(@ir.TBool))
+          let cond = lower_coerce(self, b, value, value_ty, @ir.TBool, meta)
+          let negated = b.new_value(@ir.TBool)
+          b.emit(instr_bool_not(negated, cond))
+          ignore(self.guard_runtime_error(
+            b, meta, negated, 2, "R4001", "断言失败。",
+          ))
+        } else {
+          let (value, _) = self.lower_expr(b, env, args[0], Some(@ir.TBool))
+          ignore(value)
+        }
+      }
+      (@ir.ValueId::from_int(-1), @ir.TUnit)
+    }
     @builtin.BuiltinFunction::ArrayMakei =>
       self.lower_array_makei_expr(b, env, args, meta, expected)
     @builtin.BuiltinFunction::ToUInt16 | @builtin.BuiltinFunction::ToUInt8 => {

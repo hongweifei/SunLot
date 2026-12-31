@@ -561,9 +561,18 @@ fn Checker::check_call_member(
               }
               _ => ()
             }
-            if builtin_receiver_key.length() > 0 {
+            // 声明书写的限定名优先（内建别名如 `UninitializedArray` 与 `FixedArray`
+            // 在语义层是同一类型，按书写名区分各自的签名）。
+            var receiver_lookup_key = builtin_receiver_key
+            match self.impl_methods.get(
+              qualifier + "::" + member_expr.member_name,
+            ) {
+              Some(_) => receiver_lookup_key = qualifier
+              None => ()
+            }
+            if receiver_lookup_key.length() > 0 {
               match self.impl_methods.get(
-                builtin_receiver_key + "::" + member_expr.member_name,
+                receiver_lookup_key + "::" + member_expr.member_name,
               ) {
                 Some(impl_info) => {
                   // 泛型实现方法在调用点按类型参数实例化为新类型变量，

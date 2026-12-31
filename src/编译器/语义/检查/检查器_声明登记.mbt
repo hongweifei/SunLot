@@ -1023,7 +1023,16 @@ fn Checker::register_impl_decl(
       None => ()
     }
     let synthetic_name = "#impl:" + impl_symbol_base + "::" + method.name
-    self.impl_methods[impl_lookup_key + "::" + method.name] = {
+    // 内建别名（`UninitializedArray` 与 `FixedArray`）在语义层解析为同一类型，
+    // 接收者基名相同；限定调用按声明书写的名字查找，因此按书写名登记，
+    // 不按解析后的基名覆盖同名的其它别名条目。
+    let written_base = impl_type_expr_base(decl.for_type)
+    let method_key = if written_base.length() > 0 && written_base != impl_lookup_key {
+      written_base + "::" + method.name
+    } else {
+      impl_lookup_key + "::" + method.name
+    }
+    let method_info : ImplMethodInfo = {
       trait_id: match trait_info {
         Some(info) => Some(info.id)
         None => None
@@ -1033,6 +1042,16 @@ fn Checker::register_impl_decl(
       func_type: func_type,
       param_specs: param_specs_of(method.params),
       type_params: all_type_param_names,
+    }
+    self.impl_methods[method_key] = method_info
+    // 按解析基名也登记一份，使按值接收者的方法调用（`Iter[T]::collect` 之外的方法调用）
+    // 同样可查；若该键已被其它内建别名占用则不覆盖。
+    if method_key != impl_lookup_key + "::" + method.name {
+      let resolved_key = impl_lookup_key + "::" + method.name
+      match self.impl_methods.get(resolved_key) {
+        Some(_) => ()
+        None => self.impl_methods[resolved_key] = method_info
+      }
     }
     impl_method_infos.push({
       name: method.name,

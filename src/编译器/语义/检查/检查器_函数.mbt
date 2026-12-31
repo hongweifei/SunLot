@@ -169,7 +169,14 @@ fn Checker::check_function_body_decl(
       None => ()
     }
   }
-  let block_info = self.check_block(body, Some(info.func_type.ret))
+  // `#intrinsic` 标注的函数体由内建原语替换，函数体只作占位，
+  // 按声明返回类型约束会产生无意义的类型错误，这里不施加期望类型。
+  let body_expected = if decl.intrinsic is Some(_) {
+    None
+  } else {
+    Some(info.func_type.ret)
+  }
+  let block_info = self.check_block(body, body_expected)
   let inferred_errors = self.check_function_effects(
     decl.name, info, block_info.effects,
   )
@@ -180,6 +187,7 @@ fn Checker::check_function_body_decl(
   let declared_ret = self.subst.apply(info.func_type.ret)
   let actual_ret = self.subst.apply(block_info.ty)
   match actual_ret {
+    _ if decl.intrinsic is Some(_) => ()
     Bottom => ()
     _ => if !self.subst.unify(actual_ret, declared_ret) {
       if type_equal(actual_ret, Unit) && !type_equal(declared_ret, Unit) {

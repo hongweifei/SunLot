@@ -61,7 +61,7 @@ pub fn is_builtin_mapped_type_name(name : String) -> Bool {
     return true
   }
   match name {
-    "Iter" | "Iterator" | "Iter2" | "Iterator2" | "StringBuilder" | "Hasher" => true
+    "Iter" | "Iterator" | "StringBuilder" | "Hasher" => true
     _ => false
   }
 }

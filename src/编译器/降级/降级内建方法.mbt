@@ -1526,8 +1526,13 @@ fn LowerCtx::lower_builtin_receiver_method(
       }
     }
     @ir.TArrayView(elem_ty, mutability) => {
-      if name == "each" {
+      if name == "each" || name == "for_each" {
         return Some(self.lower_sequence_each(b, env, receiver, rv_ty, call, meta))
+      }
+      if name == "fold" && call.args.length() >= 2 {
+        return Some(self.lower_sequence_fold(
+          b, env, receiver, rv_ty, call, meta, expected,
+        ))
       }
       if name == "contains" {
         return Some(self.lower_sequence_contains(b, env, receiver, rv_ty, call, meta, expected).unwrap())

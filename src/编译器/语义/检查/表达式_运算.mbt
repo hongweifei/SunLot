@@ -560,6 +560,13 @@ fn expr_is_flexible_number_literal(expr : @ast.Expr) -> Bool {
     @ast.ExprKind::Literal(@ast.Literal::UInt(_)) |
     @ast.ExprKind::Literal(@ast.Literal::Float(_)) |
     @ast.ExprKind::Literal(@ast.Literal::BigInt(_)) => true
+    // 带符号的数字字面量（如 `-9223372036854775808`）同样按灵活字面量处理，
+    // 否则与另一侧操作数比较时按默认整数类型推断，超出 Int64 时变成无符号整数。
+    @ast.ExprKind::Unary(unary) => match unary.op {
+      @ast.UnaryOp::Neg | @ast.UnaryOp::Pos =>
+        expr_is_flexible_number_literal(unary.operand)
+      _ => false
+    }
     @ast.ExprKind::IfExpr(if_expr) => {
       let else_flexible = match if_expr.else_block {
         Some(other) => block_is_flexible_number(other)

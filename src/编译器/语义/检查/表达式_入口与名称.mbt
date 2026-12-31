@@ -382,13 +382,25 @@ fn Checker::enforce_expected(
                 if type_equal(actual, Text) && is_source_loc_type(target) {
                   { ty: self.subst.apply(info.ty), effects: info.effects }
                 } else {
-                  // 可变视图按宽化传入只读视图形参（`MutArrayView` 当 `ArrayView` 用）。
+                  // 可变视图按宽化传入只读视图形参（`MutArrayView` 当 `ArrayView` 用）；
+                  // 字符数组字面量在期望文本时按字符串使用（`[c1, c2]` 作为 `String`）。
                   let widened = match (actual, target) {
                     (ArrayViewMut(elem), ArrayView(other)) =>
                       if self.subst.unify(self.subst.apply(elem), self.subst.apply(other)) {
                         Some(target)
                       } else {
                         None
+                      }
+                    (Array(elem), Text) =>
+                      match expr.kind {
+                        @ast.ExprKind::ArrayLiteral(_) |
+                        @ast.ExprKind::ArraySpreadLiteral(_) =>
+                          if type_equal(self.subst.apply(elem), Char) {
+                            Some(Text)
+                          } else {
+                            None
+                          }
+                        _ => None
                       }
                     _ => None
                   }

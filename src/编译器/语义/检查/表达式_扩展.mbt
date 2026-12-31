@@ -310,6 +310,9 @@ fn Checker::check_array_spread_literal(
         let spread_ty = self.subst.apply(info.ty)
         let spread_elem = match spread_ty {
           Array(t) | FixedArray(t) | ArrayView(t) => self.subst.apply(t)
+          // 文本展开按字符序列参与数组字面量（`[..padding, ..self]` 得到 `String`）。
+          Text | StringView => Char
+          Bytes | BytesView => Byte
           other => raise SemanticError(
             meta_diagnostic(
               expr.meta, SE_TYPE_MISMATCH,

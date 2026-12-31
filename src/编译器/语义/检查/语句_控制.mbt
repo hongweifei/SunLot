@@ -269,7 +269,8 @@ fn Checker::check_raise_stmt(
     Text => ErrorType
     // 受 `Error` 约束的类型形参（`fn[T, Err : Error] … raise err`）按错误值处理。
     GenericParam(name) => if self.type_param_constrained_by_error(name) {
-      ErrorType
+      // 报错效果按声明的类型形参记录，与函数签名的 `raise Err` 一致。
+      ty
     } else {
       raise SemanticError(
         meta_diagnostic(

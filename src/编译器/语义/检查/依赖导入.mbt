@@ -137,6 +137,7 @@ using @sem {
   resolve_builtin_constructor,
   resolve_builtin_generic,
   resolve_builtin_scalar_type,
+  is_builtin_error_type_name,
   signed_int,
   split_text,
   starts_with_ascii_upper,

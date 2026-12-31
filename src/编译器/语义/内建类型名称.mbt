@@ -65,6 +65,15 @@ pub fn resolve_builtin_generic(name : String) -> BuiltinGeneric? {
 
 ///|
 /// 泛型类型所需类型实参数量。
+///|
+/// 判断名称是否为内建错误类型名（`Error` 及其中文别名）。
+pub fn is_builtin_error_type_name(name : String) -> Bool {
+  match resolve_builtin_scalar_type(name) {
+    Some(ErrorType) => true
+    _ => false
+  }
+}
+
 pub fn builtin_generic_arity(kind : BuiltinGeneric) -> Int {
   match kind {
     ArrayKind | FixedArrayKind | ArrayViewKind | ArrayViewMutKind |

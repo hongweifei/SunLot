@@ -841,14 +841,21 @@ fn Checker::register_impl_decl(
         @ast.TypeKind::Named(trait_name, constraint_alias, _) => match self.table.resolve_type(
           self.current_pkg, trait_name, constraint_alias,
         ) {
-          Found(symbol) => if symbol.kind == TraitType {
+          Found(symbol) => if symbol.kind == TraitType || symbol.kind == ErrorType {
             trait_ids.push(NamedTypeId::{
               pkg: symbol.pkg,
               name: symbol.name,
               display_name: symbol.display_name,
             })
           }
-          _ => ()
+          _ => if is_builtin_error_type_name(trait_name) {
+            let error_id : NamedTypeId = {
+              pkg: "moonbitlang/core/builtin",
+              name: "Error",
+              display_name: "Error",
+            }
+            trait_ids.push(error_id)
+          }
         }
         _ => ()
       }

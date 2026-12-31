@@ -71,7 +71,10 @@ fn LowerCtx::lower_assign(
               }
             }
             let gi = self.module.find_global(name)
-            b.emit(instr_set_global(gi, coerced))
+            // 单元值没有值编号（`-1`），`置全局` 不能带它；单元赋值本身无可观察效果，跳过。
+            if coerced.to_int() >= 0 {
+              b.emit(instr_set_global(gi, coerced))
+            }
           }
           None => self.report(meta, "赋值目标“" + name + "”未定义。")
         }

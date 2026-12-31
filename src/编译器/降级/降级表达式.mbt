@@ -1644,8 +1644,40 @@ fn LowerCtx::lower_expr_inner(
         Some(receiver_expr) => Some(self.lower_expr(b, env, receiver_expr, None).0)
         None => None
       }
-      match receiver {
-        Some(sink) => {
+      // 回调片段（`Callback`，或求值后为「单参、返回单元」的 `Expr`）需要一个写入接收者。
+      // 没有显式接收者时按需新建字符串构建器，故先预扫描片段类型。
+      let mut needs_sink = false
+      for part in interp.parts {
+        match part {
+          @sem.StringPart::Callback(_) => needs_sink = true
+          @sem.StringPart::Expr(inner) => if inner.kind is @sem.ExprKind::Closure(_) {
+            // `\{sb => …}` 这类回调片段按语法即可判定，不依赖已检查类型。
+            needs_sink = true
+          }
+          _ => ()
+        }
+      }
+      let implicit_sink = if receiver is None && needs_sink {
+        let layout_id = self.ensure_string_builder_layout()
+        let sb_ty = @ir.TStruct(layout_id)
+        let empty_index = self.module.add_constant(@ir.CText(""))
+        let empty = b.new_value(@ir.TText)
+        b.emit(instr_const_text(empty, empty_index))
+        let sb = b.new_value(sb_ty)
+        b.emit(instr_struct_new(sb, layout_id, [empty]))
+        Some(sb)
+      } else {
+        None
+      }
+      let sink_binding = match receiver {
+        Some(found) => Some((found, false))
+        None => match implicit_sink {
+          Some(found) => Some((found, true))
+          None => None
+        }
+      }
+      match sink_binding {
+        Some((sink, is_implicit)) => {
           for part in interp.parts {
             match part {
               @sem.StringPart::Text(text) => {
@@ -1655,9 +1687,25 @@ fn LowerCtx::lower_expr_inner(
                 self.write_text_to_logger(b, sink, piece, meta)
               }
               @sem.StringPart::Expr(e) => {
-                let (v, ty) = self.lower_expr(b, env, e, None)
-                let text = self.to_text(b, v, ty, meta)
-                self.write_text_to_logger(b, sink, text, meta)
+                let sink_ty = b.value_ty(sink)
+                let (v, ty) = self.lower_expr(
+                  b, env, e, Some(@ir.TFunc([sink_ty], @ir.TUnit, [])),
+                )
+                match ty {
+                  @ir.TFunc(params, ret, _) => if params.length() == 1 &&
+                    ty_equal(ret, @ir.TUnit) {
+                    let param_ty = params[0]
+                    let arg = lower_coerce(self, b, sink, sink_ty, param_ty, meta)
+                    b.emit(instr_call_indirect(v, [arg], @ir.ValueId::from_int(-1)))
+                  } else {
+                    let text = self.to_text(b, v, ty, meta)
+                    self.write_text_to_logger(b, sink, text, meta)
+                  }
+                  _ => {
+                    let text = self.to_text(b, v, ty, meta)
+                    self.write_text_to_logger(b, sink, text, meta)
+                  }
+                }
               }
               @sem.StringPart::Callback(callback) => {
                 // 回调按当前接收者具体类型特化，避免特质对象形参丢失动态类型。
@@ -1688,7 +1736,13 @@ fn LowerCtx::lower_expr_inner(
               }
             }
           }
-          (-1, @ir.TUnit)
+          if is_implicit {
+            let text = b.new_value(@ir.TText)
+            b.emit(instr_struct_get(text, sink, 0))
+            (text, @ir.TText)
+          } else {
+            (-1, @ir.TUnit)
+          }
         }
         None => {
           let empty_index = self.module.add_constant(@ir.CText(""))

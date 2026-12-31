@@ -140,7 +140,7 @@ fn LowerCtx::ensure_hasher_layout(self : LowerCtx) -> @ir.TypeId {
     self.module.layout,
     id,
     "Hasher",
-    [{ name: "状态", ty: @ir.TInt(@ir.I64, @ir.Signed), mutable: true }],
+    [{ name: "acc", ty: @ir.TInt(@ir.I32, @ir.Unsigned), mutable: true }],
     "",
   )
   ignore(self.module.add_type(desc))

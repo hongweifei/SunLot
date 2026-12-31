@@ -53,7 +53,20 @@ fn LowerCtx::lower_array_spread_literal(
         total_len = next
       }
       @sem.ArraySpreadElem::Spread(expr) => {
-        let (array, array_ty) = self.lower_expr(b, env, expr, None)
+        let (raw_array, raw_ty) = self.lower_expr(b, env, expr, None)
+        // 切片（数组视图）展开项先物化成数组再展开。
+        let (array, array_ty) = match raw_ty {
+          @ir.TArrayView(elem, _) => {
+            let converted = self.runtime_call(
+              b, "运行库_数组视图转数组", [raw_array], @ir.TRawPtr, meta,
+            )
+            let arr = lower_coerce(
+              self, b, converted, @ir.TRawPtr, @ir.TArray(elem), meta,
+            )
+            (arr, @ir.TArray(elem))
+          }
+          _ => (raw_array, raw_ty)
+        }
         let spread_elem = match array_ty {
           @ir.TArray(t) | @ir.TFixedArray(t, _) => t
           _ => {

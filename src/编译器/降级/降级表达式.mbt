@@ -1776,7 +1776,9 @@ fn LowerCtx::lower_expr_inner(
       }
     }
     @sem.ExprKind::Var(name) => {
-      if name == "None" || name == "无值" {
+      // 期望是枚举时 `None` 可能是该枚举的零载荷构造子（如 `UnixPrefix::None`），不按可选值处理。
+      let none_is_option = !(expected is Some(@ir.TEnum(_)))
+      if (name == "None" || name == "无值") && none_is_option {
         let ty = match expected {
           Some(@ir.TOption(_) as t) => t
           _ => match self.checked_type_of(meta) {

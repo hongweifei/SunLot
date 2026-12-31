@@ -162,6 +162,127 @@ fn lower_integer_cmp_op(symbol : String) -> @ir.Pred? {
   None
 }
 
+///|
+/// 视图字段原语到载荷偏移的映射；`str` 取持有缓冲（十六），`bytes` 同理。
+fn lower_view_field_offset(symbol : String) -> Int? {
+  for (name, offset) in [
+    ("%stringview.str", 16), ("%bytesview.bytes", 16),
+    ("%stringview.start", 24), ("%bytesview.start", 24),
+    ("%stringview.end", 32), ("%bytesview.end", 32),
+  ] {
+    if name == symbol {
+      return Some(offset)
+    }
+  }
+  None
+}
+
+///|
+/// 浮点二元原语到 IR 运算的映射。
+fn lower_float_bin_op(symbol : String) -> @ir.FloatBinOp? {
+  for (name, op) in [
+    ("%f64_add", @ir.FloatAdd), ("%f32.add", @ir.FloatAdd),
+    ("%f64_sub", @ir.FloatSub), ("%f32.sub", @ir.FloatSub),
+    ("%f64_mul", @ir.FloatMul), ("%f32.mul", @ir.FloatMul),
+    ("%f64_div", @ir.FloatDiv), ("%f32.div", @ir.FloatDiv),
+  ] {
+    if name == symbol {
+      return Some(op)
+    }
+  }
+  None
+}
+
+///|
+/// 浮点比较原语到谓词的映射。
+fn lower_float_cmp_op(symbol : String) -> @ir.Pred? {
+  for (name, pred) in [
+    ("%f64_eq", @ir.PEqual), ("%f32.eq", @ir.PEqual),
+    ("%f64_ne", @ir.PNotEqual), ("%f32.ne", @ir.PNotEqual),
+    ("%f64_lt", @ir.PLess), ("%f32.lt", @ir.PLess),
+    ("%f64_le", @ir.PLessEqual), ("%f32.le", @ir.PLessEqual),
+    ("%f64_gt", @ir.PGreater), ("%f32.gt", @ir.PGreater),
+    ("%f64_ge", @ir.PGreaterEqual), ("%f32.ge", @ir.PGreaterEqual),
+  ] {
+    if name == symbol {
+      return Some(pred)
+    }
+  }
+  None
+}
+
+///|
+/// 与零比较的一元谓词原语到 IR 谓词的映射。
+fn lower_sign_test_op(symbol : String) -> @ir.Pred? {
+  for (name, pred) in [
+    ("%i32_is_neg", @ir.PLess), ("%i64_is_neg", @ir.PLess),
+    ("%i32_is_non_neg", @ir.PGreaterEqual), ("%i64_is_non_neg", @ir.PGreaterEqual),
+    ("%i32_is_pos", @ir.PGreater), ("%i64_is_pos", @ir.PGreater),
+    ("%i32_is_non_pos", @ir.PLessEqual), ("%i64_is_non_pos", @ir.PLessEqual),
+  ] {
+    if name == symbol {
+      return Some(pred)
+    }
+  }
+  None
+}
+
+///|
+/// 三分比较：按小于与大于两个谓词生成 -1、0、1 的比较结果。
+///|
+/// 三分比较原语到「是否浮点比较」的映射。
+fn lower_three_way_cmp_kind(symbol : String) -> Bool? {
+  for (name, is_float) in [
+    ("%i32_compare", false), ("%i64_compare", false),
+    ("%char_compare", false), ("%bool_compare", false),
+    ("%f64_compare", true), ("%f32.compare", true),
+  ] {
+    if name == symbol {
+      return Some(is_float)
+    }
+  }
+  None
+}
+
+fn LowerCtx::emit_three_way_compare(
+  self : LowerCtx,
+  b : FuncBuilder,
+  lhs : @ir.ValueId,
+  rhs : @ir.ValueId,
+  is_float : Bool,
+  meta : @sem.NodeMeta,
+) -> @ir.ValueId {
+  let slot = b.add_slot(self.fresh("比较结果"), ty_i32(), true, false)
+  let less = b.new_value(@ir.TBool)
+  let greater = b.new_value(@ir.TBool)
+  if is_float {
+    b.emit(instr_float_cmp(@ir.PLess, less, lhs, rhs))
+    b.emit(instr_float_cmp(@ir.PGreater, greater, lhs, rhs))
+  } else {
+    b.emit(instr_int_cmp(@ir.PLess, less, lhs, rhs))
+    b.emit(instr_int_cmp(@ir.PGreater, greater, lhs, rhs))
+  }
+  let less_block = b.add_block(b.fresh_label("比较小于"))
+  let greater_block = b.add_block(b.fresh_label("比较大于"))
+  let equal_block = b.add_block(b.fresh_label("比较相等"))
+  let merge = b.add_block(b.fresh_label("比较合并"))
+  b.emit(instr_cond_jump(less, less_block, [], greater_block, []))
+  b.set_block(less_block)
+  let minus = self.int_const(b, ty_i32(), -1L)
+  b.emit(instr_slot_write(slot, minus))
+  b.emit(instr_jump(merge, []))
+  b.set_block(greater_block)
+  b.emit(instr_cond_jump(greater, less_block, [], equal_block, []))
+  b.set_block(equal_block)
+  let zero = self.int_const(b, ty_i32(), 0L)
+  b.emit(instr_slot_write(slot, zero))
+  b.emit(instr_jump(merge, []))
+  b.set_block(merge)
+  let result = b.new_value(ty_i32())
+  b.emit(instr_slot_read(result, slot))
+  result
+}
+
 fn LowerCtx::try_lower_primitive_body(
   self : LowerCtx,
   b : FuncBuilder,
@@ -1268,6 +1389,83 @@ fn LowerCtx::try_lower_primitive_body(
   // 仍按未实现报告。
   if decl.intrinsic is Some(_) && decl.body is Some(_) {
     return false
+  }
+  // 浮点二元运算。
+  match lower_float_bin_op(symbol) {
+    Some(op) => {
+      if decl.params.length() >= 2 {
+        let r = b.new_value(sig.ret)
+        b.emit(instr_float_bin(op, r, 取参数(0), 取参数(1)))
+        b.emit(instr_return(r))
+        return true
+      }
+    }
+    None => ()
+  }
+  // 浮点比较。
+  match lower_float_cmp_op(symbol) {
+    Some(pred) => {
+      if decl.params.length() >= 2 {
+        let r = b.new_value(@ir.TBool)
+        b.emit(instr_float_cmp(pred, r, 取参数(0), 取参数(1)))
+        b.emit(instr_return(r))
+        return true
+      }
+    }
+    None => ()
+  }
+  // 与零比较的一元谓词。
+  match lower_sign_test_op(symbol) {
+    Some(pred) => {
+      if decl.params.length() >= 1 {
+        let zero = self.int_const(b, sig.params[0], 0L)
+        let r = b.new_value(@ir.TBool)
+        b.emit(instr_int_cmp(pred, r, 取参数(0), zero))
+        b.emit(instr_return(r))
+        return true
+      }
+    }
+    None => ()
+  }
+  // 字符与布尔的相等、布尔取反。
+  if symbol == "%char_eq" || symbol == "%bool_eq" {
+    if decl.params.length() >= 2 {
+      let r = b.new_value(@ir.TBool)
+      b.emit(instr_int_cmp(@ir.PEqual, r, 取参数(0), 取参数(1)))
+      b.emit(instr_return(r))
+      return true
+    }
+  }
+  if symbol == "%bool_not" {
+    if decl.params.length() >= 1 {
+      let r = b.new_value(@ir.TBool)
+      b.emit(instr_bool_not(r, 取参数(0)))
+      b.emit(instr_return(r))
+      return true
+    }
+  }
+  // 视图字段：持有缓冲十六、起始二十四、结束三十二。
+  match lower_view_field_offset(symbol) {
+    Some(offset) => {
+      if decl.params.length() >= 1 {
+        let r = lower_view_word(self, b, 取参数(0), offset, meta)
+        b.emit(instr_return(r))
+        return true
+      }
+    }
+    None => ()
+  }
+  // 三分比较：整数、字符与布尔走整数比较，浮点走浮点比较。
+  match lower_three_way_cmp_kind(symbol) {
+    Some(is_float) => {
+      if decl.params.length() >= 2 {
+        let r = self.emit_three_way_compare(b, 取参数(0), 取参数(1), is_float, meta)
+        let typed = lower_coerce(self, b, r, ty_i32(), sig.ret, meta)
+        b.emit(instr_return(typed))
+        return true
+      }
+    }
+    None => ()
   }
   if symbol == "%ignore" {
     b.emit(instr_return_unit())

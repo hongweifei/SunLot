@@ -328,8 +328,9 @@ fn run_ir_pipeline(
     Ok(value) => value
     Err(diagnostics) => return Err(diagnostics)
   }
+  let reexport_targets = generic_reexport_targets(nodes, direct_packages)
   let compile_sources = ecosystem_source_compile_set(
-    nodes, seeds, project_packages, direct_packages,
+    nodes, seeds, project_packages, direct_packages, reexport_targets,
   )
   let ordered_nodes = order_ecosystem_dependency_nodes(nodes)
   let ecosystem_cache_context = make_ecosystem_cache_context(

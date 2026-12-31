@@ -108,13 +108,22 @@ test "生态源码编译集：缺失符号的核心依赖与传递非核心依�
     nodes[node.path] = node
   }
   assert_true(
-    dependency_requires_source(nodes, "moonbitlang/core/empty"),
+    dependency_requires_source(nodes, "moonbitlang/core/debug", "moonbitlang/core/empty", Map([])),
   )
   assert_true(
-    dependency_requires_source(nodes, "moonbitlang/core/noiface"),
+    dependency_requires_source(nodes, "moonbitlang/core/debug", "moonbitlang/core/noiface", Map([])),
   )
   assert_true(
-    !dependency_requires_source(nodes, "moonbitlang/core/full"),
+    !dependency_requires_source(nodes, "moonbitlang/core/debug", "moonbitlang/core/full", Map([])),
+  )
+  // 直接依赖包把泛型函数再导出自某包时，该包必须进入源码编译集。
+  let reexports : Map[String, Array[String]] = Map([
+    ("moonbitlang/core/debug", ["moonbitlang/core/full"]),
+  ])
+  assert_true(
+    dependency_requires_source(
+      nodes, "moonbitlang/core/debug", "moonbitlang/core/full", reexports,
+    ),
   )
   let direct : Map[String, Bool] = Map([
     ("moonbitlang/core/debug", true),
@@ -124,6 +133,7 @@ test "生态源码编译集：缺失符号的核心依赖与传递非核心依�
     ["moonbitlang/core/debug"],
     Map([]),
     direct,
+    Map([]),
   )
   assert_true(compiled.get("moonbitlang/core/debug") is Some(_))
   assert_true(compiled.get("moonbitlang/core/empty") is Some(_))
@@ -150,6 +160,7 @@ test "生态源码编译集：缺失符号的核心依赖与传递非核心依�
     ["moonbitlang/itest/app"],
     Map([]),
     Map([("moonbitlang/itest/app", true)]),
+    Map([]),
   )
   assert_true(transitive.get("moonbitlang/itest/app") is Some(_))
   assert_true(transitive.get("moonbitlang/itest/lib") is Some(_))

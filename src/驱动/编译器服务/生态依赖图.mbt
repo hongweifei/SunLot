@@ -205,6 +205,287 @@ fn source_has_hidden_public_function(
 }
 
 ///|
+/// 把再导出声明里的包名解析为导入路径：含路径分隔符时按完整路径，否则查清单导入的别名。
+fn resolve_reexport_target_path(
+  alias : String,
+  imports : Array[@proj.SunPkgImport],
+) -> String? {
+  if alias.contains("/") {
+    return Some(alias)
+  }
+  for item in imports {
+    let surface_alias = if item.package_alias.length() > 0 {
+      item.package_alias
+    } else {
+      @pub.path_last_segment(item.path)
+    }
+    if surface_alias == alias || item.path == alias {
+      return Some(item.path)
+    }
+  }
+  None
+}
+///|
+/// 解析本地源码中的再导出声明，返回「目标包路径 → 再导出的值名」。
+/// 源码缺失或解析失败时返回空表，交由既有的接口摘要路径处理。
+fn source_reexport_targets(
+  info : @ecoiface.EcosystemPackageInfo,
+) -> Array[(String, Array[String])] {
+  let result : Array[(String, Array[String])] = []
+  if !info.has_source() {
+    return result
+  }
+  let contents = match read_source_contents(info.files) {
+    Ok(value) => value
+    Err(_) => return result
+  }
+  // 源码未出现再导出关键字时无需解析语法树：该关键字只出现在 `using` 声明中。
+  let mut has_using = false
+  for file in info.files {
+    match contents.get(file) {
+      Some(text) => if text.contains("using") {
+        has_using = true
+      }
+      None => ()
+    }
+  }
+  if !has_using {
+    return result
+  }
+  let node = match parse_package_node_with_options(
+    info.import_path,
+    info.files,
+    contents,
+    false,
+  ) {
+    Ok(value) => value
+    Err(_) => return result
+  }
+  for item in node.items {
+    match item.kind {
+      @ast.TopItemKind::Using(decl) => {
+        let target = match resolve_reexport_target_path(decl.path, info.imports) {
+          Some(value) => value
+          None => continue
+        }
+        let mut merged = false
+        for index in 0..<result.length() {
+          let (path, names) = result[index]
+          if path == target {
+            for name in decl.values {
+              names.push(name)
+            }
+            merged = true
+          }
+        }
+        if !merged {
+          let names : Array[String] = []
+          for name in decl.values {
+            names.push(name)
+          }
+          result.push((target, names))
+        }
+      }
+      _ => ()
+    }
+  }
+  result
+}
+///|
+/// 判断接口摘要是否声明了指定名称的泛型函数。
+fn interface_declares_generic_function(
+  binding : @iface.LoadedModuleBinding,
+  name : String,
+) -> Bool {
+  for func in binding.interface_summary.functions {
+    if func.name == name && func.type_params.length() > 0 {
+      return true
+    }
+  }
+  false
+}
+///|
+/// 判断接口摘要是否声明了指定名称的函数。
+fn interface_declares_function(
+  binding : @iface.LoadedModuleBinding,
+  name : String,
+) -> Bool {
+  for func in binding.interface_summary.functions {
+    if func.name == name {
+      return true
+    }
+  }
+  false
+}
+///|
+/// 筛选目标包源码可补全的泛型再导出名：
+/// 本包接口摘要声明了该泛型函数，目标包接口摘要声明了同名函数。
+fn generic_reexport_names(
+  parent : @iface.LoadedModuleBinding,
+  target : @iface.LoadedModuleBinding,
+  names : Array[String],
+) -> Array[String] {
+  let result : Array[String] = []
+  for name in names {
+    if !interface_declares_generic_function(parent, name) {
+      continue
+    }
+    if !interface_declares_function(target, name) {
+      continue
+    }
+    let mut repeated = false
+    for existing in result {
+      if existing == name {
+        repeated = true
+      }
+    }
+    if !repeated {
+      result.push(name)
+    }
+  }
+  result
+}
+///|
+/// 为直接导入的源码包补写泛型再导出声明：
+/// 接口摘要把再导出的泛型函数记作本包函数，语义因此把调用绑定到本包，
+/// 而泛型源码仓库只登记声明包，单态化会查不到函数体。
+/// 补写后调用绑定到声明包，与本包源码里 `pub using` 的语义一致。
+fn inject_generic_reexport_using(
+  roots : @proj.PackageRoots,
+  info : @ecoiface.EcosystemPackageInfo,
+  binding : @iface.LoadedModuleBinding,
+) -> @iface.LoadedModuleBinding {
+  let dependencies : Array[String] = []
+  for dependency in binding.interface_summary.dependencies {
+    dependencies.push(dependency)
+  }
+  let removed : Map[String, Bool] = Map([])
+  let using_items : Array[@ast.TopItem] = []
+  for pair in source_reexport_targets(info) {
+    let (target, names) = pair
+    if @lower.生态包使用编译器内建(target) {
+      continue
+    }
+    let target_info = match @ecoiface.ecosystem_package_info(roots, target) {
+      Ok(value) => value
+      Err(_) => continue
+    }
+    if !target_info.has_source() {
+      continue
+    }
+    let target_binding = match target_info.binding {
+      Some(value) => value
+      None => continue
+    }
+    let kept = generic_reexport_names(binding, target_binding, names)
+    if kept.length() == 0 {
+      continue
+    }
+    for name in kept {
+      removed[name] = true
+    }
+    let mut has_dependency = false
+    for dependency in dependencies {
+      if dependency == target {
+        has_dependency = true
+      }
+    }
+    if !has_dependency {
+      dependencies.push(target)
+    }
+    let meta = match binding.module_node.packages.length() {
+      length => if length > 0 {
+        binding.module_node.packages[0].meta
+      } else {
+        binding.module_node.meta
+      }
+    }
+    using_items.push(@ast.TopItem::{
+      kind: @ast.TopItemKind::Using(@ast.UsingDecl::{
+        path: target,
+        package_alias: None,
+        values: kept,
+        types: [],
+        traits: [],
+        visibility: @ast.Visibility::Public,
+        meta: meta,
+      }),
+      meta: meta,
+    })
+  }
+  if using_items.length() == 0 {
+    return binding
+  }
+  let packages : Array[@ast.PackageNode] = []
+  for pkg in binding.module_node.packages {
+    let items : Array[@ast.TopItem] = []
+    for item in pkg.items {
+      match item.kind {
+        @ast.TopItemKind::Function(decl) =>
+          if removed.get(decl.name) is None {
+            items.push(item)
+          }
+        _ => items.push(item)
+      }
+    }
+    for item in using_items {
+      items.push(item)
+    }
+    packages.push({ ..pkg, items })
+  }
+  let summary = { ..binding.interface_summary, dependencies }
+  {
+    ..binding,
+    interface_summary: summary,
+    module_node: { ..binding.module_node, packages },
+  }
+}
+///|
+/// 计算直接依赖包的泛型再导出目标：
+/// 父包接口声明的泛型函数由目标包的泛型源码声明时，目标包必须进入源码编译集，
+/// 否则单态化在泛型源码仓库中查不到函数体。
+fn generic_reexport_targets(
+  nodes : Map[String, EcosystemDependencyNode],
+  direct_packages : Map[String, Bool],
+) -> Map[String, Array[String]] {
+  let result : Map[String, Array[String]] = Map([])
+  for path in direct_packages.keys() {
+    let node = match nodes.get(path) {
+      Some(value) => value
+      None => continue
+    }
+    let parent = match node.info.binding {
+      Some(value) => value
+      None => continue
+    }
+    let targets : Array[String] = []
+    for pair in source_reexport_targets(node.info) {
+      let (target, names) = pair
+      if @lower.生态包使用编译器内建(target) {
+        continue
+      }
+      let target_node = match nodes.get(target) {
+        Some(value) => value
+        None => continue
+      }
+      if !target_node.info.has_source() {
+        continue
+      }
+      let target_binding = match target_node.info.binding {
+        Some(value) => value
+        None => continue
+      }
+      if generic_reexport_names(parent, target_binding, names).length() > 0 {
+        targets.push(target)
+      }
+    }
+    if targets.length() > 0 {
+      result[path] = targets
+    }
+  }
+  result
+}
+///|
 /// 判断节点是否需要源码分析以取得完整接口符号：
 /// 接口缺失符号或源码含 `#doc(hidden)` 公开函数。仅登记接口绑定，不决定源码降级。
 fn node_requires_symbol_analysis(node : EcosystemDependencyNode) -> Bool {
@@ -219,13 +500,26 @@ fn node_requires_symbol_analysis(node : EcosystemDependencyNode) -> Bool {
   }
 }
 ///|
-/// 判断依赖是否因接口符号缺失而必须进入源码编译集。
+/// 判断依赖是否因接口符号缺失或泛型再导出而必须进入源码编译集。
 fn dependency_requires_source(
   nodes : Map[String, EcosystemDependencyNode],
+  parent : String,
   dependency : String,
+  reexport_targets : Map[String, Array[String]],
 ) -> Bool {
   if @lower.生态包使用编译器内建(dependency) {
     return false
+  }
+  // 直接依赖包把泛型函数再导出自该依赖时，声明包必须源码编译：
+  // 单态化按声明包登记，仅凭接口摘要取不到函数体。
+  match reexport_targets.get(parent) {
+    Some(targets) =>
+      for target in targets {
+        if target == dependency {
+          return true
+        }
+      }
+    None => ()
   }
   match nodes.get(dependency) {
     Some(node) => {
@@ -243,13 +537,14 @@ fn dependency_requires_source(
 }
 ///|
 /// 计算需要源码降级的包集合：核心包之间的标准库依赖默认按接口消费，
-/// 仅当接口摘要暂缺公开符号且本地有源码时纳入源码编译；
-/// 隐藏公开函数包只做符号分析，待实际链接缺口出现后再补编译源码。
+/// 仅当接口摘要暂缺公开符号、本地有源码，或该依赖是直接依赖包的泛型再导出目标时
+/// 纳入源码编译；隐藏公开函数包只做符号分析，待实际链接缺口出现后再补编译源码。
 fn ecosystem_source_compile_set(
   nodes : Map[String, EcosystemDependencyNode],
   seeds : Array[String],
   project_packages : Map[String, Bool],
   direct_packages : Map[String, Bool],
+  reexport_targets : Map[String, Array[String]],
 ) -> Map[String, Bool] {
   let compile : Map[String, Bool] = Map([])
   let queue : Array[String] = sorted_unique_paths(seeds)
@@ -273,10 +568,10 @@ fn ecosystem_source_compile_set(
     compile[path] = true
     let parent_is_core = @pub.text_starts_with(path, "moonbitlang/core/")
     for dependency in sorted_unique_paths(node.info.dependencies) {
-      if parent_is_core &&
+       if parent_is_core &&
         @pub.text_starts_with(dependency, "moonbitlang/core/") &&
         direct_packages.get(dependency) is None &&
-        !dependency_requires_source(nodes, dependency) {
+        !dependency_requires_source(nodes, path, dependency, reexport_targets) {
         continue
       }
       if queued.get(dependency) is None &&

@@ -195,11 +195,13 @@ fn source_mentions_hidden_public_function(
 /// 加载单个生态包导入绑定。
 /// 接口摘要只读元数据按确定顺序直接使用；直接导入且当前包源码提及依赖的 #doc(hidden)
 /// 公开符号时，非编译器内建包必须从源码分析取得完整绑定，源码装载错误就地作为诊断返回。
+/// 工程包（非外部包）的直接导入另按源码里的再导出声明补写泛型函数归属。
 fn load_ecosystem_import_binding(
   roots : @proj.PackageRoots,
   path : String,
   compiled_bindings : Map[String, @iface.LoadedModuleBinding],
   direct_import : Bool,
+  project_package : Bool,
   cached : @iface.LoadedModuleBinding?,
   source_files : Array[String],
 ) -> Result[@iface.LoadedModuleBinding, Array[@pub.Diagnostic]] {
@@ -238,7 +240,13 @@ fn load_ecosystem_import_binding(
           compiled_bindings,
         )
       } else {
-        Ok(binding)
+        Ok(
+          if direct_import && project_package {
+            inject_generic_reexport_using(roots, info, binding)
+          } else {
+            binding
+          },
+        )
       }
     }
     _ => {
@@ -292,7 +300,7 @@ pub fn load_import_modules(
       Some(found) if !direct_import => Some(found)
       Some(found) =>
         match load_ecosystem_import_binding(
-          roots, path, compiled_bindings, true, Some(found), pkg.files,
+          roots, path, compiled_bindings, true, !pkg.external, Some(found), pkg.files,
         ) {
           Ok(value) => Some(value)
           Err(items) => {
@@ -304,7 +312,8 @@ pub fn load_import_modules(
         }
       None =>
         match load_ecosystem_import_binding(
-          roots, path, compiled_bindings, direct_import, None, pkg.files,
+          roots, path, compiled_bindings, direct_import, !pkg.external, None,
+          pkg.files,
         ) {
           Ok(found) => Some(found)
           Err(items) => {

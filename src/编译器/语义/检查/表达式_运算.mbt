@@ -650,6 +650,18 @@ fn Checker::check_binary(
     }
     let right_info = self.check_expr(binary.right, expected_right)
     (left_info, right_info)
+  } else if adapts_literal &&
+    (binary.op == @ast.BinaryOp::Eq || binary.op == @ast.BinaryOp::Ne) &&
+    expr_is_container_literal(binary.right) {
+    // 等值比较的容器字面量按另一侧类型定向（`定长表 == [1, 2]` 这类写法）。
+    let left_info = self.check_expr(binary.left, None)
+    let left_ty = self.subst.apply(left_info.ty)
+    let expected_right = match container_expected_of(left_ty) {
+      Some(found) => Some(found)
+      None => None
+    }
+    let right_info = self.check_expr(binary.right, expected_right)
+    (left_info, right_info)
   } else {
     let left_info = self.check_expr(binary.left, None)
     let right_info = self.check_expr(binary.right, None)
@@ -661,6 +673,25 @@ fn Checker::check_binary(
   {
     ty: result_ty,
     effects: merge_effects(left_info.effects, right_info.effects),
+  }
+}
+
+///|
+/// 判断表达式是否为容器字面量（数组字面量或映射字面量）。
+fn expr_is_container_literal(expr : @ast.Expr) -> Bool {
+  match expr.kind {
+    @ast.ExprKind::ArrayLiteral(_) | @ast.ExprKind::MapLiteral(_) => true
+    _ => false
+  }
+}
+
+///|
+/// 取可作为容器字面量期望类型的内建容器类型。
+fn container_expected_of(ty : Type) -> Type? {
+  match ty {
+    Array(_) | FixedArray(_) | ArrayView(_) | ArrayViewMut(_) | Map(_, _) =>
+      Some(ty)
+    _ => None
   }
 }
 

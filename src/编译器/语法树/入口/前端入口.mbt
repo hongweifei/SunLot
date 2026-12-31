@@ -89,6 +89,38 @@ fn unsupported_extension_diagnostic(
 }
 
 ///|
+/// 去掉被同包函数定义覆盖的外部声明。
+/// MoonBit 用 `declare fn` 给出外部声明、再用 `#cfg` 选中的 `fn` 提供实现，
+/// 两者同名时以带函数体的实现为准。
+fn drop_shadowed_external_declarations(
+  items : Array[@ast.TopItem],
+) -> Array[@ast.TopItem] {
+  let defined : Map[String, Bool] = Map([])
+  for item in items {
+    match item.kind {
+      @ast.TopItemKind::Function(decl) => if decl.body is Some(_) {
+        defined[decl.name] = true
+      }
+      _ => ()
+    }
+  }
+  if defined.keys().length() == 0 {
+    return items
+  }
+  let result : Array[@ast.TopItem] = []
+  for item in items {
+    match item.kind {
+      @ast.TopItemKind::Function(decl) =>
+        if !(decl.body is None && defined.get(decl.name) is Some(_)) {
+          result.push(item)
+        }
+      _ => result.push(item)
+    }
+  }
+  result
+}
+
+///|
 /// 解析单个源文件，返回统一语法树包节点；失败时抛出统一诊断错误。
 fn parse_source_with_tests(
   file : String,
@@ -242,7 +274,7 @@ pub fn parse_package(
     }
   }
   {
-    package: package_node,
+    package: { ..package_node, items: drop_shadowed_external_declarations(package_node.items) },
     diagnostics: diagnostics,
     files: parsed_files,
     success: !has_error,

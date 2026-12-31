@@ -680,7 +680,13 @@ fn analyze_package_internal(
     let source_nodes : Map[String, @ast.PackageNode] = Map([
       (full_pkg, normalized_node),
     ])
-    let checker = Checker::make(table, package_nodes, source_package_nodes=source_nodes)
+    let checker = Checker::make(
+      table,
+      package_nodes,
+      source_package_nodes=source_nodes,
+      module_name=input.module_name,
+      file_prefix=input.file_prefix,
+    )
     checker.check_all()
     let combined_tests : Array[TestDeclarationInput] = []
     for item in api_tests_from_package(normalized_node) {
@@ -722,12 +728,14 @@ pub fn analyze_package_parts(
   package_name : String,
   loaded_modules : Array[@ast.ModuleNode],
   builtin_rules : Array[BuiltinTypeRule],
+  file_prefix? : String = "",
 ) -> Result[SemanticOutput, Array[@pub.Diagnostic]] {
-  analyze_package(package_analysis_input(
+  let input = package_analysis_input(
     package_node,
     module_name,
     package_name,
     loaded_modules,
     builtin_rules,
-  ))
+  )
+  analyze_package({ ..input, file_prefix })
 }

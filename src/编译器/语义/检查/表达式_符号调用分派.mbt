@@ -222,6 +222,7 @@ fn Checker::check_call_var(
             }
             let result = self.check_function_call(
               func_type, call.args, call.arg_labels, specs, [], call.meta,
+              autofill_labels=self.autofill_labels_of(symbol.pkg, symbol.name),
             )
             self.record_call_resolution({
               callee_symbol_key: full_key(symbol.pkg, symbol.name),
@@ -526,6 +527,7 @@ fn Checker::dispatch_symbol_call(
       }
       let result = self.check_function_call(
         func_type, args, labels, Some(info.param_specs), [], meta,
+        autofill_labels=self.autofill_labels_of(info.pkg, info.name),
       )
       match inferred_mapping {
         Some(mapping) => {

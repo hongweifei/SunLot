@@ -485,6 +485,8 @@ fn Checker::make_probe_checker(self : Checker) -> Checker {
     structs: self.structs,
     source_struct_layouts: self.source_struct_layouts,
     source_package_nodes: self.source_package_nodes,
+    module_name: self.module_name,
+    file_prefix: self.file_prefix,
     enums: self.enums,
     aliases: self.aliases,
     alias_params: self.alias_params,

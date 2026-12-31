@@ -93,6 +93,7 @@ pub fn analyze_package_node(
   package_name : String,
   package_node : @ast.PackageNode,
   loaded_modules : Array[@ast.ModuleNode],
+  file_prefix? : String = "",
 ) -> Result[@sem.SemanticOutput, Array[@pub.Diagnostic]] {
   let (module_name, package_argument) = @driver.split_package_name(package_name)
   let result = @check.analyze_package_parts(
@@ -101,6 +102,7 @@ pub fn analyze_package_node(
     package_argument,
     loaded_modules,
     @builtin.builtin_type_rules(),
+    file_prefix=file_prefix,
   )
   match result {
     Ok(output) =>
@@ -385,6 +387,40 @@ pub fn parse_project_package_node(
 }
 
 ///|
+/// 取包目录相对模块根的逻辑路径，用作源位置文本的文件前缀。
+/// 模块根取工程根与各模块根中最长的一个前缀。
+fn logical_file_prefix(
+  roots : @proj.PackageRoots,
+  pkg : @proj.PackageSpec,
+) -> String {
+  let directory = @pub.normalize_slashes(pkg.directory)
+  let candidates : Array[String] = [roots.project_root]
+  for module in roots.module_roots {
+    candidates.push(module.directory)
+  }
+  let mut best = ""
+  for candidate in candidates {
+    let normalized = @pub.normalize_slashes(candidate)
+    if normalized.length() == 0 {
+      continue
+    }
+    if directory == normalized || directory.has_prefix(normalized + "/") {
+      if normalized.length() > best.length() {
+        best = normalized
+      }
+    }
+  }
+  if best.length() == 0 {
+    return ""
+  }
+  let mut result = String::from_array(directory.to_array()[best.length():])
+  while result.has_prefix("/") {
+    result = String::from_array(result.to_array()[1:])
+  }
+  result
+}
+
+///|
 /// 解析并分析单个包，返回语法树与语义输出。
 pub fn analyze_project_package(
   roots : @proj.PackageRoots,
@@ -408,6 +444,7 @@ pub fn analyze_project_package(
     pkg.package_name,
     package_node,
     loaded_modules,
+    file_prefix=logical_file_prefix(roots, pkg),
   ) {
     Ok(output) => output
     Err(diagnostics) => return Err(diagnostics)

@@ -134,6 +134,10 @@ struct Checker {
   source_struct_layouts : Map[String, StructInfo]
   /// 源码包节点表：内建映射类型的字段布局取自这里，不参与符号登记。
   source_package_nodes : Map[String, @ast.PackageNode]
+  /// 当前包所属模块名，用于生成与 `moonc` 一致的源位置文本。
+  module_name : String
+  /// 当前包目录相对模块根的逻辑路径，用于生成源位置文本的文件前缀。
+  file_prefix : String
   enums : Map[String, EnumInfo]
   aliases : Map[String, Type]
   alias_params : Map[String, Array[String]]
@@ -258,6 +262,8 @@ fn Checker::make(
   table : SymbolTable,
   package_nodes : Map[String, @ast.PackageNode],
   source_package_nodes? : Map[String, @ast.PackageNode] = Map([]),
+  module_name? : String = "",
+  file_prefix? : String = "",
 ) -> Checker {
   let checker : Checker = {
     table: table,
@@ -265,6 +271,8 @@ fn Checker::make(
     structs: Map([]),
     source_struct_layouts: Map([]),
     source_package_nodes: source_package_nodes,
+    module_name: module_name,
+    file_prefix: file_prefix,
     enums: Map([]),
     aliases: Map([]),
     alias_params: Map([]),

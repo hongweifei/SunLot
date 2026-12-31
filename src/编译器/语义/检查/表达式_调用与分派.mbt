@@ -11,6 +11,98 @@ fn optional_inner_type(ty : Type) -> Type? {
 }
 
 ///|
+/// 取函数声明的 `#callsite(autofill(...))` 标签名。
+/// 标签按调用点自动补齐，故从本包源码声明读取（跨包声明由接口摘要提供）。
+fn Checker::autofill_labels_of(
+  self : Checker,
+  pkg : String,
+  name : String,
+) -> Array[String] {
+  let node = match self.source_package_nodes.get(pkg) {
+    Some(found) => found
+    None => return []
+  }
+  for item in node.items {
+    match item.kind {
+      @ast.TopItemKind::Function(decl) => if decl.name == name {
+        return decl.autofill_labels
+      }
+      _ => ()
+    }
+  }
+  []
+}
+
+///|
+/// 为 `#callsite(autofill(...))` 标注的形参合成实参：
+/// 调用点省略这些标签时，按调用点位置补一段位置文本实参。
+fn Checker::synthesize_autofill_arguments(
+  self : Checker,
+  args : Array[@ast.Expr],
+  labels : Array[String?],
+  specs : Array[ParamSpec]?,
+  autofill_labels : Array[String],
+  meta : @ast.NodeMeta,
+) -> (Array[@ast.Expr], Array[String?]) raise SemanticError {
+  let provided : Map[String, Bool] = Map([])
+  for label in labels {
+    match label {
+      Some(name) => provided[name] = true
+      None => ()
+    }
+  }
+  let extra_args : Array[@ast.Expr] = []
+  let extra_labels : Array[String?] = []
+  match specs {
+    Some(items) =>
+      for spec in items {
+        match spec.label {
+          Some(label) =>
+            if provided.get(label) is None && autofill_labels.contains(label) {
+              provided[label] = true
+              let literal : @ast.Expr = {
+                kind: @ast.ExprKind::Literal(@ast.Literal::String(
+                  self.source_location_text(meta),
+                )),
+                meta: meta,
+              }
+              extra_args.push(literal)
+              extra_labels.push(Some(label))
+            }
+          None => ()
+        }
+      }
+    None => ()
+  }
+  // 直接补进调用记录的实参数组：检查器与降级共用同一份语法树节点，
+  // 只改本地副本会让降级看到缺少实参的调用。
+  for i in 0..<extra_args.length() {
+    args.push(extra_args[i])
+    labels.push(extra_labels[i])
+  }
+  (args, labels)
+}
+
+///|
+/// 取源位置文本，格式与 `moonc` 一致：
+/// `文件:起始行:起始列-结束行:结束列@模块`。
+/// 文件按模块根计相对路径，模块名取包作用域的模块名。
+fn Checker::source_location_text(
+  self : Checker,
+  meta : @ast.NodeMeta,
+) -> String {
+  let base = @pub.path_last_segment(@pub.normalize_slashes(meta.file))
+  let logical = if self.file_prefix.length() > 0 {
+    self.file_prefix + "/" + base
+  } else {
+    base
+  }
+  logical + ":" + meta.span.start.line.to_string() + ":" +
+  meta.span.start.column.to_string() + "-" + meta.span.end.line.to_string() +
+  ":" + meta.span.end.column.to_string() + "@" + self.module_name
+}
+
+///|
 /// 按标签与调用方式对齐实参到形参，返回形参下标到实参下标的映射。
 fn Checker::align_arguments(
   self : Checker,
@@ -171,8 +263,14 @@ fn Checker::check_function_call(
   specs : Array[ParamSpec]?,
   callee_effects : Array[ErrorEffect],
   meta : @ast.NodeMeta,
+  autofill_labels? : Array[String] = [],
 ) -> ExprInfo raise SemanticError {
-  let mapping = self.align_arguments(func_type, args, labels, specs, meta)
+  let (call_args, call_labels) = if autofill_labels.length() > 0 {
+    self.synthesize_autofill_arguments(args, labels, specs, autofill_labels, meta)
+  } else {
+    (args, labels)
+  }
+  let mapping = self.align_arguments(func_type, call_args, call_labels, specs, meta)
   let mut effects = callee_effects
   for j in 0..<func_type.params.length() {
     let actual = mapping[j]
@@ -196,7 +294,7 @@ fn Checker::check_function_call(
         }
         None => ()
       }
-      let arg_info = self.check_expr(args[actual], Some(param_ty))
+      let arg_info = self.check_expr(call_args[actual], Some(param_ty))
       effects = merge_effects(effects, arg_info.effects)
     }
   }

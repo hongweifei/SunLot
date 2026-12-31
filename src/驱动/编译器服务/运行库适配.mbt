@@ -59,6 +59,7 @@ fn analyze_runtime_package(
     package_name: package_path,
     loaded_modules: [],
     builtin_rules: @builtin.builtin_type_rules(),
+    file_prefix: "",
   }) {
     Ok(output) =>
       if output.success && output.diagnostics.length() == 0 {

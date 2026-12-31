@@ -72,6 +72,7 @@ using @sem {
   type VariantInfo,
   type VariantPayload,
   is_core_iter_type,
+  is_source_loc_type,
   is_core_string_builder_type,
   is_core_hasher_type,
   is_core_logger_type,

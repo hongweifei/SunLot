@@ -67,6 +67,23 @@ pub fn is_builtin_mapped_type_name(name : String) -> Bool {
 }
 
 ///|
+/// 判断命名类型是否为核心源位置类型 `SourceLoc`。
+/// 该类型在降级层按文本表示，源位置实参即一段位置文本。
+pub fn is_source_loc_type_id(id : NamedTypeId) -> Bool {
+  id.name == "SourceLoc" || id.display_name == "SourceLoc"
+}
+
+///|
+/// 判断类型是否为核心源位置类型 `SourceLoc`。
+pub fn is_source_loc_type(ty : Type) -> Bool {
+  match ty {
+    Struct(id) | StructInst(id, _) | Enum(id) | EnumInst(id, _) |
+    NamedError(id) | NamedErrorInst(id, _) => is_source_loc_type_id(id)
+    _ => false
+  }
+}
+
+///|
 /// 判断包是否属于可声明核心内建同名类型的 MoonBit 核心包。
 /// `core/builtin` 只提供语言内建类型声明，不允许源码覆盖内建类型名。
 pub fn is_core_builtin_shadow_package(pkg : String) -> Bool {

@@ -12,6 +12,8 @@ pub(all) struct PackageAnalysisInput {
   package_name : String
   loaded_modules : Array[@ast.ModuleNode]
   builtin_rules : Array[BuiltinTypeRule]
+  /// 包目录相对模块根的逻辑路径，用作源位置文本的文件前缀。
+  file_prefix : String
 }
 
 ///|
@@ -29,6 +31,7 @@ pub fn package_analysis_input(
     package_name: package_name,
     loaded_modules: loaded_modules,
     builtin_rules: builtin_rules,
+    file_prefix: "",
   }
 }
 

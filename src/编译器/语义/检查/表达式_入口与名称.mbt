@@ -377,7 +377,13 @@ fn Checker::enforce_expected(
             match coerced_iter2 {
               Some(ty) => { ty: self.subst.apply(ty), effects: info.effects }
               None => if !self.subst.unify(actual, target) {
-                raise SemanticError(type_mismatch_diag(meta, target, actual, ""))
+                // 源位置 `SourceLoc` 在降级层按文本表示，
+                // `#callsite(autofill(...))` 合成的位置实参即一段位置文本。
+                if type_equal(actual, Text) && is_source_loc_type(target) {
+                  { ty: self.subst.apply(info.ty), effects: info.effects }
+                } else {
+                  raise SemanticError(type_mismatch_diag(meta, target, actual, ""))
+                }
               } else {
                 { ty: self.subst.apply(info.ty), effects: info.effects }
               }

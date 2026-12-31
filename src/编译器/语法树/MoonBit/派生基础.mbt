@@ -4,9 +4,37 @@
 // SunLot MoonBit 前端 · 职责：由派生属性生成实现方法与实现声明。
 
 ///|
+/// 派生节点位置计数器。派生代码没有自己的源码位置，只能沿用派生命中位置；
+/// 语义检查按文件与起止位置登记表达式类型，位置相同会互相覆盖，导致推导出的
+/// 字段类型串到其它派生方法上。这里为每个派生节点分配递增的列偏移，
+/// 使登记与查询一一对应，诊断仍落在派生命中的位置附近。
+struct DeriveMetaCounter {
+  mut next : Int
+}
+
+let derive_meta_counter : DeriveMetaCounter = { next: 0 }
+
+///|
+/// 为派生节点分配唯一位置。
+fn derive_meta(base : @ast.NodeMeta) -> @ast.NodeMeta {
+  derive_meta_counter.next = derive_meta_counter.next + 1
+  let offset = derive_meta_counter.next
+  {
+    ..base,
+    span: {
+      start: {
+        line: base.span.start.line,
+        column: base.span.start.column + offset,
+      },
+      end: { line: base.span.end.line, column: base.span.end.column + offset },
+    },
+  }
+}
+
+///|
 /// 构造表达式节点。
 fn derive_expr(kind : @ast.ExprKind, meta : @ast.NodeMeta) -> @ast.Expr {
-  { kind, meta }
+  { kind, meta: derive_meta(meta) }
 }
 
 ///|
@@ -40,10 +68,11 @@ fn derive_member(
   name : String,
   meta : @ast.NodeMeta,
 ) -> @ast.Expr {
+  let member_meta = derive_meta(meta)
   derive_expr(@ast.ExprKind::Member({
     object,
     member_name: name,
-    meta,
+    meta: member_meta,
   }), meta)
 }
 
@@ -113,7 +142,7 @@ fn derive_binary(
 ///|
 /// 构造单表达式语句块。
 fn derive_block(expr : @ast.Expr, meta : @ast.NodeMeta) -> @ast.Block {
-  { stmts: [], tail: Some(expr), meta }
+  { stmts: [], tail: Some(expr), meta: derive_meta(meta) }
 }
 
 ///|
@@ -138,13 +167,17 @@ fn derive_interp(
   parts : Array[@ast.StringPart],
   meta : @ast.NodeMeta,
 ) -> @ast.Expr {
-  derive_expr(@ast.ExprKind::StringInterp({ parts, receiver: None, meta }), meta)
+  let interp_meta = derive_meta(meta)
+  derive_expr(
+    @ast.ExprKind::StringInterp({ parts, receiver: None, meta: interp_meta }),
+    meta,
+  )
 }
 
 ///|
 /// 构造模式节点。
 fn derive_pattern(kind : @ast.PatternKind, meta : @ast.NodeMeta) -> @ast.Pattern {
-  { kind, meta }
+  { kind, meta: derive_meta(meta) }
 }
 
 ///|
@@ -154,7 +187,8 @@ fn derive_match(
   arms : Array[@ast.MatchArm],
   meta : @ast.NodeMeta,
 ) -> @ast.Expr {
-  derive_expr(@ast.ExprKind::MatchExpr({ scrutinee, arms, meta }), meta)
+  let match_meta = derive_meta(meta)
+  derive_expr(@ast.ExprKind::MatchExpr({ scrutinee, arms, meta: match_meta }), meta)
 }
 
 ///|
@@ -164,7 +198,7 @@ fn derive_arm(
   body : @ast.Expr,
   meta : @ast.NodeMeta,
 ) -> @ast.MatchArm {
-  { pattern, guard_expr: None, body, meta }
+  { pattern, guard_expr: None, body, meta: derive_meta(meta) }
 }
 
 ///|
@@ -182,14 +216,14 @@ fn derive_param(
     kind: @ast.ParamKind::Positional,
     label: None,
     default_value: None,
-    meta,
+    meta: derive_meta(meta),
   }
 }
 
 ///|
 /// 构造类型表达式。
 fn derive_type(kind : @ast.TypeKind, meta : @ast.NodeMeta) -> @ast.TypeExpr {
-  { kind, meta }
+  { kind, meta: derive_meta(meta) }
 }
 
 ///|
@@ -221,7 +255,7 @@ fn derive_method(
     autofill_labels: [],
     extern_name: None,
     intrinsic: None,
-    meta,
+    meta: derive_meta(meta),
   }
 }
 
@@ -300,10 +334,11 @@ fn derive_tuple_item(
   index : Int,
   meta : @ast.NodeMeta,
 ) -> @ast.Expr {
+  let index_meta = derive_meta(meta)
   derive_expr(@ast.ExprKind::Index({
     object: tuple_expr,
     index: derive_int(index, meta),
-    meta,
+    meta: index_meta,
   }), meta)
 }
 

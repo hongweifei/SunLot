@@ -12,6 +12,9 @@ fn Checker::require_showable_type(
     Unit | Bool | Char | Text | Byte | Bytes | Int(_) | Float(_) | BigInt |
     Any | Array(_) | FixedArray(_) | Map(_, _) => ()
     Refined(_, _) => ()
+    // `\{sb => …}` 形式的模板写入闭包：按写入器调用，不需要 `Show` 实现。
+    Func(func_type) if func_type.params.length() == 1 &&
+      type_equal(self.subst.apply(func_type.ret), Unit) => ()
     GenericParam(param_name) => {
       let constraints : Array[NamedTypeId] = match self.functions.get(
         self.current_function_symbol,

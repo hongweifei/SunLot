@@ -1333,8 +1333,11 @@ fn LowerCtx::lower_call(
         @ir.TStruct(id) => if id == self.hasher_layout &&
           (name.starts_with("combine_") || name == "combine" ||
             name == "finalize") {
-          let current = b.new_value(ty_i64())
-          b.emit(instr_struct_get(current, rv, 0))
+          // 布局里 `acc` 字段是无符号整数32，取出来先转成长整数算混合。
+          let acc_ty = @ir.TInt(@ir.I32, @ir.Unsigned)
+          let acc_raw = b.new_value(acc_ty)
+          b.emit(instr_struct_get(acc_raw, rv, 0))
+          let current = lower_coerce(self, b, acc_raw, acc_ty, ty_i64(), meta)
           if name == "finalize" {
             let result = lower_coerce(self, b, current, ty_i64(), ty_i32(), meta)
             return (result, ty_i32())
@@ -1359,7 +1362,8 @@ fn LowerCtx::lower_call(
           b.emit(instr_int_bin(@ir.IntMul, mixed, current, multiplier))
           let next = b.new_value(ty_i64())
           b.emit(instr_int_bin(@ir.IntAdd, next, mixed, piece))
-          b.emit(instr_struct_set(rv, 0, next))
+          let next32 = lower_coerce(self, b, next, ty_i64(), acc_ty, meta)
+          b.emit(instr_struct_set(rv, 0, next32))
           return (-1, @ir.TUnit)
         }
         _ => ()

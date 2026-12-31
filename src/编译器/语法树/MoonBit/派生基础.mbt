@@ -297,6 +297,22 @@ fn derive_scalar_type(name : String) -> Bool {
 }
 
 ///|
+/// 可直接用大小比较的标量类型集合。
+/// `Bool` 没有大小关系（核心库只提供 `Compare::compare`），三路比较按方法调用生成。
+fn derive_ordered_scalar(name : String) -> Bool {
+  if name == "Bool" {
+    return false
+  }
+  derive_scalar_type(name)
+}
+
+///|
+/// 把布尔值映射为可比较的序号：假为 0，真为 1。
+fn derive_bool_rank(expr : @ast.Expr, meta : @ast.NodeMeta) -> @ast.Expr {
+  derive_if(expr, derive_int(1, meta), derive_int(0, meta), meta)
+}
+
+///|
 /// 取类型表达式的显示名称。
 fn derive_type_name(type_expr : @ast.TypeExpr) -> String {
   match type_expr.kind {

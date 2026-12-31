@@ -118,9 +118,16 @@ fn derive_payload_compare(
       }
       result
     }
-    _ => if derive_scalar_type(derive_type_name(type_expr)) {
-      let less = derive_binary(@ast.BinaryOp::Lt, left, right, meta)
-      let greater = derive_binary(@ast.BinaryOp::Gt, left, right, meta)
+    _ => if derive_ordered_scalar(derive_type_name(type_expr)) ||
+      derive_type_name(type_expr) == "Bool" {
+      // 布尔没有大小关系，先映射为序号再比较；其余标量直接比较。
+      let (left_rank, right_rank) = if derive_type_name(type_expr) == "Bool" {
+        (derive_bool_rank(left, meta), derive_bool_rank(right, meta))
+      } else {
+        (left, right)
+      }
+      let less = derive_binary(@ast.BinaryOp::Lt, left_rank, right_rank, meta)
+      let greater = derive_binary(@ast.BinaryOp::Gt, left_rank, right_rank, meta)
       derive_if(
         less, derive_int(-1, meta),
         derive_if(greater, derive_int(1, meta), rest, meta),
@@ -244,9 +251,16 @@ fn derive_variant_field_compare(
   rest : @ast.Expr,
   meta : @ast.NodeMeta,
 ) -> @ast.Expr {
-  if derive_scalar_type(derive_type_name(type_expr)) {
-    let less = derive_binary(@ast.BinaryOp::Lt, left, right, meta)
-    let greater = derive_binary(@ast.BinaryOp::Gt, left, right, meta)
+  if derive_ordered_scalar(derive_type_name(type_expr)) ||
+    derive_type_name(type_expr) == "Bool" {
+    // 布尔没有大小关系，先映射为序号再比较；其余标量直接比较。
+    let (left_rank, right_rank) = if derive_type_name(type_expr) == "Bool" {
+      (derive_bool_rank(left, meta), derive_bool_rank(right, meta))
+    } else {
+      (left, right)
+    }
+    let less = derive_binary(@ast.BinaryOp::Lt, left_rank, right_rank, meta)
+    let greater = derive_binary(@ast.BinaryOp::Gt, left_rank, right_rank, meta)
     derive_if(
       less, derive_int(-1, meta),
       derive_if(greater, derive_int(1, meta), rest, meta),

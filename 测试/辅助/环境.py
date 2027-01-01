@@ -5,6 +5,7 @@ from __future__ import annotations
 import os
 import shutil
 import subprocess
+import sys
 from pathlib import Path
 
 
@@ -120,7 +121,29 @@ def resolve_sun(rebuild: bool = False) -> Path:
             "（期望路径 _build/native/debug/build/驱动/sun/sun.exe）。\n"
             f"构建退出码={completed.returncode}\n{detail[-1200:]}"
         )
+    _apply_stack_reserve(env)
     return found
+
+
+def _apply_stack_reserve(env: dict[str, str]) -> None:
+    """自动重建后复用构建封装设置 64 MB 栈保留。
+
+    MoonBit 原生产物默认栈保留仅 1 MB，编译器会在降级/优化/后端阶段栈溢出并
+    静默以 0xFFFFFFFF 退出。这里调用 `工具/构建.py build`（含栈设置与回读核对），
+    使自动重建路径与显式构建产出一模一样的二进制；失败时只提示不阻断测试。
+    """
+    wrapper = repo_root() / "工具" / "构建.py"
+    if not wrapper.is_file():
+        return
+    completed = subprocess.run(
+        [sys.executable, str(wrapper), "build"],
+        cwd=str(repo_root()),
+        env=env,
+        capture_output=True,
+    )
+    if completed.returncode != 0:
+        detail = (completed.stderr + completed.stdout).decode("utf-8", "replace")
+        print(f"警告：设置编译器栈大小失败，测试继续使用现有二进制：{detail[-400:]}")
 
 
 def selected_targets(defaults):

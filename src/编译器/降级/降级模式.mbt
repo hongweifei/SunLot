@@ -798,6 +798,7 @@ fn LowerCtx::lower_pattern_test(
   value_ty : Ty,
   pat : @sem.Pattern,
   meta : @sem.NodeMeta,
+  env~ : Array[LowerVar] = [],
 ) -> (@ir.ValueId, Array[PatternBind]) {
   if value_ty is @ir.TErrorResult(ok_ty, _) {
     match pat.kind {
@@ -812,7 +813,8 @@ fn LowerCtx::lower_pattern_test(
               inner_b.emit(instr_unwrap_normal(ok_val, value))
               self.lower_pattern_test(
                 inner_b, ok_val, ok_ty, args[0], pat.meta,
-              )
+      env=env,
+    )
             }, pat.meta,
           )
           return (combined, sub_binds)
@@ -887,21 +889,22 @@ fn LowerCtx::lower_pattern_test(
       (out, binds)
     }
     @sem.PatternKind::As(inner, name) => {
-      let (cond, inner_binds) = self.lower_pattern_test(b, value, value_ty, inner, meta)
+      let (cond, inner_binds) = self.lower_pattern_test(b, value, value_ty, inner, meta, env=env)
       for item in inner_binds { binds.push(item) }
       binds.push({ name, value, ty: value_ty })
       (cond, binds)
     }
-    @sem.PatternKind::Typed(inner, _) => self.lower_pattern_test(b, value, value_ty, inner, meta)
+    @sem.PatternKind::Typed(inner, _) => self.lower_pattern_test(b, value, value_ty, inner, meta, env=env)
     @sem.PatternKind::With(inner, binding_specs) => {
       let (cond, inner_binds) = self.lower_pattern_test(
         b, value, value_ty, inner, meta,
-      )
+      env=env,
+    )
       for item in inner_binds {
         binds.push(item)
       }
       for binding in binding_specs {
-        let (bv, bty) = self.lower_expr(b, [], binding.value, None)
+        let (bv, bty) = self.lower_expr(b, env, binding.value, None)
         binds.push({
           name: binding.name,
           value: bv,
@@ -912,7 +915,7 @@ fn LowerCtx::lower_pattern_test(
     }
     @sem.PatternKind::Or(left, right) => {
       let cond_slot = b.add_slot(self.fresh("或条件"), @ir.TBool, true, false)
-      let (c1, b1) = self.lower_pattern_test(b, value, value_ty, left, meta)
+      let (c1, b1) = self.lower_pattern_test(b, value, value_ty, left, meta, env=env)
       let bind_slots : Array[@ir.SlotId] = []
       let bind_tys : Array[Ty] = []
       let bind_names : Array[String] = []
@@ -934,7 +937,7 @@ fn LowerCtx::lower_pattern_test(
       }
       b.emit(instr_jump(merge, []))
       b.set_block(right_block)
-      let (c2, b2) = self.lower_pattern_test(b, value, value_ty, right, meta)
+      let (c2, b2) = self.lower_pattern_test(b, value, value_ty, right, meta, env=env)
       b.emit(instr_slot_write(cond_slot, c2))
       for i in 0..<bind_names.length() {
         let mut found_val = lower_default_value(self, b, bind_tys[i], meta)
@@ -990,7 +993,8 @@ fn LowerCtx::lower_pattern_test(
               b.emit(instr_struct_get(field, value, i))
               let (sub_cond, sub_binds) = self.lower_pattern_test(
                 b, field, ftys[i], args[i], pat.meta,
-              )
+      env=env,
+    )
               let combined = b.new_value(@ir.TBool)
               b.emit(instr_bool_bin(@ir.BoolAnd, combined, cond, sub_cond))
               cond = combined
@@ -1029,7 +1033,8 @@ fn LowerCtx::lower_pattern_test(
                     inner_b.emit(instr_error_payload(payload, value))
                     self.lower_pattern_test(
                       inner_b, payload, payload_ty, args[0], meta,
-                    )
+      env=env,
+    )
                   } else {
                     let tuple_ty = @ir.TTuple(payload_types)
                     let payload = inner_b.new_value(tuple_ty)
@@ -1044,7 +1049,8 @@ fn LowerCtx::lower_pattern_test(
                         let (sub_cond, sub_binds) =
                           self.lower_pattern_test(
                             inner_b, field, field_ty, args[i], meta,
-                          )
+      env=env,
+    )
                         let combined = inner_b.new_value(@ir.TBool)
                         inner_b.emit(instr_bool_bin(
                           @ir.BoolAnd, combined, inner_cond, sub_cond,
@@ -1076,7 +1082,8 @@ fn LowerCtx::lower_pattern_test(
                   inner_b.emit(instr_error_message(msg, value))
                   self.lower_pattern_test(
                     inner_b, msg, @ir.TText, args[0], pat.meta,
-                  )
+      env=env,
+    )
                 }, pat.meta,
               )
               return (guarded_cond, guarded_binds)
@@ -1101,7 +1108,8 @@ fn LowerCtx::lower_pattern_test(
                   inner_b.emit(instr_unwrap_normal(ok_val, value))
                   self.lower_pattern_test(
                     inner_b, ok_val, ok_ty, args[0], pat.meta,
-                  )
+      env=env,
+    )
                 }, pat.meta,
               )
               return (combined, sub_binds)
@@ -1123,7 +1131,8 @@ fn LowerCtx::lower_pattern_test(
                   inner_b.emit(instr_unwrap_normal(ok_val, value))
                   self.lower_pattern_test(
                     inner_b, ok_val, ok_ty, args[0], pat.meta,
-                  )
+      env=env,
+    )
                 }, pat.meta,
               )
               return (combined, sub_binds)
@@ -1138,7 +1147,8 @@ fn LowerCtx::lower_pattern_test(
                   inner_b.emit(instr_get_error(err_val, value))
                   self.lower_pattern_test(
                     inner_b, err_val, @ir.TError(None), args[0], pat.meta,
-                  )
+      env=env,
+    )
                 }, pat.meta,
               )
               return (combined, sub_binds)
@@ -1195,7 +1205,8 @@ fn LowerCtx::lower_pattern_test(
         b.emit(instr_enum_payload(payload, value, i))
         let (sub_cond, sub_binds) = self.lower_pattern_test(
           b, payload, payload_ty, args[i], meta,
-        )
+      env=env,
+    )
         let combined = b.new_value(@ir.TBool)
         b.emit(instr_bool_bin(@ir.BoolAnd, combined, cond, sub_cond))
         cond = combined
@@ -1232,7 +1243,7 @@ fn LowerCtx::lower_pattern_test(
             let elem = b.new_value(elem_ty)
             b.emit(instr_tuple_get(elem, value, i))
             let (sub_cond, sub_binds) =
-              self.lower_pattern_test(b, elem, elem_ty, args[i], meta)
+              self.lower_pattern_test(b, elem, elem_ty, args[i], meta, env=env)
             let combined = b.new_value(@ir.TBool)
             b.emit(instr_bool_bin(@ir.BoolAnd, combined, cond, sub_cond))
             cond = combined
@@ -1329,7 +1340,7 @@ fn LowerCtx::lower_pattern_test(
         let field = b.new_value(field_ty)
         b.emit(instr_struct_get(field, value, field_index))
         let sub = match fields[i].pattern {
-          Some(p) => self.lower_pattern_test(b, field, field_ty, p, meta)
+          Some(p) => self.lower_pattern_test(b, field, field_ty, p, meta, env=env)
           None => (self.bool_const(b, true), [{ name: fields[i].name, value: field, ty: field_ty }])
         }
         let combined = b.new_value(@ir.TBool)
@@ -1388,7 +1399,8 @@ fn LowerCtx::lower_pattern_test(
         )
         let (sub_cond, sub_binds) = self.lower_pattern_test(
           b, mapped, value_ty_elem, elem.pattern, elem.meta,
-        )
+      env=env,
+    )
         let combined_sub = b.new_value(@ir.TBool)
         b.emit(instr_bool_bin(@ir.BoolAnd, combined_sub, cond, sub_cond))
         cond = combined_sub
@@ -1437,7 +1449,8 @@ fn LowerCtx::lower_pattern_test(
       )
       let (inner_cond, inner_binds) = self.lower_pattern_test(
         b, scalar, scalar_ty, inner, meta,
-      )
+      env=env,
+    )
       let combined = b.new_value(@ir.TBool)
       b.emit(instr_bool_bin(@ir.BoolAnd, combined, len_cond, inner_cond))
       for item in inner_binds {

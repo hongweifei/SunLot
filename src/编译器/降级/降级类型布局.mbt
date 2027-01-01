@@ -11,17 +11,21 @@ fn LowerCtx::collect_types(self : LowerCtx, items : Array[@sem.TopItem]) -> Unit
         // 不登记成源码结构体，避免结构体字面量路径拿到源码结构体 id。
         if !lower_is_builtin_container_name(decl.name) {
           self.struct_ids[decl.name] = next_id
+          // 分配 id 时即登记所属包：泛型实例名按「包::类型」取实参名，须全局一致。
+          self.layout_package[@ir.TypeId::from_int(next_id)] = self.current_package_path
           next_id = next_id + 1
         }
       @sem.TopItemKind::Enum(decl) =>
         // 抽象 `type ArrayView[T]` 等内建视图名会以空枚举形态出现：按内建表示解析，不登记。
         if !lower_is_builtin_container_name(decl.name) {
           self.enum_ids[decl.name] = next_id
+          self.layout_package[@ir.TypeId::from_int(next_id)] = self.current_package_path
           next_id = next_id + 1
         }
       @sem.TopItemKind::ErrorType(decl) => {
         self.enum_ids[decl.name] = next_id
         self.error_ids[decl.name] = next_id
+        self.layout_package[@ir.TypeId::from_int(next_id)] = self.current_package_path
         next_id = next_id + 1
       }
       @sem.TopItemKind::TypeAlias(decl) =>
@@ -53,19 +57,19 @@ fn LowerCtx::collect_types(self : LowerCtx, items : Array[@sem.TopItem]) -> Unit
     match item.kind {
       @sem.TopItemKind::Struct(decl) => match self.struct_ids.get(decl.name) {
         Some(id) => ignore(self.module.add_type(struct_type_desc(
-          self.module.layout, id, decl.name, [], "",
+          self.module.layout, id, decl.name, [], self.current_package_path,
         )))
         None => ()
       }
       @sem.TopItemKind::Enum(decl) => match self.enum_ids.get(decl.name) {
         Some(id) => ignore(self.module.add_type(enum_type_desc(
-          self.module.layout, id, decl.name, [], "",
+          self.module.layout, id, decl.name, [], self.current_package_path,
         )))
         None => ()
       }
       @sem.TopItemKind::ErrorType(decl) => match self.error_ids.get(decl.name) {
         Some(id) => ignore(self.module.add_type(error_type_desc(
-          self.module.layout, id, decl.name, [], "",
+          self.module.layout, id, decl.name, [], self.current_package_path,
         )))
         None => ()
       }
@@ -102,7 +106,8 @@ fn LowerCtx::collect_types(self : LowerCtx, items : Array[@sem.TopItem]) -> Unit
         self.module.replace_type(
           id,
           struct_type_desc(
-            self.module.layout, id, decl.name, desc_fields, "",
+            self.module.layout, id, decl.name, desc_fields,
+            self.current_package_path,
           ),
         )
       }
@@ -161,7 +166,8 @@ fn LowerCtx::collect_types(self : LowerCtx, items : Array[@sem.TopItem]) -> Unit
         self.module.replace_type(
           id,
           enum_type_desc(
-            self.module.layout, id, decl.name, case_descs, "",
+            self.module.layout, id, decl.name, case_descs,
+            self.current_package_path,
           ),
         )
       }
@@ -219,7 +225,8 @@ fn LowerCtx::collect_types(self : LowerCtx, items : Array[@sem.TopItem]) -> Unit
         self.module.replace_type(
           id,
           error_type_desc(
-            self.module.layout, id, decl.name, case_descs, "",
+            self.module.layout, id, decl.name, case_descs,
+            self.current_package_path,
           ),
         )
       }
@@ -298,8 +305,15 @@ fn LowerCtx::type_arg_key_name(self : LowerCtx, id : @ir.TypeId) -> String {
             None => ""
           }
         }
-        if source.length() > 0 {
-          canonical_package_of(source) + "::" + name
+        // `layout_package`/`module_source` 存放的是包路径；兼容历史写入的
+        // 「包::类型」写法，统一归一成包路径后再拼布局名。
+        let package = if source.contains("::") {
+          canonical_package_of(source)
+        } else {
+          source
+        }
+        if package.length() > 0 {
+          package + "::" + name
         } else {
           name
         }

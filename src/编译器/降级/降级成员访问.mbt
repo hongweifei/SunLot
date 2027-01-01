@@ -1039,6 +1039,14 @@ fn LowerCtx::lower_member(
     @ir.TFixedArray(_, _) | @ir.TArray(_) => if name == "0" {
       // 单字段新类型（`UninitializedArray` 等）消解为内层表示后，`x.0` 即内层值本身。
       (obj, obj_ty)
+    } else if name == "len" || name == "length" {
+      // 内建容器结构体（`Array`/`UninitializedArray`）的 `len` 字段即序列长度。
+      let len = b.new_value(ty_i32())
+      match obj_ty {
+        @ir.TArray(_) => b.emit(instr_array_len(len, obj))
+        _ => b.emit(instr_fixed_array_len(len, obj))
+      }
+      (len, ty_i32())
     } else {
       self.report(meta, "不支持对类型“" + ty_name(obj_ty) + "”访问成员“" + name + "”。")
       (lower_default_value(self, b, @ir.TRawPtr, meta), @ir.TRawPtr)

@@ -958,7 +958,18 @@ fn LowerCtx::lower_call(
         Some(found) => return found
         None => ()
       }
-      match self.lower_string_builder_method(b, env, rv, name, call, meta) {
+      // `&Logger` 形参（引用单元）上的构建器方法调用：先解引用再按构建器分派。
+      let builder_recv = match b.value_ty(rv) {
+        @ir.TRefCell(inner) => if self.is_string_builder_ty(inner) {
+          let v = b.new_value(inner)
+          b.emit(instr_ref_cell_get(v, rv))
+          v
+        } else {
+          rv
+        }
+        _ => rv
+      }
+      match self.lower_string_builder_method(b, env, builder_recv, name, call, meta) {
         Some(result) => return result
         None => ()
       }

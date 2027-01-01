@@ -913,16 +913,12 @@ fn Checker::check_member(
                 ),
               )
             }
-            _ => self.check_value_symbol(type_symbol, meta)
+            // 非枚举类型名不构成构造子访问，交回常规路径，
+            // 使 `@pkg.值.字段` 这类成员链照常求值。
+            _ => self.check_member_plain(member_expr, meta)
           }
-          Invisible(type_symbol) | NotAType(type_symbol) =>
-            self.check_value_symbol(type_symbol, meta)
-          NotFound => raise SemanticError(
-            meta_diagnostic(
-              meta, SE_UNDEFINED_NAME,
-              "包“" + surface_alias + "”中未定义成员“" + inner.member_name + "”",
-            ),
-          )
+          Invisible(_) | NotAType(_) | NotFound =>
+            self.check_member_plain(member_expr, meta)
         }
       }
       _ => self.check_member_plain(member_expr, meta)

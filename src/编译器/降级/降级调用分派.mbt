@@ -1785,6 +1785,10 @@ fn LowerCtx::lower_call(
     let _ = fields
     return (r, rty)
   }
+  if (name == "Iter2" || name == "Iterator2") && call.args.length() == 1 {
+    // `Iter2[X, Y](Iter[(X, Y)])` 是单字段新类型，按内层 `Iter` 表示消解。
+    return self.lower_expr(b, env, call.args[0], None)
+  }
   match self.struct_ids.get(name) {
     Some(id) => if self.find_sig(name) is None {
       let vals : Array[@ir.ValueId] = []

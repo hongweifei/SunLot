@@ -1228,6 +1228,12 @@ fn LowerCtx::try_lower_primitive_body(
       b.emit(instr_return(coerced))
       return true
     }
+    if symbol == "%unsafe_is_unique_ref" {
+      // 保守返回「不唯一」，让调用方走复制路径（语义安全）。
+      let result = self.bool_const(b, false)
+      b.emit(instr_return(result))
+      return true
+    }
     if symbol == "%fixedarray.make_uninit" {
       let length64 = lower_coerce(self, b, first, first_ty, ty_i64(), meta)
       let raw = self.runtime_call(

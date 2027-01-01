@@ -282,6 +282,17 @@ fn Checker::check_array_spread_literal(
   lit : @ast.ArraySpreadLiteral,
   expected : Type?,
 ) -> ExprInfo raise SemanticError {
+  // 期望类型为文本或字节串时，`[..a, ..b]` 是文本或字节串拼接，结果取期望类型本身。
+  let text_expected : Type? = match expected {
+    Some(exp) => match self.subst.apply(exp) {
+      Text => Some(Text)
+      StringView => Some(StringView)
+      Bytes => Some(Bytes)
+      BytesView => Some(BytesView)
+      _ => None
+    }
+    None => None
+  }
   let mut elem_ty : Type = match expected {
     Some(Array(t)) | Some(FixedArray(t)) => self.subst.apply(t)
     _ => self.fresh_var()
@@ -337,7 +348,10 @@ fn Checker::check_array_spread_literal(
   let result_ty = if lit.is_fixed {
     @sem.Type::FixedArray(elem_ty)
   } else {
-    @sem.Type::Array(elem_ty)
+    match text_expected {
+      Some(found) => found
+      None => @sem.Type::Array(elem_ty)
+    }
   }
   { ty: result_ty, effects }
 }

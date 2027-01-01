@@ -1019,7 +1019,30 @@ fn LowerCtx::lower_member(
     }
     @ir.TStruct(id) => {
       let type_name = self.struct_name_of(id)
-      let idx = self.field_index(type_name, name)
+      let mut idx = self.field_index(type_name, name)
+      if idx < 0 && name.length() > 0 {
+        // 元组结构体的位置字段访问（`.0`、`.1`）：按数字名字取第 n 个字段。
+        let mut all_digits = true
+        for ch in name.to_array() {
+          if !(ch >= '0' && ch <= '9') {
+            all_digits = false
+          }
+        }
+        if all_digits {
+          match self.struct_fields.get(type_name) {
+            Some(fields) => {
+              let mut pos = 0
+              for ch in name.to_array() {
+                pos = pos * 10 + (ch.to_int() - '0'.to_int())
+              }
+              if pos >= 0 && pos < fields.length() {
+                idx = pos
+              }
+            }
+            None => ()
+          }
+        }
+      }
       if idx < 0 {
         self.report(meta, "结构体“" + type_name + "”没有字段“" + name + "”。")
         return (lower_default_value(self, b, @ir.TRawPtr, meta), @ir.TRawPtr)

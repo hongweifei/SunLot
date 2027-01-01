@@ -21,7 +21,10 @@ from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 SUN_PACKAGE = "src/驱动/sun"
-STACK_RESERVE_BYTES = 64 * 1024 * 1024
+# 64 MB 对部分用例（如 `生态` 的 `跨包类型`）仍会间歇性打穿：同一用例在 64 MB 下
+# 时而正常、时而静默 0xFFFFFFFF；256 MB 下稳定。栈保留是虚拟地址预留、按需提交，
+# 取更大值没有实际内存代价。
+STACK_RESERVE_BYTES = 256 * 1024 * 1024
 ARTIFACT_LINE = re.compile(r"\bnative\s+(\S*sun(?:\.exe)?)\s*$")
 
 

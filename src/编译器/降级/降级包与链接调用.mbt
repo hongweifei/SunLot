@@ -195,7 +195,33 @@ fn LowerCtx::try_specialize_linked_generic(
         type_names.push(param.name)
       }
       let type_args = if checked_args.length() == type_names.length() {
-        checked_args
+        // 实现目标类型是结构化类型（如 `impl[X] Show for X?`）时，`checked_args[i]`
+        // 是外层类型（`选项[文本]`），须用实现目标拆出内层（`X = 文本`），不能原样采用。
+        let generics : Map[String, Bool] = Map([])
+        for n in type_names {
+          generics[n] = true
+        }
+        let bindings : Map[String, Ty] = Map([])
+        for i in 0..<checked_args.length() {
+          ignore(
+            self.bind_generic_type_expr(
+              impl_decl.for_type, checked_args[i], generics, bindings,
+            ),
+          )
+        }
+        let rewritten : Array[Ty] = []
+        let mut ok_all = type_names.length() > 0
+        for n in type_names {
+          match bindings.get(n) {
+            Some(t) if !ty_equal(t, @ir.TRawPtr) && !ty_equal(t, @ir.TAny) =>
+              rewritten.push(t)
+            _ => {
+              ok_all = false
+              rewritten.push(@ir.TRawPtr)
+            }
+          }
+        }
+        if ok_all { rewritten } else { checked_args }
       } else {
         self.infer_generic_args(
           type_names, decl.params, decl.return_type, call, env, meta,

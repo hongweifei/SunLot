@@ -2644,12 +2644,21 @@ fn LowerCtx::infer_generic_args(
       ignore(self.bind_generic_type_expr(te, ty, generics, bindings))
     _ => ()
   }
-  // 类型关联构造：实现目标类型（如 `X?`）与接收者/首实参的已检查类型匹配绑定。
+  // 类型关联构造：实现目标类型（如 `X?`）与接收者/实参的已检查类型匹配绑定。
+  // 合成调用的实参元数据可能仍指向外层表达式（已检查类型为 `单元`/`原始指针`），
+  // 故先用环境推断实参类型，再退回已检查类型。
   match impl_for {
-    Some(te) => if call.args.length() > 0 {
-      let arg_ty = match self.checked_type_of(call.args[0].meta) {
-        Some(found) => Some(found)
-        None => self.infer_expr_type(env, call.args[0])
+    Some(te) => for a in call.args {
+      let from_env = match self.infer_expr_type(env, a) {
+        Some(t) if !ty_equal(t, @ir.TUnit) && !ty_equal(t, @ir.TRawPtr) => Some(t)
+        _ => None
+      }
+      let arg_ty = match from_env {
+        Some(t) => Some(t)
+        None => match self.checked_type_of(a.meta) {
+          Some(t) if !ty_equal(t, @ir.TUnit) && !ty_equal(t, @ir.TRawPtr) => Some(t)
+          _ => None
+        }
       }
       match arg_ty {
         Some(ty) => ignore(self.bind_generic_type_expr(te, ty, generics, bindings))

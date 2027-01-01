@@ -488,12 +488,11 @@ fn LowerCtx::lower_text_extension_method(
       self.int_const(b, ty_i64(), 0L)
     }
     let base32 = lower_coerce(self, b, base, ty_i64(), ty_i32(), meta)
+    // `运行库_文本查找` 返回源文本内的绝对下标：上界须用视图的绝对结束位置，
+    // 用「结束 − 起始」的相对长度会比较错误，子视图查找因此漏判。
     let end_limit = if rv_ty is @ir.TStringView {
-      let base64 = base
       let end_word = self.lower_text_view_end_word(b, receiver, meta)
-      let span = b.new_value(ty_i64())
-      b.emit(instr_int_bin(@ir.IntSub, span, end_word, base64))
-      lower_coerce(self, b, span, ty_i64(), ty_i32(), meta)
+      lower_coerce(self, b, end_word, ty_i64(), ty_i32(), meta)
     } else {
       let l = b.new_value(ty_i32())
       b.emit(instr_text_len(l, source))

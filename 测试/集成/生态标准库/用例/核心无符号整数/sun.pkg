@@ -4,4 +4,4 @@
 类型 = "可执行"
 
 [导入]
-"moonbitlang/core/float" = "float"
+"moonbitlang/core/uint" = "uint"

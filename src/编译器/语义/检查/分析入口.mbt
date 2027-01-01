@@ -387,6 +387,16 @@ fn type_item_name(item : @ast.TopItem) -> String {
   }
 }
 ///|
+/// 判断类型名是否为核心抽象类型（`Iter`、`StringBuilder`、`Hasher` 等）。
+/// 这类类型只有源码结构体提供字段布局，摘要需按布局携带字段。
+fn is_abstract_core_type_name(name : String) -> Bool {
+  match name {
+    "Iter" | "Iterator" | "StringBuilder" | "Hasher" => true
+    _ => false
+  }
+}
+
+///|
 /// 判断顶层项是否为内建映射类型的源码声明：
 /// 这类声明只作字段布局来源，类型名仍由内建规则与摘要提供。
 fn is_builtin_mapped_type_item(item : @ast.TopItem) -> Bool {

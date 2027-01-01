@@ -421,7 +421,7 @@ fn api_build_interface_summary(
   package_name : String,
   full_pkg : String,
   dependencies : Array[String],
-) -> InterfaceSummary {
+) -> InterfaceSummary raise SemanticError {
   let functions : Array[InterfaceFunctionSummary] = []
   let values : Array[InterfaceValueSummary] = []
   let types : Array[InterfaceTypeSummary] = []
@@ -582,6 +582,46 @@ fn api_build_interface_summary(
             ""
           }
           let kind = if info.is_error { "错误类型" } else { "枚举" }
+          // 抽象核心类型（`Iter`、`StringBuilder`、`Hasher` 等）在类型模型里是
+          // 抽象枚举，字段布局来自核心包源码结构体；摘要携带字段供消费方读取。
+          let layout_fields : Array[InterfaceFieldSummary] =
+            if is_abstract_core_type_name(symbol.name) {
+              let node = match checker.source_package_nodes.get(full_pkg) {
+                Some(found) => Some(found)
+                None => checker.package_nodes.get(full_pkg)
+              }
+              match node {
+                Some(found) => {
+                  let mut layout : Array[InterfaceFieldSummary] = []
+                  for item in found.items {
+                    match item.kind {
+                      @ast.TopItemKind::Struct(decl) =>
+                        if map_type_name(decl.name) == mapped_name {
+                          let info = checker.struct_layout_of(full_pkg, decl)
+                          // 抽象核心类型的字段对消费方可见（如降级侧读取 `len`/`data`），
+                          // 因此不按可见性过滤。
+                          let items : Array[InterfaceFieldSummary] = []
+                          for field in info.fields {
+                            items.push({
+                              name: field.name,
+                              ty: field.ty,
+                              mutable: field.mutable,
+                              visibility: field.visibility,
+                              type_text: type_text(field.ty),
+                            })
+                          }
+                          layout = items
+                        }
+                      _ => ()
+                    }
+                  }
+                  layout
+                }
+                None => []
+              }
+            } else {
+              []
+            }
           let summary : InterfaceTypeSummary = {
             name: symbol.display_name,
             symbol_name: symbol.name,
@@ -589,7 +629,7 @@ fn api_build_interface_summary(
             type_params: info.type_params,
             derives: info.derives,
             visibility: symbol.visibility,
-            fields: [],
+            fields: layout_fields,
             variants: variants,
             base_type: None,
             alias_target: None,
@@ -1010,7 +1050,7 @@ fn api_build_output(
   short_name : String,
   full_pkg : String,
   tests : Array[TestDeclarationSummary],
-) -> SemanticOutput {
+) -> SemanticOutput raise SemanticError {
   let dependencies = api_package_dependencies(checker.table, full_pkg)
   let initialization_order = checker.table.topological_order()
   let typed_tree = api_build_typed_tree(

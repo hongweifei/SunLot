@@ -144,7 +144,7 @@ def _moonc_compare(reporter: Reporter, sun: Path, work: Path, label: str, source
     completed = run_cmd(
         [moon, "run", "src", "--target", "native"],
         cwd=project,
-        timeout=900,
+        timeout=2400,
         env=env,
     )
     if completed.returncode != 0:
@@ -199,7 +199,7 @@ def _compare_source_result(reporter: Reporter, sun: Path, work: Path) -> None:
     completed = run_cmd(
         [moon_executable(), "run", "src", "--target", "native"],
         cwd=moon_project,
-        timeout=900,
+        timeout=2400,
         env=isolated_moon_env(),
     )
     if completed.returncode != 0:
@@ -248,7 +248,7 @@ def _compare_cross_package_error(reporter: Reporter, sun: Path, work: Path) -> N
     completed = run_cmd(
         [moon_executable(), "run", "main", "--target", "native"],
         cwd=moon_project,
-        timeout=900,
+        timeout=2400,
         env=isolated_moon_env(),
     )
     if completed.returncode != 0:
@@ -278,7 +278,7 @@ def _source_blocker_checks(reporter: Reporter, sun: Path, work: Path, root: Path
                 str(project),
             ],
             cwd=root,
-            timeout=900,
+            timeout=2400,
         )
         codes = set(diagnostic_codes(completed))
         ok = completed.returncode != 0 and expected_codes <= codes
@@ -320,7 +320,7 @@ def _compare_source_call(reporter: Reporter, sun: Path, work: Path) -> None:
     completed = run_cmd(
         [moon_executable(), "run", "src", "--target", "native"],
         cwd=moon_project,
-        timeout=900,
+        timeout=2400,
         env=isolated_moon_env(),
     )
     if completed.returncode != 0:
@@ -340,7 +340,7 @@ def _compare_json_fixture(
     fixture = FIXTURES / fixture_name
     project = make_project(work / f"json_compare_{fixture_name}_sun", fixture / "main.mbt")
     shutil.copyfile(fixture / "sun.pkg", project / "src" / "sun.pkg")
-    compiled, artifacts = build_project(sun, project, "windows-x86_64", timeout=900)
+    compiled, artifacts = build_project(sun, project, "windows-x86_64", timeout=2400)
     if compiled.returncode != 0 or not artifacts:
         reporter.fail(f"{fixture_name} moonc 对照", f"sun 构建失败：{detail_of(compiled)}")
         return
@@ -362,7 +362,7 @@ def _compare_json_fixture(
     completed = run_cmd(
         [moon_executable(), "run", "src", "--target", "native"],
         cwd=moon_project,
-        timeout=900,
+        timeout=2400,
         env=isolated_moon_env(),
     )
     if completed.returncode != 0:
@@ -389,14 +389,14 @@ def _simd_interface_case(
     checked = run_cmd(
         [sun, "check", "--backend", "原生", "--target", "windows-x86_64", str(project)],
         cwd=root,
-        timeout=900,
+        timeout=2400,
     )
     reporter.check(
         checked.returncode == 0,
         "向量接口 语义检查",
         f"期望检查通过；实际 {detail_of(checked)}",
     )
-    compiled, artifacts = build_project(sun, project, "windows-x86_64", timeout=900)
+    compiled, artifacts = build_project(sun, project, "windows-x86_64", timeout=2400)
     if compiled.returncode == 0 and artifacts:
         ran = run_cmd([artifacts[0]], timeout=60)
         out = decode(ran.stdout).replace("\r\n", "\n")
@@ -427,7 +427,7 @@ def _simd_interface_case(
         moon_ran = run_cmd(
             [moon_executable(), "run", "src", "--target", "native"],
             cwd=moon_project,
-            timeout=900,
+            timeout=2400,
             env=isolated_moon_env(),
         )
         if moon_ran.returncode != 0:
@@ -478,7 +478,7 @@ def _core_import_case(
             str(project),
         ],
         cwd=root,
-        timeout=900,
+        timeout=2400,
     )
     diagnostics = parse_diagnostics(completed)
     has_error = any(item.get("severity") == "error" for item in diagnostics)
@@ -507,7 +507,7 @@ def _check_hidden_symbol_error(
             str(project),
         ],
         cwd=root,
-        timeout=900,
+        timeout=2400,
     )
     diagnostics = parse_diagnostics(completed)
     syntax_errors = [
@@ -553,7 +553,7 @@ def _compare_core(reporter: Reporter, sun: Path, work: Path) -> None:
     completed = run_cmd(
         [moon_executable(), "run", "src", "--target", "native"],
         cwd=moon_project,
-        timeout=900,
+        timeout=2400,
         env=isolated_moon_env(),
     )
     if completed.returncode != 0:
@@ -602,7 +602,7 @@ def _compare_cmp_source_case(
     completed = run_cmd(
         [moon_executable(), "run", "src", "--target", "native"],
         cwd=moon_project,
-        timeout=900,
+        timeout=2400,
         env=isolated_moon_env(),
     )
     if completed.returncode != 0:

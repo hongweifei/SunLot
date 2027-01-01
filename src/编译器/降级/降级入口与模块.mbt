@@ -450,6 +450,24 @@ fn lower_semantic_output(
   ctx.collect_types(items)
   ctx.populate_checked_types(semantic_output)
   ctx.populate_shared_checked_declarations(input.shared_checked_declarations)
+  // 抽象核心类型（StringBuilder/Hasher/Iter…）的源码结构体声明不进模块条目，
+  // 字段布局改从接口摘要的 `types`（含 `fields`）登记。
+  for summary in semantic_output.interface_summary.types {
+    if summary.fields.length() > 0 &&
+      ctx.struct_fields.get(summary.symbol_name) is None &&
+      ctx.struct_fields.get(summary.name) is None {
+      let names : Array[String] = []
+      let tys : Array[Ty] = []
+      for f in summary.fields {
+        names.push(f.name)
+        tys.push(ctx.semantic_ty_to_ir(f.ty))
+      }
+      ctx.struct_fields[summary.symbol_name] = names
+      ctx.struct_field_types[summary.symbol_name] = tys
+      ctx.struct_fields[summary.name] = names
+      ctx.struct_field_types[summary.name] = tys
+    }
+  }
   let entry_stmts = ctx.collect_globals_and_entry(items)
   let normal_funcs = ctx.collect_functions(items)
   for (decl, sig) in ctx.collect_refined_types(items) {

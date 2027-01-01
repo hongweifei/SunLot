@@ -14,6 +14,8 @@ pub fn cache_key(String) -> String
 
 pub fn cache_root(String, String, String) -> String
 
+pub fn compiler_source_digest(String) -> String
+
 pub fn decode_append_stmt(Decoder) -> @语法树.AppendStmt
 
 pub fn decode_array_literal(Decoder) -> @语法树.ArrayLiteral

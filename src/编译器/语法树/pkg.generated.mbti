@@ -23,6 +23,8 @@ pub fn param_allow_omit(Param) -> Bool
 
 pub fn param_label(Param) -> String?
 
+pub fn regex_fragment_single_char(String) -> Bool
+
 pub fn snapshot_diagnostic(@公共.Diagnostic) -> String
 
 pub fn snapshot_module(ModuleNode) -> String

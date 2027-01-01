@@ -242,8 +242,6 @@ fn lower_sign_test_op(symbol : String) -> @ir.Pred? {
 }
 
 ///|
-/// 三分比较：按小于与大于两个谓词生成 -1、0、1 的比较结果。
-///|
 /// 三分比较原语到「是否浮点比较」的映射。
 fn lower_three_way_cmp_kind(symbol : String) -> Bool? {
   for (name, is_float) in [
@@ -258,6 +256,8 @@ fn lower_three_way_cmp_kind(symbol : String) -> Bool? {
   None
 }
 
+///|
+/// 三分比较原语的函数体：按小于与大于两个谓词生成 -1、0、1 的比较结果。
 fn LowerCtx::emit_three_way_compare(
   self : LowerCtx,
   b : FuncBuilder,
@@ -266,7 +266,6 @@ fn LowerCtx::emit_three_way_compare(
   is_float : Bool,
   meta : @sem.NodeMeta,
 ) -> @ir.ValueId {
-  let slot = b.add_slot(self.fresh("比较结果"), ty_i32(), true, false)
   let less = b.new_value(@ir.TBool)
   let greater = b.new_value(@ir.TBool)
   if is_float {
@@ -276,30 +275,7 @@ fn LowerCtx::emit_three_way_compare(
     b.emit(instr_int_cmp(@ir.PLess, less, lhs, rhs))
     b.emit(instr_int_cmp(@ir.PGreater, greater, lhs, rhs))
   }
-  let less_block = b.add_block(b.fresh_label("比较小于"))
-  let greater_block = b.add_block(b.fresh_label("比较大于"))
-  let positive_block = b.add_block(b.fresh_label("比较更大"))
-  let equal_block = b.add_block(b.fresh_label("比较相等"))
-  let merge = b.add_block(b.fresh_label("比较合并"))
-  b.emit(instr_cond_jump(less, less_block, [], greater_block, []))
-  b.set_block(less_block)
-  let minus = self.int_const(b, ty_i32(), -1L)
-  b.emit(instr_slot_write(slot, minus))
-  b.emit(instr_jump(merge, []))
-  b.set_block(greater_block)
-  b.emit(instr_cond_jump(greater, positive_block, [], equal_block, []))
-  b.set_block(positive_block)
-  let plus = self.int_const(b, ty_i32(), 1L)
-  b.emit(instr_slot_write(slot, plus))
-  b.emit(instr_jump(merge, []))
-  b.set_block(equal_block)
-  let zero = self.int_const(b, ty_i32(), 0L)
-  b.emit(instr_slot_write(slot, zero))
-  b.emit(instr_jump(merge, []))
-  b.set_block(merge)
-  let result = b.new_value(ty_i32())
-  b.emit(instr_slot_read(result, slot))
-  result
+  self.lower_three_way(b, less, greater, meta)
 }
 
 fn LowerCtx::try_lower_primitive_body(

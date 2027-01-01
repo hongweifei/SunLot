@@ -546,7 +546,8 @@ fn LowerCtx::compile_closure_body(
   let saved_boxed = self.boxed_vars
   self.boxed_vars = Map([])
   self.current_function_name = sig.name
-  self.current_fallible = fallible
+  // 闭包体继承外层函数的可失败性（闭包自身的 raise? 效应仍然生效）。
+  self.current_fallible = fallible || saved_fallible
   self.current_ret = ret_ty
   self.current_errors = errors
   let ir_ret = if fallible { @ir.TErrorResult(ret_ty, errors) } else { ret_ty }

@@ -578,7 +578,14 @@ fn LowerCtx::call_named(
     let result_ty = @ir.TErrorResult(sig.ret, sig.errors)
     let result = b.new_value(result_ty)
     b.emit(instr_call_fallible(sig.index, values, result))
-    (result, result_ty)
+    if lower_call_effect_polymorphic_nonfallible(sig.errors, arg_tys) {
+      // 效应多态：所有函数实参都无错误效应时调用点不产生错误，直接取正常值。
+      let ok = b.new_value(sig.ret)
+      b.emit(instr_unwrap_normal(ok, result))
+      (ok, sig.ret)
+    } else {
+      (result, result_ty)
+    }
   } else {
     let result = if ty_equal(sig.ret, @ir.TUnit) {
       @ir.ValueId::from_int(-1)
@@ -721,4 +728,25 @@ fn LowerCtx::global_symbol_name(self : LowerCtx, name : String) -> String {
     }
   }
   name
+}
+
+///|
+/// 效应多态：被调函数可失败且没有具体错误 ID（`raise?`），所有函数类型实参都没有
+/// 错误效应时，调用点不产生错误，结果按普通值处理。
+fn lower_call_effect_polymorphic_nonfallible(
+  sig_errors : Array[@ir.TypeId],
+  arg_tys : Array[Ty],
+) -> Bool {
+  if sig_errors.length() > 0 {
+    return false
+  }
+  for ty in arg_tys {
+    match ty {
+      @ir.TFunc(_, _, errs) => if errs.length() > 0 {
+        return false
+      }
+      _ => ()
+    }
+  }
+  true
 }

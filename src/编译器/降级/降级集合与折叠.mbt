@@ -815,6 +815,23 @@ fn LowerCtx::lower_fold_loop_expr(
     return self.lower_fold_range_expr(b, env, fold, meta, expected)
   }
   let (src, src_ty) = self.lower_expr(b, env, fold.source, None)
+  // 源码集合结构体（如 `Map`、`SortedSet`）没有直接展开路径：按 `iter` 适配成
+  // `Iter[...]`，再由下方闭包路径统一展开（与 `for-in`、列表推导一致）。
+  let directly_supported = match src_ty {
+    @ir.TArray(_) | @ir.TFixedArray(_, _) | @ir.TArrayView(_, _) |
+    @ir.TText | @ir.TStringView | @ir.TBytes | @ir.TBytesView |
+    @ir.TMap(_, _) | @ir.TInt(_, _) | @ir.TFunc(_, _, _) => true
+    @ir.TStruct(id) => self.iter_struct_elems.get(id) is Some(_)
+    _ => false
+  }
+  let (src, src_ty) = if directly_supported {
+    (src, src_ty)
+  } else {
+    match self.lower_iter_adapter(b, env, src, src_ty, meta) {
+      Some((iter_val, iter_ty)) => (iter_val, iter_ty)
+      None => (src, src_ty)
+    }
+  }
   // 结构体迭代器（`Iter[T]`）取出 `f` 槽闭包后走同一条迭代折叠路径。
   let (src, src_ty) = match src_ty {
     @ir.TStruct(id) => match self.iter_struct_elems.get(id) {
@@ -843,7 +860,6 @@ fn LowerCtx::lower_fold_loop_expr(
       }
       let cond_block = b.add_block(b.fresh_label("迭代条件"))
       let step_block = b.add_block(b.fresh_label("迭代步"))
-      let exit_block = b.add_block(b.fresh_label("迭代出"))
       b.emit(instr_jump(cond_block, []))
       b.set_block(cond_block)
       let option_ty = @ir.TOption(elem_ty)
@@ -891,9 +907,10 @@ fn LowerCtx::lower_fold_loop_expr(
         b.emit(instr_slot_write(slot, init))
         slot
       }
+      let break_block = b.add_block(b.fresh_label("迭代断"))
       let inner_loops = self.active_loops.copy()
       inner_loops.push({
-        break_block: exit_block,
+        break_block: break_block,
         continue_block: step_block,
         cleanup_depth: self.active_cleanup_depth,
         result_slot,
@@ -911,22 +928,28 @@ fn LowerCtx::lower_fold_loop_expr(
       b.emit(instr_jump(step_block, []))
       b.set_block(step_block)
       b.emit(instr_jump(cond_block, []))
-      // 自然结束（迭代器耗尽）走 `nobreak` 块；`break 值` 直接跳 exit_block 从结果槽取值。
+      // 自然结束（迭代器耗尽）走 `nobreak` 块；`break 值` 已写入结果槽并跳到断点块。
       b.set_block(none_block)
       match fold.else_block {
         Some(block) => {
           let (value, value_ty) = self.lower_block_value(
             b, loop_env, block, Some(result_ty), [], 0,
           )
-          if unit_result {
-            return (-1, @ir.TUnit)
+          if !b.current_terminated() {
+            if unit_result {
+              b.emit(instr_jump(break_block, []))
+            } else {
+              let coerced = lower_coerce(self, b, value, value_ty, result_ty, meta)
+              b.emit(instr_slot_write(result_slot, coerced))
+              b.emit(instr_jump(break_block, []))
+            }
           }
-          let coerced = lower_coerce(self, b, value, value_ty, result_ty, meta)
-          return (coerced, result_ty)
         }
-        None => b.emit(instr_jump(exit_block, []))
+        None => if !b.current_terminated() {
+          b.emit(instr_jump(break_block, []))
+        }
       }
-      b.set_block(exit_block)
+      b.set_block(break_block)
       if unit_result {
         return (-1, @ir.TUnit)
       }

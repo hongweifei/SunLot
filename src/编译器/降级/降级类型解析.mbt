@@ -129,6 +129,58 @@ fn LowerCtx::imported_type_candidate(
   }
 }
 
+///|
+/// 把 `Map[K, V]` 解析为源码结构体：当前包或导入包里存在 `struct Map[K,V]` 声明时
+/// （如 `core/builtin/linked_hash_map.mbt`）按源码布局降级，成员访问、模式解构与
+/// 方法分派都走源码实现；没有声明时返回空，由调用方按内建 `TMap` 处理。
+fn LowerCtx::lower_map_source_struct(
+  self : LowerCtx,
+  name : String,
+  args : Array[@sem.TypeExpr],
+) -> Ty? {
+  let resolved_args : Array[Ty] = []
+  for arg in args {
+    resolved_args.push(self.resolve_type(arg))
+  }
+  self.lower_map_source_struct_by_args(name, resolved_args)
+}
+
+///|
+/// 按已解析的类型实参取 `Map[K, V]` 的源码结构体布局；无源码声明时返回空。
+fn LowerCtx::lower_map_source_struct_by_args(
+  self : LowerCtx,
+  name : String,
+  resolved_args : Array[Ty],
+) -> Ty? {
+  match self.struct_ids.get(name) {
+    Some(id) =>
+      if resolved_args.length() > 0 {
+        return Some(@ir.TStruct(self.specialize_struct_type(name, resolved_args)))
+      } else {
+        return Some(@ir.TStruct(id))
+      }
+    None => ()
+  }
+  let suffix = "::" + name
+  let mut found_key = ""
+  for key in self.imported_types.keys() {
+    if found_key.length() == 0 && @pub.text_ends_with(key, suffix) {
+      match self.imported_types.get(key) {
+        Some(item) => match item.kind {
+          @sem.TopItemKind::Struct(_) => found_key = key
+          _ => ()
+        }
+        None => ()
+      }
+    }
+  }
+  if found_key.length() == 0 {
+    return None
+  }
+  let id = self.ensure_imported_layout(found_key, resolved_args)
+  return Some(@ir.TStruct(id))
+}
+
 fn LowerCtx::resolve_type(self : LowerCtx, te : @sem.TypeExpr) -> Ty {
   match te.kind {
     @sem.TypeKind::Named(name, surface_alias, args) => {
@@ -243,6 +295,10 @@ fn LowerCtx::resolve_type(self : LowerCtx, te : @sem.TypeExpr) -> Ty {
         return @ir.TFixedArray(elem, 0)
       }
       if name == "映射" || name == "Map" {
+        match self.lower_map_source_struct(name, args) {
+          Some(found) => return found
+          None => ()
+        }
         let key = if args.length() > 0 { self.resolve_type(args[0]) } else { @ir.TAny }
         let value = if args.length() > 1 { self.resolve_type(args[1]) } else { @ir.TAny }
         return @ir.TMap(key, value)
@@ -365,6 +421,10 @@ fn LowerCtx::resolve_type(self : LowerCtx, te : @sem.TypeExpr) -> Ty {
             return @ir.TArrayView(elem, @ir.ViewMutable)
           }
           Some(@sem.BuiltinGeneric::MapKind) => {
+            match self.lower_map_source_struct(name, args) {
+              Some(found) => return found
+              None => ()
+            }
             let key = if args.length() > 0 { self.resolve_type(args[0]) } else { @ir.TAny }
             let value = if args.length() > 1 { self.resolve_type(args[1]) } else { @ir.TAny }
             return @ir.TMap(key, value)

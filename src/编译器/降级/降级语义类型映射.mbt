@@ -325,8 +325,16 @@ fn LowerCtx::semantic_ty_to_ir(self : LowerCtx, ty : @sem.Type) -> Ty {
     @sem.Type::BigInt => @ir.TRawPtr
     @sem.Type::FixedArray(elem) => @ir.TFixedArray(self.semantic_ty_to_ir(elem), 0)
     @sem.Type::Range(inner) => self.semantic_ty_to_ir(inner)
-    @sem.Type::Map(key, value) =>
-      @ir.TMap(self.semantic_ty_to_ir(key), self.semantic_ty_to_ir(value))
+    @sem.Type::Map(key, value) => {
+      let key_ty = self.semantic_ty_to_ir(key)
+      let value_ty = self.semantic_ty_to_ir(value)
+      // 与命名类型解析保持一致：有源码 `struct Map[K,V]` 声明时按源码布局，
+      // 否则同一类型会在 `resolve_type` 与语义类型映射之间裂成两种表示。
+      match self.lower_map_source_struct_by_args("Map", [key_ty, value_ty]) {
+        Some(found) => found
+        None => @ir.TMap(key_ty, value_ty)
+      }
+    }
     @sem.Type::Option(elem) => @ir.TOption(self.semantic_ty_to_ir(elem))
     @sem.Type::Result(ok, _err) => @ir.TErrorResult(self.semantic_ty_to_ir(ok), [])
     @sem.Type::Tuple(items) => {

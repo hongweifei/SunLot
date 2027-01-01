@@ -249,6 +249,16 @@ fn LowerCtx::canonical_generic_base(self : LowerCtx, base : String) -> String {
       }
     }
   }
+  if found.length() == 0 {
+    // 导入类型键（`包路径::类型名`）兜底：让短名与导入键落到同一实例键，
+    // 避免同一结构体在 `specialize_struct_type` 与 `ensure_imported_layout`
+    // 两处得到不同布局编号。
+    for key in self.imported_types.keys() {
+      if found.length() == 0 && @pub.text_ends_with(key, suffix) {
+        found = key
+      }
+    }
+  }
   if found.length() > 0 {
     found
   } else {

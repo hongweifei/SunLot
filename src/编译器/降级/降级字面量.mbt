@@ -412,6 +412,115 @@ fn LowerCtx::lower_array_literal(
   (result, rty)
 }
 
+///|
+/// 目标类型是源码 `Map[K, V]` 结构体时返回 `(K, V)`；否则返回空。
+fn LowerCtx::source_map_struct_args(self : LowerCtx, ty : Ty) -> (Ty, Ty)? {
+  match ty {
+    @ir.TStruct(id) => {
+      // 特化布局名带类型实参（如 `…::Map[文本, 结构体#3]`），按登记的特化基名判定。
+      let base = match self.specialized_type_base.get(id) {
+        Some(found) => found
+        None => self.layout_type_name(id)
+      }
+      let args = match self.specialized_type_args.get(id) {
+        Some(found) => found
+        None => []
+      }
+      if last_type_name_segment(base) == "Map" && args.length() == 2 {
+        Some((args[0], args[1]))
+      } else {
+        None
+      }
+    }
+    _ => None
+  }
+}
+
+///|
+/// 按源码 API 构造映射：条目落成 `Array[(K, V)]`，转视图后调用 `Map::Map(视图)`
+/// （`core/builtin/linked_hash_map.mbt` 里没有公开的 `make`，只有 `Map::Map`）。
+fn LowerCtx::lower_source_map_from_pairs(
+  self : LowerCtx,
+  b : FuncBuilder,
+  env : Array[LowerVar],
+  pairs : Array[(@ir.ValueId, @ir.ValueId)],
+  key_ty : Ty,
+  value_ty : Ty,
+  result_ty : Ty,
+  meta : @sem.NodeMeta,
+) -> @ir.ValueId {
+  let pair_ty = @ir.TTuple([key_ty, value_ty])
+  let cap = self.int_const(b, ty_i64(), pairs.length().to_int64())
+  let arr = b.new_value(@ir.TArray(pair_ty))
+  b.emit(instr_array_new(arr, cap))
+  let mut index = 0
+  for pair in pairs {
+    let tuple = b.new_value(pair_ty)
+    b.emit(instr_tuple_new(tuple, [pair.0, pair.1]))
+    let idx = self.int_const(b, ty_i64(), index.to_int64())
+    b.emit(instr_array_set(arr, idx, tuple))
+    index = index + 1
+  }
+  let view_ty = @ir.TArrayView(pair_ty, @ir.ViewReadOnly)
+  let view = lower_coerce(self, b, arr, @ir.TArray(pair_ty), view_ty, meta)
+  let view_name = self.fresh("映射字面量视图")
+  let view_slot = b.add_slot(view_name, view_ty, true, false)
+  b.emit(instr_slot_write(view_slot, view))
+  let call_env = env.copy()
+  call_env.push({
+    name: view_name,
+    slot: view_slot,
+    ty: view_ty,
+    mutable: false,
+  })
+  let call : @sem.CallExpr = {
+    callee: { kind: @sem.ExprKind::Var("Map::Map"), meta },
+    args: [{ kind: @sem.ExprKind::Var(view_name), meta }],
+    arg_labels: [None],
+    arg_optionals: [false],
+    style: @sem.CallStyle::Direct,
+    type_args: [],
+    meta,
+  }
+  // 合成调用没有 `checked_calls` 元数据（`lower_generic_associated_call` 依赖它），
+  // 因此按 `Map::Map` 的源码泛型项直接单态化后调用。
+  let mut source_key = ""
+  for key in self.generic_sources.keys() {
+    if @pub.text_ends_with(key, "::Map::Map") && source_key.length() == 0 {
+      source_key = key
+    }
+  }
+  if source_key.length() > 0 {
+    let type_args : Array[Ty] = [key_ty, value_ty]
+    let sig = match self.generic_sources.get(source_key) {
+      Some(item) => match item.kind {
+        @sem.TopItemKind::Function(_) =>
+          self.specialize_generic_function(source_key, type_args, meta)
+        @sem.TopItemKind::Impl(_) =>
+          self.specialize_generic_method(
+            source_key, "Map", type_args, @ir.TRawPtr, meta,
+          )
+        _ => None
+      }
+      None => None
+    }
+    match sig {
+      Some(found) => {
+        let (vals, tys) = self.lower_call_sig_arguments(
+          b, call_env, found, call.args, [None], [false], None, meta,
+        )
+        let (result, _) = self.call_named(
+          b, found.name, vals, tys, meta, Some(result_ty),
+        )
+        return result
+      }
+      None => ()
+    }
+  }
+  let (result, _) = self.lower_call(b, call_env, call, meta, Some(result_ty))
+  result
+}
+
 fn LowerCtx::lower_map_literal(
   self : LowerCtx,
   b : FuncBuilder,
@@ -427,14 +536,37 @@ fn LowerCtx::lower_map_literal(
     lower_type_is_package_enum(self.enum_name_of(id), "moonbitlang/core/json", "Json") {
     let json_ty = @ir.TEnum(id)
     let text = @ir.TText
-    let cap = self.int_const(b, ty_i64(), map.entries.length().to_int64())
-    let entries = b.new_value(@ir.TMap(text, json_ty))
-    b.emit(instr_map_new(entries, cap))
-    for entry in map.entries {
-      let (k, kt) = self.lower_expr(b, env, entry.key, Some(text))
-      let kv = lower_coerce(self, b, k, kt, text, meta)
-      let vv = self.lower_json_value(b, env, entry.value, json_ty, meta)
-      self.lower_map_set_value(b, entries, text, json_ty, kv, vv, meta)
+    let payload_tys = self.enum_payload_types_for(id, "Object")
+    let payload_ty = if payload_tys.length() > 0 {
+      payload_tys[0]
+    } else {
+      @ir.TMap(text, json_ty)
+    }
+    let entries = match self.source_map_struct_args(payload_ty) {
+      Some((key_ty, value_ty)) => {
+        let pairs : Array[(@ir.ValueId, @ir.ValueId)] = []
+        for entry in map.entries {
+          let (k, kt) = self.lower_expr(b, env, entry.key, Some(key_ty))
+          let kv = lower_coerce(self, b, k, kt, key_ty, meta)
+          let vv = self.lower_json_value(b, env, entry.value, json_ty, meta)
+          pairs.push((kv, vv))
+        }
+        self.lower_source_map_from_pairs(
+          b, env, pairs, key_ty, value_ty, payload_ty, meta,
+        )
+      }
+      None => {
+        let cap = self.int_const(b, ty_i64(), map.entries.length().to_int64())
+        let entries = b.new_value(@ir.TMap(text, json_ty))
+        b.emit(instr_map_new(entries, cap))
+        for entry in map.entries {
+          let (k, kt) = self.lower_expr(b, env, entry.key, Some(text))
+          let kv = lower_coerce(self, b, k, kt, text, meta)
+          let vv = self.lower_json_value(b, env, entry.value, json_ty, meta)
+          self.lower_map_set_value(b, entries, text, json_ty, kv, vv, meta)
+        }
+        entries
+      }
     }
     let tag = match self.ctor_tag.get("Object") {
       Some(found) => found
@@ -443,6 +575,31 @@ fn LowerCtx::lower_map_literal(
     let result = b.new_value(json_ty)
     b.emit(instr_enum_new(result, id, tag, [entries]))
     return (result, json_ty)
+  }
+  // 目标类型是源码 `Map` 结构体时按 `Map::Map` 构造，不再走内建 `TMap` 表示。
+  let source_target : Ty? = match expected {
+    Some(found) => Some(found)
+    None => self.checked_type_of(meta)
+  }
+  match source_target {
+    Some(found) => match self.source_map_struct_args(found) {
+      Some((source_key, source_value)) => {
+        let pairs : Array[(@ir.ValueId, @ir.ValueId)] = []
+        for entry in map.entries {
+          let (k, kt) = self.lower_expr(b, env, entry.key, Some(source_key))
+          let kv = lower_coerce(self, b, k, kt, source_key, meta)
+          let (v, vt) = self.lower_expr(b, env, entry.value, Some(source_value))
+          let vv = lower_coerce(self, b, v, vt, source_value, meta)
+          pairs.push((kv, vv))
+        }
+        let result = self.lower_source_map_from_pairs(
+          b, env, pairs, source_key, source_value, found, meta,
+        )
+        return (result, found)
+      }
+      None => ()
+    }
+    None => ()
   }
   let mut annotated = false
   match expected {

@@ -148,51 +148,18 @@ fn LowerCtx::decl_effect_info_impl(
       Some(found) => found
       None => []
     })
-    Some(@sem.EffectSpec::RaisePolymorphic) =>
-      if has_checked_function {
-        match self.checked_semantic_errors.get(meta_key) {
-          Some(effects) if effects.length() > 0 =>
-            (true, self.semantic_error_type_ids(effects))
-          _ =>
-            if self.generic_sources.get(
-                match explicit_key {
-                  Some(key) => key
-                  None => self.current_package_path + "::" + decl.name
-                },
-              ) is Some(_) {
-              // 有源码可降级且未记录具体错误：`raise?` 仍按可失败处理。
-              (true, match semantic_errors {
-                Some(found) => found
-                None => []
-              })
-            } else {
-              (false, [])
-            }
+    Some(@sem.EffectSpec::RaisePolymorphic) => {
+      // 以已检查签名的效应记录为准，其次用返回类型/decl.effect 的 raise? 推导：
+      // `raise?` 即该函数可失败（闭包内的可失败调用由闭包体自身效应处理，不影响此处）。
+      let errs = match self.checked_semantic_errors.get(meta_key) {
+        Some(effects) if effects.length() > 0 => self.semantic_error_type_ids(effects)
+        _ => match semantic_errors {
+          Some(found) => found
+          None => []
         }
-      } else if self.generic_sources.get(
-          match explicit_key {
-            Some(key) => key
-            None => self.current_package_path + "::" + decl.name
-          },
-        ) is Some(_) {
-        // 有源码可降级时 `raise?` 按可失败处理，避免特化体里的可失败调用被当成普通调用。
-        (true, match semantic_errors {
-          Some(found) => found
-          None => []
-        })
-      } else if self.linked_signature_is_error_polymorphic(
-          match explicit_key {
-            Some(key) => key
-            None => self.current_package_path + "::" + decl.name
-          },
-        ) {
-        (false, [])
-      } else {
-        (true, match semantic_errors {
-          Some(found) => found
-          None => []
-        })
       }
+      (true, errs)
+    }
     Some(@sem.EffectSpec::RaiseTypes(types)) => {
       let ids = match semantic_errors {
         Some(found) => if found.length() > 0 {

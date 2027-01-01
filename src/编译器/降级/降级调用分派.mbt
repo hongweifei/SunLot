@@ -462,6 +462,40 @@ fn LowerCtx::lower_call(
         Some(target_ty) if call.args.length() == 1 &&
           find_lower_var(env, callee_name) is None &&
           self.find_sig(callee_name) is None => {
+          // 期望类型是枚举且名字是该枚举的变体构造子（与内建类型同名，如
+          // `Char(RecharSet)`）：按枚举构造处理，优先于内建类型转换。
+          match expected {
+            Some(@ir.TEnum(id)) => {
+              let variants = self.variant_names_for(id)
+              let mut tag = -1
+              for i in 0..<variants.length() {
+                if variants[i] == callee_name {
+                  tag = i
+                }
+              }
+              if tag >= 0 {
+                let payload_tys = self.enum_payload_types_for(id, callee_name)
+                let vals : Array[@ir.ValueId] = []
+                for i in 0..<call.args.length() {
+                  let exp = if i < payload_tys.length() {
+                    Some(payload_tys[i])
+                  } else {
+                    None
+                  }
+                  let (v, vt) = self.lower_expr(b, env, call.args[i], exp)
+                  match exp {
+                    Some(et) => vals.push(lower_coerce(self, b, v, vt, et, meta))
+                    None => vals.push(v)
+                  }
+                }
+                let rty = @ir.TEnum(id)
+                let r = b.new_value(rty)
+                b.emit(instr_enum_new(r, id, tag, vals))
+                return (r, rty)
+              }
+            }
+            _ => ()
+          }
           let (value, value_ty) = self.lower_expr(b, env, call.args[0], None)
           let out = lower_coerce(self, b, value, value_ty, target_ty, meta)
           return (out, target_ty)

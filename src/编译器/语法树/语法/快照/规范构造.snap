@@ -531,6 +531,7 @@
               extern_platform: None,
               extern_name: None,
               intrinsic: None,
+              autofill_labels: [],
               meta: {
                 file: "快照.sun",
                 span: { start: { line: 16, column: 5 }, end: { line: 16, column: 25 } },
@@ -781,6 +782,7 @@
           extern_platform: None,
           extern_name: None,
           intrinsic: None,
+          autofill_labels: [],
           meta: {
             file: "快照.sun",
             span: { start: { line: 1, column: 1 }, end: { line: 1, column: 25 } },
@@ -872,6 +874,7 @@
           extern_platform: None,
           extern_name: None,
           intrinsic: None,
+          autofill_labels: [],
           meta: {
             file: "快照.sun",
             span: { start: { line: 2, column: 1 }, end: { line: 3, column: 13 } },
@@ -939,6 +942,7 @@
           extern_platform: None,
           extern_name: None,
           intrinsic: None,
+          autofill_labels: [],
           meta: {
             file: "快照.sun",
             span: { start: { line: 4, column: 1 }, end: { line: 5, column: 12 } },
@@ -1112,6 +1116,7 @@
           extern_platform: None,
           extern_name: None,
           intrinsic: None,
+          autofill_labels: [],
           meta: {
             file: "快照.sun",
             span: { start: { line: 6, column: 1 }, end: { line: 9, column: 15 } },
@@ -2378,6 +2383,7 @@
           extern_platform: None,
           extern_name: None,
           intrinsic: None,
+          autofill_labels: [],
           meta: {
             file: "快照.sun",
             span: { start: { line: 38, column: 1 }, end: { line: 39, column: 9 } },
@@ -2841,6 +2847,7 @@
           extern_platform: None,
           extern_name: None,
           intrinsic: None,
+          autofill_labels: [],
           meta: {
             file: "快照.sun",
             span: { start: { line: 4, column: 1 }, end: { line: 4, column: 34 } },
@@ -2902,6 +2909,7 @@
           extern_platform: None,
           extern_name: Some({ library: "", symbol: "输出字符" }),
           intrinsic: None,
+          autofill_labels: [],
           meta: {
             file: "快照.sun",
             span: { start: { line: 5, column: 1 }, end: { line: 5, column: 25 } },
@@ -2991,6 +2999,7 @@
           extern_platform: None,
           extern_name: None,
           intrinsic: None,
+          autofill_labels: [],
           meta: {
             file: "快照.sun",
             span: { start: { line: 6, column: 1 }, end: { line: 6, column: 19 } },
@@ -3702,6 +3711,7 @@
           extern_platform: None,
           extern_name: None,
           intrinsic: None,
+          autofill_labels: [],
           meta: {
             file: "快照.sun",
             span: { start: { line: 18, column: 1 }, end: { line: 21, column: 21 } },
@@ -3834,6 +3844,7 @@
           extern_platform: None,
           extern_name: None,
           intrinsic: None,
+          autofill_labels: [],
           meta: {
             file: "快照.sun",
             span: { start: { line: 22, column: 1 }, end: { line: 25, column: 20 } },
@@ -3966,6 +3977,7 @@
           extern_platform: None,
           extern_name: None,
           intrinsic: None,
+          autofill_labels: [],
           meta: {
             file: "快照.sun",
             span: { start: { line: 26, column: 1 }, end: { line: 29, column: 20 } },
@@ -4098,6 +4110,7 @@
           extern_platform: None,
           extern_name: None,
           intrinsic: None,
+          autofill_labels: [],
           meta: {
             file: "快照.sun",
             span: { start: { line: 30, column: 1 }, end: { line: 33, column: 21 } },

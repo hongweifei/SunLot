@@ -366,6 +366,7 @@ pub(all) struct FunctionDecl {
   extern_platform : String?
   extern_name : ExternName?
   intrinsic : String?
+  autofill_labels : Array[String]
   meta : NodeMeta
 }
 

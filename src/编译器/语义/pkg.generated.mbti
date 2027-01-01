@@ -80,6 +80,10 @@ pub fn int_width_text(IntWidth) -> String
 
 pub fn is_builtin_constructor_name(String) -> Bool
 
+pub fn is_builtin_error_type_name(String) -> Bool
+
+pub fn is_builtin_mapped_type_name(String) -> Bool
+
 pub fn is_builtin_type_name(String) -> Bool
 
 pub fn is_core_builtin_shadow_package(String) -> Bool
@@ -91,6 +95,10 @@ pub fn is_core_iter_type(NamedTypeId) -> Bool
 pub fn is_core_logger_type(NamedTypeId) -> Bool
 
 pub fn is_core_string_builder_type(NamedTypeId) -> Bool
+
+pub fn is_source_loc_type(Type) -> Bool
+
+pub fn is_source_loc_type_id(NamedTypeId) -> Bool
 
 pub fn join_text(Array[String], String) -> String
 
@@ -564,7 +572,9 @@ pub(all) struct LoweringInput {
   imported_types : Map[String, @语法树.TopItem]
   required_link_symbols : Map[String, Bool]
   shared_checked_declarations : Array[CheckedDeclarations]
+  all_package_aliases : Map[String, Map[String, String]]
 }
+pub fn LoweringInput::with_all_package_aliases(Self, Map[String, Map[String, String]]) -> Self
 pub fn LoweringInput::with_generic_sources(Self, Map[String, @语法树.TopItem]) -> Self
 pub fn LoweringInput::with_imported_types(Self, Map[String, @语法树.TopItem]) -> Self
 pub fn LoweringInput::with_linked_signatures(Self, Map[String, LinkedFunctionSignature]) -> Self
@@ -612,6 +622,7 @@ pub(all) struct PackageAnalysisInput {
   package_name : String
   loaded_modules : Array[@语法树.ModuleNode]
   builtin_rules : Array[BuiltinTypeRule]
+  file_prefix : String
 }
 
 type PackageInput

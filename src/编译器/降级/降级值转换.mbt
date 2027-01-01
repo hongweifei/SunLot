@@ -286,6 +286,23 @@ fn lower_coerce(
       )
       lower_coerce(ctx, b, raw_bytes, @ir.TRawPtr, @ir.TBytes, meta)
     }
+    (@ir.TArrayView(elem, _), @ir.TFixedArray(target_elem, _)) => {
+      // `unsafe_reinterpret_to_fixed_array` 的 `%identity`：同一内存布局，只重新定型。
+      // 元素宽度不同则不能重解释（会改变逐元素布局），报错不拷贝。
+      if lower_ty_equal(elem, target_elem) {
+        let ptr = b.new_value(@ir.TRawPtr)
+        b.emit(instr_convert(@ir.RefToPtr, ptr, value))
+        let out = b.new_value(to_ty)
+        b.emit(instr_convert(@ir.PtrToRef, out, ptr))
+        out
+      } else {
+        ctx.report(
+          meta,
+          "无法把“" + ty_name(from_ty) + "”转换为“" + ty_name(to_ty) + "”。",
+        )
+        lower_default_value(ctx, b, to_ty, meta)
+      }
+    }
     (@ir.TBytes, @ir.TFixedArray(elem, _)) if ty_equal(
       elem, @ir.TInt(@ir.I8, @ir.Unsigned),
     ) => {

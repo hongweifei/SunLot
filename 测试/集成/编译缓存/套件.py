@@ -4,7 +4,7 @@
 对同一个导入 `moonbitlang/core/array` 的工程：
 - 冷构建（缓存为空）得到基准产物与基准摘要；
 - 热构建（缓存命中）产物必须与基准逐字节一致；
-- 删除缓存目录后重建，产物同样必须逐字节一致；
+- 删除共享缓存目录后重建，产物同样必须逐字节一致；
 - 整个 `_build` 删除后重建，产物同样必须逐字节一致。
 构建产物位于 `测试/target/sunlot-tests/cache/`，结束前清理。
 """
@@ -20,6 +20,7 @@ from 辅助 import (  # noqa: E402
     Reporter,
     WorkDir,
     detail_of,
+    repo_root,
     resolve_sun,
     run_cmd,
     write_executable_project,
@@ -32,7 +33,13 @@ PROFILE = "debug"
 IMPORTS = {"moonbitlang/core/array": "array"}
 
 
-def _cache_dir(project: Path) -> Path:
+def _shared_cache_dir() -> Path:
+    """共享语义缓存根：与编译器 `cache_root` 一致（源码树 `_build/共享缓存/...`）。"""
+    return repo_root() / "_build" / "共享缓存" / TARGET / PROFILE / "obj" / "缓存"
+
+
+def _project_cache_dir(project: Path) -> Path:
+    """工程内缓存目录：缓存迁移到共享根后，这里不再产生条目。"""
     return project / "_build" / TARGET / PROFILE / "obj" / "缓存"
 
 
@@ -83,13 +90,19 @@ def _run_case(reporter: Reporter, *, sun: Path, work: Path) -> None:
         reporter.fail("冷构建", f"期望成功；实际 {detail_of(cold)}")
         return
     baseline = _artifact_bytes(project)
-    cache_entries = sorted(_cache_dir(project).glob("*.cache"))
+    shared_entries = sorted(_shared_cache_dir().glob("*.cache"))
     if not reporter.check(
-        len(cache_entries) > 0,
-        "冷构建写入缓存条目",
-        f"期望缓存目录存在条目；实际 {_cache_dir(project)} 为空",
+        len(shared_entries) > 0,
+        "冷构建写入共享缓存条目",
+        f"期望共享缓存目录存在条目；实际 {_shared_cache_dir()} 为空",
     ):
         return
+    local_entries = sorted(_project_cache_dir(project).glob("*.cache"))
+    reporter.check(
+        len(local_entries) == 0,
+        "工程内缓存目录不再产生条目",
+        f"期望工程内 {_project_cache_dir(project)} 无条目；实际 {len(local_entries)} 条",
+    )
 
     warm = _build(sun, project)
     if not reporter.check(
@@ -104,7 +117,7 @@ def _run_case(reporter: Reporter, *, sun: Path, work: Path) -> None:
         f"冷构建摘要={_digest(baseline)}，热构建摘要={_digest(_artifact_bytes(project))}",
     )
 
-    shutil.rmtree(_cache_dir(project), ignore_errors=True)
+    shutil.rmtree(_shared_cache_dir(), ignore_errors=True)
     rebuilt = _build(sun, project)
     reporter.check(
         rebuilt.returncode == 0 and _artifact_bytes(project) == baseline,

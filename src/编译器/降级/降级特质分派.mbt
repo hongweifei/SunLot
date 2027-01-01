@@ -188,6 +188,11 @@ fn LowerCtx::lower_trait_dispatch_core(
       candidates.push(receiver_short)
     }
   }
+  // 归一化后的实参类型，用于筛掉形参不能接受实参的候选实现。
+  let dispatch_arg_tys : Array[Ty?] = [Some(receiver_ty)]
+  for item in rest_args {
+    dispatch_arg_tys.push(self.infer_expr_type(env, item))
+  }
   // 语义已检查的特质派发带归属特质名；同名方法跨特质共存（如 Show::output 与
   // Leb128::output）时先按「特质::类型::方法」精确命中，避免取到同名的另一特质实现。
   let trait_hint : String = match self.checked_calls.get(checked_meta_key(meta)) {
@@ -207,12 +212,14 @@ fn LowerCtx::lower_trait_dispatch_core(
         trait_hint + "::" + key + "::" + method_name,
       ) {
         Some(symbol) => match self.find_sig(symbol) {
-          Some(sig) => {
+          Some(sig) => if self.lower_sig_accepts(sig, dispatch_arg_tys) {
             let (vals, tys) = self.lower_call_sig_arguments(
               b, env, sig, rest_args, rest_labels, rest_optionals,
               Some(receiver), meta,
             )
             return Some(self.call_named(b, sig.name, vals, tys, meta, expected))
+          } else {
+            ()
           }
           None => ()
         }
@@ -223,12 +230,14 @@ fn LowerCtx::lower_trait_dispatch_core(
   for key in candidates {
     match self.impl_methods.get(key + "::" + method_name) {
       Some(symbol) => match self.find_sig(symbol) {
-        Some(sig) => {
+        Some(sig) => if self.lower_sig_accepts(sig, dispatch_arg_tys) {
           let (vals, tys) = self.lower_call_sig_arguments(
             b, env, sig, rest_args, rest_labels, rest_optionals,
             Some(receiver), meta,
           )
           return Some(self.call_named(b, sig.name, vals, tys, meta, expected))
+        } else {
+          ()
         }
         None => ()
       }
@@ -266,11 +275,6 @@ fn LowerCtx::lower_trait_dispatch_core(
           }
         }
       }
-    }
-    // 归一化后的实参类型，用于筛掉形参不能接受实参的链接候选。
-    let dispatch_arg_tys : Array[Ty?] = [Some(receiver_ty)]
-    for item in rest_args {
-      dispatch_arg_tys.push(self.infer_expr_type(env, item))
     }
     for key in candidates {
       if self.find_generic_method_key(key, method_name) is Some(_) {
@@ -1117,4 +1121,25 @@ fn LowerCtx::lower_linked_key_accepts(
     Some(decl) => self.lower_linked_params_accept(decl, arg_tys)
     None => false
   }
+}
+
+///|
+/// 本地签名形参是否接受给定实参类型（复用链接候选的同一形参兼容判定）。
+fn LowerCtx::lower_sig_accepts(
+  self : LowerCtx,
+  sig : LowerSig,
+  arg_tys : Array[Ty?],
+) -> Bool {
+  let _ = self
+  for i in 0..<arg_tys.length() {
+    match arg_tys[i] {
+      Some(actual) =>
+        if i >= sig.params.length() ||
+          !lower_linked_param_accepts(sig.params[i], actual) {
+          return false
+        }
+      None => ()
+    }
+  }
+  true
 }

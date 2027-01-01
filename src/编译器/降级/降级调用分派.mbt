@@ -756,7 +756,19 @@ fn LowerCtx::lower_call(
               let (rv, rv_ty) = self.lower_expr(b, env, member.object, None)
               receiver = Some(rv)
               match self.lower_find_impl_method(rv_ty, member.member_name) {
-                Some(symbol) => name = symbol
+                Some(symbol) =>
+                  match self.find_sig(symbol) {
+                    Some(sig) => {
+                      let cand_arg_tys : Array[Ty?] = [Some(rv_ty)]
+                      for item in call.args {
+                        cand_arg_tys.push(self.infer_expr_type(env, item))
+                      }
+                      if self.lower_sig_accepts(sig, cand_arg_tys) {
+                        name = symbol
+                      }
+                    }
+                    None => name = symbol
+                  }
                 None => ()
               }
             }
@@ -765,7 +777,19 @@ fn LowerCtx::lower_call(
             let (rv, rv_ty) = self.lower_expr(b, env, member.object, None)
             receiver = Some(rv)
             match self.lower_find_impl_method(rv_ty, member.member_name) {
-              Some(symbol) => name = symbol
+              Some(symbol) =>
+                match self.find_sig(symbol) {
+                  Some(sig) => {
+                    let cand_arg_tys : Array[Ty?] = [Some(rv_ty)]
+                    for item in call.args {
+                      cand_arg_tys.push(self.infer_expr_type(env, item))
+                    }
+                    if self.lower_sig_accepts(sig, cand_arg_tys) {
+                      name = symbol
+                    }
+                  }
+                  None => name = symbol
+                }
               None => ()
             }
           }

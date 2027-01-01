@@ -188,6 +188,11 @@ fn LowerCtx::lower_trait_dispatch_core(
       candidates.push(receiver_short)
     }
   }
+  // 归一化后的实参类型，用于筛掉形参不能接受实参的候选实现。
+  let dispatch_arg_tys : Array[Ty?] = [Some(receiver_ty)]
+  for item in rest_args {
+    dispatch_arg_tys.push(self.infer_expr_type(env, item))
+  }
   // 语义已检查的特质派发带归属特质名；同名方法跨特质共存（如 Show::output 与
   // Leb128::output）时先按「特质::类型::方法」精确命中，避免取到同名的另一特质实现。
   let trait_hint : String = match self.checked_calls.get(checked_meta_key(meta)) {
@@ -207,12 +212,14 @@ fn LowerCtx::lower_trait_dispatch_core(
         trait_hint + "::" + key + "::" + method_name,
       ) {
         Some(symbol) => match self.find_sig(symbol) {
-          Some(sig) => {
+          Some(sig) => if self.lower_sig_accepts(sig, dispatch_arg_tys) {
             let (vals, tys) = self.lower_call_sig_arguments(
               b, env, sig, rest_args, rest_labels, rest_optionals,
               Some(receiver), meta,
             )
             return Some(self.call_named(b, sig.name, vals, tys, meta, expected))
+          } else {
+            ()
           }
           None => ()
         }
@@ -223,12 +230,14 @@ fn LowerCtx::lower_trait_dispatch_core(
   for key in candidates {
     match self.impl_methods.get(key + "::" + method_name) {
       Some(symbol) => match self.find_sig(symbol) {
-        Some(sig) => {
+        Some(sig) => if self.lower_sig_accepts(sig, dispatch_arg_tys) {
           let (vals, tys) = self.lower_call_sig_arguments(
             b, env, sig, rest_args, rest_labels, rest_optionals,
             Some(receiver), meta,
           )
           return Some(self.call_named(b, sig.name, vals, tys, meta, expected))
+        } else {
+          ()
         }
         None => ()
       }
@@ -271,11 +280,16 @@ fn LowerCtx::lower_trait_dispatch_core(
       if self.find_generic_method_key(key, method_name) is Some(_) {
         continue
       }
-      let mut linked_key = exact_linked_key
+      let mut linked_key = if exact_linked_key.length() > 0 &&
+        self.lower_linked_key_accepts(exact_linked_key, dispatch_arg_tys) {
+        exact_linked_key
+      } else {
+        ""
+      }
       if linked_key.length() == 0 && self.type_context_package.length() > 0 {
         let preferred = self.type_context_package + "::#impl:" + key +
           "::" + method_name
-        if self.linked_signatures.get(preferred) is Some(_) {
+        if self.lower_linked_key_accepts(preferred, dispatch_arg_tys) {
           linked_key = preferred
         }
       }
@@ -289,19 +303,10 @@ fn LowerCtx::lower_trait_dispatch_core(
         }
         if matches.length() > 0 {
           // 按实参类型与候选形参类型筛选，要求唯一命中；多命中视为歧义，不任选。
-          let arg_tys : Array[Ty?] = [Some(receiver_ty)]
-          for item in rest_args {
-            arg_tys.push(self.infer_expr_type(env, item))
-          }
           let chosen : Array[String] = []
           for candidate in matches {
-            match self.linked_signatures.get(candidate) {
-              Some(decl) => if self.lower_linked_params_accept(decl, arg_tys) {
-                chosen.push(candidate)
-              } else {
-                ()
-              }
-              None => ()
+            if self.lower_linked_key_accepts(candidate, dispatch_arg_tys) {
+              chosen.push(candidate)
             }
           }
           if chosen.length() == 1 {
@@ -1103,4 +1108,38 @@ fn lower_linked_param_accepts(expected : Ty, actual : Ty) -> Bool {
     (@ir.TBool, @ir.TBool) => true
     _ => false
   }
+}
+
+///|
+/// 链接签名键对应的形参是否接受给定实参类型（键不存在或形参不兼容时为否）。
+fn LowerCtx::lower_linked_key_accepts(
+  self : LowerCtx,
+  key : String,
+  arg_tys : Array[Ty?],
+) -> Bool {
+  match self.linked_signatures.get(key) {
+    Some(decl) => self.lower_linked_params_accept(decl, arg_tys)
+    None => false
+  }
+}
+
+///|
+/// 本地签名形参是否接受给定实参类型（复用链接候选的同一形参兼容判定）。
+fn LowerCtx::lower_sig_accepts(
+  self : LowerCtx,
+  sig : LowerSig,
+  arg_tys : Array[Ty?],
+) -> Bool {
+  let _ = self
+  for i in 0..<arg_tys.length() {
+    match arg_tys[i] {
+      Some(actual) =>
+        if i >= sig.params.length() ||
+          !lower_linked_param_accepts(sig.params[i], actual) {
+          return false
+        }
+      None => ()
+    }
+  }
+  true
 }

@@ -228,9 +228,38 @@ fn LowerCtx::collect_types(self : LowerCtx, items : Array[@sem.TopItem]) -> Unit
   }
 }
 
+fn LowerCtx::canonical_generic_base(self : LowerCtx, base : String) -> String {
+  if base.contains("::") {
+    return base
+  }
+  // 短名统一成已登记的全名（包路径::类型名），让不同写法落到同一个泛型实例键。
+  let suffix = "::" + base
+  let mut found = ""
+  for key in self.struct_ids.keys() {
+    if found.length() == 0 && @pub.text_ends_with(key, suffix) &&
+      self.struct_decls.get(key) is Some(_) {
+      found = key
+    }
+  }
+  if found.length() == 0 {
+    for key in self.enum_ids.keys() {
+      if found.length() == 0 && @pub.text_ends_with(key, suffix) &&
+        self.enum_decls.get(key) is Some(_) {
+        found = key
+      }
+    }
+  }
+  if found.length() > 0 {
+    found
+  } else {
+    base
+  }
+}
+
+/// 泛型实例键的唯一构造点：规范名（包路径::类型名）+ 类型实参名。
 fn LowerCtx::spec_type_args_key(self : LowerCtx, base : String, args : Array[Ty]) -> String {
   let key = StringBuilder::new()
-  key.write_string(base)
+  key.write_string(self.canonical_generic_base(base))
   for ty in args {
     key.write_string("|")
     key.write_string(ty_name(ty))
@@ -282,7 +311,9 @@ fn LowerCtx::specialize_struct_type(
   self.specialized_structs[key] = id
   self.specialized_type_base[id] = base
   self.specialized_type_args[id] = args
-  if base == "Iter" && args.length() > 0 {
+  let base_short = last_type_name_segment(base)
+  if (base_short == "Iter" || base_short == "Iterator" ||
+    base_short == "MutIterator") && args.length() > 0 {
     // `Iter[E]` 的元素类型登记（不管该特化是从 `iter_value_ty` 还是类型解析创建的）。
     self.iter_struct_elems[id] = args[0]
   }

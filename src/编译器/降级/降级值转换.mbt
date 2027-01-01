@@ -251,6 +251,16 @@ fn lower_coerce(
         value
       }
     }
+    (_, @ir.TRefCell(inner)) => if ty_equal(from_ty, inner) ||
+      lower_ty_equal(from_ty, inner) {
+      // 值直接传给 `&T` 形参：包装成引用单元。
+      let out = b.new_value(@ir.TRefCell(inner))
+      b.emit(instr_ref_cell_new(out, value))
+      out
+    } else {
+      ctx.report(meta, "无法把“" + ty_name(from_ty) + "”转换为“" + ty_name(to_ty) + "”。")
+      value
+    }
     (@ir.TRawPtr, _) => {
       if is_managed(to_ty) {
         let v = b.new_value(to_ty)

@@ -17,17 +17,29 @@ fn LowerCtx::linked_method_call(
       match self.generic_type_origin(rv_ty) {
         Some((base, _)) => {
           let type_name = base_type_name(base)
+          // 候选签名须接受实参类型（具名结构/枚举编号须一致）：同名重载里
+          // `StringBuilder::write_iter(Iter[Char])` 不应截走 `Iter[枚举]` 的实参。
+          let arg_tys : Array[Ty?] = [Some(rv_ty)]
+          for arg in call.args {
+            arg_tys.push(self.infer_expr_type(env, arg))
+          }
           let key = base_package_of(base) + "::#impl:" + type_name + "::" +
             method_name
-          let mut found_key : String? = if self.linked_signatures.get(key) is Some(_) {
-            Some(key)
-          } else {
-            None
+          let mut found_key : String? = match self.linked_signatures.get(key) {
+            Some(decl) => if self.lower_linked_params_accept(decl, arg_tys) {
+              Some(key)
+            } else {
+              None
+            }
+            None => None
           }
           if found_key is None {
             let plain = base_package_of(base) + "::" + type_name + "::" + method_name
-            if self.linked_signatures.get(plain) is Some(_) {
-              found_key = Some(plain)
+            match self.linked_signatures.get(plain) {
+              Some(decl) => if self.lower_linked_params_accept(decl, arg_tys) {
+                found_key = Some(plain)
+              }
+              None => ()
             }
           }
           match found_key.map(k => self.linked_signatures.get(k)) {
@@ -527,8 +539,20 @@ fn LowerCtx::write_text_to_logger(
   meta : @sem.NodeMeta,
 ) -> Unit {
   let sink_ty = b.value_ty(sink)
-  if self.is_string_builder_ty(sink_ty) {
-    self.lower_string_builder_append_text(b, sink, text, meta)
+  // `&Logger` 形参在中间表示里是引用单元（内含构建器结构）：先解引用再按构建器追加。
+  let actual_sink = match sink_ty {
+    @ir.TRefCell(inner) => if self.is_string_builder_ty(inner) {
+      let v = b.new_value(inner)
+      b.emit(instr_ref_cell_get(v, sink))
+      v
+    } else {
+      sink
+    }
+    _ => sink
+  }
+  let actual_ty = b.value_ty(actual_sink)
+  if self.is_string_builder_ty(actual_ty) {
+    self.lower_string_builder_append_text(b, actual_sink, text, meta)
   } else {
     self.report(
       meta, "模板写入的接收者类型“" + ty_name(sink_ty) + "”尚未支持。",
@@ -1034,6 +1058,14 @@ fn LowerCtx::lower_member(
     @ir.TFixedArray(_, _) | @ir.TArray(_) => if name == "0" {
       // 单字段新类型（`UninitializedArray` 等）消解为内层表示后，`x.0` 即内层值本身。
       (obj, obj_ty)
+    } else if name == "len" || name == "length" {
+      // 内建容器结构体（`Array`/`UninitializedArray`）的 `len` 字段即序列长度。
+      let len = b.new_value(ty_i32())
+      match obj_ty {
+        @ir.TArray(_) => b.emit(instr_array_len(len, obj))
+        _ => b.emit(instr_fixed_array_len(len, obj))
+      }
+      (len, ty_i32())
     } else {
       self.report(meta, "不支持对类型“" + ty_name(obj_ty) + "”访问成员“" + name + "”。")
       (lower_default_value(self, b, @ir.TRawPtr, meta), @ir.TRawPtr)

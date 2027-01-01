@@ -172,13 +172,22 @@ fn LowerCtx::infer_generic_method_call_args(
     }
     _ => ()
   }
-  let offset = if method.params.length() > args.length() {
+  // 带接收者的调用实参不含 self：从第 1 个形参起按顺序绑定；默认参数在尾部，
+  // 不能用「形参数减实参数」的偏移（会错位到 trailing 之类的默认形参上）。
+  let arg_param_start = if receiver_ty is Some(_) && method.params.length() > 0 {
+    1
+  } else {
+    0
+  }
+  let offset = if receiver_ty is Some(_) {
+    0
+  } else if method.params.length() > args.length() {
     method.params.length() - args.length()
   } else {
     0
   }
   for i in 0..<args.length() {
-    let pi = i + offset
+    let pi = i + offset + arg_param_start
     if pi >= method.params.length() {
       continue
     }

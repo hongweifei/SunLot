@@ -66,6 +66,9 @@ fn lower_default_value(ctx : LowerCtx, b : FuncBuilder, ty : Ty, meta : @sem.Nod
       b.emit(instr_map_new(v, zero))
       v
     }
+    // `Option[T]` 的缺省值应为 `None`；走管理类型分支会得到空引用，
+    // 读取其标签/载荷时立即崩溃（迭代器 `size_hint` 槽即因此崩）。
+    @ir.TOption(_) => ctx.lower_option_none(b, ty, meta)
     _ => {
       if is_managed(ty) {
         let i = b.new_value(ty_i64())

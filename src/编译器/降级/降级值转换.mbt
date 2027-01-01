@@ -286,6 +286,16 @@ fn lower_coerce(
       )
       lower_coerce(ctx, b, raw_bytes, @ir.TRawPtr, @ir.TBytes, meta)
     }
+    (@ir.TBytes, @ir.TFixedArray(elem, _)) if ty_equal(
+      elem, @ir.TInt(@ir.I8, @ir.Unsigned),
+    ) => {
+      // `unsafe_from_bytes` 的 `%identity`：字节串与定长字节数组同表示，只重新定型。
+      let ptr = b.new_value(@ir.TRawPtr)
+      b.emit(instr_convert(@ir.RefToPtr, ptr, value))
+      let out = b.new_value(to_ty)
+      b.emit(instr_convert(@ir.PtrToRef, out, ptr))
+      out
+    }
     (@ir.TText, @ir.TStringView) => {
       let len = ctx.runtime_call(b, "运行库_文本长度", [value], ty_i32(), meta)
       let len64 = lower_coerce(ctx, b, len, ty_i32(), ty_i64(), meta)

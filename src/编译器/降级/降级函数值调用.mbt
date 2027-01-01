@@ -135,6 +135,33 @@ fn LowerCtx::bind_generic_type_expr(
         }
       }
     }
+    @sem.TypeKind::Option(inner) => match concrete {
+      @ir.TOption(elem) => self.bind_generic_type_expr(inner, elem, generics, bindings)
+      _ => false
+    }
+    @sem.TypeKind::Array(inner) => match concrete {
+      @ir.TArray(elem) => self.bind_generic_type_expr(inner, elem, generics, bindings)
+      _ => false
+    }
+    @sem.TypeKind::FixedArray(inner) => match concrete {
+      @ir.TFixedArray(elem, _) => self.bind_generic_type_expr(inner, elem, generics, bindings)
+      _ => false
+    }
+    @sem.TypeKind::Map(key_te, value_te) => match concrete {
+      @ir.TMap(k, v) =>
+        self.bind_generic_type_expr(key_te, k, generics, bindings) &&
+        self.bind_generic_type_expr(value_te, v, generics, bindings)
+      _ => false
+    }
+    @sem.TypeKind::Ref(inner) => match concrete {
+      @ir.TRefCell(elem) => self.bind_generic_type_expr(inner, elem, generics, bindings)
+      _ => false
+    }
+    @sem.TypeKind::Result(ok_te, _) => match concrete {
+      @ir.TErrorResult(ok, _) =>
+        self.bind_generic_type_expr(ok_te, ok, generics, bindings)
+      _ => false
+    }
     @sem.TypeKind::Tuple(items) => match concrete {
       @ir.TTuple(elems) =>
         items.length() == elems.length() &&

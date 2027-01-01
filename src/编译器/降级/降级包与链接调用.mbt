@@ -199,6 +199,7 @@ fn LowerCtx::try_specialize_linked_generic(
       } else {
         self.infer_generic_args(
           type_names, decl.params, decl.return_type, call, env, meta,
+          impl_for=Some(impl_decl.for_type),
         )
       }
       let unresolved = fn(ty : Ty) -> Bool {

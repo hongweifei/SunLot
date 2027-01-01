@@ -2632,6 +2632,7 @@ fn LowerCtx::infer_generic_args(
   call : @sem.CallExpr,
   env : Array[LowerVar],
   meta : @sem.NodeMeta,
+  impl_for~ : @sem.TypeExpr? = None,
 ) -> Array[Ty] {
   let generics : Map[String, Bool] = Map([])
   for name in type_param_names {
@@ -2642,6 +2643,20 @@ fn LowerCtx::infer_generic_args(
     (Some(te), Some(ty)) =>
       ignore(self.bind_generic_type_expr(te, ty, generics, bindings))
     _ => ()
+  }
+  // 类型关联构造：实现目标类型（如 `X?`）与接收者/首实参的已检查类型匹配绑定。
+  match impl_for {
+    Some(te) => if call.args.length() > 0 {
+      let arg_ty = match self.checked_type_of(call.args[0].meta) {
+        Some(found) => Some(found)
+        None => self.infer_expr_type(env, call.args[0])
+      }
+      match arg_ty {
+        Some(ty) => ignore(self.bind_generic_type_expr(te, ty, generics, bindings))
+        None => ()
+      }
+    }
+    None => ()
   }
   for i in 0..<decl_params.length() {
     if i >= call.args.length() {

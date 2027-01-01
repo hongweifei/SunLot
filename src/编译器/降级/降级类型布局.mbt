@@ -22,12 +22,15 @@ fn LowerCtx::collect_types(self : LowerCtx, items : Array[@sem.TopItem]) -> Unit
         self.error_ids[decl.name] = next_id
         next_id = next_id + 1
       }
-      @sem.TopItemKind::TypeAlias(decl) => {
-        self.aliases[decl.name] = decl.target
-      }
-      @sem.TopItemKind::RefinedType(decl) => {
-        self.aliases[decl.name] = decl.base_type
-      }
+      @sem.TopItemKind::TypeAlias(decl) =>
+        // 内建容器视图名按内建表示解析，不登记成别名。
+        if !lower_is_builtin_container_name(decl.name) {
+          self.aliases[decl.name] = decl.target
+        }
+      @sem.TopItemKind::RefinedType(decl) =>
+        if !lower_is_builtin_container_name(decl.name) {
+          self.aliases[decl.name] = decl.base_type
+        }
       @sem.TopItemKind::Using(decl) => {
         let alias_name = match decl.package_alias {
           Some(found) => found

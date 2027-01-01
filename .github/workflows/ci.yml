@@ -70,7 +70,7 @@ jobs:
         run: moon test
       - name: 构建 sun
         shell: bash
-        run: moon build src/驱动/sun --target native
+        run: python 工具/构建.py build
 
   test:
     name: 测试（windows-latest）

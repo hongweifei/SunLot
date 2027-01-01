@@ -28,6 +28,10 @@ if ! "$python_cmd" 工具/版本.py 校验; then
   exit 1
 fi
 
+if ! "$python_cmd" 工具/构建.py build; then
+  exit 1
+fi
+
 suite=${SUNLOT_PRE_PUSH_SUITE:-全部}
 case "$suite" in
   全部)

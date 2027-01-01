@@ -371,6 +371,44 @@ fn api_summary_function_name(function_summary : @sem.InterfaceFunctionSummary) -
 }
 
 ///|
+/// 由类型摘要的外部来源构造 `Using` 再导出项；无来源或来源在本包时返回无值。
+fn api_summary_external_using(
+  ty_summary : InterfaceTypeSummary,
+  current_pkg : String,
+  meta : @ast.NodeMeta,
+) -> @ast.TopItem? {
+  let target_pkg = match ty_summary.alias_target {
+    Some(@sem.Type::Struct(id)) |
+    Some(@sem.Type::StructInst(id, _)) |
+    Some(@sem.Type::Enum(id)) |
+    Some(@sem.Type::EnumInst(id, _)) |
+    Some(@sem.Type::NamedError(id)) |
+    Some(@sem.Type::NamedErrorInst(id, _)) =>
+      if id.pkg.length() > 0 && id.pkg != current_pkg {
+        Some(id.pkg)
+      } else {
+        None
+      }
+    _ => None
+  }
+  match target_pkg {
+    Some(path) => Some(@ast.TopItem::{
+      kind: @ast.TopItemKind::Using(@ast.UsingDecl::{
+        path: path,
+        package_alias: Some(@sem.default_package_alias(path)),
+        values: [],
+        types: [ty_summary.name],
+        traits: [],
+        visibility: ty_summary.visibility,
+        meta: meta,
+      }),
+      meta: meta,
+    })
+    None => None
+  }
+}
+
+///|
 /// 由接口摘要构造合成模块节点，承载注入的公开声明。
 fn api_summary_module_node(
   summary : InterfaceSummary,
@@ -399,6 +437,17 @@ fn api_summary_module_node(
       })
     }
     for ty_summary in summary.types {
+      // 带外部来源的类型项是再导出（`pub using`）：按来源包登记，
+      // 与来源类型保持同一，不生成本包自有声明。
+      if ty_summary.kind != "类型别名" {
+        match api_summary_external_using(ty_summary, current_pkg, meta) {
+          Some(item) => {
+            items.push(item)
+            continue
+          }
+          None => ()
+        }
+      }
       match ty_summary.kind {
         "记录" => {
           let fields : Array[@ast.FieldDecl] = []

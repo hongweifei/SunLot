@@ -448,6 +448,23 @@ fn api_build_interface_summary(
     let type_reachable = api_is_type_symbol_kind(symbol.kind) &&
       reachable_types.get(symbol.name) is Some(_)
     if api_is_public(symbol.visibility) || type_reachable {
+      // 再导出类型（`pub using`）在符号表里保留来源包；摘要必须带上来源，
+      // 消费侧才会登记为指向来源包的 `Using`，与来源类型保持同一。
+      let named_id = NamedTypeId::{
+        pkg: symbol.pkg,
+        name: symbol.name,
+        display_name: symbol.display_name,
+      }
+      let reexport_target : Type? = if symbol.pkg != full_pkg {
+        match symbol.kind {
+          StructType => Some(Struct(named_id))
+          EnumType => Some(Enum(named_id))
+          ErrorType => Some(NamedError(named_id))
+          _ => None
+        }
+      } else {
+        None
+      }
       match symbol.kind {
         Function => {
           let info = match checker.functions.get(full_key(symbol.pkg, mapped_name)) {
@@ -515,7 +532,7 @@ fn api_build_interface_summary(
               fields: [],
               variants: [],
               base_type: None,
-              alias_target: None,
+              alias_target: reexport_target,
               signature: "不透明类型 " + symbol.display_name,
             }
             types.push(summary)
@@ -541,7 +558,7 @@ fn api_build_interface_summary(
             fields: fields,
             variants: [],
             base_type: None,
-            alias_target: None,
+            alias_target: reexport_target,
             signature: "记录 " + symbol.display_name + param_text + " { " +
               join_text(field_texts, ", ") + " }",
           })
@@ -563,7 +580,7 @@ fn api_build_interface_summary(
               fields: [],
               variants: [],
               base_type: None,
-              alias_target: None,
+              alias_target: reexport_target,
               signature: "不透明类型 " + symbol.display_name,
             })
             continue
@@ -632,7 +649,7 @@ fn api_build_interface_summary(
             fields: layout_fields,
             variants: variants,
             base_type: None,
-            alias_target: None,
+            alias_target: reexport_target,
             signature: kind + " " + symbol.display_name + param_text + " { " +
               join_text(variant_texts, ", ") + " }",
           }

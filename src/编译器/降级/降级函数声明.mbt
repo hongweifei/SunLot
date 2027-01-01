@@ -389,6 +389,25 @@ fn LowerCtx::collect_functions(
                         None => ()
                       }
                     }
+                    // 实现方法省略的形参类型从 trait 方法签名补齐（如 `output(self, logger)`
+                    // 的 `logger` 取 `&Logger`），否则会退成原始指针，方法分派失败。
+                    let filled = bound.params
+                    for i in 0..<filled.length() {
+                      if i < tm.params.length() && filled[i].type_expr is None {
+                        match tm.params[i].type_expr {
+                          Some(te) => {
+                            filled[i] = {
+                              ..filled[i],
+                              type_expr: Some(
+                                lower_subst_self_type(te, impl_decl.for_type),
+                              ),
+                            }
+                          }
+                          None => ()
+                        }
+                      }
+                    }
+                    bound = { ..bound, params: filled }
                   }
                   None => ()
                 }

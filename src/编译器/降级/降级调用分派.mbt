@@ -464,8 +464,17 @@ fn LowerCtx::lower_call(
           self.find_sig(callee_name) is None => {
           // 期望类型是枚举且名字是该枚举的变体构造子（与内建类型同名，如
           // `Char(RecharSet)`）：按枚举构造处理，优先于内建类型转换。
-          match expected {
-            Some(@ir.TEnum(id)) => {
+          // 期望类型未由调用点给出时（如元组元素、词法扫描分支体），按已检查类型判定。
+          let expected_enum = match expected {
+            Some(@ir.TEnum(id)) => Some(id)
+            None => match self.checked_type_of(meta) {
+              Some(@ir.TEnum(id)) => Some(id)
+              _ => None
+            }
+            _ => None
+          }
+          match expected_enum {
+            Some(id) => {
               let variants = self.variant_names_for(id)
               let mut tag = -1
               for i in 0..<variants.length() {

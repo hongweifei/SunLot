@@ -40,6 +40,45 @@ fn LowerCtx::lower_three_way(
 }
 
 ///|
+/// 分配长度 `len64` 的字节串并把每个字节填成 `fill`（整数32）。
+fn LowerCtx::lower_bytes_make_filled(
+  self : LowerCtx,
+  b : FuncBuilder,
+  len64 : @ir.ValueId,
+  fill : @ir.ValueId,
+  meta : @sem.NodeMeta,
+) -> @ir.ValueId {
+  let raw = self.runtime_call(b, "运行库_字节串新建", [len64], @ir.TRawPtr, meta)
+  let bytes = lower_coerce(self, b, raw, @ir.TRawPtr, @ir.TBytes, meta)
+  let zero = self.int_const(b, ty_i64(), 0L)
+  let one = self.int_const(b, ty_i64(), 1L)
+  let header = b.add_block(b.fresh_label("字节串填充头"))
+  let body = b.add_block(b.fresh_label("字节串填充体"))
+  let done = b.add_block(b.fresh_label("字节串填充尾"))
+  let idx_slot = b.add_slot(self.fresh("字节串填充"), ty_i64(), true, false)
+  b.emit(instr_slot_write(idx_slot, zero))
+  b.emit(instr_jump(header, []))
+  b.set_block(header)
+  let current = b.new_value(ty_i64())
+  b.emit(instr_slot_read(current, idx_slot))
+  let cond = b.new_value(@ir.TBool)
+  b.emit(instr_int_cmp(@ir.PLess, cond, current, len64))
+  b.emit(instr_cond_jump(cond, body, [], done, []))
+  b.set_block(body)
+  let index = b.new_value(ty_i64())
+  b.emit(instr_slot_read(index, idx_slot))
+  let _ = self.runtime_call(
+    b, "运行库_字节串设置字节", [bytes, index, fill], @ir.TUnit, meta,
+  )
+  let next = b.new_value(ty_i64())
+  b.emit(instr_int_bin(@ir.IntAdd, next, index, one))
+  b.emit(instr_slot_write(idx_slot, next))
+  b.emit(instr_jump(header, []))
+  b.set_block(done)
+  bytes
+}
+
+///|
 /// 把布尔值转换为 0 或 1 的长整数字，用于任意值载荷与原始字。
 fn LowerCtx::lower_bool_int64(
   self : LowerCtx,

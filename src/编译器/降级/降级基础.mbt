@@ -632,9 +632,21 @@ fn LowerCtx::runtime_call(
     b.emit(instr_mem_copy(values[0], values[1], values[2]))
     return @ir.ValueId::from_int(-1)
   }
-  let result = if ty_equal(ret_ty, @ir.TUnit) { @ir.ValueId::from_int(-1) } else { b.new_value(ret_ty) }
+  let actual_ret = sig.ret
+  let result = if ty_equal(ret_ty, @ir.TUnit) {
+    @ir.ValueId::from_int(-1)
+  } else if ty_equal(actual_ret, @ir.TUnit) {
+    b.new_value(ret_ty)
+  } else {
+    b.new_value(actual_ret)
+  }
   b.emit(instr_call(sig.index, values, result))
-  result
+  if ty_equal(ret_ty, @ir.TUnit) || ty_equal(actual_ret, @ir.TUnit) ||
+    ty_equal(actual_ret, ret_ty) {
+    return result
+  }
+  // 调用结果按运行库函数声明的返回类型建值，再强转到调用点要求的类型。
+  lower_coerce(self, b, result, actual_ret, ret_ty, meta)
 }
 
 ///|

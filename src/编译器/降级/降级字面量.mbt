@@ -538,7 +538,14 @@ fn LowerCtx::lower_struct_literal(
           let item = b.new_value(elem)
           match buft {
             @ir.TFixedArray(_, _) => b.emit(instr_fixed_array_get(item, bufv, idx))
-            _ => b.emit(instr_array_get(item, bufv, idx))
+            @ir.TArray(_) => b.emit(instr_array_get(item, bufv, idx))
+            _ => {
+              // 缓冲值为原始指针（如由运行库新建）：`buf` 字段语义是定长数组，按定长数组取元素。
+              let buf_arr = lower_coerce(
+                self, b, bufv, buft, @ir.TFixedArray(elem, 0), meta,
+              )
+              b.emit(instr_fixed_array_get(item, buf_arr, idx))
+            }
           }
           b.emit(instr_array_set(out, idx, item))
           b.emit(instr_jump(step_block, []))

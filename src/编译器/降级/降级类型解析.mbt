@@ -288,9 +288,9 @@ fn LowerCtx::resolve_type(self : LowerCtx, te : @sem.TypeExpr) -> Ty {
         if name == "Debug" {
           return @ir.TRawPtr
         }
-        if name == "Logger" && self.struct_ids.get("StringBuilder") is Some(_) {
+        if name == "Logger" && self.string_builder_layout_id().is_valid() {
           // 记录器接口以字符串构建器为具体表示。
-          return @ir.TStruct(self.struct_ids.get("StringBuilder").unwrap())
+          return @ir.TStruct(self.string_builder_layout_id())
         }
         if name == "Hasher" {
           return @ir.TStruct(self.ensure_hasher_layout())
@@ -430,8 +430,8 @@ fn LowerCtx::resolve_type(self : LowerCtx, te : @sem.TypeExpr) -> Ty {
         Some(id) => return @ir.TEnum(id)
         None => ()
       }
-      if name == "Logger" && self.struct_ids.get("StringBuilder") is Some(_) {
-        return @ir.TStruct(self.struct_ids.get("StringBuilder").unwrap())
+      if name == "Logger" && self.string_builder_layout_id().is_valid() {
+        return @ir.TStruct(self.string_builder_layout_id())
       }
       if name == "Hasher" {
         return @ir.TStruct(self.ensure_hasher_layout())

@@ -345,6 +345,19 @@ fn LowerCtx::collect_functions(
             self.impl_methods.get(method_key) is None {
             self.impl_methods[method_key] = symbol
           }
+          // 特质限定键：同一类型在不同特质下可能有同名方法（如 Show::output 与
+          // Leb128::output），按「特质::类型::方法」单独登记才能按语义归属区分。
+          match impl_decl.trait_type {
+            Some(trait_te) => match trait_te.kind {
+              @sem.TypeKind::Named(trait_name, _, _) => {
+                let trait_short = last_type_name_segment(trait_name)
+                self.trait_impl_methods[trait_short + "::" + method_key] = symbol
+                self.trait_impl_methods[trait_name + "::" + method_key] = symbol
+              }
+              _ => ()
+            }
+            None => ()
+          }
           let mut bound = lower_bind_impl_self(method, self_type_expr)
           match (inherent_target, impl_decl.trait_type) {
             (Some(_), _) => ()

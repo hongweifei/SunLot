@@ -24,6 +24,7 @@ fn new_lower_ctx(
     ctor_tag: Map([]),
     ctor_fields: Map([]),
     impl_methods: Map([]),
+    trait_impl_methods: Map([]),
     funcs: Map([]),
     linked_signatures: Map([]),
     linked_stubs: Map([]),

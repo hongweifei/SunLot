@@ -288,6 +288,7 @@ struct LowerCtx {
   ctor_tag : Map[String, Int]
   ctor_fields : Map[String, Array[String]]
   impl_methods : Map[String, String]
+  trait_impl_methods : Map[String, String]
   funcs : Map[String, LowerSig]
   const_inits : Map[String, @sem.Expr]
   linked_signatures : Map[String, @sem.LinkedFunctionSignature]

@@ -300,6 +300,8 @@ struct LowerCtx {
   specialized_structs : Map[String, @ir.TypeId]
   specialized_enums : Map[String, @ir.TypeId]
   specialized_type_base : Map[@ir.TypeId, String]
+  /// 布局创建时所属包（用于泛型实例名归一：本地名与导入名对齐）。
+  layout_package : Map[@ir.TypeId, String]
   specialized_type_args : Map[@ir.TypeId, Array[Ty]]
   specialized_enum_payload_types : Map[String, Array[Ty]]
   checked_semantic_types : Map[String, @sem.Type]

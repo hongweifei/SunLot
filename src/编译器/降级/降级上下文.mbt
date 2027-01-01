@@ -35,6 +35,7 @@ fn new_lower_ctx(
     specialized_structs: Map([]),
     specialized_enums: Map([]),
     specialized_type_base: Map([]),
+    layout_package: Map([]),
     specialized_type_args: Map([]),
     specialized_enum_payload_types: Map([]),
     checked_semantic_types: Map([]),

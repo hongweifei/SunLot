@@ -152,6 +152,7 @@ fn LowerCtx::lower_map_source_struct_by_args(
   name : String,
   resolved_args : Array[Ty],
 ) -> Ty? {
+  // 本包源码结构体优先；其次按导入键（限定名直接查，短名按后缀扫）。
   match self.struct_ids.get(name) {
     Some(id) =>
       if resolved_args.length() > 0 {
@@ -161,29 +162,54 @@ fn LowerCtx::lower_map_source_struct_by_args(
       }
     None => ()
   }
+  if name.contains("::") {
+    return self.lower_map_source_struct_from_key(name, resolved_args)
+  }
   let suffix = "::" + name
-  let mut found_key = ""
   for key in self.imported_types.keys() {
-    if found_key.length() == 0 && @pub.text_ends_with(key, suffix) {
-      match self.imported_types.get(key) {
-        Some(item) => match item.kind {
-          @sem.TopItemKind::Struct(_) => found_key = key
-          _ => ()
-        }
+    if @pub.text_ends_with(key, suffix) {
+      match self.lower_map_source_struct_from_key(key, resolved_args) {
+        Some(found) => return Some(found)
         None => ()
       }
     }
   }
-  if found_key.length() == 0 {
-    return None
+  None
+}
+
+/// 导入键对应项是源码结构体声明时按其建布局。
+fn LowerCtx::lower_map_source_struct_from_key(
+  self : LowerCtx,
+  key : String,
+  resolved_args : Array[Ty],
+) -> Ty? {
+  match self.imported_types.get(key) {
+    Some(item) => match item.kind {
+      @sem.TopItemKind::Struct(_) => {
+        let id = self.ensure_imported_layout(key, resolved_args)
+        Some(@ir.TStruct(id))
+      }
+      _ => None
+    }
+    None => None
   }
-  let id = self.ensure_imported_layout(found_key, resolved_args)
-  return Some(@ir.TStruct(id))
 }
 
 fn LowerCtx::resolve_type(self : LowerCtx, te : @sem.TypeExpr) -> Ty {
   match te.kind {
     @sem.TypeKind::Named(name, surface_alias, args) => {
+      // 源码 `Map[K,V]` 结构体优先：`Map` 一律按 `struct Map[K,V]` 的源码表示降级，
+      // 不因内建命名空间判定（`use_builtin_name`）或 `aliases` 回落退回内建 `TMap`。
+      if last_type_name_segment(name) == "Map" || name == "映射" {
+        let map_args : Array[Ty] = []
+        for arg in args {
+          map_args.push(self.resolve_type(arg))
+        }
+        match self.lower_map_source_struct_by_args(name, map_args) {
+          Some(found) => return found
+          None => ()
+        }
+      }
       // 内建别名只在内建命名空间生效：包限定的类型（如 `@ref.Ref`）
       // 与当前包声明的同名命名类型（如 core/ref 的 `Ref` 结构体）
       // 必须先按包内类型解析，不能按内建同名字典抢占；来自核心内建包
@@ -527,7 +553,15 @@ fn LowerCtx::resolve_type(self : LowerCtx, te : @sem.TypeExpr) -> Ty {
     }
     @sem.TypeKind::Array(elem) => @ir.TArray(self.resolve_type(elem))
     @sem.TypeKind::FixedArray(elem) => @ir.TFixedArray(self.resolve_type(elem), 0)
-    @sem.TypeKind::Map(key, value) => @ir.TMap(self.resolve_type(key), self.resolve_type(value))
+    @sem.TypeKind::Map(key, value) => {
+      let key_ty = self.resolve_type(key)
+      let value_ty = self.resolve_type(value)
+      // `Map[K,V]` 的专用类型形态同样优先源码结构体表示。
+      match self.lower_map_source_struct_by_args("Map", [key_ty, value_ty]) {
+        Some(found) => found
+        None => @ir.TMap(key_ty, value_ty)
+      }
+    }
     @sem.TypeKind::Option(elem) => @ir.TOption(self.resolve_type(elem))
     @sem.TypeKind::Result(ok, err) => @ir.TErrorResult(self.resolve_type(ok), [])
     @sem.TypeKind::Ref(elem) => @ir.TRefCell(self.resolve_type(elem))

@@ -588,7 +588,40 @@ fn LowerCtx::lower_list_comprehension(
       self.lower_range_to_array(b, env, range, meta)
     _ => self.lower_expr(b, env, comp.source, None)
   }
-  let (elem_ty, bind_key_value) = match src_ty {
+  // 源码 `Map` 结构体没有按键值下标访问：先按 `iter` 适配并收集成 `(K, V)` 数组，
+  // 再走数组的推导路径（与内建 `TMap` 分支同语义）。
+  let mut source_was_map = false
+  let (src, src_ty) = match self.source_map_struct_args(src_ty) {
+    Some((map_key, map_value)) => {
+      let pair_ty = @ir.TTuple([map_key, map_value])
+      match self.lower_iter_adapter(b, env, src, src_ty, meta) {
+        Some((iter_val, iter_ty)) =>
+          match self.lower_iter_collect(
+            b, iter_val, iter_ty, meta, Some(@ir.TArray(pair_ty)),
+          ) {
+            Some((arr, arr_ty)) => {
+              source_was_map = true
+              (arr, arr_ty)
+            }
+            None => (src, src_ty)
+          }
+        None => (src, src_ty)
+      }
+    }
+    None => (src, src_ty)
+  }
+  let (elem_ty, bind_key_value) = if source_was_map {
+    match src_ty {
+      @ir.TArray(@ir.TTuple([key_ty, value_ty])) =>
+        if comp.patterns.length() == 2 {
+          (key_ty, true)
+        } else {
+          (@ir.TTuple([key_ty, value_ty]), false)
+        }
+      _ => (@ir.TRawPtr, false)
+    }
+  } else {
+    match src_ty {
     @ir.TArray(elem) | @ir.TFixedArray(elem, _) |
     @ir.TArrayView(elem, _) => (elem, false)
     @ir.TText => (@ir.TChar, false)
@@ -602,9 +635,10 @@ fn LowerCtx::lower_list_comprehension(
         (@ir.TTuple([key, value]), false)
       }
     }
-    _ => {
+      _ => {
       self.report(meta, "列表推导数据源必须为数组、定长数组、映射或文本。")
       (@ir.TRawPtr, false)
+    }
     }
   }
   let body_ty = match expected {
@@ -646,6 +680,25 @@ fn LowerCtx::lower_list_comprehension(
         let key_val = self.ty_from_i64_bits(b, key_bits, key_ty, meta)
         let val_bits = self.runtime_call(b, "运行库_映射据索引值", [src, iv], ty_i64(), meta)
         let val_val = self.ty_from_i64_bits(b, val_bits, value_ty, meta)
+        let first = self.lower_pattern_test(b, key_val, key_ty, comp.patterns[0], meta)
+        let second = self.lower_pattern_test(b, val_val, value_ty, comp.patterns[1], meta)
+        for bind in first.1 {
+          body_env.push({ name: bind.name, slot: self.bind_pattern_slot(b, bind), ty: bind.ty, mutable: false })
+        }
+        for bind in second.1 {
+          body_env.push({ name: bind.name, slot: self.bind_pattern_slot(b, bind), ty: bind.ty, mutable: false })
+        }
+        let _ = first.0
+        let _ = second.0
+      }
+      @ir.TArray(@ir.TTuple([key_ty, value_ty])) => {
+        let item = self.collection_item_at(
+          b, src, src_ty, iv, @ir.TTuple([key_ty, value_ty]), meta,
+        )
+        let key_val = b.new_value(key_ty)
+        b.emit(instr_tuple_get(key_val, item, 0))
+        let val_val = b.new_value(value_ty)
+        b.emit(instr_tuple_get(val_val, item, 1))
         let first = self.lower_pattern_test(b, key_val, key_ty, comp.patterns[0], meta)
         let second = self.lower_pattern_test(b, val_val, value_ty, comp.patterns[1], meta)
         for bind in first.1 {

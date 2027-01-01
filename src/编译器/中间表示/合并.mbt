@@ -96,14 +96,15 @@ fn merge_remap_ty(
         Some(KEnum) => Ok(TEnum(value))
         _ => Ok(TStruct(value))
       }
-      None => Ok(TStruct(id))
+      // 未映射的类型编号说明引用来自别的模块编号空间，按硬错误暴露。
+      None => Err("类型编号 #" + id.text() + " 缺少合并映射（结构体引用）。")
     }
     TEnum(id) => match type_map.get(id) {
       Some(value) => match type_kinds.get(value) {
         Some(KStruct) => Ok(TStruct(value))
         _ => Ok(TEnum(value))
       }
-      None => Ok(TEnum(id))
+      None => Err("类型编号 #" + id.text() + " 缺少合并映射（枚举引用）。")
     }
     TError(id_opt) => match id_opt {
       Some(id) => match remap_type(type_map, id) {

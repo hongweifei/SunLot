@@ -402,11 +402,9 @@ fn LowerCtx::collect_functions(
       continue
     }
     let is_trait_object_function = self.function_has_trait_object_param(decl)
-    let required_as_symbol = self.required_link_symbols.get(
-      self.current_package_path + "::" + decl.name,
-    ) is Some(_)
-    if is_trait_object_function &&
-      !(required_as_symbol && self.function_trait_params_all_logger(decl)) {
+    // 只含 Logger 特质对象参数的函数：Logger 在中间表示中按字符串构建器具体化，可直接
+    // 生成源码符号；同包内其他函数引用它时无需依赖跨包「所需符号」清单，故一律生成。
+    if is_trait_object_function && !self.function_trait_params_all_logger(decl) {
       self.trait_function_decls[decl.name] = decl
       continue
     }

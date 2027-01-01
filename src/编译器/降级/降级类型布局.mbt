@@ -13,10 +13,12 @@ fn LowerCtx::collect_types(self : LowerCtx, items : Array[@sem.TopItem]) -> Unit
           self.struct_ids[decl.name] = next_id
           next_id = next_id + 1
         }
-      @sem.TopItemKind::Enum(decl) => {
-        self.enum_ids[decl.name] = next_id
-        next_id = next_id + 1
-      }
+      @sem.TopItemKind::Enum(decl) =>
+        // 抽象 `type ArrayView[T]` 等内建视图名会以空枚举形态出现：按内建表示解析，不登记。
+        if !lower_is_builtin_container_name(decl.name) {
+          self.enum_ids[decl.name] = next_id
+          next_id = next_id + 1
+        }
       @sem.TopItemKind::ErrorType(decl) => {
         self.enum_ids[decl.name] = next_id
         self.error_ids[decl.name] = next_id
@@ -105,6 +107,9 @@ fn LowerCtx::collect_types(self : LowerCtx, items : Array[@sem.TopItem]) -> Unit
         )
       }
       @sem.TopItemKind::Enum(decl) => {
+        if lower_is_builtin_container_name(decl.name) {
+          continue
+        }
         self.enum_decls[decl.name] = decl
         self.generic_params = Map([])
         for param in decl.type_params {

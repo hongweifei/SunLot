@@ -201,6 +201,11 @@ CASES = [
         "42\nhi\n7\n9\n1\n1\n",
         True,
     ),
+    # 以下用例的期望输出由 `moonc` 实跑同一份 `main.mbt` 得到，保存在用例目录的
+    # `expected.txt` 中（`_run_case` 优先读取该文件）。
+    ("核心数组映射", "核心数组映射", "5\n5\n1\n0\n2\n9\n2\n1\n1\n3\n2\n", True),
+    ("核心整数", "核心整数", "2147483647\n-2147483648\n42\n7\n", True),
+    ("核心比较函数", "核心比较函数", "7\n3\n2\n5\n", True),
 ]
 
 
@@ -259,6 +264,10 @@ def _run_case(
     source_name: str = "main.mbt",
 ) -> None:
     fixture_dir = FIXTURES / fixture
+    # `expected.txt` 存在时以它为准（新用例的期望输出由 moonc 实跑生成）。
+    expected_file = fixture_dir / "expected.txt"
+    if expected_file.is_file():
+        expected = decode(expected_file.read_bytes()).replace("\r\n", "\n")
     source = fixture_dir / source_name
     imports = _fixture_imports(
         fixture_dir,

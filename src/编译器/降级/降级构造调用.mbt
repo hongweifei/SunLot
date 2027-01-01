@@ -174,6 +174,41 @@ fn LowerCtx::ordered_constructor_args(
 }
 
 ///|
+/// 在指定导入包的指定枚举类型中查找变体，返回枚举键、声明与变体下标。
+/// 先查直键（`包::类型`），直键为再导出项时按类型名后缀回退到定义包的枚举声明。
+fn LowerCtx::find_imported_enum_variant_of_type(
+  self : LowerCtx,
+  package_path : String,
+  type_name : String,
+  variant_name : String,
+) -> (String, @sem.EnumDecl, Int)? {
+  let direct = package_path + "::" + type_name
+  let suffix = "::" + type_name
+  let keys : Array[String] = [direct]
+  for key in self.imported_types.keys() {
+    if key != direct && @pub.text_ends_with(key, suffix) {
+      keys.push(key)
+    }
+  }
+  for key in keys {
+    match self.imported_types.get(key) {
+      Some(item) => match item.kind {
+        @sem.TopItemKind::Enum(decl) | @sem.TopItemKind::ErrorType(decl) => {
+          for i in 0..<decl.variants.length() {
+            if variant_matches_member(decl.variants[i].name, variant_name) {
+              return Some((key, decl, i))
+            }
+          }
+        }
+        _ => ()
+      }
+      None => ()
+    }
+  }
+  None
+}
+
+///|
 /// 构造导入枚举或错误类型的变体值。
 fn LowerCtx::lower_imported_variant_construct(
   self : LowerCtx,

@@ -754,6 +754,47 @@ fn LowerCtx::lower_member(
   expected : Ty?,
 ) -> (@ir.ValueId, Ty) {
   match member.object.kind {
+    // 包引用 + 类型名 + 变体：按「包 → 类型 → 变体」构造，包引用不降为值。
+    @sem.ExprKind::Member(type_member) => {
+      match type_member.object.kind {
+        @sem.ExprKind::PackageRef(alias) => {
+          match self.resolve_package_target(alias) {
+            Some(target) => {
+              let type_name = self.resolve_package_member(
+                alias, type_member.member_name,
+              )
+              match self.find_imported_enum_variant_of_type(
+                target, type_name, member.member_name,
+              ) {
+                Some((base, decl, variant_index)) => {
+                  match decl.variants[variant_index].payload {
+                    @sem.EnumPayload::Unit => ()
+                    _ => {
+                      self.report(
+                        meta,
+                        "导入枚举构造子“" + member.member_name +
+                        "”带载荷，需要以调用形式构造。",
+                      )
+                      return (
+                        lower_default_value(self, b, @ir.TRawPtr, meta),
+                        @ir.TRawPtr,
+                      )
+                    }
+                  }
+                  let (r, rty) = self.lower_imported_variant_construct(
+                    b, env, base, decl, variant_index, [], [], meta, None,
+                  )
+                  return (r, rty)
+                }
+                None => ()
+              }
+            }
+            None => ()
+          }
+        }
+        _ => ()
+      }
+    }
     @sem.ExprKind::PackageRef(alias) => {
       match self.resolve_package_target(alias) {
         Some(target) => {

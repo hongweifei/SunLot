@@ -14,21 +14,22 @@ fn LowerCtx::lower_regex_literal(
   (value, @ir.TText)
 }
 
-fn LowerCtx::bind_text_slot(
+fn LowerCtx::bind_named_slot(
   self : LowerCtx,
   b : FuncBuilder,
   env : Array[LowerVar],
   name : String,
   value : @ir.ValueId,
+  ty : Ty,
   meta : @sem.NodeMeta,
 ) -> Unit {
   let _ = meta
-  let slot = b.add_slot(name, @ir.TText, true, false)
+  let slot = b.add_slot(name, ty, true, false)
   b.emit(instr_slot_write(slot, value))
   env.push({
     name: name,
     slot: slot,
-    ty: @ir.TText,
+    ty: ty,
     mutable: false,
   })
 }
@@ -107,6 +108,145 @@ fn LowerCtx::lower_regex_match(
   (found, @ir.TBool)
 }
 
+///|
+/// 跳过字符类，返回其后的位置。
+fn regex_skip_class(chars : Array[Char], start : Int) -> Int {
+  let mut index = start + 1
+  if index < chars.length() && chars[index] == '^' {
+    index = index + 1
+  }
+  // 首个 `]` 视为字面字符
+  if index < chars.length() && chars[index] == ']' {
+    index = index + 1
+  }
+  while index < chars.length() {
+    if chars[index] == '\\' {
+      index = index + 2
+    } else if chars[index] == ']' {
+      return index + 1
+    } else {
+      index = index + 1
+    }
+  }
+  chars.length()
+}
+
+///|
+/// 跳过转义序列，返回其后的位置；`\xHH` 与 `\uHHHH` 按整体跳过。
+fn regex_skip_escape(chars : Array[Char], start : Int) -> Int {
+  let mut index = start + 2
+  if index - 1 >= chars.length() {
+    return chars.length()
+  }
+  match chars[start + 1] {
+    'x' => {
+      let mut count = 0
+      while count < 2 && index < chars.length() {
+        index = index + 1
+        count = count + 1
+      }
+      index
+    }
+    'u' => {
+      let mut count = 0
+      while count < 4 && index < chars.length() {
+        index = index + 1
+        count = count + 1
+      }
+      index
+    }
+    _ => index
+  }
+}
+
+///|
+/// 去掉整体包裹的一层括号（如 `^(.)$` 的内层），非整体包裹时原样返回。
+fn regex_strip_outer_group(chars : Array[Char]) -> Array[Char] {
+  if chars.length() < 2 || chars[0] != '(' || chars[chars.length() - 1] != ')' {
+    return chars
+  }
+  let mut depth = 0
+  let mut index = 0
+  while index < chars.length() {
+    let current = chars[index]
+    if current == '\\' {
+      index = index + 2
+      continue
+    }
+    if current == '[' {
+      index = regex_skip_class(chars, index)
+      continue
+    }
+    if current == '(' {
+      depth = depth + 1
+    } else if current == ')' {
+      depth = depth - 1
+      if depth == 0 && index != chars.length() - 1 {
+        return chars
+      }
+    }
+    index = index + 1
+  }
+  let inner : Array[Char] = []
+  let mut cursor = 1
+  while cursor < chars.length() - 1 {
+    inner.push(chars[cursor])
+    cursor = cursor + 1
+  }
+  inner
+}
+
+///|
+/// 判断正则子模式是否恰好匹配一个字符（与语义层单字符捕获规则一致）：
+/// 单字面字符、单个字符类、`.`、单字符转义，以及整体包裹一层的同类片段为真；
+/// 含量词、交替或多于一个原子的片段为假；无法判定时也为假。
+fn regex_fragment_single_char(pattern : String) -> Bool {
+  let chars = pattern.to_array()
+  let mut begin = 0
+  let mut finish = chars.length()
+  // 行首/行尾锚点为零宽断言
+  if begin < finish && chars[begin] == '^' {
+    begin = begin + 1
+  }
+  if finish > begin && chars[finish - 1] == '$' {
+    finish = finish - 1
+  }
+  let trimmed : Array[Char] = []
+  let mut cursor = begin
+  while cursor < finish {
+    trimmed.push(chars[cursor])
+    cursor = cursor + 1
+  }
+  let body = regex_strip_outer_group(trimmed)
+  let mut index = 0
+  let mut atoms = 0
+  while index < body.length() {
+    let current = body[index]
+    if current == '(' || current == ')' || current == '|' {
+      return false
+    }
+    if current == '*' || current == '+' || current == '?' || current == '{' {
+      return false
+    }
+    if current == '^' || current == '$' {
+      index = index + 1
+      continue
+    }
+    if current == '[' {
+      index = regex_skip_class(body, index)
+    } else if current == '\\' {
+      index = regex_skip_escape(body, index)
+    } else {
+      index = index + 1
+    }
+    atoms = atoms + 1
+    if atoms > 1 {
+      return false
+    }
+  }
+  atoms == 1
+}
+
 fn LowerCtx::lower_lex_case_body(
   self : LowerCtx,
   b : FuncBuilder,
@@ -118,6 +258,7 @@ fn LowerCtx::lower_lex_case_body(
   result_ty : Ty,
   result_slot : @ir.SlotId,
   merge : @ir.BlockId,
+  binding_ty : Ty,
   meta : @sem.NodeMeta,
 ) -> Unit {
   let body_env = env.copy()
@@ -126,7 +267,8 @@ fn LowerCtx::lower_lex_case_body(
       let suffix = self.runtime_call(
         b, "运行库_引擎正则结果尾随片段", [subject, result], @ir.TText, meta,
       )
-      self.bind_text_slot(b, body_env, name, suffix, meta)
+      let bound = lower_coerce(self, b, suffix, @ir.TText, binding_ty, meta)
+      self.bind_named_slot(b, body_env, name, bound, binding_ty, meta)
     }
     None => ()
   }
@@ -137,14 +279,21 @@ fn LowerCtx::lower_lex_case_body(
       b, "运行库_引擎正则结果取片段",
       [subject, result, group], @ir.TText, meta,
     )
-    let slot = b.add_slot(self.fresh(capture.name), @ir.TText, true, false)
-    b.emit(instr_slot_write(slot, matched_text))
-    body_env.push({
-      name: capture.name,
-      slot: slot,
-      ty: @ir.TText,
-      mutable: false,
-    })
+    let capture_ty = if regex_fragment_single_char(capture.pattern) {
+      @ir.TChar
+    } else {
+      binding_ty
+    }
+    let value = if capture_ty is @ir.TChar {
+      let zero64 = self.int_const(b, ty_i64(), 0L)
+      let code = self.runtime_call(
+        b, "运行库_文本取字符", [matched_text, zero64], ty_i64(), meta,
+      )
+      self.ty_from_i64_bits(b, code, @ir.TChar, meta)
+    } else {
+      lower_coerce(self, b, matched_text, @ir.TText, capture_ty, meta)
+    }
+    self.bind_named_slot(b, body_env, capture.name, value, capture_ty, meta)
   }
   let (value, value_ty) = self.lower_expr(b, body_env, case.body, Some(result_ty))
   // 泛型可失败分支体（如 unexpected_char）语义上已确定结果类型，可失败标记
@@ -228,11 +377,18 @@ fn LowerCtx::lower_lex_match_dynamic(
   expected : Ty?,
   streaming : Bool,
 ) -> (@ir.ValueId, Ty) {
-  let (receiver, receiver_ty) = if streaming {
-    self.lower_expr(b, env, lm.subject, None)
+  // 捕获绑定类型：流式扫描为文本视图，否则跟随输入类型；单字符捕获另取字符。
+  let (receiver, receiver_ty, binding_ty) = if streaming {
+    let (found, found_ty) = self.lower_expr(b, env, lm.subject, None)
+    (found, found_ty, @ir.TStringView)
   } else {
     let (raw, raw_ty) = self.lower_expr(b, env, lm.subject, Some(@ir.TText))
-    (lower_coerce(self, b, raw, raw_ty, @ir.TText, meta), @ir.TText)
+    let bound = if raw_ty is @ir.TStringView {
+      @ir.TStringView
+    } else {
+      @ir.TText
+    }
+    (lower_coerce(self, b, raw, raw_ty, @ir.TText, meta), @ir.TText, bound)
   }
   let (input_view, input_view_ty) = if receiver_ty is @ir.TStringView {
     (receiver, @ir.TStringView)
@@ -384,7 +540,7 @@ fn LowerCtx::lower_lex_match_dynamic(
       b.set_block(this_block)
       self.lower_lex_case_body(
         b, env, rest_text, selected_result, selected_len, case, result_ty,
-        result_slot, merge, meta,
+        result_slot, merge, binding_ty, meta,
       )
       b.set_block(next_block)
     }
@@ -418,7 +574,7 @@ fn LowerCtx::lower_lex_match_dynamic(
       }
       self.lower_lex_case_body(
         b, env, rest_text, selected_result, zero, lm.cases[index], result_ty,
-        result_slot, merge, meta,
+        result_slot, merge, binding_ty, meta,
       )
     }
     None => {

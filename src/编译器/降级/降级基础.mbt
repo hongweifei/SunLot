@@ -312,6 +312,8 @@ struct LowerCtx {
   generic_sources : Map[String, @sem.TopItem]
   imported_types : Map[String, @sem.TopItem]
   type_reexports : Map[String, String]
+  /// 值符号的再导出键（`包::名` → 声明包符号键）。
+  value_reexports : Map[String, String]
   required_link_symbols : Map[String, Bool]
   mut type_context_package : String
   mut specialization_types : Map[String, Ty]

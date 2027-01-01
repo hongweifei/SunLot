@@ -266,6 +266,23 @@ fn LowerCtx::try_specialize_linked_generic(
 }
 
 ///|
+/// 把值符号的再导出键回溯到声明包符号键（`pub using` 再导出），无映射时原样返回。
+fn LowerCtx::canonical_link_key(self : LowerCtx, key : String) -> String {
+  let mut current = key
+  for _ in 0..<8 {
+    match self.value_reexports.get(current) {
+      Some(next) => if next == current {
+        return current
+      } else {
+        current = next
+      }
+      None => return current
+    }
+  }
+  current
+}
+
+///|
 /// 确保源码链接函数的调用点实例链接项存在并返回其签名。
 fn LowerCtx::ensure_linked_stub(
   self : LowerCtx,
@@ -276,6 +293,8 @@ fn LowerCtx::ensure_linked_stub(
   error_ids : Array[@ir.TypeId],
   meta : @sem.NodeMeta,
 ) -> LowerSig {
+  // 再导出键按声明包符号请求实现，否则链接项指向不存在的符号。
+  let key = self.canonical_link_key(key)
   let instance = linked_stub_instance_key(key, fallible, stub_ret, params)
   match self.linked_stubs.get(instance) {
     Some(found) => found

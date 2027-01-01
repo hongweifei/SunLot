@@ -46,6 +46,7 @@ fn new_lower_ctx(
     generic_sources: Map([]),
     imported_types: Map([]),
     type_reexports: Map([]),
+    value_reexports: Map([]),
     required_link_symbols: Map([]),
     type_context_package: "",
     specialization_types: Map([]),

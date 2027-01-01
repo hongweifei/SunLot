@@ -104,7 +104,32 @@ fn LowerCtx::lower_assign(
             None => self.report(meta, "找不到下标改写方法“_[_]=_”。")
           }
         } else {
-          self.report(meta, "该下标赋值目标类型不受支持。")
+          // 源码 `Map` 结构体的 `_[_]=_` 别名在语义侧按内建映射检查，
+          // 降级侧改按声明方法 `set` 生成调用。
+          match self.source_map_struct_args(obj_ty) {
+            Some((key_ty, value_ty)) => match self.resolve_member_sig(
+              obj_ty, "set", meta,
+            ) {
+              Some(sig) => {
+                let set_value_ty = if sig.params.length() > 2 {
+                  sig.params[2]
+                } else {
+                  value_ty
+                }
+                let k = lower_coerce(self, b, idx, idx_ty, key_ty, meta)
+                let (v, vt) = self.lower_assign_value(
+                  b, env, assign, binop, set_value_ty, meta,
+                )
+                let val = lower_coerce(self, b, v, vt, set_value_ty, meta)
+                let _ = self.call_named(
+                  b, sig.name, [obj, k, val],
+                  [obj_ty, key_ty, set_value_ty], meta, None,
+                )
+              }
+              None => self.report(meta, "找不到下标改写方法“_[_]=_”。")
+            }
+            None => self.report(meta, "该下标赋值目标类型不受支持。")
+          }
         }
         @ir.TArray(elem) => {
           let len = b.new_value(ty_i32())

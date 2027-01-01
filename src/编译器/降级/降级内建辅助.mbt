@@ -2504,16 +2504,27 @@ fn LowerCtx::lower_map_from_iter_call(
   meta : @sem.NodeMeta,
   expected : Ty?,
 ) -> (@ir.ValueId, Ty) {
-  let result_ty = match expected {
-    Some(@ir.TMap(_, _) as found) => found
-    _ => match self.checked_type_of(meta) {
+  // 目标为源码 `Map` 结构体时先收集 `(K, V)`，再按 `Map::Map(视图)` 构造。
+  let source_target = self.source_map_target_ty(meta, expected)
+  let result_ty = match source_target {
+    Some(found) => found
+    None => match expected {
       Some(@ir.TMap(_, _) as found) => found
-      _ => @ir.TMap(@ir.TRawPtr, @ir.TRawPtr)
+      _ => match self.checked_type_of(meta) {
+        Some(@ir.TMap(_, _) as found) => found
+        _ => @ir.TMap(@ir.TRawPtr, @ir.TRawPtr)
+      }
     }
   }
-  let (key_ty, value_ty) = match result_ty {
-    @ir.TMap(k, v) => (k, v)
-    _ => (@ir.TRawPtr, @ir.TRawPtr)
+  let (key_ty, value_ty) = match source_target {
+    Some(found) => match self.source_map_struct_args(found) {
+      Some(pair) => pair
+      None => (@ir.TRawPtr, @ir.TRawPtr)
+    }
+    None => match result_ty {
+      @ir.TMap(k, v) => (k, v)
+      _ => (@ir.TRawPtr, @ir.TRawPtr)
+    }
   }
   let pair_ty = @ir.TTuple([key_ty, value_ty])
   let elem_ty = @ir.TOption(pair_ty)
@@ -2523,6 +2534,22 @@ fn LowerCtx::lower_map_from_iter_call(
   } else {
     self.report(meta, "映射自迭代构造需要一个迭代器物化实参。")
     (lower_default_value(self, b, @ir.TRawPtr, meta), @ir.TRawPtr)
+  }
+  match source_target {
+    Some(found) => match self.lower_iter_collect(
+      b, iter, iter_actual_ty, meta, Some(@ir.TArray(pair_ty)),
+    ) {
+      Some((arr, arr_ty)) => {
+        let view_ty = @ir.TArrayView(pair_ty, @ir.ViewReadOnly)
+        let view = lower_coerce(self, b, arr, arr_ty, view_ty, meta)
+        let result = self.lower_source_map_from_view(
+          b, env, view, view_ty, found, meta,
+        )
+        return (result, found)
+      }
+      None => ()
+    }
+    None => ()
   }
   let pair_ty = match iter_actual_ty {
     @ir.TFunc([], @ir.TOption(@ir.TTuple(_) as found), _) => found

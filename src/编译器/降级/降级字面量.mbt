@@ -463,7 +463,21 @@ fn LowerCtx::lower_source_map_from_pairs(
   }
   let view_ty = @ir.TArrayView(pair_ty, @ir.ViewReadOnly)
   let view = lower_coerce(self, b, arr, @ir.TArray(pair_ty), view_ty, meta)
-  let view_name = self.fresh("映射字面量视图")
+  self.lower_source_map_from_view(b, env, view, view_ty, result_ty, meta)
+}
+
+///|
+/// 按源码 API 从 `(K, V)` 视图构造映射：调用 `Map::Map(视图)` 的单态实例。
+fn LowerCtx::lower_source_map_from_view(
+  self : LowerCtx,
+  b : FuncBuilder,
+  env : Array[LowerVar],
+  view : @ir.ValueId,
+  view_ty : Ty,
+  result_ty : Ty,
+  meta : @sem.NodeMeta,
+) -> @ir.ValueId {
+  let view_name = self.fresh("映射视图")
   let view_slot = b.add_slot(view_name, view_ty, true, false)
   b.emit(instr_slot_write(view_slot, view))
   let call_env = env.copy()
@@ -491,34 +505,61 @@ fn LowerCtx::lower_source_map_from_pairs(
     }
   }
   if source_key.length() > 0 {
-    let type_args : Array[Ty] = [key_ty, value_ty]
-    let sig = match self.generic_sources.get(source_key) {
-      Some(item) => match item.kind {
-        @sem.TopItemKind::Function(_) =>
-          self.specialize_generic_function(source_key, type_args, meta)
-        @sem.TopItemKind::Impl(_) =>
-          self.specialize_generic_method(
-            source_key, "Map", type_args, @ir.TRawPtr, meta,
-          )
-        _ => None
-      }
-      None => None
-    }
-    match sig {
-      Some(found) => {
-        let (vals, tys) = self.lower_call_sig_arguments(
-          b, call_env, found, call.args, [None], [false], None, meta,
-        )
-        let (result, _) = self.call_named(
-          b, found.name, vals, tys, meta, Some(result_ty),
-        )
-        return result
+    match self.source_map_struct_args(result_ty) {
+      Some((key_ty, value_ty)) => {
+        let type_args : Array[Ty] = [key_ty, value_ty]
+        let sig = match self.generic_sources.get(source_key) {
+          Some(item) => match item.kind {
+            @sem.TopItemKind::Function(_) =>
+              self.specialize_generic_function(source_key, type_args, meta)
+            @sem.TopItemKind::Impl(_) =>
+              self.specialize_generic_method(
+                source_key, "Map", type_args, @ir.TRawPtr, meta,
+              )
+            _ => None
+          }
+          None => None
+        }
+        match sig {
+          Some(found) => {
+            let (vals, tys) = self.lower_call_sig_arguments(
+              b, call_env, found, call.args, [None], [false], None, meta,
+            )
+            let (result, _) = self.call_named(
+              b, found.name, vals, tys, meta, Some(result_ty),
+            )
+            return result
+          }
+          None => ()
+        }
       }
       None => ()
     }
   }
   let (result, _) = self.lower_call(b, call_env, call, meta, Some(result_ty))
   result
+}
+
+///|
+/// 调用点目标类型是源码 `Map` 结构体时返回该类型；否则返回空。
+fn LowerCtx::source_map_target_ty(
+  self : LowerCtx,
+  meta : @sem.NodeMeta,
+  expected : Ty?,
+) -> Ty? {
+  match expected {
+    Some(found) => match self.source_map_struct_args(found) {
+      Some(_) => Some(found)
+      None => None
+    }
+    None => match self.checked_type_of(meta) {
+      Some(found) => match self.source_map_struct_args(found) {
+        Some(_) => Some(found)
+        None => None
+      }
+      None => None
+    }
+  }
 }
 
 fn LowerCtx::lower_map_literal(

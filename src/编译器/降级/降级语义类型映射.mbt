@@ -401,6 +401,9 @@ fn LowerCtx::semantic_ty_to_ir(self : LowerCtx, ty : @sem.Type) -> Ty {
       }
     }
     @sem.Type::Enum(id) => {
+      if id.name == "UnsafeMaybeUninit" || id.display_name == "UnsafeMaybeUninit" {
+        return @ir.TRawPtr
+      }
       if is_builtin_iter2(id) {
         return self.iter_value_ty(@ir.TTuple([ty_i32(), @ir.TRawPtr]))
       }
@@ -428,6 +431,14 @@ fn LowerCtx::semantic_ty_to_ir(self : LowerCtx, ty : @sem.Type) -> Ty {
       }
     }
     @sem.Type::EnumInst(id, args) => {
+      if id.name == "UnsafeMaybeUninit" || id.display_name == "UnsafeMaybeUninit" {
+        // 抽象 `priv type UnsafeMaybeUninit[_]`：IR 里按元素自身类型表示。
+        return if args.length() > 0 {
+          self.semantic_ty_to_ir(args[0])
+        } else {
+          @ir.TRawPtr
+        }
+      }
       if is_builtin_iter(id) {
         let elem = if args.length() > 0 {
           self.semantic_ty_to_ir(args[0])

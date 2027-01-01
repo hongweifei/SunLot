@@ -859,15 +859,23 @@ fn LowerCtx::lower_index(
     }
     @ir.TText => {
       let i = lower_coerce(self, b, idx, idx_ty, ty_i32(), meta)
-      let r = b.new_value(ty_i32())
-      b.emit(instr_text_code_unit_at(r, obj, i))
-      (r, ty_i32())
+      let raw = b.new_value(ty_i32())
+      b.emit(instr_text_code_unit_at(raw, obj, i))
+      // 与语义类型一致：文本下标返回十六位无符号码元，避免下游按整数窄化丢失类型。
+      let r = lower_coerce(
+        self, b, raw, ty_i32(), @ir.TInt(@ir.I16, @ir.Unsigned), meta,
+      )
+      (r, @ir.TInt(@ir.I16, @ir.Unsigned))
     }
     @ir.TBytes => {
       let i = lower_coerce(self, b, idx, idx_ty, ty_i32(), meta)
-      let r = b.new_value(ty_i32())
-      b.emit(instr_bytes_byte_at(r, obj, i))
-      (r, ty_i32())
+      let raw = b.new_value(ty_i32())
+      b.emit(instr_bytes_byte_at(raw, obj, i))
+      // 与语义类型一致：字节串下标返回八位无符号字节。
+      let r = lower_coerce(
+        self, b, raw, ty_i32(), @ir.TInt(@ir.I8, @ir.Unsigned), meta,
+      )
+      (r, @ir.TInt(@ir.I8, @ir.Unsigned))
     }
     @ir.TStringView => {
       let i = lower_coerce(self, b, idx, idx_ty, ty_i32(), meta)

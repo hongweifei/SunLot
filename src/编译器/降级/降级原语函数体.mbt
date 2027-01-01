@@ -1115,6 +1115,19 @@ fn LowerCtx::try_lower_primitive_body(
     }
     let third_ty = if sig.params.length() > 2 { sig.params[2] } else { @ir.TRawPtr }
     if symbol == "%fixedarray.unsafe_set" || symbol == "%fixedarray.set" {
+      // 元素不是整数类标量（结构体/选项/枚举/数组等）时不能用字长整数位模式存取，
+      // 直接发定长数组置指令。
+      let scalar_elem = match first_ty {
+        @ir.TFixedArray(@ir.TInt(_, _), _) | @ir.TFixedArray(@ir.TChar, _) |
+        @ir.TFixedArray(@ir.TBool, _) => true
+        _ => false
+      }
+      if !scalar_elem {
+        let index = lower_coerce(self, b, second, second_ty, ty_i64(), meta)
+        b.emit(instr_fixed_array_set(first, index, third))
+        b.emit(instr_return_unit())
+        return true
+      }
       let index64 = lower_coerce(self, b, second, second_ty, ty_i64(), meta)
       let word = lower_coerce(self, b, third, third_ty, ty_i64(), meta)
       let _ = self.runtime_call(
@@ -1139,6 +1152,18 @@ fn LowerCtx::try_lower_primitive_body(
       return true
     }
     if symbol == "%fixedarray.unsafe_get" || symbol == "%fixedarray.get" {
+      let scalar_elem = match first_ty {
+        @ir.TFixedArray(@ir.TInt(_, _), _) | @ir.TFixedArray(@ir.TChar, _) |
+        @ir.TFixedArray(@ir.TBool, _) => true
+        _ => false
+      }
+      if !scalar_elem {
+        let index = lower_coerce(self, b, second, second_ty, ty_i64(), meta)
+        let out = b.new_value(sig.ret)
+        b.emit(instr_fixed_array_get(out, first, index))
+        b.emit(instr_return(out))
+        return true
+      }
       let index64 = lower_coerce(self, b, second, second_ty, ty_i64(), meta)
       let raw = self.runtime_call(
         b, "运行库_定长数组取", [first, index64], ty_i64(), meta,

@@ -28,10 +28,10 @@ from 辅助 import (  # noqa: E402
 
 HERE = Path(__file__).resolve().parent
 CASES = [
-    ("短路逻辑", "短路逻辑.sun", "假\n真\n0\n假\n假\n1\n"),
-    ("要么异或", "要么异或.sun", "真\n假\n假\n"),
-    ("属于候选", "属于候选.sun", "命中\n真\n假\n"),
-    ("类型判断", "类型判断.sun", "真\n真\n假\n真\n"),
+    ("短路逻辑", "短路逻辑.sun", "false\ntrue\n0\nfalse\nfalse\n1\n"),
+    ("要么异或", "要么异或.sun", "true\nfalse\nfalse\n"),
+    ("属于候选", "属于候选.sun", "命中\ntrue\nfalse\n"),
+    ("类型判断", "类型判断.sun", "true\ntrue\nfalse\ntrue\n"),
     ("文本拼接", "文本拼接.sun", "甲42\n42乙\n甲乙42\n"),
 ]
 

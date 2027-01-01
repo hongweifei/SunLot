@@ -147,13 +147,15 @@ fn LowerCtx::infer_generic_method_call_args(
     generics[param.name] = true
   }
   let bindings : Map[String, Ty] = Map([])
-  match (method.return_type, self.checked_type_of(meta)) {
+  // 期望类型优先于已检查类型（`Iter[String]` 作为 `Iter[StringView]` 的实参时，
+  // `String`/`StringView` 在 IR 里是不同的文本类型，应以调用点期望为准）。
+  match (method.return_type, expected) {
     (Some(te), Some(concrete)) => ignore(
       self.bind_generic_type_expr(te, concrete, generics, bindings),
     )
     _ => ()
   }
-  match (method.return_type, expected) {
+  match (method.return_type, self.checked_type_of(meta)) {
     (Some(te), Some(concrete)) => ignore(
       self.bind_generic_type_expr(te, concrete, generics, bindings),
     )

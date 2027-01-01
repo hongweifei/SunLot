@@ -70,6 +70,15 @@ fn lower_impl_key_candidates(ty : Ty) -> Array[String] {
       keys.push("MutArrayView")
       keys.push("ReadOnlyArray")
     }
+    @ir.TArray(_) | @ir.TFixedArray(_, _) => {
+      // 内建容器名 ↔ 源码声明名的别名：未初始化数组/定长数组/数组在 IR 里同源。
+      keys.push("UninitializedArray")
+      keys.push("未初始化数组")
+      keys.push("FixedArray")
+      keys.push("定长表")
+      keys.push("Array")
+      keys.push("表")
+    }
     @ir.TOption(_) => {
       keys.push("Option")
     }

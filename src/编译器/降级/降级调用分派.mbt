@@ -740,6 +740,59 @@ fn LowerCtx::lower_call(
                     Some(t) => t
                     None => @ir.TRawPtr
                   }
+                  // 内建容器名别名（`UninitializedArray` ≡ 定长数组 ≡ `FixedArray`）：
+                  // 按别名查泛型源/链接签名，命中后按调用点特化或链接。
+                  let mut alias_handled = false
+                  let alias_names : Array[String] = [
+                    "FixedArray", "定长表", "Array", "表",
+                    "UninitializedArray", "未初始化数组",
+                  ]
+                  for alias_name in alias_names {
+                    if !alias_handled {
+                      let gkey = self.type_context_package + "::" + alias_name +
+                        "::" + member.member_name
+                      let gkey_impl = self.type_context_package + "::#impl:" +
+                        alias_name + "::" + member.member_name
+                      for key_form in [gkey, gkey_impl] {
+                        match self.generic_sources.get(key_form) {
+                          Some(item) => match item.kind {
+                            @sem.TopItemKind::Function(decl) => if decl.type_params.length() > 0 {
+                              let type_args = self.infer_generic_args_from_call_with_env(
+                                decl, call, env, expected, meta,
+                              )
+                              match self.specialize_generic_function(
+                                key_form, type_args, meta, call=Some(call), env=Some(env),
+                              ) {
+                                Some(sig) => {
+                                  let (vals, tys) = self.lower_call_sig_arguments(
+                                    b, env, sig, call.args, call.arg_labels,
+                                    call.arg_optionals, None, meta,
+                                  )
+                                  alias_handled = true
+                                  return self.call_named(
+                                    b, sig.name, vals, tys, meta, expected,
+                                  )
+                                }
+                                None => ()
+                              }
+                            }
+                            _ => ()
+                          }
+                          None => ()
+                        }
+                        match self.linked_signatures.get(key_form) {
+                          Some(decl) => {
+                            alias_handled = true
+                            return self.lower_linked_call(
+                              b, env, key_form, decl, call, meta,
+                            )
+                          }
+                          None => ()
+                        }
+                      }
+                    }
+                  }
+                  let _ = alias_handled
                   let sig = self.ensure_linked_stub(
                     impl_context_key, false, stub_ret, arg_tys, [], meta,
                   )

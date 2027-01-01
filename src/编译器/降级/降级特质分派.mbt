@@ -70,12 +70,21 @@ fn lower_impl_key_candidates(ty : Ty) -> Array[String] {
       keys.push("MutArrayView")
       keys.push("ReadOnlyArray")
     }
-    @ir.TArray(_) | @ir.TFixedArray(_, _) => {
-      // 内建容器名 ↔ 源码声明名的别名：未初始化数组/定长数组/数组在 IR 里同源。
-      keys.push("UninitializedArray")
-      keys.push("未初始化数组")
+    @ir.TArray(_) => {
+      // 内建容器名 ↔ 源码声明名的别名：未初始化数组/定长数组/数组在 IR 里同源；
+      // 按实际表示优先，避免 `Array` 先到 `FixedArray::default` 一类异种实现。
+      keys.push("Array")
+      keys.push("表")
       keys.push("FixedArray")
       keys.push("定长表")
+      keys.push("UninitializedArray")
+      keys.push("未初始化数组")
+    }
+    @ir.TFixedArray(_, _) => {
+      keys.push("FixedArray")
+      keys.push("定长表")
+      keys.push("UninitializedArray")
+      keys.push("未初始化数组")
       keys.push("Array")
       keys.push("表")
     }
@@ -100,6 +109,17 @@ fn lower_impl_key_candidates(ty : Ty) -> Array[String] {
     _ => ()
   }
   keys
+}
+
+///|
+/// 内建容器类型在泛型实现上的类型实参：表/定长表/视图取元素，映射取键值。
+fn builtin_generic_type_args(ty : Ty) -> Array[Ty]? {
+  match ty {
+    @ir.TArray(elem) | @ir.TFixedArray(elem, _) | @ir.TArrayView(elem, _) =>
+      Some([elem])
+    @ir.TMap(key, value) => Some([key, value])
+    _ => None
+  }
 }
 
 fn last_type_name_segment(name : String) -> String {
@@ -697,12 +717,27 @@ fn LowerCtx::lower_trait_static_by_type(
         candidates.push(full)
         candidates.push(last_type_name_segment(full))
       }
+      // 泛型实例名带实参（`Map<整数32,整数32>`）：按特化基名再查一次实现。
+      match self.specialized_type_base.get(id) {
+        Some(base) if base.length() > 0 => {
+          candidates.push(base)
+          candidates.push(last_type_name_segment(base))
+        }
+        _ => ()
+      }
     }
     @ir.TEnum(id) => {
       let full = self.enum_name_of(id)
       if full.length() > 0 {
         candidates.push(full)
         candidates.push(last_type_name_segment(full))
+      }
+      match self.specialized_type_base.get(id) {
+        Some(base) if base.length() > 0 => {
+          candidates.push(base)
+          candidates.push(last_type_name_segment(base))
+        }
+        _ => ()
       }
     }
     @ir.TTuple(items) => candidates.push("Tuple" + items.length().to_string())
@@ -728,7 +763,10 @@ fn LowerCtx::lower_trait_static_by_type(
         let mut type_args : Array[Ty] = []
         match self.generic_type_origin(receiver_ty) {
           Some((_, found)) => type_args = found
-          None => ()
+          None => match builtin_generic_type_args(receiver_ty) {
+            Some(found) => type_args = found
+            None => ()
+          }
         }
         match self.specialize_generic_method(
           generic_key, method_name, type_args, receiver_ty, meta,

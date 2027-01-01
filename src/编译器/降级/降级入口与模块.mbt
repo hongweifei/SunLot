@@ -450,23 +450,32 @@ fn lower_semantic_output(
   ctx.collect_types(items)
   ctx.populate_checked_types(semantic_output)
   ctx.populate_shared_checked_declarations(input.shared_checked_declarations)
-  // 抽象核心类型（StringBuilder/Hasher/Iter…）的源码结构体声明不进模块条目，
-  // 字段布局改从接口摘要的 `types`（含 `fields`）登记。
+  // 抽象核心类型（StringBuilder/Hasher/Iter…）的字段布局从接口摘要的 `types`
+  // （含 `fields`）登记。字段读取按 `struct_name_of` 的返回名查找，该名在
+  // `struct_ids` 未登记该类型时回落到布局全名，因此短名与全名两个键都要登记。
   for summary in semantic_output.interface_summary.types {
-    if summary.fields.length() > 0 &&
-      ctx.struct_fields.get(summary.symbol_name) is None &&
-      ctx.struct_fields.get(summary.name) is None {
-      let names : Array[String] = []
-      let tys : Array[Ty] = []
-      for f in summary.fields {
-        names.push(f.name)
-        tys.push(ctx.semantic_ty_to_ir(f.ty))
-      }
+    let full_name = semantic_output.interface_summary.package_path + "::" +
+      summary.symbol_name
+    if summary.fields.length() == 0 ||
+      ctx.struct_fields.get(full_name) is Some(_) {
+      continue
+    }
+    let names : Array[String] = []
+    let tys : Array[Ty] = []
+    for f in summary.fields {
+      names.push(f.name)
+      tys.push(ctx.semantic_ty_to_ir(f.ty))
+    }
+    if ctx.struct_fields.get(summary.symbol_name) is None {
       ctx.struct_fields[summary.symbol_name] = names
       ctx.struct_field_types[summary.symbol_name] = tys
+    }
+    if ctx.struct_fields.get(summary.name) is None {
       ctx.struct_fields[summary.name] = names
       ctx.struct_field_types[summary.name] = tys
     }
+    ctx.struct_fields[full_name] = names
+    ctx.struct_field_types[full_name] = tys
   }
   let entry_stmts = ctx.collect_globals_and_entry(items)
   let normal_funcs = ctx.collect_functions(items)

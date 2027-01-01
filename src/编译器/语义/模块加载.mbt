@@ -239,6 +239,12 @@ fn register_using_exports(
             visibility,
           }
         }
+        match found.kind {
+          EnumType | ErrorType => register_using_enum_exports(
+            scope, target, found,
+          )
+          _ => ()
+        }
       }
       None =>
         raise SemanticError(
@@ -280,6 +286,36 @@ fn register_using_exports(
           ),
         )
     }
+  }
+}
+
+///|
+/// 复制再导出枚举的变体表与构造子登记：键沿用来源枚举的命名类型标识，
+/// 使 `包::枚举::构造子` 与未限定构造子访问都能解析到来源枚举。
+fn register_using_enum_exports(
+  scope : PackageScope,
+  target : PackageScope,
+  symbol : Symbol,
+) -> Unit {
+  let key = symbol.pkg + "::" + symbol.name
+  match target.enum_variants.get(key) {
+    Some(variants) => {
+      if scope.enum_variants.get(key) is None {
+        scope.enum_variants[key] = variants
+      }
+      for variant in variants {
+        // 构造子的可见性沿用来源枚举自身（`pub(all)` 等），不由再导出声明改写。
+        let exported : ConstructorRef = variant
+        if scope.constructors.get(variant.name) is None {
+          scope.constructors[variant.name] = exported
+        }
+        match scope.constructor_groups.get(variant.name) {
+          Some(group) => group.push(exported)
+          None => scope.constructor_groups[variant.name] = [exported]
+        }
+      }
+    }
+    None => ()
   }
 }
 

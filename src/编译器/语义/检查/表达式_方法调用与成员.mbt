@@ -872,6 +872,72 @@ fn Checker::check_member(
   member_expr : @ast.MemberExpr,
   meta : @ast.NodeMeta,
 ) -> ExprInfo raise SemanticError {
+  // `包::类型::构造子`：对象是包限定的类型名时按构造子解析，
+  // 否则 `@pkg.Enum::Variant` 会先把类型名当值解析而报错。
+  match member_expr.object.kind {
+    @ast.ExprKind::Member(inner) => match inner.object.kind {
+      @ast.ExprKind::PackageRef(surface_alias) => {
+        let target = match self.table.resolve_package_alias(
+          self.current_pkg, surface_alias,
+        ) {
+          Some(found) => found
+          None => raise SemanticError(
+            meta_diagnostic(
+              meta, SE_UNDEFINED_NAME,
+              "未定义的包别名：“" + surface_alias + "”",
+            ),
+          )
+        }
+        let actual = self.table.resolve_member_target(
+          self.current_pkg, surface_alias, inner.member_name,
+        )
+        match self.table.resolve_in_package(target, actual, self.current_pkg) {
+          Found(type_symbol) => match type_symbol.kind {
+            EnumType | ErrorType => match self.table.resolve_constructor(
+              self.current_pkg,
+              member_expr.member_name,
+              Some(surface_alias + "::" + inner.member_name),
+            ) {
+              Found(ctor) => self.constructor_value_type(ctor, meta)
+              Invisible(ctor) => raise SemanticError(
+                meta_diagnostic(
+                  meta, SE_MEMBER_ERROR,
+                  "构造子“" + ctor.display_name + "”在当前包不可见",
+                ),
+              )
+              NotFound | QualifierNotFound => raise SemanticError(
+                meta_diagnostic(
+                  meta, SE_UNDEFINED_NAME,
+                  "类型“" + type_symbol.display_name + "”没有构造子“" +
+                  member_expr.member_name + "”",
+                ),
+              )
+            }
+            _ => self.check_value_symbol(type_symbol, meta)
+          }
+          Invisible(type_symbol) | NotAType(type_symbol) =>
+            self.check_value_symbol(type_symbol, meta)
+          NotFound => raise SemanticError(
+            meta_diagnostic(
+              meta, SE_UNDEFINED_NAME,
+              "包“" + surface_alias + "”中未定义成员“" + inner.member_name + "”",
+            ),
+          )
+        }
+      }
+      _ => self.check_member_plain(member_expr, meta)
+    }
+    _ => self.check_member_plain(member_expr, meta)
+  }
+}
+
+///|
+/// 成员访问的常规解析：包限定成员、枚举案例值、引用字段或记录字段。
+fn Checker::check_member_plain(
+  self : Checker,
+  member_expr : @ast.MemberExpr,
+  meta : @ast.NodeMeta,
+) -> ExprInfo raise SemanticError {
   match member_expr.object.kind {
     @ast.ExprKind::PackageRef(surface_alias) => {
       let target = match self.table.resolve_package_alias(self.current_pkg, surface_alias) {

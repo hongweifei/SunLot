@@ -40,6 +40,7 @@ pub fn Assembler::cmp_reg_reg(Self, Reg, Reg) -> Unit
 pub fn Assembler::cqo(Self) -> Unit
 pub fn Assembler::cvtsd2ss(Self, Int32, Int32) -> Unit
 pub fn Assembler::cvtsi2sd(Self, Int32, Reg) -> Unit
+pub fn Assembler::cvtsi2ss(Self, Int32, Reg) -> Unit
 pub fn Assembler::cvtss2sd(Self, Int32, Int32) -> Unit
 pub fn Assembler::cvttsd2si(Self, Reg, Int32) -> Unit
 pub fn Assembler::define_label(Self, String) -> Unit

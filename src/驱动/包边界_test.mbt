@@ -70,10 +70,16 @@ fn boundary_assert_manifest(
 }
 
 ///|
-test "包边界：降级仅依赖语义模型、中间表示与公共层" {
+test "包边界：降级仅依赖语义模型、中间表示、公共层与内建目录" {
   boundary_assert_manifest(
     "src/编译器/降级/moon.pkg",
-    ["sunlot/编译器/语义", "sunlot/编译器/中间表示", "sunlot/公共", "moonbitlang/"],
+    [
+      "sunlot/编译器/语义",
+      "sunlot/编译器/中间表示",
+      "sunlot/公共",
+      "sunlot/编译器/内建目录",
+      "moonbitlang/",
+    ],
     [
       "sunlot/编译器/语义/检查",
       "sunlot/编译器/语法树",

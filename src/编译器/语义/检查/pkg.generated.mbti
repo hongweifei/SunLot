@@ -10,7 +10,7 @@ import {
 // Values
 pub fn analyze_package(@语义.PackageAnalysisInput) -> Result[@语义.SemanticOutput, Array[@公共.Diagnostic]]
 
-pub fn analyze_package_parts(@语法树.PackageNode, String, String, Array[@语法树.ModuleNode], Array[@语义.BuiltinTypeRule]) -> Result[@语义.SemanticOutput, Array[@公共.Diagnostic]]
+pub fn analyze_package_parts(@语法树.PackageNode, String, String, Array[@语法树.ModuleNode], Array[@语义.BuiltinTypeRule], file_prefix? : String) -> Result[@语义.SemanticOutput, Array[@公共.Diagnostic]]
 
 pub fn analyze_package_parts_with_tests(@语法树.PackageNode, String, String, Array[@语法树.ModuleNode], Array[@语义.BuiltinTypeRule], Array[@语义.TestDeclarationInput]) -> Result[@语义.SemanticOutput, Array[@公共.Diagnostic]]
 

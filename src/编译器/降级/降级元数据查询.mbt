@@ -153,8 +153,33 @@ fn LowerCtx::decl_effect_info_impl(
         match self.checked_semantic_errors.get(meta_key) {
           Some(effects) if effects.length() > 0 =>
             (true, self.semantic_error_type_ids(effects))
-          _ => (false, [])
+          _ =>
+            if self.generic_sources.get(
+                match explicit_key {
+                  Some(key) => key
+                  None => self.current_package_path + "::" + decl.name
+                },
+              ) is Some(_) {
+              // 有源码可降级且未记录具体错误：`raise?` 仍按可失败处理。
+              (true, match semantic_errors {
+                Some(found) => found
+                None => []
+              })
+            } else {
+              (false, [])
+            }
         }
+      } else if self.generic_sources.get(
+          match explicit_key {
+            Some(key) => key
+            None => self.current_package_path + "::" + decl.name
+          },
+        ) is Some(_) {
+        // 有源码可降级时 `raise?` 按可失败处理，避免特化体里的可失败调用被当成普通调用。
+        (true, match semantic_errors {
+          Some(found) => found
+          None => []
+        })
       } else if self.linked_signature_is_error_polymorphic(
           match explicit_key {
             Some(key) => key

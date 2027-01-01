@@ -642,10 +642,12 @@ fn LowerCtx::lower_call(
       }
       match member.object.kind {
         @sem.ExprKind::Var(type_name) => {
-          let is_trait = self.trait_names.get(type_name) is Some(_) ||
-            type_name == "Debug" || type_name == "Show" ||
-            type_name == "Eq" || type_name == "Compare" ||
-            type_name == "Hash" || type_name == "Default"
+          // 同名局部变量遮蔽类型名：成员调用按接收者方法分派，不走类型静态分派。
+          let is_trait = find_lower_var(env, type_name) is None &&
+            (self.trait_names.get(type_name) is Some(_) ||
+              type_name == "Debug" || type_name == "Show" ||
+              type_name == "Eq" || type_name == "Compare" ||
+              type_name == "Hash" || type_name == "Default")
           if is_trait && call.args.length() > 0 {
             let (rv, rv_ty) = self.lower_expr(b, env, call.args[0], None)
             match self.lower_trait_method_dispatch(
@@ -672,7 +674,7 @@ fn LowerCtx::lower_call(
           return self.lower_package_call(
             b, env, alias, member.member_name, call, meta, expected,
           )
-        @sem.ExprKind::Var(type_name) => {
+        @sem.ExprKind::Var(type_name) if find_lower_var(env, type_name) is None => {
           let generic_kind = @sem.resolve_builtin_generic(type_name)
           if generic_kind is Some(@sem.BuiltinGeneric::MapKind) &&
             member.member_name == "from_iter" {
@@ -728,18 +730,22 @@ fn LowerCtx::lower_call(
               self.imported_types.get(
                 self.type_context_package + "::" + type_name,
               ) is Some(_)
-            let mut is_type = self.struct_ids.get(type_name) is Some(_) ||
-              self.enum_ids.get(type_name) is Some(_) ||
-              self.aliases.get(type_name) is Some(_) ||
-              @sem.resolve_builtin_generic(type_name) is Some(_) ||
-              @sem.is_builtin_type_name(type_name) ||
-              builtin_error_ctor || context_type_visible
-            match self.impl_methods.get(type_name + "::" + member.member_name) {
-              Some(symbol) => {
-                name = symbol
-                is_type = true
+            let is_local_variable = find_lower_var(env, type_name) is Some(_)
+            let mut is_type = !is_local_variable &&
+              (self.struct_ids.get(type_name) is Some(_) ||
+                self.enum_ids.get(type_name) is Some(_) ||
+                self.aliases.get(type_name) is Some(_) ||
+                @sem.resolve_builtin_generic(type_name) is Some(_) ||
+                @sem.is_builtin_type_name(type_name) ||
+                builtin_error_ctor || context_type_visible)
+            if !is_local_variable {
+              match self.impl_methods.get(type_name + "::" + member.member_name) {
+                Some(symbol) => {
+                  name = symbol
+                  is_type = true
+                }
+                None => ()
               }
-              None => ()
             }
             if is_type {
               let combined = type_name + "." + member.member_name

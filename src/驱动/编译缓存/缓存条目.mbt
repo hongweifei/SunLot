@@ -1,4 +1,4 @@
-// 编译缓存 · 职责：缓存键、条目封装与工程内缓存目录读写。
+// 编译缓存 · 职责：缓存键、条目封装与跨工程共享缓存目录读写。
 
 ///|
 /// 条目负载标记：成功时为语义产物，失败时为诊断。
@@ -14,13 +14,17 @@ pub fn cache_key(material : String) -> String {
 }
 
 ///|
-/// 工程内缓存根目录：`_build/<目标>/<配置档>/obj/缓存`。
+/// 共享缓存根目录：`<源码树>/_build/共享缓存/<目标>/<配置档>/obj/缓存`。
+///
+/// 缓存键只由内容材料决定，因此同一编译器的多个工程可以复用同一份语义产物；
+/// 找不到源码树时退回工程内 `_build/<目标>/<配置档>/obj/缓存`，行为与共享前一致。
 pub fn cache_root(project_root : String, target_text : String, profile : String) -> String {
+  let base = match find_compiler_source_root(project_root) {
+    Some(root) => @pub.path_join(@pub.path_join(root, "_build"), "共享缓存")
+    None => @pub.path_join(project_root, "_build")
+  }
   @pub.path_join(
-    @pub.path_join(
-      @pub.path_join(@pub.path_join(project_root, "_build"), target_text),
-      profile,
-    ),
+    @pub.path_join(@pub.path_join(base, target_text), profile),
     "obj/缓存",
   )
 }
@@ -62,10 +66,17 @@ fn ensure_directory(path : String) -> Unit {
 
 ///|
 /// 写入条目：先创建缓存目录再整体写出；读取端按摘要校验，损坏条目视为未命中。
+///
+/// 键是内容寻址的，已发布条目不再重写：多进程同时编译同一包时只有一个写入者，
+/// 其余进程看到条目已存在即放弃，不会把已校验的负载换成半文件。条目格式自带
+/// 魔数、格式版本、负载摘要与长度校验，读取端只接受完整条目。
 pub fn write_entry(root : String, key : String, entry : CacheEntry) -> Unit {
+  let path = entry_path(root, key)
+  if @fs.path_exists(path) {
+    return
+  }
   let bytes = encode_entry(entry)
   ensure_directory(root)
-  let path = entry_path(root, key)
   try {
     @fs.write_bytes_to_file(path, bytes)
   } catch {

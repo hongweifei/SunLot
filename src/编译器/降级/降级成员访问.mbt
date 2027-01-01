@@ -17,17 +17,29 @@ fn LowerCtx::linked_method_call(
       match self.generic_type_origin(rv_ty) {
         Some((base, _)) => {
           let type_name = base_type_name(base)
+          // 候选签名须接受实参类型（具名结构/枚举编号须一致）：同名重载里
+          // `StringBuilder::write_iter(Iter[Char])` 不应截走 `Iter[枚举]` 的实参。
+          let arg_tys : Array[Ty?] = [Some(rv_ty)]
+          for arg in call.args {
+            arg_tys.push(self.infer_expr_type(env, arg))
+          }
           let key = base_package_of(base) + "::#impl:" + type_name + "::" +
             method_name
-          let mut found_key : String? = if self.linked_signatures.get(key) is Some(_) {
-            Some(key)
-          } else {
-            None
+          let mut found_key : String? = match self.linked_signatures.get(key) {
+            Some(decl) => if self.lower_linked_params_accept(decl, arg_tys) {
+              Some(key)
+            } else {
+              None
+            }
+            None => None
           }
           if found_key is None {
             let plain = base_package_of(base) + "::" + type_name + "::" + method_name
-            if self.linked_signatures.get(plain) is Some(_) {
-              found_key = Some(plain)
+            match self.linked_signatures.get(plain) {
+              Some(decl) => if self.lower_linked_params_accept(decl, arg_tys) {
+                found_key = Some(plain)
+              }
+              None => ()
             }
           }
           match found_key.map(k => self.linked_signatures.get(k)) {

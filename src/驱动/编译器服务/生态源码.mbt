@@ -410,7 +410,16 @@ pub fn prefix_ecosystem_module(
   }
   let globals : Array[@ir.Global] = []
   for global in module.globals {
-    globals.push({ ..global, name: ecosystem_function_name(package_path, global.name) })
+    // 降级已按包路径限定全局名（`包::名称`，与 `__外部取值:` 链接项一致）时保持原样，
+    // 否则全局会被重复加前缀，跨包取值链接项永远找不到同名全局。
+    if global.name.contains("::") {
+      globals.push(global)
+    } else {
+      globals.push({
+        ..global,
+        name: ecosystem_function_name(package_path, global.name),
+      })
+    }
   }
   let externals : Array[@ir.ExternDecl] = []
   for decl in module.externals {

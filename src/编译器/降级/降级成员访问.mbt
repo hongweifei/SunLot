@@ -137,7 +137,34 @@ fn LowerCtx::string_builder_layout_id(self : LowerCtx) -> @ir.TypeId {
             }
           }
         }
-        found
+        if found.is_valid() {
+          found
+        } else {
+          // 只编译子包的上下文里 `StringBuilder` 未登记：按源码布局（data/len）补建，
+          // 避免 `Logger`/`&Logger` 退化为原始指针。
+          let mut next_id = 0
+          for desc in self.module.types {
+            if desc.id.to_int() >= next_id {
+              next_id = desc.id.to_int() + 1
+            }
+          }
+          let id = @ir.TypeId::from_int(next_id)
+          let name = "moonbitlang/core/builtin::StringBuilder"
+          let fields : Array[StructFieldDesc] = [
+            { name: "data", ty: @ir.TFixedArray(@ir.TInt(@ir.I16, @ir.Unsigned), 0), mutable: true },
+            { name: "len", ty: ty_i32(), mutable: true },
+          ]
+          ignore(self.module.add_type(struct_type_desc(
+            self.module.layout, id, name, fields, "",
+          )))
+          self.struct_ids[name] = id
+          self.struct_fields[name] = ["data", "len"]
+          self.struct_field_types[name] = [
+            @ir.TFixedArray(@ir.TInt(@ir.I16, @ir.Unsigned), 0),
+            ty_i32(),
+          ]
+          id
+        }
       }
     }
   }

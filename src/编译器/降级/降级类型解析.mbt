@@ -251,7 +251,7 @@ fn LowerCtx::resolve_type(self : LowerCtx, te : @sem.TypeExpr) -> Ty {
       if name == "Iter2" || name == "Iterator2" {
         let idx = if args.length() > 0 { self.resolve_type(args[0]) } else { ty_i32() }
         let elem = if args.length() > 1 { self.resolve_type(args[1]) } else { @ir.TRawPtr }
-        return @ir.TFunc([], @ir.TOption(@ir.TTuple([idx, elem])), [])
+        return self.iter_value_ty(@ir.TTuple([idx, elem]))
       }
       if name == "选项" || name == "Option" {
         let elem = if args.length() > 0 { self.resolve_type(args[0]) } else { @ir.TAny }

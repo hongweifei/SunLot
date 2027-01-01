@@ -562,9 +562,12 @@ fn LowerCtx::lower_linked_call(
                 }
               }
             }
+            let saved_context = self.type_context_package
+            self.type_context_package = lower_default_expr_package(key)
             let (raw, raw_ty) = self.lower_expr(
               b, default_env, expr, Some(param_ty),
             )
+            self.type_context_package = saved_context
             values_by_param[index] = lower_coerce(self, b, raw, raw_ty, param_ty, meta)
             tys_by_param[index] = param_ty
           }
@@ -938,4 +941,22 @@ fn LowerCtx::lower_package_call(
     "”）既不是已编译源码函数，也不是编译器内建原语。",
   )
   (lower_default_value(self, b, fallback_ty, meta), fallback_ty)
+}
+
+///|
+/// 从链接符号键（`包::类型::方法` 或 `包::函数`）取所属包路径。
+fn lower_default_expr_package(key : String) -> String {
+  let parts : Array[String] = []
+  for part in key.split("::") {
+    parts.push(part.to_string())
+  }
+  if parts.length() >= 3 {
+    let mut pkg = parts[0]
+    for i in 1..<(parts.length() - 2) {
+      pkg = pkg + "::" + parts[i]
+    }
+    pkg
+  } else {
+    parts[0]
+  }
 }

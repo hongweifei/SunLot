@@ -701,3 +701,24 @@ fn LowerCtx::unwrap_fallible(
     _ => (value, result_ty)
   }
 }
+
+///|
+/// 解析模块里实际登记的全局名（包路径::名字 优先，兼容短名）。
+fn LowerCtx::global_symbol_name(self : LowerCtx, name : String) -> String {
+  if self.module.find_global(name) >= 0 {
+    return name
+  }
+  if self.current_package_path.length() > 0 {
+    let p = self.current_package_path + "::" + name
+    if self.module.find_global(p) >= 0 {
+      return p
+    }
+  }
+  if self.type_context_package.length() > 0 {
+    let p = self.type_context_package + "::" + name
+    if self.module.find_global(p) >= 0 {
+      return p
+    }
+  }
+  name
+}

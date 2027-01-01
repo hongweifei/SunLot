@@ -216,8 +216,13 @@ fn LowerCtx::collect_globals_and_entry(
             None => @ir.TRawPtr
           }
         }
+        let gname = if self.current_package_path.length() > 0 {
+          self.current_package_path + "::" + decl.name
+        } else {
+          decl.name
+        }
         ignore(self.module.add_global({
-          name: decl.name,
+          name: gname,
           ty,
           mutable: true,
           root: is_managed(ty),
@@ -227,8 +232,9 @@ fn LowerCtx::collect_globals_and_entry(
           col: decl.meta.span.start.column,
         }))
         self.globals[decl.name] = ty
+        self.globals[gname] = ty
         match decl.value {
-          Some(e) => entry.push(lower_global_init_stmt(decl.name, e, decl.meta))
+          Some(e) => entry.push(lower_global_init_stmt(gname, e, decl.meta))
           None => ()
         }
       }
@@ -239,8 +245,13 @@ fn LowerCtx::collect_globals_and_entry(
           Some(te) => self.resolve_type(te)
           None => self.infer_top_value_type(decl.value)
         }
+        let gname = if self.current_package_path.length() > 0 {
+          self.current_package_path + "::" + decl.name
+        } else {
+          decl.name
+        }
         ignore(self.module.add_global({
-          name: decl.name,
+          name: gname,
           ty,
           mutable: true,
           root: is_managed(ty),
@@ -250,11 +261,12 @@ fn LowerCtx::collect_globals_and_entry(
           col: decl.meta.span.start.column,
         }))
         self.globals[decl.name] = ty
+        self.globals[gname] = ty
         match self.const_int_literal_value(decl.value) {
           Some(value) => self.const_int_values[decl.name] = value
           None => ()
         }
-        entry.push(lower_global_init_stmt(decl.name, decl.value, decl.meta))
+        entry.push(lower_global_init_stmt(gname, decl.value, decl.meta))
       }
       @sem.TopItemKind::Statement(stmt) => entry.push(stmt)
       @sem.TopItemKind::ModuleInit(block) => {

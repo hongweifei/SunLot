@@ -25,6 +25,41 @@ enum FunctionValueTarget {
 }
 
 ///|
+/// 按源码泛型结构体/枚举实例保存的类型实参绑定泛型名；具体类型不是同名源码实例时返回假。
+fn LowerCtx::bind_generic_source_instance(
+  self : LowerCtx,
+  name : String,
+  args : Array[@sem.TypeExpr],
+  concrete : Ty,
+  generics : Map[String, Bool],
+  bindings : Map[String, Ty],
+) -> Bool {
+  match concrete {
+    @ir.TStruct(id) | @ir.TEnum(id) =>
+      match self.specialized_type_base.get(id) {
+        Some(base) if args.length() > 0 &&
+          (base == name || last_type_name_segment(base) == name) =>
+          match self.specialized_type_args.get(id) {
+            Some(concrete_args) if concrete_args.length() == args.length() => {
+              let mut ok = true
+              for i in 0..<args.length() {
+                if ok && !self.bind_generic_type_expr(
+                  args[i], concrete_args[i], generics, bindings,
+                ) {
+                  ok = false
+                }
+              }
+              ok
+            }
+            _ => false
+          }
+        _ => false
+      }
+    _ => false
+  }
+}
+
+///|
 /// 将类型表达式与具体类型对照，绑定泛型函数引用的类型实参。
 fn LowerCtx::bind_generic_type_expr(
   self : LowerCtx,
@@ -87,7 +122,9 @@ fn LowerCtx::bind_generic_type_expr(
               args.length() == 2 &&
               self.bind_generic_type_expr(args[0], k, generics, bindings) &&
               self.bind_generic_type_expr(args[1], v, generics, bindings)
-            _ => false
+            _ => self.bind_generic_source_instance(
+              name, args, concrete, generics, bindings,
+            )
           }
           _ => match @sem.resolve_builtin_generic(name) {
             Some(@sem.BuiltinGeneric::FixedArrayKind) => match concrete {
@@ -100,31 +137,10 @@ fn LowerCtx::bind_generic_type_expr(
             None => match @sem.resolve_builtin_scalar_type(name) {
               Some(scalar) => ty_equal(self.semantic_ty_to_ir(scalar), concrete)
               None => {
-                match concrete {
-                  @ir.TStruct(id) | @ir.TEnum(id) =>
-                    match self.specialized_type_base.get(id) {
-                      Some(base) if args.length() > 0 &&
-                        (base == name || last_type_name_segment(base) == name) =>
-                        match self.specialized_type_args.get(id) {
-                          Some(concrete_args) if concrete_args.length() == args.length() => {
-                            let mut ok = true
-                            for i in 0..<args.length() {
-                              if ok && !self.bind_generic_type_expr(
-                                args[i], concrete_args[i], generics, bindings,
-                              ) {
-                                ok = false
-                              }
-                            }
-                            return ok
-                          }
-                          _ => return false
-                        }
-                      _ => ()
-                    }
-                  _ => ()
-                }
                 if args.length() > 0 {
-                  false
+                  self.bind_generic_source_instance(
+                    name, args, concrete, generics, bindings,
+                  )
                 } else {
                   let resolved = self.resolve_type(te)
                   ty_equal(resolved, concrete)

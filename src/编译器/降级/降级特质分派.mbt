@@ -129,9 +129,15 @@ fn LowerCtx::find_generic_method_key(
     return Some(exact)
   }
   let suffix = generic_method_key_suffix(base, method_name)
+  let suffix_len = suffix.length()
   for candidate in self.generic_sources.keys() {
     if @pub.text_ends_with(candidate, suffix) {
-      return Some(candidate)
+      // 基名必须落在 `::` 段边界上：`Array::output` 不能命中 `FixedArray::output`。
+      let chars = candidate.to_array()
+      let start = chars.length() - suffix_len
+      if start <= 0 || chars[start - 1] == ':' {
+        return Some(candidate)
+      }
     }
   }
   None

@@ -129,6 +129,14 @@ fn LowerCtx::ensure_hasher_layout(self : LowerCtx) -> @ir.TypeId {
   if self.hasher_layout.is_valid() {
     return self.hasher_layout
   }
+  // 核心包源码里已有 `struct Hasher` 布局时直接复用，避免再造同名类型。
+  match self.struct_ids.get("Hasher") {
+    Some(existing) => if self.struct_decls.get("Hasher") is Some(_) {
+      self.hasher_layout = existing
+      return existing
+    }
+    None => ()
+  }
   let mut next_id = 0
   for desc in self.module.types {
     if desc.id.to_int() >= next_id {

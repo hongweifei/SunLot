@@ -344,7 +344,7 @@ fn LowerCtx::lower_stmts_inner(
                       b, "运行库_文本连接", [target, text], @ir.TText, meta,
                     )
                     let coerced = lower_coerce(self, b, joined, @ir.TText, gty, meta)
-                    let gi = self.module.find_global(name)
+                    let gi = self.module.find_global(self.global_symbol_name(name))
                     b.emit(instr_set_global(gi, coerced))
                   }
                   None => self.report(meta, "追加目标文本名称“" + name + "”未定义。")

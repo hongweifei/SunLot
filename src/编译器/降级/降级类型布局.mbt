@@ -11,17 +11,21 @@ fn LowerCtx::collect_types(self : LowerCtx, items : Array[@sem.TopItem]) -> Unit
         // 不登记成源码结构体，避免结构体字面量路径拿到源码结构体 id。
         if !lower_is_builtin_container_name(decl.name) {
           self.struct_ids[decl.name] = next_id
+          // 分配 id 时即登记所属包：泛型实例名按「包::类型」取实参名，须全局一致。
+          self.layout_package[@ir.TypeId::from_int(next_id)] = self.current_package_path
           next_id = next_id + 1
         }
       @sem.TopItemKind::Enum(decl) =>
         // 抽象 `type ArrayView[T]` 等内建视图名会以空枚举形态出现：按内建表示解析，不登记。
         if !lower_is_builtin_container_name(decl.name) {
           self.enum_ids[decl.name] = next_id
+          self.layout_package[@ir.TypeId::from_int(next_id)] = self.current_package_path
           next_id = next_id + 1
         }
       @sem.TopItemKind::ErrorType(decl) => {
         self.enum_ids[decl.name] = next_id
         self.error_ids[decl.name] = next_id
+        self.layout_package[@ir.TypeId::from_int(next_id)] = self.current_package_path
         next_id = next_id + 1
       }
       @sem.TopItemKind::TypeAlias(decl) =>
@@ -53,19 +57,19 @@ fn LowerCtx::collect_types(self : LowerCtx, items : Array[@sem.TopItem]) -> Unit
     match item.kind {
       @sem.TopItemKind::Struct(decl) => match self.struct_ids.get(decl.name) {
         Some(id) => ignore(self.module.add_type(struct_type_desc(
-          self.module.layout, id, decl.name, [], "",
+          self.module.layout, id, decl.name, [], self.current_package_path,
         )))
         None => ()
       }
       @sem.TopItemKind::Enum(decl) => match self.enum_ids.get(decl.name) {
         Some(id) => ignore(self.module.add_type(enum_type_desc(
-          self.module.layout, id, decl.name, [], "",
+          self.module.layout, id, decl.name, [], self.current_package_path,
         )))
         None => ()
       }
       @sem.TopItemKind::ErrorType(decl) => match self.error_ids.get(decl.name) {
         Some(id) => ignore(self.module.add_type(error_type_desc(
-          self.module.layout, id, decl.name, [], "",
+          self.module.layout, id, decl.name, [], self.current_package_path,
         )))
         None => ()
       }
@@ -102,7 +106,8 @@ fn LowerCtx::collect_types(self : LowerCtx, items : Array[@sem.TopItem]) -> Unit
         self.module.replace_type(
           id,
           struct_type_desc(
-            self.module.layout, id, decl.name, desc_fields, "",
+            self.module.layout, id, decl.name, desc_fields,
+            self.current_package_path,
           ),
         )
       }
@@ -161,7 +166,8 @@ fn LowerCtx::collect_types(self : LowerCtx, items : Array[@sem.TopItem]) -> Unit
         self.module.replace_type(
           id,
           enum_type_desc(
-            self.module.layout, id, decl.name, case_descs, "",
+            self.module.layout, id, decl.name, case_descs,
+            self.current_package_path,
           ),
         )
       }
@@ -219,7 +225,8 @@ fn LowerCtx::collect_types(self : LowerCtx, items : Array[@sem.TopItem]) -> Unit
         self.module.replace_type(
           id,
           error_type_desc(
-            self.module.layout, id, decl.name, case_descs, "",
+            self.module.layout, id, decl.name, case_descs,
+            self.current_package_path,
           ),
         )
       }
@@ -249,10 +256,96 @@ fn LowerCtx::canonical_generic_base(self : LowerCtx, base : String) -> String {
       }
     }
   }
+  if found.length() == 0 {
+    // 导入类型键（`包路径::类型名`）兜底：让短名与导入键落到同一实例键，
+    // 避免同一结构体在 `specialize_struct_type` 与 `ensure_imported_layout`
+    // 两处得到不同布局编号。
+    for key in self.imported_types.keys() {
+      if found.length() == 0 && @pub.text_ends_with(key, suffix) {
+        found = key
+      }
+    }
+  }
   if found.length() > 0 {
     found
   } else {
     base
+  }
+}
+
+///|
+/// 记录布局创建时的所属包：优先布局基名里的包路径，其次类型上下文包，最后当前包。
+fn LowerCtx::record_layout_package(self : LowerCtx, id : @ir.TypeId, base : String) -> Unit {
+  let from_base = canonical_package_of(base)
+  let package = if from_base.length() > 0 {
+    from_base
+  } else if self.type_context_package.length() > 0 {
+    self.type_context_package
+  } else {
+    self.current_package_path
+  }
+  self.layout_package[id] = package
+}
+
+///|
+/// 泛型实例名用的结构体/枚举名：优先特化基名（`包::类型`），否则取布局创建包 +
+/// 布局名，使本包名（`Repr`）与导入名（`包::Repr`）归一。
+fn LowerCtx::type_arg_key_name(self : LowerCtx, id : @ir.TypeId) -> String {
+  match self.specialized_type_base.get(id) {
+    Some(base) if base.length() > 0 => base
+    _ => {
+      let name = self.layout_type_name(id)
+      if name.contains("::") {
+        name
+      } else {
+        let source = match self.layout_package.get(id) {
+          Some(package) if package.length() > 0 => package
+          _ => match self.module.find_type(id) {
+            Some(desc) => desc.module_source
+            None => ""
+          }
+        }
+        // `layout_package`/`module_source` 存放的是包路径；兼容历史写入的
+        // 「包::类型」写法，统一归一成包路径后再拼布局名。
+        let package = if source.contains("::") {
+          canonical_package_of(source)
+        } else {
+          source
+        }
+        if package.length() > 0 {
+          package + "::" + name
+        } else {
+          name
+        }
+      }
+    }
+  }
+}
+
+///|
+/// 泛型实例名与实例键使用的类型名：`结构体#N`/`枚举#N` 换成布局名，
+/// 避免同一实例因内层类型编号不同而得到不同的键或名字。
+fn LowerCtx::spec_arg_name(self : LowerCtx, ty : Ty) -> String {
+  match ty {
+    @ir.TStruct(id) => self.type_arg_key_name(id)
+    @ir.TEnum(id) => self.type_arg_key_name(id)
+    @ir.TOption(inner) => "可选[" + self.spec_arg_name(inner) + "]"
+    @ir.TArray(inner) => "数组[" + self.spec_arg_name(inner) + "]"
+    @ir.TFixedArray(inner, _) => "定长数组[" + self.spec_arg_name(inner) + ",0]"
+    @ir.TArrayView(inner, _) => "表视图[" + self.spec_arg_name(inner) + "]"
+    @ir.TRefCell(inner) => "引用单元[" + self.spec_arg_name(inner) + "]"
+    @ir.TErrorResult(ok, _) => "错误结果[" + self.spec_arg_name(ok) + "]"
+    @ir.TTuple(items) => {
+      let mut text = "元组["
+      for i in 0..<items.length() {
+        if i > 0 {
+          text = text + ","
+        }
+        text = text + self.spec_arg_name(items[i])
+      }
+      text + "]"
+    }
+    _ => ty_name(ty)
   }
 }
 
@@ -262,7 +355,7 @@ fn LowerCtx::spec_type_args_key(self : LowerCtx, base : String, args : Array[Ty]
   key.write_string(self.canonical_generic_base(base))
   for ty in args {
     key.write_string("|")
-    key.write_string(ty_name(ty))
+    key.write_string(self.spec_arg_name(ty))
   }
   key.to_string()
 }
@@ -275,7 +368,7 @@ fn LowerCtx::spec_type_name(self : LowerCtx, base : String, args : Array[Ty]) ->
     if i > 0 {
       name.write_string(",")
     }
-    name.write_string(ty_name(args[i]))
+    name.write_string(self.spec_arg_name(args[i]))
   }
   name.write_string(">")
   name.to_string()
@@ -309,6 +402,7 @@ fn LowerCtx::specialize_struct_type(
   // 先登记占位和缓存，避免字段中的嵌套泛型实例抢占同一编号或递归重复特化。
   self.struct_ids[spec_name] = id
   self.specialized_structs[key] = id
+  self.record_layout_package(id, base)
   self.specialized_type_base[id] = base
   self.specialized_type_args[id] = args
   let base_short = last_type_name_segment(base)
@@ -376,6 +470,7 @@ fn LowerCtx::specialize_enum_type(
     self.error_ids[spec_name] = id
   }
   self.specialized_enums[key] = id
+  self.record_layout_package(id, base)
   self.specialized_type_base[id] = base
   self.specialized_type_args[id] = args
   if decl.is_error {
@@ -524,6 +619,7 @@ fn LowerCtx::ensure_imported_layout(
       self.struct_decls[base] = decl
       self.struct_ids[spec_name] = id
       self.specialized_structs[key] = id
+      self.record_layout_package(id, base)
       self.specialized_type_base[id] = base
       self.specialized_type_args[id] = args
       ignore(self.module.add_type(struct_type_desc(
@@ -582,6 +678,7 @@ fn LowerCtx::ensure_imported_layout(
       self.enum_decls[base] = decl
       self.enum_ids[spec_name] = id
       self.specialized_enums[key] = id
+      self.record_layout_package(id, base)
       self.specialized_type_base[id] = base
       self.specialized_type_args[id] = args
       ignore(self.module.add_type(enum_type_desc(
@@ -659,6 +756,7 @@ fn LowerCtx::ensure_imported_layout(
       self.enum_ids[spec_name] = id
       self.error_ids[spec_name] = id
       self.specialized_enums[key] = id
+      self.record_layout_package(id, base)
       self.specialized_type_base[id] = base
       self.specialized_type_args[id] = args
       // 先占位登记，避免解析载荷时递归导入的其他类型抢占同一编号。

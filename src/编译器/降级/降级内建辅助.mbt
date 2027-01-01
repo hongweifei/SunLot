@@ -269,7 +269,14 @@ fn LowerCtx::lower_sequence_map(
   let elem_ty = self.sequence_elem_type(input_ty)
   let result_elem = match self.method_result_elem_type(meta, expected) {
     Some(found) => found
-    None => @ir.TRawPtr
+    None => if call.args.length() > 0 {
+      match self.checked_type_of(call.args[0].meta) {
+        Some(@ir.TFunc(_, ret, _)) if !ty_equal(ret, @ir.TRawPtr) => ret
+        _ => @ir.TRawPtr
+      }
+    } else {
+      @ir.TRawPtr
+    }
   }
   let closure_arg = if call.args.length() > 0 { Some(call.args[0]) } else { None }
   let closure_expected : Ty = @ir.TFunc([elem_ty], result_elem, [])
@@ -2497,16 +2504,27 @@ fn LowerCtx::lower_map_from_iter_call(
   meta : @sem.NodeMeta,
   expected : Ty?,
 ) -> (@ir.ValueId, Ty) {
-  let result_ty = match expected {
-    Some(@ir.TMap(_, _) as found) => found
-    _ => match self.checked_type_of(meta) {
+  // 目标为源码 `Map` 结构体时先收集 `(K, V)`，再按 `Map::Map(视图)` 构造。
+  let source_target = self.source_map_target_ty(meta, expected)
+  let result_ty = match source_target {
+    Some(found) => found
+    None => match expected {
       Some(@ir.TMap(_, _) as found) => found
-      _ => @ir.TMap(@ir.TRawPtr, @ir.TRawPtr)
+      _ => match self.checked_type_of(meta) {
+        Some(@ir.TMap(_, _) as found) => found
+        _ => @ir.TMap(@ir.TRawPtr, @ir.TRawPtr)
+      }
     }
   }
-  let (key_ty, value_ty) = match result_ty {
-    @ir.TMap(k, v) => (k, v)
-    _ => (@ir.TRawPtr, @ir.TRawPtr)
+  let (key_ty, value_ty) = match source_target {
+    Some(found) => match self.source_map_struct_args(found) {
+      Some(pair) => pair
+      None => (@ir.TRawPtr, @ir.TRawPtr)
+    }
+    None => match result_ty {
+      @ir.TMap(k, v) => (k, v)
+      _ => (@ir.TRawPtr, @ir.TRawPtr)
+    }
   }
   let pair_ty = @ir.TTuple([key_ty, value_ty])
   let elem_ty = @ir.TOption(pair_ty)
@@ -2516,6 +2534,22 @@ fn LowerCtx::lower_map_from_iter_call(
   } else {
     self.report(meta, "映射自迭代构造需要一个迭代器物化实参。")
     (lower_default_value(self, b, @ir.TRawPtr, meta), @ir.TRawPtr)
+  }
+  match source_target {
+    Some(found) => match self.lower_iter_collect(
+      b, iter, iter_actual_ty, meta, Some(@ir.TArray(pair_ty)),
+    ) {
+      Some((arr, arr_ty)) => {
+        let view_ty = @ir.TArrayView(pair_ty, @ir.ViewReadOnly)
+        let view = lower_coerce(self, b, arr, arr_ty, view_ty, meta)
+        let result = self.lower_source_map_from_view(
+          b, env, view, view_ty, found, meta,
+        )
+        return (result, found)
+      }
+      None => ()
+    }
+    None => ()
   }
   let pair_ty = match iter_actual_ty {
     @ir.TFunc([], @ir.TOption(@ir.TTuple(_) as found), _) => found
@@ -2632,6 +2666,7 @@ fn LowerCtx::infer_generic_args(
   call : @sem.CallExpr,
   env : Array[LowerVar],
   meta : @sem.NodeMeta,
+  impl_for~ : @sem.TypeExpr? = None,
 ) -> Array[Ty] {
   let generics : Map[String, Bool] = Map([])
   for name in type_param_names {
@@ -2642,6 +2677,29 @@ fn LowerCtx::infer_generic_args(
     (Some(te), Some(ty)) =>
       ignore(self.bind_generic_type_expr(te, ty, generics, bindings))
     _ => ()
+  }
+  // 类型关联构造：实现目标类型（如 `X?`）与接收者/实参的已检查类型匹配绑定。
+  // 合成调用的实参元数据可能仍指向外层表达式（已检查类型为 `单元`/`原始指针`），
+  // 故先用环境推断实参类型，再退回已检查类型。
+  match impl_for {
+    Some(te) => for a in call.args {
+      let from_env = match self.infer_expr_type(env, a) {
+        Some(t) if !ty_equal(t, @ir.TUnit) && !ty_equal(t, @ir.TRawPtr) => Some(t)
+        _ => None
+      }
+      let arg_ty = match from_env {
+        Some(t) => Some(t)
+        None => match self.checked_type_of(a.meta) {
+          Some(t) if !ty_equal(t, @ir.TUnit) && !ty_equal(t, @ir.TRawPtr) => Some(t)
+          _ => None
+        }
+      }
+      match arg_ty {
+        Some(ty) => ignore(self.bind_generic_type_expr(te, ty, generics, bindings))
+        None => ()
+      }
+    }
+    None => ()
   }
   for i in 0..<decl_params.length() {
     if i >= call.args.length() {

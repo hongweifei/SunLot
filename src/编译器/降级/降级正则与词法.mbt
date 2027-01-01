@@ -14,21 +14,22 @@ fn LowerCtx::lower_regex_literal(
   (value, @ir.TText)
 }
 
-fn LowerCtx::bind_text_slot(
+fn LowerCtx::bind_named_slot(
   self : LowerCtx,
   b : FuncBuilder,
   env : Array[LowerVar],
   name : String,
   value : @ir.ValueId,
+  ty : Ty,
   meta : @sem.NodeMeta,
 ) -> Unit {
   let _ = meta
-  let slot = b.add_slot(name, @ir.TText, true, false)
+  let slot = b.add_slot(name, ty, true, false)
   b.emit(instr_slot_write(slot, value))
   env.push({
     name: name,
     slot: slot,
-    ty: @ir.TText,
+    ty: ty,
     mutable: false,
   })
 }
@@ -107,6 +108,7 @@ fn LowerCtx::lower_regex_match(
   (found, @ir.TBool)
 }
 
+
 fn LowerCtx::lower_lex_case_body(
   self : LowerCtx,
   b : FuncBuilder,
@@ -118,6 +120,7 @@ fn LowerCtx::lower_lex_case_body(
   result_ty : Ty,
   result_slot : @ir.SlotId,
   merge : @ir.BlockId,
+  binding_ty : Ty,
   meta : @sem.NodeMeta,
 ) -> Unit {
   let body_env = env.copy()
@@ -126,7 +129,8 @@ fn LowerCtx::lower_lex_case_body(
       let suffix = self.runtime_call(
         b, "运行库_引擎正则结果尾随片段", [subject, result], @ir.TText, meta,
       )
-      self.bind_text_slot(b, body_env, name, suffix, meta)
+      let bound = lower_coerce(self, b, suffix, @ir.TText, binding_ty, meta)
+      self.bind_named_slot(b, body_env, name, bound, binding_ty, meta)
     }
     None => ()
   }
@@ -137,14 +141,21 @@ fn LowerCtx::lower_lex_case_body(
       b, "运行库_引擎正则结果取片段",
       [subject, result, group], @ir.TText, meta,
     )
-    let slot = b.add_slot(self.fresh(capture.name), @ir.TText, true, false)
-    b.emit(instr_slot_write(slot, matched_text))
-    body_env.push({
-      name: capture.name,
-      slot: slot,
-      ty: @ir.TText,
-      mutable: false,
-    })
+    let capture_ty = if @ast.regex_fragment_single_char(capture.pattern) {
+      @ir.TChar
+    } else {
+      binding_ty
+    }
+    let value = if capture_ty is @ir.TChar {
+      let zero64 = self.int_const(b, ty_i64(), 0L)
+      let code = self.runtime_call(
+        b, "运行库_文本取字符", [matched_text, zero64], ty_i64(), meta,
+      )
+      self.ty_from_i64_bits(b, code, @ir.TChar, meta)
+    } else {
+      lower_coerce(self, b, matched_text, @ir.TText, capture_ty, meta)
+    }
+    self.bind_named_slot(b, body_env, capture.name, value, capture_ty, meta)
   }
   let (value, value_ty) = self.lower_expr(b, body_env, case.body, Some(result_ty))
   // 泛型可失败分支体（如 unexpected_char）语义上已确定结果类型，可失败标记
@@ -228,11 +239,18 @@ fn LowerCtx::lower_lex_match_dynamic(
   expected : Ty?,
   streaming : Bool,
 ) -> (@ir.ValueId, Ty) {
-  let (receiver, receiver_ty) = if streaming {
-    self.lower_expr(b, env, lm.subject, None)
+  // 捕获绑定类型：流式扫描为文本视图，否则跟随输入类型；单字符捕获另取字符。
+  let (receiver, receiver_ty, binding_ty) = if streaming {
+    let (found, found_ty) = self.lower_expr(b, env, lm.subject, None)
+    (found, found_ty, @ir.TStringView)
   } else {
     let (raw, raw_ty) = self.lower_expr(b, env, lm.subject, Some(@ir.TText))
-    (lower_coerce(self, b, raw, raw_ty, @ir.TText, meta), @ir.TText)
+    let bound = if raw_ty is @ir.TStringView {
+      @ir.TStringView
+    } else {
+      @ir.TText
+    }
+    (lower_coerce(self, b, raw, raw_ty, @ir.TText, meta), @ir.TText, bound)
   }
   let (input_view, input_view_ty) = if receiver_ty is @ir.TStringView {
     (receiver, @ir.TStringView)
@@ -384,7 +402,7 @@ fn LowerCtx::lower_lex_match_dynamic(
       b.set_block(this_block)
       self.lower_lex_case_body(
         b, env, rest_text, selected_result, selected_len, case, result_ty,
-        result_slot, merge, meta,
+        result_slot, merge, binding_ty, meta,
       )
       b.set_block(next_block)
     }
@@ -418,7 +436,7 @@ fn LowerCtx::lower_lex_match_dynamic(
       }
       self.lower_lex_case_body(
         b, env, rest_text, selected_result, zero, lm.cases[index], result_ty,
-        result_slot, merge, meta,
+        result_slot, merge, binding_ty, meta,
       )
     }
     None => {

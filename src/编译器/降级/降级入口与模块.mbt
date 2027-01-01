@@ -254,6 +254,179 @@ fn LowerCtx::collect_test_entry_stmts(
   entry
 }
 
+///|
+/// 解析 `using` 声明指向的包路径；声明里保存的是别名或包路径。
+fn LowerCtx::resolve_using_target(
+  self : LowerCtx,
+  decl : @ast.UsingDecl,
+) -> String? {
+  let alias = match decl.package_alias {
+    Some(found) => found
+    None => decl.path
+  }
+  match self.lookup_package_alias(alias) {
+    Some(found) => Some(found)
+    None => if decl.path.contains("/") {
+      Some(decl.path)
+    } else {
+      None
+    }
+  }
+}
+
+///|
+/// 为 `using` 再导出的值符号生成本包转发函数：消费包按再导出键请求实现时，
+/// 本包模块提供同名符号，函数体转发到声明包符号（链接阶段改写为真实调用）。
+fn LowerCtx::lower_value_reexports(
+  self : LowerCtx,
+  items : Array[@sem.TopItem],
+) -> Array[@sem.Stmt] {
+  let init_calls : Array[@sem.Stmt] = []
+  for item in items {
+    match item.kind {
+      @sem.TopItemKind::Using(decl) => match self.resolve_using_target(decl) {
+        Some(target) => {
+          for name in decl.values {
+            let canonical = target + "::" + name
+            if self.find_sig(name) is None {
+              match self.linked_signatures.get(canonical) {
+                Some(linked) =>
+                  self.lower_value_reexport_wrapper(name, canonical, linked, item.meta)
+                None => ()
+              }
+            }
+            if self.find_sig(name) is None && self.globals.get(name) is None {
+              match self.linked_values.get(canonical) {
+                Some(value_decl) =>
+                  match self.lower_value_reexport_global(
+                    name, canonical, value_decl, item.meta,
+                  ) {
+                    Some(init_stmt) => init_calls.push(init_stmt)
+                    None => ()
+                  }
+                None => ()
+              }
+            }
+          }
+        }
+        None => ()
+      }
+      _ => ()
+    }
+  }
+  init_calls
+}
+
+///|
+/// 为再导出的值生成本包别名全局与初始化函数，返回入口处的初始化调用。
+fn LowerCtx::lower_value_reexport_global(
+  self : LowerCtx,
+  name : String,
+  canonical : String,
+  value_decl : @sem.LinkedValueSignature,
+  meta : @sem.NodeMeta,
+) -> @sem.Stmt? {
+  let ty = self.semantic_ty_to_ir(value_decl.ty)
+  let global : @ir.Global = {
+    name,
+    ty,
+    // 别名全局由本包初始化函数写入；对消费包只读。
+    mutable: true,
+    root: @ir.is_managed(ty),
+    has_init: false,
+    init_int: 0L,
+    line: 0,
+    col: 0,
+  }
+  ignore(self.module.add_global(global))
+  self.globals[name] = ty
+  let init_name = self.fresh("__再导出_" + name)
+  let b = new_func_builder(init_name, "sunlot_" + init_name, @ir.CInternal)
+  b.set_return_type(@ir.TUnit)
+  let (value, value_ty) = self.lower_linked_value(b, canonical, value_decl, meta)
+  let coerced = lower_coerce(self, b, value, value_ty, ty, meta)
+  if coerced.to_int() >= 0 {
+    b.emit(instr_set_global(self.module.find_global(name), coerced))
+  }
+  b.emit(instr_return_unit())
+  let index = self.module.add_function(b.finish())
+  let callee : @sem.Expr = { kind: @sem.ExprKind::Var(init_name), meta }
+  let call : @sem.CallExpr = {
+    callee,
+    args: [],
+    arg_labels: [],
+    arg_optionals: [],
+    style: @sem.CallStyle::Direct,
+    type_args: [],
+    meta,
+  }
+  let expr : @sem.Expr = { kind: @sem.ExprKind::Call(call), meta }
+  let init_sig : LowerSig = {
+    name: init_name,
+    index,
+    params: [],
+    ret: @ir.TUnit,
+    fallible: false,
+    errors: [],
+    is_external: false,
+    external_index: -1,
+    is_syscall: false,
+    param_specs: [],
+  }
+  self.funcs[init_name] = init_sig
+  Some({ kind: @sem.StmtKind::Evaluate(expr), meta })
+}
+
+///|
+/// 生成单个再导出值的转发函数；函数名保持再导出名，供跨包按再导出键链接。
+fn LowerCtx::lower_value_reexport_wrapper(
+  self : LowerCtx,
+  name : String,
+  canonical : String,
+  linked : @sem.LinkedFunctionSignature,
+  meta : @sem.NodeMeta,
+) -> Unit {
+  let ret_ir = self.semantic_ty_to_ir(linked.ret)
+  let error_ids = self.semantic_error_type_ids(linked.errors)
+  let ir_ret = if linked.fallible {
+    @ir.TErrorResult(ret_ir, error_ids)
+  } else {
+    ret_ir
+  }
+  let params : Array[Ty] = []
+  for param_ty in linked.params {
+    params.push(self.semantic_ty_to_ir(param_ty))
+  }
+  let stub = { ..new_function(name, "sunlot_" + name, @ir.CInternal), ret_ty: ir_ret, error_types: error_ids }
+  for i in 0..<params.length() {
+    stub.params.push({ name: "参数" + i.to_string(), slot: i, ty: params[i] })
+  }
+  let index = self.module.add_function(stub)
+  let b = new_func_builder(name, "sunlot_" + name, @ir.CInternal)
+  b.set_return_type(ir_ret)
+  let values : Array[@ir.ValueId] = []
+  let tys : Array[Ty] = []
+  for i in 0..<params.length() {
+    let slot = b.add_param("参数" + i.to_string(), params[i])
+    let value = b.new_value(params[i])
+    b.emit(instr_slot_read(value, slot))
+    values.push(value)
+    tys.push(params[i])
+  }
+  let (result, result_ty) = self.call_linked_values(
+    b, canonical, linked, values, tys, ret_ir, meta,
+  )
+  if ty_equal(ir_ret, @ir.TUnit) {
+    b.emit(instr_return_unit())
+  } else {
+    let out = lower_coerce(self, b, result, result_ty, ir_ret, meta)
+    b.emit(instr_return(out))
+  }
+  let finished = { ..b.finish(), error_types: error_ids }
+  self.module.replace_function(index, finished)
+}
+
+///|
 /// 构造降级实际处理的顶层声明序列：运行库声明在前，测试选择按契约规范化。
 fn lowering_package_items(input : @sem.LoweringInput) -> Array[@sem.TopItem] {
   let package_node = input.semantic.typed_syntax_tree.package_node
@@ -437,6 +610,21 @@ fn lower_semantic_output(
           ctx.imported_types.get(canonical) is Some(_) {
           ctx.type_reexports[local_key] = canonical
         }
+      } else {
+        // `pub using` 再导出的值符号：本地键指向声明包符号，链接时按声明包键请求实现。
+        // 同一本地键在不同作用域可能先登记为自身（再导出包持有），此处以声明包为准。
+        let is_value = match symbol.kind {
+          @sem.SymbolKind::Function | @sem.SymbolKind::GlobalVariable(_) |
+          @sem.SymbolKind::Constant => true
+          _ => false
+        }
+        if is_value {
+          let local_key = pkg + "::" + local_name
+          let canonical = symbol.pkg + "::" + symbol.name
+          if local_key != canonical && symbol.pkg.length() > 0 {
+            ctx.value_reexports[local_key] = canonical
+          }
+        }
       }
     }
   }
@@ -479,6 +667,9 @@ fn lower_semantic_output(
   }
   let entry_stmts = ctx.collect_globals_and_entry(items)
   let normal_funcs = ctx.collect_functions(items)
+  for stmt in ctx.lower_value_reexports(items) {
+    entry_stmts.push(stmt)
+  }
   for (decl, sig) in ctx.collect_refined_types(items) {
     ctx.lower_refined_function(decl, sig)
   }

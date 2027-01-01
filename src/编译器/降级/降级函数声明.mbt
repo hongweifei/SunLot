@@ -32,15 +32,23 @@ fn LowerCtx::lower_function_impl(
   // 错误指令；返回类型由调用点已检查类型或 trait 签名补齐。
   let primitive_symbol : String? = match decl.intrinsic {
     // `#intrinsic("%符号")` 标注的函数以标注为准，函数体只是占位。
-    Some(found) if self.honor_intrinsic && found.has_prefix("%") => Some(found)
+    Some(found) if self.honor_intrinsic && (found.has_prefix("%") ||
+      found.has_prefix("$moonbit.") || found == "moonbit_rt_get_random") => Some(found)
     _ => match decl.extern_name {
-    Some(found) if found.symbol.has_prefix("%") => Some(found.symbol)
+    Some(found) if found.symbol.has_prefix("%") ||
+      found.symbol.has_prefix("$moonbit.") || found.symbol == "moonbit_rt_get_random" =>
+      Some(found.symbol)
     _ => match decl.body {
       Some(block) if block.stmts.length() == 0 =>
         match block.tail {
           Some(expr) => match expr.kind {
             @sem.ExprKind::Literal(@sem.Literal::String(symbol)) =>
-              if symbol.length() > 0 && symbol.has_prefix("%") { Some(symbol) } else { None }
+              if symbol.length() > 0 && (symbol.has_prefix("%") ||
+                symbol.has_prefix("$moonbit.") || symbol == "moonbit_rt_get_random") {
+                Some(symbol)
+              } else {
+                None
+              }
             _ => None
           }
           None => None
@@ -208,8 +216,13 @@ fn LowerCtx::collect_globals_and_entry(
             None => @ir.TRawPtr
           }
         }
+        let gname = if self.current_package_path.length() > 0 {
+          self.current_package_path + "::" + decl.name
+        } else {
+          decl.name
+        }
         ignore(self.module.add_global({
-          name: decl.name,
+          name: gname,
           ty,
           mutable: true,
           root: is_managed(ty),
@@ -219,8 +232,9 @@ fn LowerCtx::collect_globals_and_entry(
           col: decl.meta.span.start.column,
         }))
         self.globals[decl.name] = ty
+        self.globals[gname] = ty
         match decl.value {
-          Some(e) => entry.push(lower_global_init_stmt(decl.name, e, decl.meta))
+          Some(e) => entry.push(lower_global_init_stmt(gname, e, decl.meta))
           None => ()
         }
       }
@@ -231,8 +245,13 @@ fn LowerCtx::collect_globals_and_entry(
           Some(te) => self.resolve_type(te)
           None => self.infer_top_value_type(decl.value)
         }
+        let gname = if self.current_package_path.length() > 0 {
+          self.current_package_path + "::" + decl.name
+        } else {
+          decl.name
+        }
         ignore(self.module.add_global({
-          name: decl.name,
+          name: gname,
           ty,
           mutable: true,
           root: is_managed(ty),
@@ -242,11 +261,12 @@ fn LowerCtx::collect_globals_and_entry(
           col: decl.meta.span.start.column,
         }))
         self.globals[decl.name] = ty
+        self.globals[gname] = ty
         match self.const_int_literal_value(decl.value) {
           Some(value) => self.const_int_values[decl.name] = value
           None => ()
         }
-        entry.push(lower_global_init_stmt(decl.name, decl.value, decl.meta))
+        entry.push(lower_global_init_stmt(gname, decl.value, decl.meta))
       }
       @sem.TopItemKind::Statement(stmt) => entry.push(stmt)
       @sem.TopItemKind::ModuleInit(block) => {
@@ -381,6 +401,25 @@ fn LowerCtx::collect_functions(
                         None => ()
                       }
                     }
+                    // 实现方法省略的形参类型从 trait 方法签名补齐（如 `output(self, logger)`
+                    // 的 `logger` 取 `&Logger`），否则会退成原始指针，方法分派失败。
+                    let filled = bound.params
+                    for i in 0..<filled.length() {
+                      if i < tm.params.length() && filled[i].type_expr is None {
+                        match tm.params[i].type_expr {
+                          Some(te) => {
+                            filled[i] = {
+                              ..filled[i],
+                              type_expr: Some(
+                                lower_subst_self_type(te, impl_decl.for_type),
+                              ),
+                            }
+                          }
+                          None => ()
+                        }
+                      }
+                    }
+                    bound = { ..bound, params: filled }
                   }
                   None => ()
                 }
@@ -389,6 +428,21 @@ fn LowerCtx::collect_functions(
             (None, None) => ()
           }
           decls.push({ ..bound, name: symbol, type_params: [] })
+        }
+      }
+      _ => ()
+    }
+  }
+  // 单态化发生在调用方模块：被使用特质的声明包是导入项，本包未声明该特质。
+  // 从导入类型仓库登记其方法签名，供省略标注的实现方法按签名定型；本包优先。
+  for item in self.imported_types.values() {
+    match item.kind {
+      @sem.TopItemKind::Trait(decl) => {
+        for method in decl.methods {
+          let key = decl.name + "::" + method.name
+          if self.trait_methods.get(key) is None {
+            self.trait_methods[key] = method
+          }
         }
       }
       _ => ()
@@ -423,7 +477,10 @@ fn LowerCtx::collect_functions(
         Some(found) => found
         None => ("", decl.name)
       }
-      if symbol.starts_with("%") {
+      // `$moonbit.*` 与 `moonbit_rt_get_random` 是 core 的 C 侧运行原语：按原语函数体降级到
+      // 本仓库运行库实现，不能登记成外部导入（否则链接时落到默认导入库）。
+      if symbol.starts_with("%") || symbol.has_prefix("$moonbit.") ||
+        symbol == "moonbit_rt_get_random" {
         let ir_ret = if fallible { @ir.TErrorResult(ret, errors) } else { ret }
         let stub = { ..new_function(decl.name, "sunlot_" + decl.name, @ir.CInternal), ret_ty: ir_ret, error_types: errors }
         for i in 0..<params.length() {

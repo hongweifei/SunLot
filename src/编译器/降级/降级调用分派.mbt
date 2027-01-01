@@ -462,6 +462,49 @@ fn LowerCtx::lower_call(
         Some(target_ty) if call.args.length() == 1 &&
           find_lower_var(env, callee_name) is None &&
           self.find_sig(callee_name) is None => {
+          // 期望类型是枚举且名字是该枚举的变体构造子（与内建类型同名，如
+          // `Char(RecharSet)`）：按枚举构造处理，优先于内建类型转换。
+          // 期望类型未由调用点给出时（如元组元素、词法扫描分支体），按已检查类型判定。
+          let expected_enum = match expected {
+            Some(@ir.TEnum(id)) => Some(id)
+            None => match self.checked_type_of(meta) {
+              Some(@ir.TEnum(id)) => Some(id)
+              _ => None
+            }
+            _ => None
+          }
+          match expected_enum {
+            Some(id) => {
+              let variants = self.variant_names_for(id)
+              let mut tag = -1
+              for i in 0..<variants.length() {
+                if variants[i] == callee_name {
+                  tag = i
+                }
+              }
+              if tag >= 0 {
+                let payload_tys = self.enum_payload_types_for(id, callee_name)
+                let vals : Array[@ir.ValueId] = []
+                for i in 0..<call.args.length() {
+                  let exp = if i < payload_tys.length() {
+                    Some(payload_tys[i])
+                  } else {
+                    None
+                  }
+                  let (v, vt) = self.lower_expr(b, env, call.args[i], exp)
+                  match exp {
+                    Some(et) => vals.push(lower_coerce(self, b, v, vt, et, meta))
+                    None => vals.push(v)
+                  }
+                }
+                let rty = @ir.TEnum(id)
+                let r = b.new_value(rty)
+                b.emit(instr_enum_new(r, id, tag, vals))
+                return (r, rty)
+              }
+            }
+            _ => ()
+          }
           let (value, value_ty) = self.lower_expr(b, env, call.args[0], None)
           let out = lower_coerce(self, b, value, value_ty, target_ty, meta)
           return (out, target_ty)
@@ -599,10 +642,12 @@ fn LowerCtx::lower_call(
       }
       match member.object.kind {
         @sem.ExprKind::Var(type_name) => {
-          let is_trait = self.trait_names.get(type_name) is Some(_) ||
-            type_name == "Debug" || type_name == "Show" ||
-            type_name == "Eq" || type_name == "Compare" ||
-            type_name == "Hash" || type_name == "Default"
+          // 同名局部变量遮蔽类型名：成员调用按接收者方法分派，不走类型静态分派。
+          let is_trait = find_lower_var(env, type_name) is None &&
+            (self.trait_names.get(type_name) is Some(_) ||
+              type_name == "Debug" || type_name == "Show" ||
+              type_name == "Eq" || type_name == "Compare" ||
+              type_name == "Hash" || type_name == "Default")
           if is_trait && call.args.length() > 0 {
             let (rv, rv_ty) = self.lower_expr(b, env, call.args[0], None)
             match self.lower_trait_method_dispatch(
@@ -629,7 +674,7 @@ fn LowerCtx::lower_call(
           return self.lower_package_call(
             b, env, alias, member.member_name, call, meta, expected,
           )
-        @sem.ExprKind::Var(type_name) => {
+        @sem.ExprKind::Var(type_name) if find_lower_var(env, type_name) is None => {
           let generic_kind = @sem.resolve_builtin_generic(type_name)
           if generic_kind is Some(@sem.BuiltinGeneric::MapKind) &&
             member.member_name == "from_iter" {
@@ -685,18 +730,22 @@ fn LowerCtx::lower_call(
               self.imported_types.get(
                 self.type_context_package + "::" + type_name,
               ) is Some(_)
-            let mut is_type = self.struct_ids.get(type_name) is Some(_) ||
-              self.enum_ids.get(type_name) is Some(_) ||
-              self.aliases.get(type_name) is Some(_) ||
-              @sem.resolve_builtin_generic(type_name) is Some(_) ||
-              @sem.is_builtin_type_name(type_name) ||
-              builtin_error_ctor || context_type_visible
-            match self.impl_methods.get(type_name + "::" + member.member_name) {
-              Some(symbol) => {
-                name = symbol
-                is_type = true
+            let is_local_variable = find_lower_var(env, type_name) is Some(_)
+            let mut is_type = !is_local_variable &&
+              (self.struct_ids.get(type_name) is Some(_) ||
+                self.enum_ids.get(type_name) is Some(_) ||
+                self.aliases.get(type_name) is Some(_) ||
+                @sem.resolve_builtin_generic(type_name) is Some(_) ||
+                @sem.is_builtin_type_name(type_name) ||
+                builtin_error_ctor || context_type_visible)
+            if !is_local_variable {
+              match self.impl_methods.get(type_name + "::" + member.member_name) {
+                Some(symbol) => {
+                  name = symbol
+                  is_type = true
+                }
+                None => ()
               }
-              None => ()
             }
             if is_type {
               let combined = type_name + "." + member.member_name
@@ -740,6 +789,59 @@ fn LowerCtx::lower_call(
                     Some(t) => t
                     None => @ir.TRawPtr
                   }
+                  // 内建容器名别名（`UninitializedArray` ≡ 定长数组 ≡ `FixedArray`）：
+                  // 按别名查泛型源/链接签名，命中后按调用点特化或链接。
+                  let mut alias_handled = false
+                  let alias_names : Array[String] = [
+                    "FixedArray", "定长表", "Array", "表",
+                    "UninitializedArray", "未初始化数组",
+                  ]
+                  for alias_name in alias_names {
+                    if !alias_handled {
+                      let gkey = self.type_context_package + "::" + alias_name +
+                        "::" + member.member_name
+                      let gkey_impl = self.type_context_package + "::#impl:" +
+                        alias_name + "::" + member.member_name
+                      for key_form in [gkey, gkey_impl] {
+                        match self.generic_sources.get(key_form) {
+                          Some(item) => match item.kind {
+                            @sem.TopItemKind::Function(decl) => if decl.type_params.length() > 0 {
+                              let type_args = self.infer_generic_args_from_call_with_env(
+                                decl, call, env, expected, meta,
+                              )
+                              match self.specialize_generic_function(
+                                key_form, type_args, meta, call=Some(call), env=Some(env),
+                              ) {
+                                Some(sig) => {
+                                  let (vals, tys) = self.lower_call_sig_arguments(
+                                    b, env, sig, call.args, call.arg_labels,
+                                    call.arg_optionals, None, meta,
+                                  )
+                                  alias_handled = true
+                                  return self.call_named(
+                                    b, sig.name, vals, tys, meta, expected,
+                                  )
+                                }
+                                None => ()
+                              }
+                            }
+                            _ => ()
+                          }
+                          None => ()
+                        }
+                        match self.linked_signatures.get(key_form) {
+                          Some(decl) => {
+                            alias_handled = true
+                            return self.lower_linked_call(
+                              b, env, key_form, decl, call, meta,
+                            )
+                          }
+                          None => ()
+                        }
+                      }
+                    }
+                  }
+                  let _ = alias_handled
                   let sig = self.ensure_linked_stub(
                     impl_context_key, false, stub_ret, arg_tys, [], meta,
                   )

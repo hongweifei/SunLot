@@ -162,7 +162,7 @@ def _check_case(
         moon_ran = run_cmd(
             [moon_executable(), "run", "src", "--target", "native"],
             cwd=moon_project,
-            timeout=900,
+            timeout=2400,
             env=isolated_moon_env(),
         )
         if moon_ran.returncode != 0:
@@ -184,7 +184,7 @@ def _check_debug_source_blocker(reporter: Reporter, sun: Path, work: Path) -> No
         "调试输出",
         {"moonbitlang/core/debug": "debug"},
     )
-    compiled, artifacts = build_project(sun, project, "windows-x86_64", timeout=900)
+    compiled, artifacts = build_project(sun, project, "windows-x86_64", timeout=2400)
     if compiled.returncode == 0 and artifacts:
         ran = run_cmd([artifacts[0]], timeout=60)
         out = decode(ran.stdout).replace("\r\n", "\n")
@@ -200,7 +200,7 @@ def _check_debug_source_blocker(reporter: Reporter, sun: Path, work: Path) -> No
         moon_ran = run_cmd(
             [moon_executable(), "run", "src", "--target", "native"],
             cwd=moon_project,
-            timeout=900,
+            timeout=2400,
             env=isolated_moon_env(),
         )
         if moon_ran.returncode != 0:

@@ -410,7 +410,16 @@ pub fn prefix_ecosystem_module(
   }
   let globals : Array[@ir.Global] = []
   for global in module.globals {
-    globals.push({ ..global, name: ecosystem_function_name(package_path, global.name) })
+    // 降级已按包路径限定全局名（`包::名称`，与 `__外部取值:` 链接项一致）时保持原样，
+    // 否则全局会被重复加前缀，跨包取值链接项永远找不到同名全局。
+    if global.name.contains("::") {
+      globals.push(global)
+    } else {
+      globals.push({
+        ..global,
+        name: ecosystem_function_name(package_path, global.name),
+      })
+    }
   }
   let externals : Array[@ir.ExternDecl] = []
   for decl in module.externals {
@@ -577,6 +586,39 @@ fn qualify_imported_top_item_aliases(
         ),
       }) }
     }
+    @ast.TopItemKind::Trait(decl) => {
+      let super_traits : Array[@ast.TypeExpr] = []
+      for super_trait in decl.super_traits {
+        super_traits.push(qualify_import_aliases_in_type(
+          super_trait, import_paths,
+        ))
+      }
+      let methods : Array[@ast.MethodSig] = []
+      for method in decl.methods {
+        let params : Array[@ast.Param] = []
+        for param in method.params {
+          let type_expr = match param.type_expr {
+            Some(type_expr) => Some(qualify_import_aliases_in_type(
+              type_expr, import_paths,
+            ))
+            None => None
+          }
+          params.push({ ..param, type_expr })
+        }
+        let return_type = match method.return_type {
+          Some(type_expr) => Some(qualify_import_aliases_in_type(
+            type_expr, import_paths,
+          ))
+          None => None
+        }
+        methods.push({ ..method, params, return_type })
+      }
+      { ..item, kind: @ast.TopItemKind::Trait({
+        ..decl,
+        super_traits,
+        methods,
+      }) }
+    }
     _ => item
   }
 }
@@ -603,7 +645,7 @@ pub fn collect_imported_types(
     match item.kind {
       @ast.TopItemKind::Struct(_) | @ast.TopItemKind::Enum(_) |
       @ast.TopItemKind::ErrorType(_) | @ast.TopItemKind::RefinedType(_) |
-      @ast.TopItemKind::TypeAlias(_) =>
+      @ast.TopItemKind::TypeAlias(_) | @ast.TopItemKind::Trait(_) =>
         match item.kind {
           @ast.TopItemKind::Struct(decl) =>
             imported_types[package_path + "::" + decl.name] =
@@ -618,6 +660,9 @@ pub fn collect_imported_types(
             imported_types[package_path + "::" + decl.name] =
               qualify_imported_top_item_aliases(item, import_paths)
           @ast.TopItemKind::TypeAlias(decl) =>
+            imported_types[package_path + "::" + decl.name] =
+              qualify_imported_top_item_aliases(item, import_paths)
+          @ast.TopItemKind::Trait(decl) =>
             imported_types[package_path + "::" + decl.name] =
               qualify_imported_top_item_aliases(item, import_paths)
           _ => ()

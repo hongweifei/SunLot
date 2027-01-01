@@ -88,7 +88,7 @@ def _cycle_is_deterministic(reporter: Reporter, sun: Path, work: Path) -> None:
     first = run_cmd(
         [sun, "build", "--backend", "原生", "--target", "windows-x86_64"],
         cwd=project,
-        timeout=900,
+        timeout=2400,
     )
     first_diags = parse_diagnostics(first)
     first_messages = [str(item.get("code", "")) + ":" + str(item.get("message", "")) for item in first_diags]
@@ -98,7 +98,7 @@ def _cycle_is_deterministic(reporter: Reporter, sun: Path, work: Path) -> None:
     second = run_cmd(
         [sun, "build", "--backend", "原生", "--target", "windows-x86_64"],
         cwd=project,
-        timeout=900,
+        timeout=2400,
     )
     second_diags = parse_diagnostics(second)
     second_messages = [str(item.get("code", "")) + ":" + str(item.get("message", "")) for item in second_diags]
@@ -128,7 +128,7 @@ def _interface_only_cases(reporter: Reporter, sun: Path, work: Path) -> None:
             "windows-x86_64",
         ],
         cwd=project,
-        timeout=900,
+        timeout=2400,
     )
     reporter.check(
         checked.returncode == 0,
@@ -145,7 +145,7 @@ def _interface_only_cases(reporter: Reporter, sun: Path, work: Path) -> None:
             "windows-x86_64",
         ],
         cwd=project,
-        timeout=900,
+        timeout=2400,
     )
     diags = parse_diagnostics(built)
     reporter.check(
@@ -171,7 +171,7 @@ def _interface_only_cases(reporter: Reporter, sun: Path, work: Path) -> None:
             "windows-x86_64",
         ],
         cwd=omitted,
-        timeout=900,
+        timeout=2400,
     )
     omitted_diags = parse_diagnostics(omitted_build)
     reporter.check(

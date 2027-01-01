@@ -300,6 +300,8 @@ struct LowerCtx {
   specialized_structs : Map[String, @ir.TypeId]
   specialized_enums : Map[String, @ir.TypeId]
   specialized_type_base : Map[@ir.TypeId, String]
+  /// 布局创建时所属包（用于泛型实例名归一：本地名与导入名对齐）。
+  layout_package : Map[@ir.TypeId, String]
   specialized_type_args : Map[@ir.TypeId, Array[Ty]]
   specialized_enum_payload_types : Map[String, Array[Ty]]
   checked_semantic_types : Map[String, @sem.Type]
@@ -310,6 +312,8 @@ struct LowerCtx {
   generic_sources : Map[String, @sem.TopItem]
   imported_types : Map[String, @sem.TopItem]
   type_reexports : Map[String, String]
+  /// 值符号的再导出键（`包::名` → 声明包符号键）。
+  value_reexports : Map[String, String]
   required_link_symbols : Map[String, Bool]
   mut type_context_package : String
   mut specialization_types : Map[String, Ty]
@@ -578,7 +582,14 @@ fn LowerCtx::call_named(
     let result_ty = @ir.TErrorResult(sig.ret, sig.errors)
     let result = b.new_value(result_ty)
     b.emit(instr_call_fallible(sig.index, values, result))
-    (result, result_ty)
+    if lower_call_effect_polymorphic_nonfallible(sig.errors, arg_tys) {
+      // 效应多态：所有函数实参都无错误效应时调用点不产生错误，直接取正常值。
+      let ok = b.new_value(sig.ret)
+      b.emit(instr_unwrap_normal(ok, result))
+      (ok, sig.ret)
+    } else {
+      (result, result_ty)
+    }
   } else {
     let result = if ty_equal(sig.ret, @ir.TUnit) {
       @ir.ValueId::from_int(-1)
@@ -700,4 +711,46 @@ fn LowerCtx::unwrap_fallible(
       }
     _ => (value, result_ty)
   }
+}
+
+///|
+/// 解析模块里实际登记的全局名（包路径::名字 优先，兼容短名）。
+fn LowerCtx::global_symbol_name(self : LowerCtx, name : String) -> String {
+  if self.module.find_global(name) >= 0 {
+    return name
+  }
+  if self.current_package_path.length() > 0 {
+    let p = self.current_package_path + "::" + name
+    if self.module.find_global(p) >= 0 {
+      return p
+    }
+  }
+  if self.type_context_package.length() > 0 {
+    let p = self.type_context_package + "::" + name
+    if self.module.find_global(p) >= 0 {
+      return p
+    }
+  }
+  name
+}
+
+///|
+/// 效应多态：被调函数可失败且没有具体错误 ID（`raise?`），所有函数类型实参都没有
+/// 错误效应时，调用点不产生错误，结果按普通值处理。
+fn lower_call_effect_polymorphic_nonfallible(
+  sig_errors : Array[@ir.TypeId],
+  arg_tys : Array[Ty],
+) -> Bool {
+  if sig_errors.length() > 0 {
+    return false
+  }
+  for ty in arg_tys {
+    match ty {
+      @ir.TFunc(_, _, errs) => if errs.length() > 0 {
+        return false
+      }
+      _ => ()
+    }
+  }
+  true
 }

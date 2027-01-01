@@ -230,6 +230,9 @@ fn emit_instruction(
             _ => true
           }
           let mut doubling = false
+          // 无符号 64 位折半转换后，被折掉的最低位要等到加倍之后再补回：
+          // 折半前补会变成「奇数 +1」（1 → 2、125 → 126）。
+          let mut low_bit = false
           match src_ty {
             @ir.TInt(@ir.I32, _) =>
               // 无符号 32 位：零扩展到 64 位（< 2^32，在有符号 64 位正范围内）。
@@ -239,14 +242,16 @@ fn emit_instruction(
             @ir.TInt(@ir.I64, _) =>
               if !src_signed {
                 // 无符号 64 位：最高位为 1 时按有符号转换会得负值；
-                // 恒用「折半 + 低位 + 转换后加倍」保持正确（分支无关）。
+                // 恒用「折半 + 转换后加倍」保持正确（分支无关）。
                 asm.mov_reg_reg(RDX, RAX)
                 asm.mov_reg_imm32(RCX, 1)
                 asm.shift_reg_cl(5, RDX)
                 asm.mov_reg_imm64(RCX, 1UL)
                 asm.and_reg_reg(RAX, RCX)
-                asm.or_reg_reg(RAX, RDX)
+                asm.mov_reg_reg(RCX, RAX)
+                asm.mov_reg_reg(RAX, RDX)
                 doubling = true
+                low_bit = true
               }
             _ => if !src_signed {
               asm.movzx_rax_eax()
@@ -257,6 +262,10 @@ fn emit_instruction(
             if doubling {
               asm.addss(0, 0)
             }
+            if low_bit {
+              asm.cvtsi2ss(1, RCX)
+              asm.addss(0, 1)
+            }
             asm.movq_reg_xmm(RAX, 0)
             // cvtsi2ss 只写低 32 位；截断高半部使栈单元保存规范单精度位模式。
             asm.mov_reg_imm64(RDX, 0xFFFFFFFFUL)
@@ -265,6 +274,10 @@ fn emit_instruction(
             asm.cvtsi2sd(0, RAX)
             if doubling {
               asm.addsd(0, 0)
+            }
+            if low_bit {
+              asm.cvtsi2sd(1, RCX)
+              asm.addsd(0, 1)
             }
             asm.movq_reg_xmm(RAX, 0)
           }

@@ -174,6 +174,41 @@ fn LowerCtx::ordered_constructor_args(
 }
 
 ///|
+/// 在指定导入包的指定枚举类型中查找变体，返回枚举键、声明与变体下标。
+/// 先查直键（`包::类型`），直键为再导出项时按类型名后缀回退到定义包的枚举声明。
+fn LowerCtx::find_imported_enum_variant_of_type(
+  self : LowerCtx,
+  package_path : String,
+  type_name : String,
+  variant_name : String,
+) -> (String, @sem.EnumDecl, Int)? {
+  let direct = package_path + "::" + type_name
+  let suffix = "::" + type_name
+  let keys : Array[String] = [direct]
+  for key in self.imported_types.keys() {
+    if key != direct && @pub.text_ends_with(key, suffix) {
+      keys.push(key)
+    }
+  }
+  for key in keys {
+    match self.imported_types.get(key) {
+      Some(item) => match item.kind {
+        @sem.TopItemKind::Enum(decl) | @sem.TopItemKind::ErrorType(decl) => {
+          for i in 0..<decl.variants.length() {
+            if variant_matches_member(decl.variants[i].name, variant_name) {
+              return Some((key, decl, i))
+            }
+          }
+        }
+        _ => ()
+      }
+      None => ()
+    }
+  }
+  None
+}
+
+///|
 /// 构造导入枚举或错误类型的变体值。
 fn LowerCtx::lower_imported_variant_construct(
   self : LowerCtx,
@@ -468,6 +503,44 @@ fn LowerCtx::lower_generic_type_constructor_call(
 }
 
 ///|
+/// 取映射构造实参中的键值二元组表达式（首个位置实参为表字面量）。
+fn LowerCtx::map_constructor_entries(
+  self : LowerCtx,
+  meta : @sem.NodeMeta,
+  call : @sem.CallExpr,
+) -> Array[@sem.Expr] {
+  let mut view_expr : @sem.Expr? = None
+  for i in 0..<call.args.length() {
+    let is_positional = if i < call.arg_labels.length() {
+      match call.arg_labels[i] {
+        None => true
+        Some(_) => false
+      }
+    } else {
+      true
+    }
+    if is_positional && view_expr is None {
+      view_expr = Some(call.args[i])
+    }
+  }
+  let entries : Array[@sem.Expr] = []
+  match view_expr {
+    Some(expr) => match expr.kind {
+      @sem.ExprKind::ArrayLiteral(arr) => {
+        for item in arr.elements {
+          entries.push(item)
+        }
+      }
+      _ => {
+        self.report(meta, "映射构造仅支持空表或表字面量实参。")
+      }
+    }
+    None => ()
+  }
+  entries
+}
+
+///|
 /// 降低内建数组与映射的类型构造调用。
 fn LowerCtx::lower_builtin_container_constructor(
   self : LowerCtx,
@@ -514,6 +587,36 @@ fn LowerCtx::lower_builtin_container_constructor(
     return Some((raw, @ir.TRawPtr))
   }
   if callee_name == "Map" {
+    // 源码 `Map` 结构体：按 `Map::Map(视图)` 构造，与映射字面量同一表示。
+    match self.source_map_target_ty(meta, expected) {
+      Some(found) => {
+        let (key_ty, value_ty) = match self.source_map_struct_args(found) {
+          Some(pair) => pair
+          None => (@ir.TRawPtr, @ir.TRawPtr)
+        }
+        let entries = self.map_constructor_entries(meta, call)
+        let pairs : Array[(@ir.ValueId, @ir.ValueId)] = []
+        for item in entries {
+          match item.kind {
+            @sem.ExprKind::Tuple(items) if items.length() == 2 => {
+              let (k, kt) = self.lower_expr(b, env, items[0], Some(key_ty))
+              let key_val = lower_coerce(self, b, k, kt, key_ty, meta)
+              let (v, vt) = self.lower_expr(b, env, items[1], Some(value_ty))
+              let val_val = lower_coerce(self, b, v, vt, value_ty, meta)
+              pairs.push((key_val, val_val))
+            }
+            _ => {
+              self.report(meta, "映射构造条目必须为键值二元组。")
+            }
+          }
+        }
+        let result = self.lower_source_map_from_pairs(
+          b, env, pairs, key_ty, value_ty, found, meta,
+        )
+        return Some((result, found))
+      }
+      None => ()
+    }
     let (key_ty, value_ty) = match result_ty {
       @ir.TMap(k, v) => (k, v)
       _ => match expected {
@@ -522,34 +625,7 @@ fn LowerCtx::lower_builtin_container_constructor(
       }
     }
     let map_ty = @ir.TMap(key_ty, value_ty)
-    let mut view_expr : @sem.Expr? = None
-    for i in 0..<call.args.length() {
-      let is_positional = if i < call.arg_labels.length() {
-        match call.arg_labels[i] {
-          None => true
-          Some(_) => false
-        }
-      } else {
-        true
-      }
-      if is_positional && view_expr is None {
-        view_expr = Some(call.args[i])
-      }
-    }
-    let entries : Array[@sem.Expr] = []
-    match view_expr {
-      Some(expr) => match expr.kind {
-        @sem.ExprKind::ArrayLiteral(arr) => {
-          for item in arr.elements {
-            entries.push(item)
-          }
-        }
-        _ => {
-          self.report(meta, "映射构造仅支持空表或表字面量实参。")
-        }
-      }
-      None => ()
-    }
+    let entries = self.map_constructor_entries(meta, call)
     let cap = match call_optional_arg_label(call, "capacity") {
       Some(expr) => {
         let (v, vt) = self.lower_expr(b, env, expr, Some(ty_i32()))

@@ -242,8 +242,6 @@ fn lower_sign_test_op(symbol : String) -> @ir.Pred? {
 }
 
 ///|
-/// 三分比较：按小于与大于两个谓词生成 -1、0、1 的比较结果。
-///|
 /// 三分比较原语到「是否浮点比较」的映射。
 fn lower_three_way_cmp_kind(symbol : String) -> Bool? {
   for (name, is_float) in [
@@ -258,6 +256,8 @@ fn lower_three_way_cmp_kind(symbol : String) -> Bool? {
   None
 }
 
+///|
+/// 三分比较原语的函数体：按小于与大于两个谓词生成 -1、0、1 的比较结果。
 fn LowerCtx::emit_three_way_compare(
   self : LowerCtx,
   b : FuncBuilder,
@@ -266,7 +266,6 @@ fn LowerCtx::emit_three_way_compare(
   is_float : Bool,
   meta : @sem.NodeMeta,
 ) -> @ir.ValueId {
-  let slot = b.add_slot(self.fresh("比较结果"), ty_i32(), true, false)
   let less = b.new_value(@ir.TBool)
   let greater = b.new_value(@ir.TBool)
   if is_float {
@@ -276,25 +275,7 @@ fn LowerCtx::emit_three_way_compare(
     b.emit(instr_int_cmp(@ir.PLess, less, lhs, rhs))
     b.emit(instr_int_cmp(@ir.PGreater, greater, lhs, rhs))
   }
-  let less_block = b.add_block(b.fresh_label("比较小于"))
-  let greater_block = b.add_block(b.fresh_label("比较大于"))
-  let equal_block = b.add_block(b.fresh_label("比较相等"))
-  let merge = b.add_block(b.fresh_label("比较合并"))
-  b.emit(instr_cond_jump(less, less_block, [], greater_block, []))
-  b.set_block(less_block)
-  let minus = self.int_const(b, ty_i32(), -1L)
-  b.emit(instr_slot_write(slot, minus))
-  b.emit(instr_jump(merge, []))
-  b.set_block(greater_block)
-  b.emit(instr_cond_jump(greater, less_block, [], equal_block, []))
-  b.set_block(equal_block)
-  let zero = self.int_const(b, ty_i32(), 0L)
-  b.emit(instr_slot_write(slot, zero))
-  b.emit(instr_jump(merge, []))
-  b.set_block(merge)
-  let result = b.new_value(ty_i32())
-  b.emit(instr_slot_read(result, slot))
-  result
+  self.lower_three_way(b, less, greater, meta)
 }
 
 fn LowerCtx::try_lower_primitive_body(
@@ -1115,6 +1096,19 @@ fn LowerCtx::try_lower_primitive_body(
     }
     let third_ty = if sig.params.length() > 2 { sig.params[2] } else { @ir.TRawPtr }
     if symbol == "%fixedarray.unsafe_set" || symbol == "%fixedarray.set" {
+      // 元素不是整数类标量（结构体/选项/枚举/数组等）时不能用字长整数位模式存取，
+      // 直接发定长数组置指令。
+      let scalar_elem = match first_ty {
+        @ir.TFixedArray(@ir.TInt(_, _), _) | @ir.TFixedArray(@ir.TChar, _) |
+        @ir.TFixedArray(@ir.TBool, _) => true
+        _ => false
+      }
+      if !scalar_elem {
+        let index = lower_coerce(self, b, second, second_ty, ty_i64(), meta)
+        b.emit(instr_fixed_array_set(first, index, third))
+        b.emit(instr_return_unit())
+        return true
+      }
       let index64 = lower_coerce(self, b, second, second_ty, ty_i64(), meta)
       let word = lower_coerce(self, b, third, third_ty, ty_i64(), meta)
       let _ = self.runtime_call(
@@ -1139,6 +1133,18 @@ fn LowerCtx::try_lower_primitive_body(
       return true
     }
     if symbol == "%fixedarray.unsafe_get" || symbol == "%fixedarray.get" {
+      let scalar_elem = match first_ty {
+        @ir.TFixedArray(@ir.TInt(_, _), _) | @ir.TFixedArray(@ir.TChar, _) |
+        @ir.TFixedArray(@ir.TBool, _) => true
+        _ => false
+      }
+      if !scalar_elem {
+        let index = lower_coerce(self, b, second, second_ty, ty_i64(), meta)
+        let out = b.new_value(sig.ret)
+        b.emit(instr_fixed_array_get(out, first, index))
+        b.emit(instr_return(out))
+        return true
+      }
       let index64 = lower_coerce(self, b, second, second_ty, ty_i64(), meta)
       let raw = self.runtime_call(
         b, "运行库_定长数组取", [first, index64], ty_i64(), meta,
@@ -1582,6 +1588,71 @@ fn LowerCtx::try_lower_primitive_body(
       }
     }
     None => ()
+  }
+  // 核心运行时原语（native 目标的 C 侧符号）：映射到运行库实现，避免成为外部导入。
+  if symbol == "$moonbit.unsafe_make_string" {
+    if decl.params.length() >= 2 {
+      let len = 取参数(0)
+      let ch_text = self.runtime_call(b, "运行库_字符转文本", [取参数(1)], @ir.TText, meta)
+      let out = self.runtime_call(b, "运行库_文本倍构", [ch_text, len], @ir.TText, meta)
+      b.emit(instr_return(out))
+      return true
+    }
+  }
+  if symbol == "$moonbit.unsafe_bytes_sub_string" {
+    if decl.params.length() >= 3 {
+      let bytes = 取参数(0)
+      let start = 取参数(1)
+      let len = 取参数(2)
+      let empty_idx = self.module.add_constant(@ir.CText(""))
+      let empty = b.new_value(@ir.TText)
+      b.emit(instr_const_text(empty, empty_idx))
+      let acc_slot = b.add_slot(self.fresh("字节串转文本"), @ir.TText, true, false)
+      b.emit(instr_slot_write(acc_slot, empty))
+      let i_slot = b.add_slot(self.fresh("字节序号"), ty_i32(), true, false)
+      b.emit(instr_slot_write(i_slot, self.int_const(b, ty_i32(), 0L)))
+      let cond_block = b.add_block(b.fresh_label("字节文本条件"))
+      let body_block = b.add_block(b.fresh_label("字节文本体"))
+      let step_block = b.add_block(b.fresh_label("字节文本步"))
+      let exit_block = b.add_block(b.fresh_label("字节文本出"))
+      b.emit(instr_jump(cond_block, []))
+      b.set_block(cond_block)
+      let i0 = b.new_value(ty_i32())
+      b.emit(instr_slot_read(i0, i_slot))
+      let cond = b.new_value(@ir.TBool)
+      b.emit(instr_int_cmp(@ir.PLess, cond, i0, len))
+      b.emit(instr_cond_jump(cond, body_block, [], exit_block, []))
+      b.set_block(body_block)
+      let i1 = b.new_value(ty_i32())
+      b.emit(instr_slot_read(i1, i_slot))
+      let at = b.new_value(ty_i32())
+      b.emit(instr_int_bin(@ir.IntAdd, at, start, i1))
+      let byte = self.runtime_call(b, "运行库_字节串取字节", [bytes, at], ty_i32(), meta)
+      let ch_text = self.runtime_call(b, "运行库_字符转文本", [byte], @ir.TText, meta)
+      let acc = b.new_value(@ir.TText)
+      b.emit(instr_slot_read(acc, acc_slot))
+      let next = self.runtime_call(b, "运行库_文本连接", [acc, ch_text], @ir.TText, meta)
+      b.emit(instr_slot_write(acc_slot, next))
+      b.emit(instr_jump(step_block, []))
+      b.set_block(step_block)
+      let i2 = b.new_value(ty_i32())
+      b.emit(instr_slot_read(i2, i_slot))
+      let i_next = b.new_value(ty_i32())
+      b.emit(instr_int_bin(@ir.IntAdd, i_next, i2, self.int_const(b, ty_i32(), 1L)))
+      b.emit(instr_slot_write(i_slot, i_next))
+      b.emit(instr_jump(cond_block, []))
+      b.set_block(exit_block)
+      let out = b.new_value(@ir.TText)
+      b.emit(instr_slot_read(out, acc_slot))
+      b.emit(instr_return(out))
+      return true
+    }
+  }
+  if symbol == "moonbit_rt_get_random" {
+    let seed = self.runtime_call(b, "运行库_哈希随机种子", [], ty_i64(), meta)
+    let out = lower_coerce(self, b, seed, ty_i64(), ty_i32(), meta)
+    b.emit(instr_return(out))
+    return true
   }
   if symbol == "%ignore" {
     b.emit(instr_return_unit())

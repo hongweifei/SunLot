@@ -66,6 +66,9 @@ fn lower_default_value(ctx : LowerCtx, b : FuncBuilder, ty : Ty, meta : @sem.Nod
       b.emit(instr_map_new(v, zero))
       v
     }
+    // `Option[T]` 的缺省值应为 `None`；走管理类型分支会得到空引用，
+    // 读取其标签/载荷时立即崩溃（迭代器 `size_hint` 槽即因此崩）。
+    @ir.TOption(_) => ctx.lower_option_none(b, ty, meta)
     _ => {
       if is_managed(ty) {
         let i = b.new_value(ty_i64())
@@ -98,6 +101,63 @@ fn lower_view_word(
   let word = b.new_value(ty_i64())
   b.emit(instr_mem_load(word, field_addr, @ir.W64, false))
   word
+}
+
+///|
+/// 结构体布局是否只是泛型实参未定（基名相同、未定实参可按目标实参重新定型）。
+fn struct_layout_has_unresolved_args(
+  ctx : LowerCtx,
+  from_ty : Ty,
+  to_ty : Ty,
+) -> Bool {
+  let from_id = match from_ty {
+    @ir.TStruct(found) => found
+    _ => return false
+  }
+  let to_id = match to_ty {
+    @ir.TStruct(found) => found
+    _ => return false
+  }
+  let fb = match ctx.specialized_type_base.get(from_id) {
+    Some(found) => found
+    None => ctx.layout_type_name(from_id)
+  }
+  let tb = match ctx.specialized_type_base.get(to_id) {
+    Some(found) => found
+    None => ctx.layout_type_name(to_id)
+  }
+  if fb != tb {
+    return false
+  }
+  let fa = match ctx.specialized_type_args.get(from_id) {
+    Some(found) => found
+    None => []
+  }
+  let ta = match ctx.specialized_type_args.get(to_id) {
+    Some(found) => found
+    None => []
+  }
+  if fa.length() != ta.length() || fa.length() == 0 {
+    return false
+  }
+  let mut ok = true
+  for ty in fa {
+    if !ty_equal(ty, @ir.TRawPtr) && !ty_equal(ty, @ir.TAny) {
+      ok = false
+    }
+  }
+  ok
+}
+
+///|
+/// 定长数组元素是否尚未定型（泛型特化体内 `FixedArray::make(n, None)` 的 `None`
+/// 会退成 `可选[原始指针]`）。
+fn is_unresolved_fixed_array_elem(elem : Ty) -> Bool {
+  ty_equal(elem, @ir.TRawPtr) || ty_equal(elem, @ir.TAny) || (match elem {
+    @ir.TOption(inner) =>
+      ty_equal(inner, @ir.TRawPtr) || ty_equal(inner, @ir.TAny)
+    _ => false
+  })
 }
 
 fn lower_coerce(
@@ -416,6 +476,24 @@ fn lower_coerce(
         b, "运行库_字节串切片", [source_bytes, start, end], @ir.TRawPtr, meta,
       )
       lower_coerce(ctx, b, raw, @ir.TRawPtr, @ir.TBytes, meta)
+    }
+    // 泛型特化体内未定元素（如 `FixedArray::make(n, None)` 的 `None` 退成
+    // `可选[原始指针]`）按目标元素重新定型：定长数组表示相同，不搬移数据。
+    (@ir.TFixedArray(elem, _), @ir.TFixedArray(_, _)) if is_unresolved_fixed_array_elem(elem) => {
+      let ptr = b.new_value(@ir.TRawPtr)
+      b.emit(instr_convert(@ir.RefToPtr, ptr, value))
+      let out = b.new_value(to_ty)
+      b.emit(instr_convert(@ir.PtrToRef, out, ptr))
+      out
+    }
+    // 泛型结构体仅有未定实参（如特化体内 `Map[K,V]` 的 K/V 未代入）时按目标实参
+    // 重新定型：同一布局，不搬移数据。
+    (@ir.TStruct(_), @ir.TStruct(_)) if struct_layout_has_unresolved_args(ctx, from_ty, to_ty) => {
+      let ptr = b.new_value(@ir.TRawPtr)
+      b.emit(instr_convert(@ir.RefToPtr, ptr, value))
+      let out = b.new_value(to_ty)
+      b.emit(instr_convert(@ir.PtrToRef, out, ptr))
+      out
     }
     _ => {
       ctx.report(meta, "无法把“" + ty_name(from_ty) + "”转换为“" + ty_name(to_ty) + "”。")

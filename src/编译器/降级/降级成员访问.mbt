@@ -137,7 +137,34 @@ fn LowerCtx::string_builder_layout_id(self : LowerCtx) -> @ir.TypeId {
             }
           }
         }
-        found
+        if found.is_valid() {
+          found
+        } else {
+          // 只编译子包的上下文里 `StringBuilder` 未登记：按源码布局（data/len）补建，
+          // 避免 `Logger`/`&Logger` 退化为原始指针。
+          let mut next_id = 0
+          for desc in self.module.types {
+            if desc.id.to_int() >= next_id {
+              next_id = desc.id.to_int() + 1
+            }
+          }
+          let id = @ir.TypeId::from_int(next_id)
+          let name = "moonbitlang/core/builtin::StringBuilder"
+          let fields : Array[StructFieldDesc] = [
+            { name: "data", ty: @ir.TFixedArray(@ir.TInt(@ir.I16, @ir.Unsigned), 0), mutable: true },
+            { name: "len", ty: ty_i32(), mutable: true },
+          ]
+          ignore(self.module.add_type(struct_type_desc(
+            self.module.layout, id, name, fields, "",
+          )))
+          self.struct_ids[name] = id
+          self.struct_fields[name] = ["data", "len"]
+          self.struct_field_types[name] = [
+            @ir.TFixedArray(@ir.TInt(@ir.I16, @ir.Unsigned), 0),
+            ty_i32(),
+          ]
+          id
+        }
       }
     }
   }
@@ -482,25 +509,6 @@ fn LowerCtx::lower_string_builder_method(
     } else {
       None
     }
-    "write_substring" => if call.args.length() >= 3 {
-      // `Logger::write_substring(string, start, length)`：把文本片段的指定位段写入接收者。
-      let (raw_piece, raw_ty) = self.lower_expr(b, env, call.args[0], Some(@ir.TText))
-      let piece = lower_coerce(self, b, raw_piece, raw_ty, @ir.TText, meta)
-      let (start_raw, start_ty) = self.lower_expr(b, env, call.args[1], Some(ty_i32()))
-      let start = lower_coerce(self, b, start_raw, start_ty, ty_i64(), meta)
-      let (count_raw, count_ty) = self.lower_expr(b, env, call.args[2], Some(ty_i32()))
-      let count = lower_coerce(self, b, count_raw, count_ty, ty_i64(), meta)
-      let sub = b.new_value(@ir.TText)
-      b.emit(instr_text_slice(sub, piece, start, count))
-      let current = b.new_value(@ir.TText)
-      b.emit(instr_struct_get(current, receiver, 0))
-      let next = b.new_value(@ir.TText)
-      b.emit(instr_text_concat(next, current, sub))
-      b.emit(instr_struct_set(receiver, 0, next))
-      Some((-1, @ir.TUnit))
-    } else {
-      None
-    }
     "write_string" | "write_view" | "write_stringview" => if call.args.length() > 0 {
       let (raw_piece, raw_ty) = self.lower_expr(b, env, call.args[0], None)
       let text = self.to_text(b, raw_piece, raw_ty, meta)
@@ -746,6 +754,47 @@ fn LowerCtx::lower_member(
   expected : Ty?,
 ) -> (@ir.ValueId, Ty) {
   match member.object.kind {
+    // 包引用 + 类型名 + 变体：按「包 → 类型 → 变体」构造，包引用不降为值。
+    @sem.ExprKind::Member(type_member) => {
+      match type_member.object.kind {
+        @sem.ExprKind::PackageRef(alias) => {
+          match self.resolve_package_target(alias) {
+            Some(target) => {
+              let type_name = self.resolve_package_member(
+                alias, type_member.member_name,
+              )
+              match self.find_imported_enum_variant_of_type(
+                target, type_name, member.member_name,
+              ) {
+                Some((base, decl, variant_index)) => {
+                  match decl.variants[variant_index].payload {
+                    @sem.EnumPayload::Unit => ()
+                    _ => {
+                      self.report(
+                        meta,
+                        "导入枚举构造子“" + member.member_name +
+                        "”带载荷，需要以调用形式构造。",
+                      )
+                      return (
+                        lower_default_value(self, b, @ir.TRawPtr, meta),
+                        @ir.TRawPtr,
+                      )
+                    }
+                  }
+                  let (r, rty) = self.lower_imported_variant_construct(
+                    b, env, base, decl, variant_index, [], [], meta, None,
+                  )
+                  return (r, rty)
+                }
+                None => ()
+              }
+            }
+            None => ()
+          }
+        }
+        _ => ()
+      }
+    }
     @sem.ExprKind::PackageRef(alias) => {
       match self.resolve_package_target(alias) {
         Some(target) => {
@@ -1038,7 +1087,30 @@ fn LowerCtx::lower_member(
     }
     @ir.TStruct(id) => {
       let type_name = self.struct_name_of(id)
-      let idx = self.field_index(type_name, name)
+      let mut idx = self.field_index(type_name, name)
+      if idx < 0 && name.length() > 0 {
+        // 元组结构体的位置字段访问（`.0`、`.1`）：按数字名字取第 n 个字段。
+        let mut all_digits = true
+        for ch in name.to_array() {
+          if !(ch >= '0' && ch <= '9') {
+            all_digits = false
+          }
+        }
+        if all_digits {
+          match self.struct_fields.get(type_name) {
+            Some(fields) => {
+              let mut pos = 0
+              for ch in name.to_array() {
+                pos = pos * 10 + (ch.to_int() - '0'.to_int())
+              }
+              if pos >= 0 && pos < fields.length() {
+                idx = pos
+              }
+            }
+            None => ()
+          }
+        }
+      }
       if idx < 0 {
         self.report(meta, "结构体“" + type_name + "”没有字段“" + name + "”。")
         return (lower_default_value(self, b, @ir.TRawPtr, meta), @ir.TRawPtr)

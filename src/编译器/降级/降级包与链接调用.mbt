@@ -195,10 +195,37 @@ fn LowerCtx::try_specialize_linked_generic(
         type_names.push(param.name)
       }
       let type_args = if checked_args.length() == type_names.length() {
-        checked_args
+        // 实现目标类型是结构化类型（如 `impl[X] Show for X?`）时，`checked_args[i]`
+        // 是外层类型（`选项[文本]`），须用实现目标拆出内层（`X = 文本`），不能原样采用。
+        let generics : Map[String, Bool] = Map([])
+        for n in type_names {
+          generics[n] = true
+        }
+        let bindings : Map[String, Ty] = Map([])
+        for i in 0..<checked_args.length() {
+          ignore(
+            self.bind_generic_type_expr(
+              impl_decl.for_type, checked_args[i], generics, bindings,
+            ),
+          )
+        }
+        let rewritten : Array[Ty] = []
+        let mut ok_all = type_names.length() > 0
+        for n in type_names {
+          match bindings.get(n) {
+            Some(t) if !ty_equal(t, @ir.TRawPtr) && !ty_equal(t, @ir.TAny) =>
+              rewritten.push(t)
+            _ => {
+              ok_all = false
+              rewritten.push(@ir.TRawPtr)
+            }
+          }
+        }
+        if ok_all { rewritten } else { checked_args }
       } else {
         self.infer_generic_args(
           type_names, decl.params, decl.return_type, call, env, meta,
+          impl_for=Some(impl_decl.for_type),
         )
       }
       let unresolved = fn(ty : Ty) -> Bool {
@@ -239,6 +266,23 @@ fn LowerCtx::try_specialize_linked_generic(
 }
 
 ///|
+/// 把值符号的再导出键回溯到声明包符号键（`pub using` 再导出），无映射时原样返回。
+fn LowerCtx::canonical_link_key(self : LowerCtx, key : String) -> String {
+  let mut current = key
+  for _ in 0..<8 {
+    match self.value_reexports.get(current) {
+      Some(next) => if next == current {
+        return current
+      } else {
+        current = next
+      }
+      None => return current
+    }
+  }
+  current
+}
+
+///|
 /// 确保源码链接函数的调用点实例链接项存在并返回其签名。
 fn LowerCtx::ensure_linked_stub(
   self : LowerCtx,
@@ -249,6 +293,8 @@ fn LowerCtx::ensure_linked_stub(
   error_ids : Array[@ir.TypeId],
   meta : @sem.NodeMeta,
 ) -> LowerSig {
+  // 再导出键按声明包符号请求实现，否则链接项指向不存在的符号。
+  let key = self.canonical_link_key(key)
   let instance = linked_stub_instance_key(key, fallible, stub_ret, params)
   match self.linked_stubs.get(instance) {
     Some(found) => found
@@ -535,9 +581,12 @@ fn LowerCtx::lower_linked_call(
                 }
               }
             }
+            let saved_context = self.type_context_package
+            self.type_context_package = lower_default_expr_package(key)
             let (raw, raw_ty) = self.lower_expr(
               b, default_env, expr, Some(param_ty),
             )
+            self.type_context_package = saved_context
             values_by_param[index] = lower_coerce(self, b, raw, raw_ty, param_ty, meta)
             tys_by_param[index] = param_ty
           }
@@ -911,4 +960,22 @@ fn LowerCtx::lower_package_call(
     "”）既不是已编译源码函数，也不是编译器内建原语。",
   )
   (lower_default_value(self, b, fallback_ty, meta), fallback_ty)
+}
+
+///|
+/// 从链接符号键（`包::类型::方法` 或 `包::函数`）取所属包路径。
+fn lower_default_expr_package(key : String) -> String {
+  let parts : Array[String] = []
+  for part in key.split("::") {
+    parts.push(part.to_string())
+  }
+  if parts.length() >= 3 {
+    let mut pkg = parts[0]
+    for i in 1..<(parts.length() - 2) {
+      pkg = pkg + "::" + parts[i]
+    }
+    pkg
+  } else {
+    parts[0]
+  }
 }

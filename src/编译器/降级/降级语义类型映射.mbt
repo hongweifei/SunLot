@@ -125,14 +125,61 @@ fn LowerCtx::error_value_ty_for_id(self : LowerCtx, id : @ir.TypeId) -> Ty {
   }
 }
 
+///|
+/// 抽象核心类型的规范全名：跨包按该名复用同一 `TypeId`。
+fn core_abstract_layout_name(short_name : String) -> String {
+  "moonbitlang/core/builtin::" + short_name
+}
+
+///|
+/// 补齐抽象核心类型的字段登记：短名、规范全名与布局自身名三个键都可查。
+fn LowerCtx::register_core_abstract_fields(
+  self : LowerCtx,
+  id : @ir.TypeId,
+  short_name : String,
+  names : Array[String],
+  tys : Array[Ty],
+) -> Unit {
+  let keys : Array[String] = [
+    short_name, core_abstract_layout_name(short_name),
+  ]
+  let layout_name = self.layout_type_name(id)
+  if layout_name.length() > 0 && !keys.contains(layout_name) {
+    keys.push(layout_name)
+  }
+  for key in keys {
+    if self.struct_fields.get(key) is None {
+      self.struct_fields[key] = names
+      self.struct_field_types[key] = tys
+    }
+  }
+}
+
 fn LowerCtx::ensure_hasher_layout(self : LowerCtx) -> @ir.TypeId {
   if self.hasher_layout.is_valid() {
     return self.hasher_layout
   }
-  // 核心包源码里已有 `struct Hasher` 布局时直接复用，避免再造同名类型。
+  let full_name = core_abstract_layout_name("Hasher")
+  let field_names : Array[String] = ["acc"]
+  let field_tys : Array[Ty] = [@ir.TInt(@ir.I32, @ir.Unsigned)]
+  // 已登记的同名布局（本包源码、导入声明或先前创建）直接复用。
+  match self.struct_ids.get(full_name) {
+    Some(existing) => if existing.is_valid() {
+      self.hasher_layout = existing
+      self.register_core_abstract_fields(
+        existing, "Hasher", field_names, field_tys,
+      )
+      return existing
+    }
+    None => ()
+  }
   match self.struct_ids.get("Hasher") {
     Some(existing) => if self.struct_decls.get("Hasher") is Some(_) {
+      self.struct_ids[full_name] = existing
       self.hasher_layout = existing
+      self.register_core_abstract_fields(
+        existing, "Hasher", field_names, field_tys,
+      )
       return existing
     }
     None => ()
@@ -147,12 +194,16 @@ fn LowerCtx::ensure_hasher_layout(self : LowerCtx) -> @ir.TypeId {
   let desc = struct_type_desc(
     self.module.layout,
     id,
-    "Hasher",
+    full_name,
     [{ name: "acc", ty: @ir.TInt(@ir.I32, @ir.Unsigned), mutable: true }],
-    "",
+    "moonbitlang/core/builtin",
   )
   ignore(self.module.add_type(desc))
+  self.struct_ids[full_name] = id
+  self.struct_ids["Hasher"] = id
+  self.layout_package[id] = "moonbitlang/core/builtin"
   self.hasher_layout = id
+  self.register_core_abstract_fields(id, "Hasher", field_names, field_tys)
   id
 }
 
@@ -325,8 +376,16 @@ fn LowerCtx::semantic_ty_to_ir(self : LowerCtx, ty : @sem.Type) -> Ty {
     @sem.Type::BigInt => @ir.TRawPtr
     @sem.Type::FixedArray(elem) => @ir.TFixedArray(self.semantic_ty_to_ir(elem), 0)
     @sem.Type::Range(inner) => self.semantic_ty_to_ir(inner)
-    @sem.Type::Map(key, value) =>
-      @ir.TMap(self.semantic_ty_to_ir(key), self.semantic_ty_to_ir(value))
+    @sem.Type::Map(key, value) => {
+      let key_ty = self.semantic_ty_to_ir(key)
+      let value_ty = self.semantic_ty_to_ir(value)
+      // 与命名类型解析保持一致：有源码 `struct Map[K,V]` 声明时按源码布局，
+      // 否则同一类型会在 `resolve_type` 与语义类型映射之间裂成两种表示。
+      match self.lower_map_source_struct_by_args("Map", [key_ty, value_ty]) {
+        Some(found) => found
+        None => @ir.TMap(key_ty, value_ty)
+      }
+    }
     @sem.Type::Option(elem) => @ir.TOption(self.semantic_ty_to_ir(elem))
     @sem.Type::Result(ok, _err) => @ir.TErrorResult(self.semantic_ty_to_ir(ok), [])
     @sem.Type::Tuple(items) => {

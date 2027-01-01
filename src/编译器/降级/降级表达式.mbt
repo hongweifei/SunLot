@@ -1802,12 +1802,28 @@ fn LowerCtx::lower_expr_inner(
       }
       match self.globals.get(name) {
         Some(ty) => {
-          let gi = self.module.find_global(name)
+          let gi = self.module.find_global(self.global_symbol_name(name))
           let r = b.new_value(ty)
           b.emit(instr_get_global(r, gi))
           (r, ty)
         }
         None => {
+          if self.type_context_package.length() > 0 {
+            let gname = self.type_context_package + "::" + name
+            let gi = self.module.find_global(gname)
+            if gi >= 0 {
+              let mut gty = @ir.TRawPtr
+              for g in self.module.globals {
+                if g.name == gname {
+                  gty = g.ty
+                }
+              }
+              let ty = gty
+              let r = b.new_value(ty)
+              b.emit(instr_get_global(r, gi))
+              return (r, ty)
+            }
+          }
           let mut context_found : (String, Ty)? = None
           if self.ignore_checked_metadata &&
             self.type_context_package.length() > 0 {

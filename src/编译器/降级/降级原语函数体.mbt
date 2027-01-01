@@ -1583,6 +1583,71 @@ fn LowerCtx::try_lower_primitive_body(
     }
     None => ()
   }
+  // 核心运行时原语（native 目标的 C 侧符号）：映射到运行库实现，避免成为外部导入。
+  if symbol == "$moonbit.unsafe_make_string" {
+    if decl.params.length() >= 2 {
+      let len = 取参数(0)
+      let ch_text = self.runtime_call(b, "运行库_字符转文本", [取参数(1)], @ir.TText, meta)
+      let out = self.runtime_call(b, "运行库_文本倍构", [ch_text, len], @ir.TText, meta)
+      b.emit(instr_return(out))
+      return true
+    }
+  }
+  if symbol == "$moonbit.unsafe_bytes_sub_string" {
+    if decl.params.length() >= 3 {
+      let bytes = 取参数(0)
+      let start = 取参数(1)
+      let len = 取参数(2)
+      let empty_idx = self.module.add_constant(@ir.CText(""))
+      let empty = b.new_value(@ir.TText)
+      b.emit(instr_const_text(empty, empty_idx))
+      let acc_slot = b.add_slot(self.fresh("字节串转文本"), @ir.TText, true, false)
+      b.emit(instr_slot_write(acc_slot, empty))
+      let i_slot = b.add_slot(self.fresh("字节序号"), ty_i32(), true, false)
+      b.emit(instr_slot_write(i_slot, self.int_const(b, ty_i32(), 0L)))
+      let cond_block = b.add_block(b.fresh_label("字节文本条件"))
+      let body_block = b.add_block(b.fresh_label("字节文本体"))
+      let step_block = b.add_block(b.fresh_label("字节文本步"))
+      let exit_block = b.add_block(b.fresh_label("字节文本出"))
+      b.emit(instr_jump(cond_block, []))
+      b.set_block(cond_block)
+      let i0 = b.new_value(ty_i32())
+      b.emit(instr_slot_read(i0, i_slot))
+      let cond = b.new_value(@ir.TBool)
+      b.emit(instr_int_cmp(@ir.PLess, cond, i0, len))
+      b.emit(instr_cond_jump(cond, body_block, [], exit_block, []))
+      b.set_block(body_block)
+      let i1 = b.new_value(ty_i32())
+      b.emit(instr_slot_read(i1, i_slot))
+      let at = b.new_value(ty_i32())
+      b.emit(instr_int_bin(@ir.IntAdd, at, start, i1))
+      let byte = self.runtime_call(b, "运行库_字节串取字节", [bytes, at], ty_i32(), meta)
+      let ch_text = self.runtime_call(b, "运行库_字符转文本", [byte], @ir.TText, meta)
+      let acc = b.new_value(@ir.TText)
+      b.emit(instr_slot_read(acc, acc_slot))
+      let next = self.runtime_call(b, "运行库_文本连接", [acc, ch_text], @ir.TText, meta)
+      b.emit(instr_slot_write(acc_slot, next))
+      b.emit(instr_jump(step_block, []))
+      b.set_block(step_block)
+      let i2 = b.new_value(ty_i32())
+      b.emit(instr_slot_read(i2, i_slot))
+      let i_next = b.new_value(ty_i32())
+      b.emit(instr_int_bin(@ir.IntAdd, i_next, i2, self.int_const(b, ty_i32(), 1L)))
+      b.emit(instr_slot_write(i_slot, i_next))
+      b.emit(instr_jump(cond_block, []))
+      b.set_block(exit_block)
+      let out = b.new_value(@ir.TText)
+      b.emit(instr_slot_read(out, acc_slot))
+      b.emit(instr_return(out))
+      return true
+    }
+  }
+  if symbol == "moonbit_rt_get_random" {
+    let seed = self.runtime_call(b, "运行库_哈希随机种子", [], ty_i64(), meta)
+    let out = lower_coerce(self, b, seed, ty_i64(), ty_i32(), meta)
+    b.emit(instr_return(out))
+    return true
+  }
   if symbol == "%ignore" {
     b.emit(instr_return_unit())
     return true

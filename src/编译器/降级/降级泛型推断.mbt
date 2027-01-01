@@ -115,6 +115,7 @@ fn LowerCtx::infer_generic_method_call_args(
   args : Array[@sem.Expr],
   meta : @sem.NodeMeta,
   expected : Ty?,
+  receiver_ty~ : Ty? = None,
 ) -> Array[Ty]? {
   let item = match self.generic_sources.get(key) {
     Some(found) => found
@@ -159,6 +160,16 @@ fn LowerCtx::infer_generic_method_call_args(
     (Some(te), Some(concrete)) => ignore(
       self.bind_generic_type_expr(te, concrete, generics, bindings),
     )
+    _ => ()
+  }
+  // 接收者类型也参与绑定（如 `ArrayView[T]` 上的方法：`T` 只出现在 self 形参上）。
+  match (method.params.length() > 0, receiver_ty) {
+    (true, Some(rty)) => match method.params[0].type_expr {
+      Some(te) => ignore(
+        self.bind_generic_type_expr_bidirectional(te, rty, generics, bindings),
+      )
+      None => ()
+    }
     _ => ()
   }
   let offset = if method.params.length() > args.length() {

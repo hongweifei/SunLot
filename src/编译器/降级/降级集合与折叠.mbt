@@ -593,7 +593,7 @@ fn LowerCtx::lower_list_comprehension(
     @ir.TArrayView(elem, _) => (elem, false)
     @ir.TText => (@ir.TChar, false)
     @ir.TBytes => (@ir.TInt(@ir.I8, @ir.Unsigned), false)
-    @ir.TStringView => (@ir.TInt(@ir.I16, @ir.Unsigned), false)
+    @ir.TStringView => (@ir.TChar, false)
     @ir.TBytesView => (@ir.TInt(@ir.I8, @ir.Unsigned), false)
     @ir.TMap(key, value) => {
       if comp.patterns.length() == 2 {
@@ -888,7 +888,7 @@ fn LowerCtx::lower_fold_loop_expr(
     @ir.TArrayView(elem, _) => elem
     @ir.TInt(_, _) => @ir.TInt(@ir.I32, @ir.Signed)
     @ir.TText => @ir.TChar
-    @ir.TStringView => @ir.TInt(@ir.I16, @ir.Unsigned)
+    @ir.TStringView => @ir.TChar
     @ir.TBytes => @ir.TInt(@ir.I8, @ir.Unsigned)
     @ir.TBytesView => @ir.TInt(@ir.I8, @ir.Unsigned)
     @ir.TMap(key, value) => @ir.TTuple([key, value])

@@ -1559,6 +1559,7 @@ fn LowerCtx::lower_call(
         if has_generic_method {
           match self.infer_generic_method_call_args(
             generic_key, name, call.args, meta, expected,
+            receiver_ty=Some(rv_ty),
           ) {
             Some(type_args) => if !generic_type_args_unresolved(type_args) {
               let completed_args = self.complete_generic_method_type_args(

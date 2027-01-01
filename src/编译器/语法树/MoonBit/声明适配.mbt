@@ -788,7 +788,9 @@ fn mb_type_decl(
           name: index.to_string(),
           type_expr: mb_type(file, source, ty),
           is_mut: false,
-          visibility: @ast.Visibility::Private,
+          // 位置字段与记录字段同规则：未标注时随所属类型的可见性，
+          // 否则 `pub struct P(Int32, Int32)` 的 `.0` 会被摘要当成私有字段丢弃。
+          visibility: visibility,
           meta: mb_meta(file, source, decl.loc),
         })
       }

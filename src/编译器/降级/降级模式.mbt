@@ -944,7 +944,9 @@ fn LowerCtx::lower_pattern_test(
         let mut found = false
         for item in b2 {
           if item.name == bind_names[i] {
-            found_val = item.value
+            // 或模式的另一支绑定类型可能与槽位不同（如 `Some(msg)` 绑定文本视图、
+            // `None with msg = "…"` 绑定文本），写入槽前按槽位类型强转。
+            found_val = lower_coerce(self, b, item.value, item.ty, bind_tys[i], meta)
             found = true
           }
         }

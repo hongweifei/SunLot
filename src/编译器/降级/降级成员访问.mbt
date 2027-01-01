@@ -470,6 +470,25 @@ fn LowerCtx::lower_string_builder_method(
     } else {
       None
     }
+    "write_substring" => if call.args.length() >= 3 {
+      // `Logger::write_substring(string, start, length)`：把文本片段的指定位段写入接收者。
+      let (raw_piece, raw_ty) = self.lower_expr(b, env, call.args[0], Some(@ir.TText))
+      let piece = lower_coerce(self, b, raw_piece, raw_ty, @ir.TText, meta)
+      let (start_raw, start_ty) = self.lower_expr(b, env, call.args[1], Some(ty_i32()))
+      let start = lower_coerce(self, b, start_raw, start_ty, ty_i64(), meta)
+      let (count_raw, count_ty) = self.lower_expr(b, env, call.args[2], Some(ty_i32()))
+      let count = lower_coerce(self, b, count_raw, count_ty, ty_i64(), meta)
+      let sub = b.new_value(@ir.TText)
+      b.emit(instr_text_slice(sub, piece, start, count))
+      let current = b.new_value(@ir.TText)
+      b.emit(instr_struct_get(current, receiver, 0))
+      let next = b.new_value(@ir.TText)
+      b.emit(instr_text_concat(next, current, sub))
+      b.emit(instr_struct_set(receiver, 0, next))
+      Some((-1, @ir.TUnit))
+    } else {
+      None
+    }
     "write_string" | "write_view" | "write_stringview" => if call.args.length() > 0 {
       let (raw_piece, raw_ty) = self.lower_expr(b, env, call.args[0], None)
       let text = self.to_text(b, raw_piece, raw_ty, meta)

@@ -269,7 +269,14 @@ fn LowerCtx::lower_sequence_map(
   let elem_ty = self.sequence_elem_type(input_ty)
   let result_elem = match self.method_result_elem_type(meta, expected) {
     Some(found) => found
-    None => @ir.TRawPtr
+    None => if call.args.length() > 0 {
+      match self.checked_type_of(call.args[0].meta) {
+        Some(@ir.TFunc(_, ret, _)) if !ty_equal(ret, @ir.TRawPtr) => ret
+        _ => @ir.TRawPtr
+      }
+    } else {
+      @ir.TRawPtr
+    }
   }
   let closure_arg = if call.args.length() > 0 { Some(call.args[0]) } else { None }
   let closure_expected : Ty = @ir.TFunc([elem_ty], result_elem, [])

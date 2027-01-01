@@ -735,6 +735,13 @@ fn LowerCtx::lower_member(
       b.emit(instr_struct_get(r, obj, idx))
       (r, fty)
     }
+    @ir.TFixedArray(_, _) | @ir.TArray(_) => if name == "0" {
+      // 单字段新类型（`UninitializedArray` 等）消解为内层表示后，`x.0` 即内层值本身。
+      (obj, obj_ty)
+    } else {
+      self.report(meta, "不支持对类型“" + ty_name(obj_ty) + "”访问成员“" + name + "”。")
+      (lower_default_value(self, b, @ir.TRawPtr, meta), @ir.TRawPtr)
+    }
     _ => {
       self.report(meta, "不支持对类型“" + ty_name(obj_ty) + "”访问成员“" + name + "”。")
       (lower_default_value(self, b, @ir.TRawPtr, meta), @ir.TRawPtr)

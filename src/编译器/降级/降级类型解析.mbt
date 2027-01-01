@@ -231,6 +231,11 @@ fn LowerCtx::resolve_type(self : LowerCtx, te : @sem.TypeExpr) -> Ty {
         let elem = if args.length() > 0 { self.resolve_type(args[0]) } else { @ir.TRawPtr }
         return @ir.TFixedArray(elem, 0)
       }
+      if name == "UnsafeMaybeUninit" {
+        // 抽象 `priv type UnsafeMaybeUninit[_]`：元素槽包装，IR 里按元素自身类型表示。
+        let elem = if args.length() > 0 { self.resolve_type(args[0]) } else { @ir.TRawPtr }
+        return elem
+      }
       if name == "UninitializedArray" || name == "未初始化数组" {
         // 源码里是 `struct UninitializedArray[T](FixedArray[UnsafeMaybeUninit[T]])` 的
         // 单字段新类型，IR 里按定长数组表示（`%fixedarray.make_uninit` 的返回类型）。

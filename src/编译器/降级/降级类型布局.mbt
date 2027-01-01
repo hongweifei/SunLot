@@ -919,7 +919,7 @@ fn LowerCtx::lower_value_type_key(self : LowerCtx, ty : Ty) -> String {
 fn lower_is_builtin_container_name(name : String) -> Bool {
   match name {
     "Array" | "表" | "FixedArray" | "定长表" | "UninitializedArray" |
-    "Iter2" | "Iterator2" |
+    "Iter2" | "Iterator2" | "UnsafeMaybeUninit" |
     "未初始化数组" | "ArrayView" | "ReadOnlyArray" |
     "只读表视图" | "ArrayViewMut" | "MutArrayView" | "可变表视图" | "可变数组视图" |
     "Map" | "映射" => true

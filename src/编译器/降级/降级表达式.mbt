@@ -1630,14 +1630,7 @@ fn LowerCtx::lower_expr_inner(
         }
       }
       let implicit_sink = if receiver is None && needs_sink {
-        let layout_id = self.ensure_string_builder_layout()
-        let sb_ty = @ir.TStruct(layout_id)
-        let empty_index = self.module.add_constant(@ir.CText(""))
-        let empty = b.new_value(@ir.TText)
-        b.emit(instr_const_text(empty, empty_index))
-        let sb = b.new_value(sb_ty)
-        b.emit(instr_struct_new(sb, layout_id, [empty]))
-        Some(sb)
+        Some(self.lower_string_builder_new(b, meta).0)
       } else {
         None
       }
@@ -1713,8 +1706,7 @@ fn LowerCtx::lower_expr_inner(
             }
           }
           if is_implicit {
-            let text = b.new_value(@ir.TText)
-            b.emit(instr_struct_get(text, sink, 0))
+            let text = self.lower_string_builder_text(b, sink, meta)
             (text, @ir.TText)
           } else {
             (-1, @ir.TUnit)

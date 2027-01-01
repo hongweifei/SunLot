@@ -156,28 +156,6 @@ fn LowerCtx::ensure_hasher_layout(self : LowerCtx) -> @ir.TypeId {
   id
 }
 
-fn LowerCtx::ensure_string_builder_layout(self : LowerCtx) -> @ir.TypeId {
-  if self.string_builder_layout.is_valid() {
-    return self.string_builder_layout
-  }
-  let mut next_id = 0
-  for desc in self.module.types {
-    if desc.id.to_int() >= next_id {
-      next_id = desc.id.to_int() + 1
-    }
-  }
-  let id = @ir.TypeId::from_int(next_id)
-  let desc = struct_type_desc(
-    self.module.layout,
-    id,
-    "moonbitlang/core/builtin::StringBuilder",
-    [{ name: "文本", ty: @ir.TText, mutable: true }],
-    "",
-  )
-  ignore(self.module.add_type(desc))
-  self.string_builder_layout = id
-  id
-}
 
 fn LowerCtx::imported_layout_ty(
   self : LowerCtx,
@@ -415,8 +393,9 @@ fn LowerCtx::semantic_ty_to_ir(self : LowerCtx, ty : @sem.Type) -> Ty {
       if is_builtin_iter2(id) {
         return self.iter_value_ty(@ir.TTuple([ty_i32(), @ir.TRawPtr]))
       }
-      if is_builtin_string_builder(id) {
-        return @ir.TStruct(self.ensure_string_builder_layout())
+      if is_builtin_string_builder(id) &&
+        self.struct_ids.get("StringBuilder") is Some(_) {
+        return @ir.TStruct(self.struct_ids.get("StringBuilder").unwrap())
       }
       if is_builtin_hasher(id) {
         return @ir.TStruct(self.ensure_hasher_layout())
@@ -427,8 +406,9 @@ fn LowerCtx::semantic_ty_to_ir(self : LowerCtx, ty : @sem.Type) -> Ty {
       if is_builtin_iter(id) {
         return self.iter_value_ty(@ir.TRawPtr)
       }
-      if is_builtin_string_builder(id) {
-        return @ir.TStruct(self.ensure_string_builder_layout())
+      if is_builtin_string_builder(id) &&
+        self.struct_ids.get("StringBuilder") is Some(_) {
+        return @ir.TStruct(self.struct_ids.get("StringBuilder").unwrap())
       }
       if is_builtin_hasher(id) {
         return @ir.TStruct(self.ensure_hasher_layout())
@@ -468,8 +448,9 @@ fn LowerCtx::semantic_ty_to_ir(self : LowerCtx, ty : @sem.Type) -> Ty {
         }
         return self.iter_value_ty(@ir.TTuple([idx, elem]))
       }
-      if is_builtin_string_builder(id) {
-        return @ir.TStruct(self.ensure_string_builder_layout())
+      if is_builtin_string_builder(id) &&
+        self.struct_ids.get("StringBuilder") is Some(_) {
+        return @ir.TStruct(self.struct_ids.get("StringBuilder").unwrap())
       }
       if is_builtin_hasher(id) {
         return @ir.TStruct(self.ensure_hasher_layout())
@@ -512,8 +493,9 @@ fn LowerCtx::semantic_ty_to_ir(self : LowerCtx, ty : @sem.Type) -> Ty {
     @sem.Type::Any => @ir.TAny
     @sem.Type::TraitObject(id) | @sem.Type::TraitObjectInst(id, _) => {
       // Logger 在中间表示中按 StringBuilder 记录器布局承载，可生成可链接源码函数。
-      if @sem.is_core_logger_type(id) {
-        return @ir.TStruct(self.ensure_string_builder_layout())
+      if @sem.is_core_logger_type(id) &&
+        self.struct_ids.get("StringBuilder") is Some(_) {
+        return @ir.TStruct(self.struct_ids.get("StringBuilder").unwrap())
       }
       // 其他特质对象以闭包/函数值承载：调用方按实例化现场特化。
       let _ = id

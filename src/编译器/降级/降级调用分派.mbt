@@ -477,13 +477,7 @@ fn LowerCtx::lower_call(
         self.find_sig(callee_name) is None &&
         self.struct_ids.get(callee_name) is None &&
         find_lower_var(env, callee_name) is None {
-        let layout_id = self.ensure_string_builder_layout()
-        let idx = self.module.add_constant(@ir.CText(""))
-        let initial = b.new_value(@ir.TText)
-        b.emit(instr_const_text(initial, idx))
-        let result = b.new_value(@ir.TStruct(layout_id))
-        b.emit(instr_struct_new(result, layout_id, [initial]))
-        return (result, @ir.TStruct(layout_id))
+        return self.lower_string_builder_new(b, meta)
       }
       if callee_name.contains("::") {
         let method_name = associated_last_segment(callee_name)

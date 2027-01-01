@@ -347,7 +347,6 @@ struct LowerCtx {
   trait_default_sources : Map[String, String]
   /// 单态实例名到类型实参映射，供省略实参的默认表达式解析类型参数。
   specialize_arg_maps : Map[String, Map[String, Ty]]
-  mut string_builder_layout : @ir.TypeId
   mut hasher_layout : @ir.TypeId
   mut untyped_error_layout : @ir.TypeId
   mut current_hidden_env : @ir.ValueId

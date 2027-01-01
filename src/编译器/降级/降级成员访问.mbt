@@ -109,11 +109,309 @@ fn base_package_of(base : String) -> String {
   }
 }
 
+fn LowerCtx::string_builder_layout_id(self : LowerCtx) -> @ir.TypeId {
+  match self.struct_ids.get("StringBuilder") {
+    Some(id) => id
+    None => match self.struct_ids.get("moonbitlang/core/builtin::StringBuilder") {
+      Some(id) => id
+      None => {
+        // 其他包中构建器按导入结构登记，键为「包路径::StringBuilder」。
+        let mut found = @ir.TypeId::from_int(-1)
+        for k in self.struct_ids.keys() {
+          if @pub.text_ends_with(k, "::StringBuilder") && !found.is_valid() {
+            match self.struct_ids.get(k) {
+              Some(id) => found = id
+              None => ()
+            }
+          }
+        }
+        found
+      }
+    }
+  }
+}
+
 fn LowerCtx::is_string_builder_ty(self : LowerCtx, ty : Ty) -> Bool {
   match ty {
-    @ir.TStruct(id) => id == self.string_builder_layout
+    @ir.TStruct(id) => {
+      let n = self.struct_name_of(id)
+      n == "StringBuilder" || @pub.text_ends_with(n, "::StringBuilder")
+    }
     _ => false
   }
+}
+
+///|
+/// 字符串构建器的源码布局字段下标与缓冲数据类型：`data` 为无符号整数16定长数组，
+/// `len` 为已写码元数。布局来自源码声明/接口摘要，不再使用文本替身布局。
+fn LowerCtx::string_builder_field_info(
+  self : LowerCtx,
+  id : @ir.TypeId,
+) -> (Int, Int, Ty) {
+  let name = self.struct_name_of(id)
+  let di = self.field_index(name, "data")
+  let li = self.field_index(name, "len")
+  let dty = if di >= 0 {
+    self.struct_field_ty(id, di)
+  } else {
+    @ir.TFixedArray(@ir.TInt(@ir.I16, @ir.Unsigned), 0)
+  }
+  (di, li, dty)
+}
+
+///|
+/// 新建空字符串构建器：零容量缓冲与长度 0。
+fn LowerCtx::lower_string_builder_new(
+  self : LowerCtx,
+  b : FuncBuilder,
+  meta : @sem.NodeMeta,
+) -> (@ir.ValueId, Ty) {
+  let id = self.string_builder_layout_id()
+  if !id.is_valid() {
+    self.report(meta, "缺少字符串构建器“StringBuilder”的结构布局。")
+    return (lower_default_value(self, b, @ir.TRawPtr, meta), @ir.TRawPtr)
+  }
+  let (di, li, dty) = self.string_builder_field_info(id)
+  let zero64 = self.int_const(b, ty_i64(), 0L)
+  let raw = self.runtime_call(
+    b, "运行库_定长数组新建", [zero64], @ir.TRawPtr, meta,
+  )
+  let data = lower_coerce(self, b, raw, @ir.TRawPtr, dty, meta)
+  let len0 = self.int_const(b, ty_i32(), 0L)
+  let field_count = match self.struct_field_types.get(self.struct_name_of(id)) {
+    Some(tys) => tys.length()
+    None => if di > li { di + 1 } else { li + 1 }
+  }
+  let vals : Array[@ir.ValueId] = []
+  for i in 0..<field_count {
+    if i == di {
+      vals.push(data)
+    } else if i == li {
+      vals.push(len0)
+    } else {
+      vals.push(lower_default_value(self, b, self.struct_field_ty(id, i), meta))
+    }
+  }
+  let out = b.new_value(@ir.TStruct(id))
+  b.emit(instr_struct_new(out, id, vals))
+  (out, @ir.TStruct(id))
+}
+
+///|
+/// 从构建器缓冲读出文本（`data[0..len]`）。
+fn LowerCtx::lower_string_builder_text(
+  self : LowerCtx,
+  b : FuncBuilder,
+  builder : @ir.ValueId,
+  meta : @sem.NodeMeta,
+) -> @ir.ValueId {
+  let id = match b.value_ty(builder) {
+    @ir.TStruct(id) => id
+    _ => @ir.TypeId::from_int(-1)
+  }
+  if !id.is_valid() {
+    return lower_default_value(self, b, @ir.TText, meta)
+  }
+  let (di, li, dty) = self.string_builder_field_info(id)
+  if di < 0 || li < 0 {
+    return lower_default_value(self, b, @ir.TText, meta)
+  }
+  let data = b.new_value(dty)
+  b.emit(instr_struct_get(data, builder, di))
+  let len32 = b.new_value(ty_i32())
+  b.emit(instr_struct_get(len32, builder, li))
+  self.runtime_call(b, "运行库_文本自码元表", [data, len32], @ir.TText, meta)
+}
+
+fn LowerCtx::string_builder_length(
+  self : LowerCtx,
+  b : FuncBuilder,
+  builder : @ir.ValueId,
+) -> @ir.ValueId {
+  let id = match b.value_ty(builder) {
+    @ir.TStruct(id) => id
+    _ => @ir.TypeId::from_int(-1)
+  }
+  if !id.is_valid() {
+    return self.int_const(b, ty_i32(), 0L)
+  }
+  let (_, li, _) = self.string_builder_field_info(id)
+  if li < 0 {
+    return self.int_const(b, ty_i32(), 0L)
+  }
+  let len32 = b.new_value(ty_i32())
+  b.emit(instr_struct_get(len32, builder, li))
+  len32
+}
+
+///|
+/// 把文本的码元追加到构建器缓冲末尾：容量不足时按倍数扩容新建缓冲并拷贝已用段，
+/// 再把 `text` 的码元写到 `data[len + i]`，最后把 `len` 更新为追加后的长度。
+fn LowerCtx::lower_string_builder_append_text(
+  self : LowerCtx,
+  b : FuncBuilder,
+  builder : @ir.ValueId,
+  text : @ir.ValueId,
+  meta : @sem.NodeMeta,
+) -> Unit {
+  let id = match b.value_ty(builder) {
+    @ir.TStruct(id) => id
+    _ => @ir.TypeId::from_int(-1)
+  }
+  if !id.is_valid() {
+    return
+  }
+  let (di, li, dty) = self.string_builder_field_info(id)
+  if di < 0 || li < 0 {
+    return
+  }
+  let elem_ty = match dty {
+    @ir.TFixedArray(elem, _) => elem
+    _ => @ir.TInt(@ir.I16, @ir.Unsigned)
+  }
+  let len32 = b.new_value(ty_i32())
+  b.emit(instr_struct_get(len32, builder, li))
+  let piece32 = b.new_value(ty_i32())
+  b.emit(instr_text_len(piece32, text))
+  let required32 = b.new_value(ty_i32())
+  b.emit(instr_int_bin(@ir.IntAdd, required32, len32, piece32))
+  let old_data = b.new_value(dty)
+  b.emit(instr_struct_get(old_data, builder, di))
+  let data_slot = b.add_slot(self.fresh("构建缓冲"), dty, true, false)
+  b.emit(instr_slot_write(data_slot, old_data))
+  let cap32 = b.new_value(ty_i32())
+  b.emit(instr_fixed_array_len(cap32, old_data))
+  let need_grow = b.new_value(@ir.TBool)
+  b.emit(instr_int_cmp(@ir.PGreater, need_grow, required32, cap32))
+  let grow_block = b.add_block(b.fresh_label("构建器扩容"))
+  let cont_block = b.add_block(b.fresh_label("构建器继续"))
+  b.emit(instr_cond_jump(need_grow, grow_block, [], cont_block, []))
+  b.set_block(grow_block)
+  let two32 = self.int_const(b, ty_i32(), 2L)
+  let twice32 = b.new_value(ty_i32())
+  b.emit(instr_int_bin(@ir.IntMul, twice32, cap32, two32))
+  let bigger = b.new_value(@ir.TBool)
+  b.emit(instr_int_cmp(@ir.PGreater, bigger, required32, twice32))
+  let newcap32 = self.lower_choose_value(
+    b, bigger, required32, twice32, ty_i32(), meta,
+  )
+  let newcap64 = lower_coerce(self, b, newcap32, ty_i32(), ty_i64(), meta)
+  let raw = self.runtime_call(
+    b, "运行库_定长数组新建", [newcap64], @ir.TRawPtr, meta,
+  )
+  let new_data = lower_coerce(self, b, raw, @ir.TRawPtr, dty, meta)
+  let len64 = lower_coerce(self, b, len32, ty_i32(), ty_i64(), meta)
+  let zero64 = self.int_const(b, ty_i64(), 0L)
+  let one64 = self.int_const(b, ty_i64(), 1L)
+  let copy_header = b.add_block(b.fresh_label("构建复制头"))
+  let copy_body = b.add_block(b.fresh_label("构建复制体"))
+  let copy_done = b.add_block(b.fresh_label("构建复制尾"))
+  let copy_slot = b.add_slot(self.fresh("构建复制"), ty_i64(), true, false)
+  b.emit(instr_slot_write(copy_slot, zero64))
+  b.emit(instr_jump(copy_header, []))
+  b.set_block(copy_header)
+  let ci = b.new_value(ty_i64())
+  b.emit(instr_slot_read(ci, copy_slot))
+  let copy_cond = b.new_value(@ir.TBool)
+  b.emit(instr_int_cmp(@ir.PLess, copy_cond, ci, len64))
+  b.emit(instr_cond_jump(copy_cond, copy_body, [], copy_done, []))
+  b.set_block(copy_body)
+  let ci2 = b.new_value(ty_i64())
+  b.emit(instr_slot_read(ci2, copy_slot))
+  let old_item = b.new_value(elem_ty)
+  b.emit(instr_fixed_array_get(old_item, old_data, ci2))
+  b.emit(instr_fixed_array_set(new_data, ci2, old_item))
+  let ci_next = b.new_value(ty_i64())
+  b.emit(instr_int_bin(@ir.IntAdd, ci_next, ci2, one64))
+  b.emit(instr_slot_write(copy_slot, ci_next))
+  b.emit(instr_jump(copy_header, []))
+  b.set_block(copy_done)
+  b.emit(instr_struct_set(builder, di, new_data))
+  b.emit(instr_slot_write(data_slot, new_data))
+  b.emit(instr_jump(cont_block, []))
+  b.set_block(cont_block)
+  let data = b.new_value(dty)
+  b.emit(instr_slot_read(data, data_slot))
+  let zero32 = self.int_const(b, ty_i32(), 0L)
+  let one32 = self.int_const(b, ty_i32(), 1L)
+  let header = b.add_block(b.fresh_label("构建写入头"))
+  let body = b.add_block(b.fresh_label("构建写入体"))
+  let done = b.add_block(b.fresh_label("构建写入尾"))
+  let idx_slot = b.add_slot(self.fresh("构建写入"), ty_i32(), true, false)
+  b.emit(instr_slot_write(idx_slot, zero32))
+  b.emit(instr_jump(header, []))
+  b.set_block(header)
+  let pi = b.new_value(ty_i32())
+  b.emit(instr_slot_read(pi, idx_slot))
+  let wcond = b.new_value(@ir.TBool)
+  b.emit(instr_int_cmp(@ir.PLess, wcond, pi, piece32))
+  b.emit(instr_cond_jump(wcond, body, [], done, []))
+  b.set_block(body)
+  let pi2 = b.new_value(ty_i32())
+  b.emit(instr_slot_read(pi2, idx_slot))
+  let unit32 = b.new_value(ty_i32())
+  b.emit(instr_text_code_unit_at(unit32, text, pi2))
+  let unit_elem = lower_coerce(self, b, unit32, ty_i32(), elem_ty, meta)
+  let dst32 = b.new_value(ty_i32())
+  b.emit(instr_int_bin(@ir.IntAdd, dst32, len32, pi2))
+  let dst64 = lower_coerce(self, b, dst32, ty_i32(), ty_i64(), meta)
+  b.emit(instr_fixed_array_set(data, dst64, unit_elem))
+  let pi_next = b.new_value(ty_i32())
+  b.emit(instr_int_bin(@ir.IntAdd, pi_next, pi2, one32))
+  b.emit(instr_slot_write(idx_slot, pi_next))
+  b.emit(instr_jump(header, []))
+  b.set_block(done)
+  b.emit(instr_struct_set(builder, li, required32))
+}
+
+///|
+/// 字符转文本：平面字符单码元；超出基本平面的字符拆成高低代理码元拼接。
+fn LowerCtx::lower_char_to_text(
+  self : LowerCtx,
+  b : FuncBuilder,
+  ch : @ir.ValueId,
+  ch_ty : Ty,
+  meta : @sem.NodeMeta,
+) -> @ir.ValueId {
+  let code32 = lower_coerce(self, b, ch, ch_ty, ty_i32(), meta)
+  let limit = self.int_const(b, ty_i32(), 65535L)
+  let is_astral = b.new_value(@ir.TBool)
+  b.emit(instr_int_cmp(@ir.PGreater, is_astral, code32, limit))
+  let slot = b.add_slot(self.fresh("字符文本"), @ir.TText, true, false)
+  let astral_block = b.add_block(b.fresh_label("字符代理"))
+  let plain_block = b.add_block(b.fresh_label("字符平面"))
+  let merge_block = b.add_block(b.fresh_label("字符文本合"))
+  b.emit(instr_cond_jump(is_astral, astral_block, [], plain_block, []))
+  b.set_block(plain_block)
+  let plain = self.runtime_call(b, "运行库_字符转文本", [code32], @ir.TText, meta)
+  b.emit(instr_slot_write(slot, plain))
+  b.emit(instr_jump(merge_block, []))
+  b.set_block(astral_block)
+  let base = self.int_const(b, ty_i32(), 65536L)
+  let diff = b.new_value(ty_i32())
+  b.emit(instr_int_bin(@ir.IntSub, diff, code32, base))
+  let ten = self.int_const(b, ty_i32(), 10L)
+  let high_bits = b.new_value(ty_i32())
+  b.emit(instr_int_bin(@ir.IntShr, high_bits, diff, ten))
+  let hi_base = self.int_const(b, ty_i32(), 55296L)
+  let hi = b.new_value(ty_i32())
+  b.emit(instr_int_bin(@ir.IntAdd, hi, high_bits, hi_base))
+  let mask = self.int_const(b, ty_i32(), 1023L)
+  let low_bits = b.new_value(ty_i32())
+  b.emit(instr_int_bin(@ir.IntAnd, low_bits, diff, mask))
+  let lo_base = self.int_const(b, ty_i32(), 56320L)
+  let lo = b.new_value(ty_i32())
+  b.emit(instr_int_bin(@ir.IntAdd, lo, low_bits, lo_base))
+  let hi_text = self.runtime_call(b, "运行库_字符转文本", [hi], @ir.TText, meta)
+  let lo_text = self.runtime_call(b, "运行库_字符转文本", [lo], @ir.TText, meta)
+  let pair = b.new_value(@ir.TText)
+  b.emit(instr_text_concat(pair, hi_text, lo_text))
+  b.emit(instr_slot_write(slot, pair))
+  b.emit(instr_jump(merge_block, []))
+  b.set_block(merge_block)
+  let out = b.new_value(@ir.TText)
+  b.emit(instr_slot_read(out, slot))
+  out
 }
 
 fn LowerCtx::lower_string_builder_method(
@@ -130,70 +428,57 @@ fn LowerCtx::lower_string_builder_method(
   }
   match name {
     "to_string" => {
-      let text = b.new_value(@ir.TText)
-      b.emit(instr_struct_get(text, receiver, 0))
+      let text = self.lower_string_builder_text(b, receiver, meta)
       Some((text, @ir.TText))
     }
+    "length" => {
+      let length = self.string_builder_length(b, receiver)
+      Some((length, ty_i32()))
+    }
     "is_empty" => {
-      let text = b.new_value(@ir.TText)
-      b.emit(instr_struct_get(text, receiver, 0))
-      let idx = self.module.add_constant(@ir.CText(""))
-      let empty = b.new_value(@ir.TText)
-      b.emit(instr_const_text(empty, idx))
-      let result = self.runtime_call(
-        b, "运行库_文本相等", [text, empty], @ir.TBool, meta,
-      )
-      Some((result, @ir.TBool))
+      let length = self.string_builder_length(b, receiver)
+      let zero = self.int_const(b, ty_i32(), 0L)
+      let out = b.new_value(@ir.TBool)
+      b.emit(instr_int_cmp(@ir.PEqual, out, length, zero))
+      Some((out, @ir.TBool))
     }
     "reset" => {
-      let idx = self.module.add_constant(@ir.CText(""))
-      let empty = b.new_value(@ir.TText)
-      b.emit(instr_const_text(empty, idx))
-      b.emit(instr_struct_set(receiver, 0, empty))
+      let id = match b.value_ty(receiver) {
+        @ir.TStruct(id) => id
+        _ => @ir.TypeId::from_int(-1)
+      }
+      let (_, li, _) = self.string_builder_field_info(id)
+      if li >= 0 {
+        let zero = self.int_const(b, ty_i32(), 0L)
+        b.emit(instr_struct_set(receiver, li, zero))
+      }
       Some((-1, @ir.TUnit))
     }
     "write_char" => if call.args.length() > 0 {
-      let (ch, _) = self.lower_expr(b, env, call.args[0], Some(@ir.TChar))
-      let piece = self.runtime_call(
-        b, "运行库_字符转文本", [ch], @ir.TText, meta,
-      )
-      let current = b.new_value(@ir.TText)
-      b.emit(instr_struct_get(current, receiver, 0))
-      let next = b.new_value(@ir.TText)
-      b.emit(instr_text_concat(next, current, piece))
-      b.emit(instr_struct_set(receiver, 0, next))
+      let (ch, ch_ty) = self.lower_expr(b, env, call.args[0], Some(@ir.TChar))
+      let piece = self.lower_char_to_text(b, ch, ch_ty, meta)
+      self.lower_string_builder_append_text(b, receiver, piece, meta)
       Some((-1, @ir.TUnit))
     } else {
       None
     }
     "write_string_interpolation" | "write" | "write_object" => if call.args.length() > 0 {
-      // `x <+ "{v}"` 与 `logger.write_object(v)`：把实参按 Show 语义写入接收者。
       let (piece, piece_ty) = self.lower_expr(b, env, call.args[0], None)
       let text = self.to_text(b, piece, piece_ty, meta)
-      let current = b.new_value(@ir.TText)
-      b.emit(instr_struct_get(current, receiver, 0))
-      let next = b.new_value(@ir.TText)
-      b.emit(instr_text_concat(next, current, text))
-      b.emit(instr_struct_set(receiver, 0, next))
+      self.lower_string_builder_append_text(b, receiver, text, meta)
       Some((-1, @ir.TUnit))
     } else {
       None
     }
     "write_string" | "write_view" | "write_stringview" => if call.args.length() > 0 {
-      // `write_string`/`write_view` 的实参可能是文本视图；文本连接前统一物化。
       let (raw_piece, raw_ty) = self.lower_expr(b, env, call.args[0], None)
-      let piece = self.to_text(b, raw_piece, raw_ty, meta)
-      let current = b.new_value(@ir.TText)
-      b.emit(instr_struct_get(current, receiver, 0))
-      let next = b.new_value(@ir.TText)
-      b.emit(instr_text_concat(next, current, piece))
-      b.emit(instr_struct_set(receiver, 0, next))
+      let text = self.to_text(b, raw_piece, raw_ty, meta)
+      self.lower_string_builder_append_text(b, receiver, text, meta)
       Some((-1, @ir.TUnit))
     } else {
       None
     }
     "write_substring" => if call.args.length() >= 3 {
-      // `buf.write_substring(data, start, len)`：取 `data[start:start+len]` 再连接。
       let (data, data_ty) = self.lower_expr(b, env, call.args[0], Some(@ir.TText))
       let text = lower_coerce(self, b, data, data_ty, @ir.TText, meta)
       let (start_v, start_ty) = self.lower_expr(b, env, call.args[1], Some(ty_i32()))
@@ -204,11 +489,7 @@ fn LowerCtx::lower_string_builder_method(
         b, "运行库_文本切片", [text, start64, len64], @ir.TRawPtr, meta,
       )
       let piece = lower_coerce(self, b, raw, @ir.TRawPtr, @ir.TText, meta)
-      let current = b.new_value(@ir.TText)
-      b.emit(instr_struct_get(current, receiver, 0))
-      let next = b.new_value(@ir.TText)
-      b.emit(instr_text_concat(next, current, piece))
-      b.emit(instr_struct_set(receiver, 0, next))
+      self.lower_string_builder_append_text(b, receiver, piece, meta)
       Some((-1, @ir.TUnit))
     } else {
       None
@@ -218,7 +499,7 @@ fn LowerCtx::lower_string_builder_method(
 }
 
 ///|
-/// 把一段文本写入 Logger 接收者；当前支持的接收者为 StringBuilder 布局。
+/// 把一段文本写入 Logger 接收者；字符串构建器按缓冲语义追加码元。
 fn LowerCtx::write_text_to_logger(
   self : LowerCtx,
   b : FuncBuilder,
@@ -228,11 +509,7 @@ fn LowerCtx::write_text_to_logger(
 ) -> Unit {
   let sink_ty = b.value_ty(sink)
   if self.is_string_builder_ty(sink_ty) {
-    let current = b.new_value(@ir.TText)
-    b.emit(instr_struct_get(current, sink, 0))
-    let next = b.new_value(@ir.TText)
-    b.emit(instr_text_concat(next, current, text))
-    b.emit(instr_struct_set(sink, 0, next))
+    self.lower_string_builder_append_text(b, sink, text, meta)
   } else {
     self.report(
       meta, "模板写入的接收者类型“" + ty_name(sink_ty) + "”尚未支持。",

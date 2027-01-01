@@ -463,12 +463,25 @@ fn LowerCtx::ensure_imported_layout(
         ))
         return @ir.TypeId::from_int(0)
       }
-      let id = self.next_layout_type_id()
       let spec_name = if args.length() > 0 {
         self.spec_type_name(base, args)
       } else {
         base
       }
+      // 环境中已有同名结构布局（随源码或摘要登记）时直接复用，避免同名字类型重复分配编号。
+      match self.struct_ids.get(spec_name) {
+        Some(existing) => if existing.is_valid() &&
+          (match self.module.find_type(existing) {
+            Some(desc) => desc.name == spec_name
+            None => false
+          }) {
+          self.specialized_structs[key] = existing
+          self.struct_decls[base] = decl
+          return existing
+        }
+        None => ()
+      }
+      let id = self.next_layout_type_id()
       let saved_spec = self.specialization_types
       let saved_pkg = self.type_context_package
       let mapping : Map[String, Ty] = Map([])

@@ -677,13 +677,7 @@ fn LowerCtx::lower_show_output_to_string(
     Some(found) => found
     None => linked_key
   }
-  let layout_id = self.ensure_string_builder_layout()
-  let logger_ty = @ir.TStruct(layout_id)
-  let empty_idx = self.module.add_constant(@ir.CText(""))
-  let empty = b.new_value(@ir.TText)
-  b.emit(instr_const_text(empty, empty_idx))
-  let logger = b.new_value(logger_ty)
-  b.emit(instr_struct_new(logger, layout_id, [empty]))
+  let (logger, logger_ty) = self.lower_string_builder_new(b, meta)
   let self_name = self.fresh("显示接收者")
   let self_slot = b.add_slot(self_name, value_ty, true, false)
   b.emit(instr_slot_write(self_slot, value))
@@ -758,8 +752,7 @@ fn LowerCtx::lower_show_output_to_string(
       }
     }
   }
-  let text = b.new_value(@ir.TText)
-  b.emit(instr_struct_get(text, logger, 0))
+  let text = self.lower_string_builder_text(b, logger, meta)
   Some(text)
 }
 
@@ -857,10 +850,8 @@ fn LowerCtx::to_text(
     @ir.TArray(elem) => self.sequence_to_text(b, value, @ir.TArray(elem), elem, meta)
     @ir.TFixedArray(elem, _) =>
       self.sequence_to_text(b, value, @ir.TFixedArray(elem, 0), elem, meta)
-    @ir.TStruct(id) => if id == self.string_builder_layout {
-      let text = b.new_value(@ir.TText)
-      b.emit(instr_struct_get(text, value, 0))
-      text
+    @ir.TStruct(id) => if self.is_string_builder_ty(ty) {
+      self.lower_string_builder_text(b, value, meta)
     } else {
       match self.lower_find_impl_method(ty, "to_string") {
         Some(symbol) => match self.find_sig(symbol) {

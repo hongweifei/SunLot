@@ -433,6 +433,21 @@ fn LowerCtx::collect_functions(
       _ => ()
     }
   }
+  // 单态化发生在调用方模块：被使用特质的声明包是导入项，本包未声明该特质。
+  // 从导入类型仓库登记其方法签名，供省略标注的实现方法按签名定型；本包优先。
+  for item in self.imported_types.values() {
+    match item.kind {
+      @sem.TopItemKind::Trait(decl) => {
+        for method in decl.methods {
+          let key = decl.name + "::" + method.name
+          if self.trait_methods.get(key) is None {
+            self.trait_methods[key] = method
+          }
+        }
+      }
+      _ => ()
+    }
+  }
   let normal : Array[@sem.FunctionDecl] = []
   for decl in decls {
     if self.find_sig(decl.name) is Some(_) ||

@@ -86,46 +86,60 @@ fn LowerCtx::imported_type_candidate(
     }
     None => if local_visible && local_declared {
       None
-    } else if self.type_context_package.length() > 0 {
-      let candidate = self.type_context_package + "::" + name
-      self.canonical_imported_type_key(candidate)
     } else {
-      if self.current_package_path.length() > 0 {
+      if self.type_context_package.length() > 0 {
+        // 单态化切到声明包后，未限定名先在声明包内解析；声明包未声明该名时
+        // 仍可能是其可见的内建或导入类型（如 `Iter`），按全局导入仓库回落。
+        let candidate = self.type_context_package + "::" + name
+        match self.canonical_imported_type_key(candidate) {
+          Some(key) => return Some(key)
+          None => ()
+        }
+      } else if self.current_package_path.length() > 0 {
         let local_key = self.current_package_path + "::" + name
         match self.canonical_imported_type_key(local_key) {
           Some(found) => return Some(found)
           None => ()
         }
       }
-      let mut found : String? = None
-      let mut builtin_found : String? = None
-      for key in self.imported_types.keys() {
-        if @pub.text_ends_with(key, "::" + name) {
-          let accepted = match self.imported_types.get(key) {
-            Some(item) => match item.kind {
-              @sem.TopItemKind::Struct(_) | @sem.TopItemKind::Enum(_) |
-              @sem.TopItemKind::ErrorType(_) | @sem.TopItemKind::TypeAlias(_) =>
-                true
-              _ => false
-            }
-            None => false
+      self.global_imported_type_candidate(name)
+    }
+  }
+}
+
+///|
+/// 在未限定名不属于声明包自身时，按「内建优先，其余按登记顺序」在导入类型仓库中查找。
+fn LowerCtx::global_imported_type_candidate(
+  self : LowerCtx,
+  name : String,
+) -> String? {
+  let mut found : String? = None
+  let mut builtin_found : String? = None
+  for key in self.imported_types.keys() {
+    if @pub.text_ends_with(key, "::" + name) {
+      let accepted = match self.imported_types.get(key) {
+        Some(item) => match item.kind {
+          @sem.TopItemKind::Struct(_) | @sem.TopItemKind::Enum(_) |
+          @sem.TopItemKind::ErrorType(_) | @sem.TopItemKind::TypeAlias(_) =>
+            true
+          _ => false
+        }
+        None => false
+      }
+      if accepted {
+        if @pub.text_starts_with(key, "moonbitlang/core/builtin::") {
+          if builtin_found is None {
+            builtin_found = Some(key)
           }
-          if accepted {
-            if @pub.text_starts_with(key, "moonbitlang/core/builtin::") {
-              if builtin_found is None {
-                builtin_found = Some(key)
-              }
-            } else if found is None {
-              found = Some(key)
-            }
-          }
+        } else if found is None {
+          found = Some(key)
         }
       }
-      match builtin_found {
-        Some(key) => Some(key)
-        None => found
-      }
     }
+  }
+  match builtin_found {
+    Some(key) => Some(key)
+    None => found
   }
 }
 

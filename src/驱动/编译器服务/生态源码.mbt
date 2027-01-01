@@ -586,6 +586,39 @@ fn qualify_imported_top_item_aliases(
         ),
       }) }
     }
+    @ast.TopItemKind::Trait(decl) => {
+      let super_traits : Array[@ast.TypeExpr] = []
+      for super_trait in decl.super_traits {
+        super_traits.push(qualify_import_aliases_in_type(
+          super_trait, import_paths,
+        ))
+      }
+      let methods : Array[@ast.MethodSig] = []
+      for method in decl.methods {
+        let params : Array[@ast.Param] = []
+        for param in method.params {
+          let type_expr = match param.type_expr {
+            Some(type_expr) => Some(qualify_import_aliases_in_type(
+              type_expr, import_paths,
+            ))
+            None => None
+          }
+          params.push({ ..param, type_expr })
+        }
+        let return_type = match method.return_type {
+          Some(type_expr) => Some(qualify_import_aliases_in_type(
+            type_expr, import_paths,
+          ))
+          None => None
+        }
+        methods.push({ ..method, params, return_type })
+      }
+      { ..item, kind: @ast.TopItemKind::Trait({
+        ..decl,
+        super_traits,
+        methods,
+      }) }
+    }
     _ => item
   }
 }
@@ -612,7 +645,7 @@ pub fn collect_imported_types(
     match item.kind {
       @ast.TopItemKind::Struct(_) | @ast.TopItemKind::Enum(_) |
       @ast.TopItemKind::ErrorType(_) | @ast.TopItemKind::RefinedType(_) |
-      @ast.TopItemKind::TypeAlias(_) =>
+      @ast.TopItemKind::TypeAlias(_) | @ast.TopItemKind::Trait(_) =>
         match item.kind {
           @ast.TopItemKind::Struct(decl) =>
             imported_types[package_path + "::" + decl.name] =
@@ -627,6 +660,9 @@ pub fn collect_imported_types(
             imported_types[package_path + "::" + decl.name] =
               qualify_imported_top_item_aliases(item, import_paths)
           @ast.TopItemKind::TypeAlias(decl) =>
+            imported_types[package_path + "::" + decl.name] =
+              qualify_imported_top_item_aliases(item, import_paths)
+          @ast.TopItemKind::Trait(decl) =>
             imported_types[package_path + "::" + decl.name] =
               qualify_imported_top_item_aliases(item, import_paths)
           _ => ()

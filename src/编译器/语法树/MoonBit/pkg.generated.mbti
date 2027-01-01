@@ -16,6 +16,8 @@ pub fn reset_line_index(String) -> Unit
 // Errors
 
 // Types and methods
+type DeriveMetaCounter
+
 type SourceLineIndex
 
 // Type aliases

@@ -282,7 +282,9 @@ fn LowerCtx::specialize_struct_type(
   self.specialized_structs[key] = id
   self.specialized_type_base[id] = base
   self.specialized_type_args[id] = args
-  if base == "Iter" && args.length() > 0 {
+  let base_short = last_type_name_segment(base)
+  if (base_short == "Iter" || base_short == "Iterator" ||
+    base_short == "MutIterator") && args.length() > 0 {
     // `Iter[E]` 的元素类型登记（不管该特化是从 `iter_value_ty` 还是类型解析创建的）。
     self.iter_struct_elems[id] = args[0]
   }

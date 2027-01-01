@@ -2812,8 +2812,20 @@ fn LowerCtx::lower_uninitialized_make_and_blit(
 /// 迭代器值的类型：核心库源码里 `Iter[X]` 是结构体（`f : () -> X?` 闭包槽 +
 /// `size_hint` 槽）；无真实声明时退回旧的闭包表示。
 fn LowerCtx::iter_value_ty(self : LowerCtx, elem_ty : Ty) -> Ty {
+  // 结构体登记键可能是短名或「包路径::Iter」，两者取其一避免同一特化占两个编号。
+  let mut iter_base = ""
   if self.struct_ids.get("Iter") is Some(_) && self.struct_decls.get("Iter") is Some(_) {
-    let id = self.specialize_struct_type("Iter", [elem_ty])
+    iter_base = "Iter"
+  } else {
+    for k in self.struct_ids.keys() {
+      if iter_base.length() == 0 && @pub.text_ends_with(k, "::Iter") &&
+        self.struct_decls.get(k) is Some(_) {
+        iter_base = k
+      }
+    }
+  }
+  if iter_base.length() > 0 {
+    let id = self.specialize_struct_type(iter_base, [elem_ty])
     self.iter_struct_elems[id] = elem_ty
     return @ir.TStruct(id)
   }

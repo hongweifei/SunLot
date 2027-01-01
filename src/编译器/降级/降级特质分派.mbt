@@ -267,15 +267,25 @@ fn LowerCtx::lower_trait_dispatch_core(
         }
       }
     }
+    // 归一化后的实参类型，用于筛掉形参不能接受实参的链接候选。
+    let dispatch_arg_tys : Array[Ty?] = [Some(receiver_ty)]
+    for item in rest_args {
+      dispatch_arg_tys.push(self.infer_expr_type(env, item))
+    }
     for key in candidates {
       if self.find_generic_method_key(key, method_name) is Some(_) {
         continue
       }
-      let mut linked_key = exact_linked_key
+      let mut linked_key = if exact_linked_key.length() > 0 &&
+        self.lower_linked_key_accepts(exact_linked_key, dispatch_arg_tys) {
+        exact_linked_key
+      } else {
+        ""
+      }
       if linked_key.length() == 0 && self.type_context_package.length() > 0 {
         let preferred = self.type_context_package + "::#impl:" + key +
           "::" + method_name
-        if self.linked_signatures.get(preferred) is Some(_) {
+        if self.lower_linked_key_accepts(preferred, dispatch_arg_tys) {
           linked_key = preferred
         }
       }
@@ -289,19 +299,10 @@ fn LowerCtx::lower_trait_dispatch_core(
         }
         if matches.length() > 0 {
           // 按实参类型与候选形参类型筛选，要求唯一命中；多命中视为歧义，不任选。
-          let arg_tys : Array[Ty?] = [Some(receiver_ty)]
-          for item in rest_args {
-            arg_tys.push(self.infer_expr_type(env, item))
-          }
           let chosen : Array[String] = []
           for candidate in matches {
-            match self.linked_signatures.get(candidate) {
-              Some(decl) => if self.lower_linked_params_accept(decl, arg_tys) {
-                chosen.push(candidate)
-              } else {
-                ()
-              }
-              None => ()
+            if self.lower_linked_key_accepts(candidate, dispatch_arg_tys) {
+              chosen.push(candidate)
             }
           }
           if chosen.length() == 1 {
@@ -1102,5 +1103,18 @@ fn lower_linked_param_accepts(expected : Ty, actual : Ty) -> Bool {
     (@ir.TChar, @ir.TChar) => true
     (@ir.TBool, @ir.TBool) => true
     _ => false
+  }
+}
+
+///|
+/// 链接签名键对应的形参是否接受给定实参类型（键不存在或形参不兼容时为否）。
+fn LowerCtx::lower_linked_key_accepts(
+  self : LowerCtx,
+  key : String,
+  arg_tys : Array[Ty?],
+) -> Bool {
+  match self.linked_signatures.get(key) {
+    Some(decl) => self.lower_linked_params_accept(decl, arg_tys)
+    None => false
   }
 }

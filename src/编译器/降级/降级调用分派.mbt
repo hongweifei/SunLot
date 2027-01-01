@@ -975,6 +975,75 @@ fn LowerCtx::lower_call(
           Some(result) => return result
           None => ()
         }
+        // 特质派发无可用候选时，回退到按名匹配的泛型关联函数/泛型实现方法
+        // （如 `&Logger::write_iter[T]`）：按调用实参推断类型实参后特化，接收者作首参传入。
+        let generic_suffix = "::" + name
+        for gkey in self.generic_sources.keys() {
+          if !@pub.text_ends_with(gkey, generic_suffix) {
+            continue
+          }
+          match self.generic_sources.get(gkey) {
+            Some(item) => match item.kind {
+              @sem.TopItemKind::Impl(impl_decl) => {
+                let mut has_method = false
+                for method in impl_decl.methods {
+                  if method.name == name {
+                    has_method = true
+                  }
+                }
+                if has_method {
+                  match self.infer_generic_method_call_args(
+                    gkey, name, call.args, meta, expected,
+                    receiver_ty=Some(b.value_ty(rv)),
+                  ) {
+                    Some(type_args) => if !generic_type_args_unresolved(type_args) {
+                      let completed = self.complete_generic_method_type_args(
+                        gkey, name, type_args, call.args, meta, expected,
+                      )
+                      match self.specialize_generic_method(
+                        gkey, name, completed, b.value_ty(rv), meta,
+                        call=Some(call), env=Some(env),
+                      ) {
+                        Some(sig) => {
+                          let (vals, tys) = self.lower_call_sig_arguments(
+                            b, env, sig, call.args, call.arg_labels,
+                            call.arg_optionals, Some(rv), meta,
+                          )
+                          return self.call_named(
+                            b, sig.name, vals, tys, meta, expected,
+                          )
+                        }
+                        None => ()
+                      }
+                    }
+                    None => ()
+                  }
+                }
+              }
+              @sem.TopItemKind::Function(decl) => if decl.type_params.length() > 0 {
+                let type_args = self.infer_generic_args_from_call_with_env(
+                  decl, call, env, expected, meta,
+                )
+                match self.specialize_generic_function(
+                  gkey, type_args, meta, call=Some(call), env=Some(env),
+                ) {
+                  Some(sig) => {
+                    let (vals, tys) = self.lower_call_sig_arguments(
+                      b, env, sig, call.args, call.arg_labels,
+                      call.arg_optionals, Some(rv), meta,
+                    )
+                    return self.call_named(
+                      b, sig.name, vals, tys, meta, expected,
+                    )
+                  }
+                  None => ()
+                }
+              }
+              _ => ()
+            }
+            None => ()
+          }
+        }
       }
       match @builtin.resolve_builtin_function(name) {
         Some(func) =>

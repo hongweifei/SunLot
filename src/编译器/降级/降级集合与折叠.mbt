@@ -12,8 +12,8 @@ fn LowerCtx::lower_array_spread_literal(
   if lit.is_fixed {
     self.report(meta, "定长数组暂不支持展开字面量。")
   }
-  // 目标类型为文本时，`[..a, ..b]` 是文本拼接而不是建表。
-  if expected is Some(@ir.TText) {
+  // 目标类型为文本（或文本视图）时，`[..a, ..b]` 是文本拼接而不是建表。
+  if expected is Some(@ir.TText) || expected is Some(@ir.TStringView) {
     let mut acc = self.text_constant(b, "")
     for element in lit.elements {
       let expr = match element {
@@ -23,6 +23,10 @@ fn LowerCtx::lower_array_spread_literal(
       let (value, value_ty) = self.lower_expr(b, env, expr, Some(@ir.TText))
       let text = lower_coerce(self, b, value, value_ty, @ir.TText, meta)
       acc = self.runtime_call(b, "运行库_文本连接", [acc, text], @ir.TText, meta)
+    }
+    if expected is Some(@ir.TStringView) {
+      let view = lower_coerce(self, b, acc, @ir.TText, @ir.TStringView, meta)
+      return (view, @ir.TStringView)
     }
     return (acc, @ir.TText)
   }

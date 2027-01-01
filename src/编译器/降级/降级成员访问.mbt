@@ -520,8 +520,20 @@ fn LowerCtx::write_text_to_logger(
   meta : @sem.NodeMeta,
 ) -> Unit {
   let sink_ty = b.value_ty(sink)
-  if self.is_string_builder_ty(sink_ty) {
-    self.lower_string_builder_append_text(b, sink, text, meta)
+  // `&Logger` 形参在中间表示里是引用单元（内含构建器结构）：先解引用再按构建器追加。
+  let actual_sink = match sink_ty {
+    @ir.TRefCell(inner) => if self.is_string_builder_ty(inner) {
+      let v = b.new_value(inner)
+      b.emit(instr_ref_cell_get(v, sink))
+      v
+    } else {
+      sink
+    }
+    _ => sink
+  }
+  let actual_ty = b.value_ty(actual_sink)
+  if self.is_string_builder_ty(actual_ty) {
+    self.lower_string_builder_append_text(b, actual_sink, text, meta)
   } else {
     self.report(
       meta, "模板写入的接收者类型“" + ty_name(sink_ty) + "”尚未支持。",

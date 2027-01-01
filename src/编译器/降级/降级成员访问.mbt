@@ -192,6 +192,27 @@ fn LowerCtx::lower_string_builder_method(
     } else {
       None
     }
+    "write_substring" => if call.args.length() >= 3 {
+      // `buf.write_substring(data, start, len)`：取 `data[start:start+len]` 再连接。
+      let (data, data_ty) = self.lower_expr(b, env, call.args[0], Some(@ir.TText))
+      let text = lower_coerce(self, b, data, data_ty, @ir.TText, meta)
+      let (start_v, start_ty) = self.lower_expr(b, env, call.args[1], Some(ty_i32()))
+      let start64 = lower_coerce(self, b, start_v, start_ty, ty_i64(), meta)
+      let (len_v, len_ty) = self.lower_expr(b, env, call.args[2], Some(ty_i32()))
+      let len64 = lower_coerce(self, b, len_v, len_ty, ty_i64(), meta)
+      let raw = self.runtime_call(
+        b, "运行库_文本切片", [text, start64, len64], @ir.TRawPtr, meta,
+      )
+      let piece = lower_coerce(self, b, raw, @ir.TRawPtr, @ir.TText, meta)
+      let current = b.new_value(@ir.TText)
+      b.emit(instr_struct_get(current, receiver, 0))
+      let next = b.new_value(@ir.TText)
+      b.emit(instr_text_concat(next, current, piece))
+      b.emit(instr_struct_set(receiver, 0, next))
+      Some((-1, @ir.TUnit))
+    } else {
+      None
+    }
     _ => None
   }
 }

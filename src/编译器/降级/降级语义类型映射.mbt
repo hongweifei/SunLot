@@ -129,6 +129,14 @@ fn LowerCtx::ensure_hasher_layout(self : LowerCtx) -> @ir.TypeId {
   if self.hasher_layout.is_valid() {
     return self.hasher_layout
   }
+  // 核心包源码里已有 `struct Hasher` 布局时直接复用，避免再造同名类型。
+  match self.struct_ids.get("Hasher") {
+    Some(existing) => if self.struct_decls.get("Hasher") is Some(_) {
+      self.hasher_layout = existing
+      return existing
+    }
+    None => ()
+  }
   let mut next_id = 0
   for desc in self.module.types {
     if desc.id.to_int() >= next_id {
@@ -148,28 +156,6 @@ fn LowerCtx::ensure_hasher_layout(self : LowerCtx) -> @ir.TypeId {
   id
 }
 
-fn LowerCtx::ensure_string_builder_layout(self : LowerCtx) -> @ir.TypeId {
-  if self.string_builder_layout.is_valid() {
-    return self.string_builder_layout
-  }
-  let mut next_id = 0
-  for desc in self.module.types {
-    if desc.id.to_int() >= next_id {
-      next_id = desc.id.to_int() + 1
-    }
-  }
-  let id = @ir.TypeId::from_int(next_id)
-  let desc = struct_type_desc(
-    self.module.layout,
-    id,
-    "moonbitlang/core/builtin::StringBuilder",
-    [{ name: "文本", ty: @ir.TText, mutable: true }],
-    "",
-  )
-  ignore(self.module.add_type(desc))
-  self.string_builder_layout = id
-  id
-}
 
 fn LowerCtx::imported_layout_ty(
   self : LowerCtx,
@@ -401,11 +387,14 @@ fn LowerCtx::semantic_ty_to_ir(self : LowerCtx, ty : @sem.Type) -> Ty {
       }
     }
     @sem.Type::Enum(id) => {
-      if is_builtin_iter2(id) {
-        return @ir.TFunc([], @ir.TOption(@ir.TTuple([ty_i32(), @ir.TRawPtr])), [])
+      if id.name == "UnsafeMaybeUninit" || id.display_name == "UnsafeMaybeUninit" {
+        return @ir.TRawPtr
       }
-      if is_builtin_string_builder(id) {
-        return @ir.TStruct(self.ensure_string_builder_layout())
+      if is_builtin_iter2(id) {
+        return self.iter_value_ty(@ir.TTuple([ty_i32(), @ir.TRawPtr]))
+      }
+      if is_builtin_string_builder(id) && self.string_builder_layout_id().is_valid() {
+        return @ir.TStruct(self.string_builder_layout_id())
       }
       if is_builtin_hasher(id) {
         return @ir.TStruct(self.ensure_hasher_layout())
@@ -416,8 +405,8 @@ fn LowerCtx::semantic_ty_to_ir(self : LowerCtx, ty : @sem.Type) -> Ty {
       if is_builtin_iter(id) {
         return self.iter_value_ty(@ir.TRawPtr)
       }
-      if is_builtin_string_builder(id) {
-        return @ir.TStruct(self.ensure_string_builder_layout())
+      if is_builtin_string_builder(id) && self.string_builder_layout_id().is_valid() {
+        return @ir.TStruct(self.string_builder_layout_id())
       }
       if is_builtin_hasher(id) {
         return @ir.TStruct(self.ensure_hasher_layout())
@@ -428,6 +417,14 @@ fn LowerCtx::semantic_ty_to_ir(self : LowerCtx, ty : @sem.Type) -> Ty {
       }
     }
     @sem.Type::EnumInst(id, args) => {
+      if id.name == "UnsafeMaybeUninit" || id.display_name == "UnsafeMaybeUninit" {
+        // 抽象 `priv type UnsafeMaybeUninit[_]`：IR 里按元素自身类型表示。
+        return if args.length() > 0 {
+          self.semantic_ty_to_ir(args[0])
+        } else {
+          @ir.TRawPtr
+        }
+      }
       if is_builtin_iter(id) {
         let elem = if args.length() > 0 {
           self.semantic_ty_to_ir(args[0])
@@ -447,10 +444,10 @@ fn LowerCtx::semantic_ty_to_ir(self : LowerCtx, ty : @sem.Type) -> Ty {
         } else {
           @ir.TRawPtr
         }
-        return @ir.TFunc([], @ir.TOption(@ir.TTuple([idx, elem])), [])
+        return self.iter_value_ty(@ir.TTuple([idx, elem]))
       }
-      if is_builtin_string_builder(id) {
-        return @ir.TStruct(self.ensure_string_builder_layout())
+      if is_builtin_string_builder(id) && self.string_builder_layout_id().is_valid() {
+        return @ir.TStruct(self.string_builder_layout_id())
       }
       if is_builtin_hasher(id) {
         return @ir.TStruct(self.ensure_hasher_layout())
@@ -493,8 +490,8 @@ fn LowerCtx::semantic_ty_to_ir(self : LowerCtx, ty : @sem.Type) -> Ty {
     @sem.Type::Any => @ir.TAny
     @sem.Type::TraitObject(id) | @sem.Type::TraitObjectInst(id, _) => {
       // Logger 在中间表示中按 StringBuilder 记录器布局承载，可生成可链接源码函数。
-      if @sem.is_core_logger_type(id) {
-        return @ir.TStruct(self.ensure_string_builder_layout())
+      if @sem.is_core_logger_type(id) && self.string_builder_layout_id().is_valid() {
+        return @ir.TStruct(self.string_builder_layout_id())
       }
       // 其他特质对象以闭包/函数值承载：调用方按实例化现场特化。
       let _ = id

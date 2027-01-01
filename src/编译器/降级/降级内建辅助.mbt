@@ -1123,7 +1123,8 @@ fn LowerCtx::lower_static_string_from_iter(
     self.report(meta, "String::from_iter 需要一个字符迭代器实参。")
     return (lower_default_value(self, b, @ir.TText, meta), @ir.TText)
   }
-  let iter_ty = @ir.TFunc([], @ir.TOption(@ir.TChar), [])
+  // `Iter[Char]` 是结构体迭代器（`iter_value_ty`），不再是旧的闭包表示。
+  let iter_ty = self.iter_value_ty(@ir.TChar)
   let (arg, arg_ty) = self.lower_expr(b, env, call.args[0], Some(iter_ty))
   let iter_val = lower_coerce(self, b, arg, arg_ty, iter_ty, meta)
   match self.lower_iter_collect(b, iter_val, iter_ty, meta, Some(@ir.TArray(@ir.TChar))) {

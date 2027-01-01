@@ -499,6 +499,70 @@ fn LowerCtx::lower_struct_literal(
     Some(n) => n
     None => ""
   }
+  // 内建容器形态的 `{ buf, len }` 字面量（`Array`/`表` 的构造）：按内建 `TArray` 构造。
+  match expected {
+    Some(@ir.TArray(elem)) => {
+      let mut buf_field : @sem.Expr? = None
+      let mut len_field : @sem.Expr? = None
+      for field in lit.fields {
+        if field.name == "buf" {
+          buf_field = Some(field.value)
+        }
+        if field.name == "len" {
+          len_field = Some(field.value)
+        }
+      }
+      match (buf_field, len_field) {
+        (Some(buf_expr), Some(len_expr)) => {
+          let (bufv, buft) = self.lower_expr(b, env, buf_expr, None)
+          let (lenv, lent) = self.lower_expr(b, env, len_expr, Some(ty_i32()))
+          let len32 = lower_coerce(self, b, lenv, lent, ty_i32(), meta)
+          let len64 = lower_coerce(self, b, len32, ty_i32(), ty_i64(), meta)
+          let out = b.new_value(@ir.TArray(elem))
+          b.emit(instr_array_new(out, len64))
+          let idx_slot = b.add_slot(self.fresh("数组字面量索引"), ty_i64(), true, false)
+          let zero = self.int_const(b, ty_i64(), 0L)
+          b.emit(instr_slot_write(idx_slot, zero))
+          let cond_block = b.add_block(b.fresh_label("数组字面量条件"))
+          let body_block = b.add_block(b.fresh_label("数组字面量体"))
+          let step_block = b.add_block(b.fresh_label("数组字面量步"))
+          let exit_block = b.add_block(b.fresh_label("数组字面量出"))
+          b.emit(instr_jump(cond_block, []))
+          b.set_block(cond_block)
+          let idx = b.new_value(ty_i64())
+          b.emit(instr_slot_read(idx, idx_slot))
+          let cond = b.new_value(@ir.TBool)
+          b.emit(instr_int_cmp(@ir.PLess, cond, idx, len64))
+          b.emit(instr_cond_jump(cond, body_block, [], exit_block, []))
+          b.set_block(body_block)
+          let item = b.new_value(elem)
+          match buft {
+            @ir.TFixedArray(_, _) => b.emit(instr_fixed_array_get(item, bufv, idx))
+            @ir.TArray(_) => b.emit(instr_array_get(item, bufv, idx))
+            _ => {
+              // 缓冲值为原始指针（如由运行库新建）：`buf` 字段语义是定长数组，按定长数组取元素。
+              let buf_arr = lower_coerce(
+                self, b, bufv, buft, @ir.TFixedArray(elem, 0), meta,
+              )
+              b.emit(instr_fixed_array_get(item, buf_arr, idx))
+            }
+          }
+          b.emit(instr_array_set(out, idx, item))
+          b.emit(instr_jump(step_block, []))
+          b.set_block(step_block)
+          let one = self.int_const(b, ty_i64(), 1L)
+          let next = b.new_value(ty_i64())
+          b.emit(instr_int_bin(@ir.IntAdd, next, idx, one))
+          b.emit(instr_slot_write(idx_slot, next))
+          b.emit(instr_jump(cond_block, []))
+          b.set_block(exit_block)
+          return (out, @ir.TArray(elem))
+        }
+        _ => ()
+      }
+    }
+    _ => ()
+  }
   let mut type_id = @ir.TypeId::from_int(-1)
   match expected {
     Some(@ir.TStruct(id)) => {

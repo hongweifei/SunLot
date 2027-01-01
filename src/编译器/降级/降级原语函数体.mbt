@@ -194,6 +194,20 @@ fn lower_float_bin_op(symbol : String) -> @ir.FloatBinOp? {
 }
 
 ///|
+/// 整数点号后缀算术原语（如 `%u64.add`、`%i64.sub`）到 IR 指令的映射。
+fn lower_integer_suffix_op(suffix : String) -> @ir.IntBinOp? {
+  for (name, op) in [
+    ("add", @ir.IntAdd), ("sub", @ir.IntSub), ("mul", @ir.IntMul),
+    ("div", @ir.IntDiv), ("mod", @ir.IntRem),
+  ] {
+    if name == suffix {
+      return Some(op)
+    }
+  }
+  None
+}
+
+///|
 /// 浮点比较原语到谓词的映射。
 fn lower_float_cmp_op(symbol : String) -> @ir.Pred? {
   for (name, pred) in [
@@ -795,9 +809,10 @@ fn LowerCtx::try_lower_primitive_body(
       b.set_block(合法块)
       let 起始长 = lower_coerce(self, b, 起始, ty_i32(), ty_i64(), meta)
       let 末位长 = lower_coerce(self, b, 末位, ty_i32(), ty_i64(), meta)
-      let 视图 = self.runtime_call(
+      let 视图原 = self.runtime_call(
         b, 构造函数名, [源, 起始长, 末位长], @ir.TRawPtr, meta,
       )
+      let 视图 = lower_coerce(self, b, 视图原, @ir.TRawPtr, sig.ret, meta)
       b.emit(instr_return(视图))
       return true
     }
@@ -824,9 +839,10 @@ fn LowerCtx::try_lower_primitive_body(
       b.emit(instr_unwrap_normal(结束载荷, 结束选项))
       let 起始 = lower_coerce(self, b, 起始原, ty_i32(), ty_i64(), meta)
       let 结束长 = lower_coerce(self, b, 结束载荷, ty_i32(), ty_i64(), meta)
-      let 视图 = self.runtime_call(
+      let 视图原 = self.runtime_call(
         b, 运行库名, [源, 起始, 结束长, 有结束长], @ir.TRawPtr, meta,
       )
+      let 视图 = lower_coerce(self, b, 视图原, @ir.TRawPtr, sig.ret, meta)
       b.emit(instr_return(视图))
       return true
     }
@@ -885,9 +901,10 @@ fn LowerCtx::try_lower_primitive_body(
       b.set_block(有块)
       let 起始长 = lower_coerce(self, b, 起始, ty_i32(), ty_i64(), meta)
       let 末位长 = lower_coerce(self, b, 末位, ty_i32(), ty_i64(), meta)
-      let 视图 = self.runtime_call(
+      let 视图原 = self.runtime_call(
         b, 构造函数名, [源, 起始长, 末位长], @ir.TRawPtr, meta,
       )
+      let 视图 = lower_coerce(self, b, 视图原, @ir.TRawPtr, elem_ty, meta)
       let 有 = self.lower_option_some(b, 视图, option_ty, meta)
       b.emit(instr_slot_write(槽, 有))
       b.emit(instr_jump(合块, []))
@@ -1113,6 +1130,14 @@ fn LowerCtx::try_lower_primitive_body(
       None => -1
     }
     let second_ty = if sig.params.length() > 1 { sig.params[1] } else { @ir.TRawPtr }
+    if symbol == "%bytes_make" {
+      let len64 = lower_coerce(self, b, first, first_ty, ty_i64(), meta)
+      let fill = lower_coerce(self, b, second, second_ty, ty_i32(), meta)
+      let bytes = self.lower_bytes_make_filled(b, len64, fill, meta)
+      let out = lower_coerce(self, b, bytes, @ir.TBytes, sig.ret, meta)
+      b.emit(instr_return(out))
+      return true
+    }
     if symbol == "%fixedarray.unsafe_get" || symbol == "%fixedarray.get" {
       let index64 = lower_coerce(self, b, second, second_ty, ty_i64(), meta)
       let raw = self.runtime_call(
@@ -1178,45 +1203,94 @@ fn LowerCtx::try_lower_primitive_body(
       _ => ()
     }
     let suffix = lower_primitive_member(symbol)
-    let op_name = lower_float_binary_op(suffix)
-    match op_name {
-      Some(op) => {
-        let left = self.widen_float_for_primitive(b, first, first_ty)
-        let right = self.widen_float_for_primitive(b, second, second_ty)
-        let wide = b.new_value(ty_f64())
-        b.emit(instr_float_bin(op, wide, left, right))
-        let result = if sig.ret is @ir.TFloat(@ir.F32) {
-          let v = b.new_value(@ir.TFloat(@ir.F32))
-          b.emit(instr_convert(@ir.FloatCast, v, wide))
-          v
-        } else { wide }
+    let operands_float = match (first_ty, second_ty) {
+      (@ir.TFloat(_), @ir.TFloat(_)) => true
+      _ => false
+    }
+    if operands_float {
+      let op_name = lower_float_binary_op(suffix)
+      match op_name {
+        Some(op) => {
+          let wide = b.new_value(ty_f64())
+          b.emit(instr_float_bin(op, wide, first, second))
+          let result = if sig.ret is @ir.TFloat(@ir.F32) {
+            let v = b.new_value(@ir.TFloat(@ir.F32))
+            b.emit(instr_convert(@ir.FloatCast, v, wide))
+            v
+          } else { wide }
+          b.emit(instr_return(result))
+          return true
+        }
+        None => ()
+      }
+      let pred = lower_float_predicate(suffix)
+      match pred {
+        Some(found) => {
+          let cmp = b.new_value(@ir.TBool)
+          b.emit(instr_float_cmp(found, cmp, first, second))
+          b.emit(instr_return(cmp))
+          return true
+        }
+        None => ()
+      }
+      if suffix == "compare" {
+        let less = b.new_value(@ir.TBool)
+        b.emit(instr_float_cmp(@ir.PLess, less, first, second))
+        let greater = b.new_value(@ir.TBool)
+        b.emit(instr_float_cmp(@ir.PGreater, greater, first, second))
+        let result = self.lower_three_way(b, less, greater, meta)
         b.emit(instr_return(result))
         return true
       }
-      None => ()
-    }
-    let pred = lower_float_predicate(suffix)
-    match pred {
-      Some(found) => {
-        let left = self.widen_float_for_primitive(b, first, first_ty)
-        let right = self.widen_float_for_primitive(b, second, second_ty)
-        let cmp = b.new_value(@ir.TBool)
-        b.emit(instr_float_cmp(found, cmp, left, right))
-        b.emit(instr_return(cmp))
-        return true
+    } else {
+      // 整数的点号后缀运算（如 `%i64.lt`、`%u64.add`）：按操作数类型发整数指令，不能走浮点路径。
+      if first_ty is @ir.TBool && second_ty is @ir.TBool {
+        // IR 没有布尔比较指令：布尔值先转整数表示再比较。
+        match lower_float_predicate(suffix) {
+          Some(pred) => {
+            let li = self.lower_bool_int(b, first)
+            let ri = self.lower_bool_int(b, second)
+            let cmp = b.new_value(@ir.TBool)
+            b.emit(instr_int_cmp(pred, cmp, li, ri))
+            b.emit(instr_return(cmp))
+            return true
+          }
+          None => ()
+        }
       }
-      None => ()
-    }
-    if suffix == "compare" {
-      let left = self.widen_float_for_primitive(b, first, first_ty)
-      let right = self.widen_float_for_primitive(b, second, second_ty)
-      let less = b.new_value(@ir.TBool)
-      b.emit(instr_float_cmp(@ir.PLess, less, left, right))
-      let greater = b.new_value(@ir.TBool)
-      b.emit(instr_float_cmp(@ir.PGreater, greater, left, right))
-      let result = self.lower_three_way(b, less, greater, meta)
-      b.emit(instr_return(result))
-      return true
+      let operands_int = match (first_ty, second_ty) {
+        (@ir.TInt(_, _), @ir.TInt(_, _)) | (@ir.TChar, @ir.TChar) => true
+        _ => false
+      }
+      if operands_int {
+        if suffix == "compare" {
+          let less = b.new_value(@ir.TBool)
+          b.emit(instr_int_cmp(@ir.PLess, less, first, second))
+          let greater = b.new_value(@ir.TBool)
+          b.emit(instr_int_cmp(@ir.PGreater, greater, first, second))
+          let result = self.lower_three_way(b, less, greater, meta)
+          b.emit(instr_return(result))
+          return true
+        }
+        match lower_integer_suffix_op(suffix) {
+          Some(op) => {
+            let r = b.new_value(sig.ret)
+            b.emit(instr_int_bin(op, r, first, second))
+            b.emit(instr_return(r))
+            return true
+          }
+          None => ()
+        }
+        match lower_float_predicate(suffix) {
+          Some(pred) => {
+            let cmp = b.new_value(@ir.TBool)
+            b.emit(instr_int_cmp(pred, cmp, first, second))
+            b.emit(instr_return(cmp))
+            return true
+          }
+          None => ()
+        }
+      }
     }
   }
   if env.length() == 1 {
@@ -1226,6 +1300,12 @@ fn LowerCtx::try_lower_primitive_body(
       )
       let coerced = lower_coerce(self, b, result, ty_i32(), sig.ret, meta)
       b.emit(instr_return(coerced))
+      return true
+    }
+    if symbol == "%unsafe_is_unique_ref" {
+      // 保守返回「不唯一」，让调用方走复制路径（语义安全）。
+      let result = self.bool_const(b, false)
+      b.emit(instr_return(result))
       return true
     }
     if symbol == "%fixedarray.make_uninit" {
@@ -1432,8 +1512,18 @@ fn LowerCtx::try_lower_primitive_body(
   // 字符与布尔的相等、布尔取反。
   if symbol == "%char_eq" || symbol == "%bool_eq" {
     if decl.params.length() >= 2 {
+      let lhs = if symbol == "%bool_eq" {
+        self.lower_bool_int(b, 取参数(0))
+      } else {
+        取参数(0)
+      }
+      let rhs = if symbol == "%bool_eq" {
+        self.lower_bool_int(b, 取参数(1))
+      } else {
+        取参数(1)
+      }
       let r = b.new_value(@ir.TBool)
-      b.emit(instr_int_cmp(@ir.PEqual, r, 取参数(0), 取参数(1)))
+      b.emit(instr_int_cmp(@ir.PEqual, r, lhs, rhs))
       b.emit(instr_return(r))
       return true
     }
@@ -1450,8 +1540,21 @@ fn LowerCtx::try_lower_primitive_body(
   match lower_view_field_offset(symbol) {
     Some(offset) => {
       if decl.params.length() >= 1 {
-        let r = lower_view_word(self, b, 取参数(0), offset, meta)
-        b.emit(instr_return(r))
+        // `lower_view_word` 接收原始指针：先把视图值 `RefToPtr` 成地址再取字段。
+        let view_ptr = b.new_value(@ir.TRawPtr)
+        b.emit(instr_convert(@ir.RefToPtr, view_ptr, 取参数(0)))
+        let word = lower_view_word(self, b, view_ptr, offset, meta)
+        let out = match sig.ret {
+          @ir.TText | @ir.TBytes => {
+            let ptr = b.new_value(@ir.TRawPtr)
+            b.emit(instr_convert(@ir.IntToPtr, ptr, word))
+            let rf = b.new_value(sig.ret)
+            b.emit(instr_convert(@ir.PtrToRef, rf, ptr))
+            rf
+          }
+          _ => lower_coerce(self, b, word, ty_i64(), sig.ret, meta)
+        }
+        b.emit(instr_return(out))
         return true
       }
     }
@@ -1461,7 +1564,18 @@ fn LowerCtx::try_lower_primitive_body(
   match lower_three_way_cmp_kind(symbol) {
     Some(is_float) => {
       if decl.params.length() >= 2 {
-        let r = self.emit_three_way_compare(b, 取参数(0), 取参数(1), is_float, meta)
+        // 布尔三分比较：先转整数表示再比较。
+        let lhs = if sig.params.length() > 0 && sig.params[0] is @ir.TBool {
+          self.lower_bool_int(b, 取参数(0))
+        } else {
+          取参数(0)
+        }
+        let rhs = if sig.params.length() > 1 && sig.params[1] is @ir.TBool {
+          self.lower_bool_int(b, 取参数(1))
+        } else {
+          取参数(1)
+        }
+        let r = self.emit_three_way_compare(b, lhs, rhs, is_float, meta)
         let typed = lower_coerce(self, b, r, ty_i32(), sig.ret, meta)
         b.emit(instr_return(typed))
         return true
@@ -1477,8 +1591,15 @@ fn LowerCtx::try_lower_primitive_body(
   match lower_integer_bin_op(symbol) {
     Some(op) => {
       if decl.params.length() >= 2 && sig.params.length() >= 2 {
+        // 移位右操作数是移位量（可窄于左操作数，如 `i64_shl : Int64, Int32`）：
+        // 两侧整数宽度必须一致，先把移位量强转到左操作数类型。
+        let rhs = match op {
+          @ir.IntShl | @ir.IntShr =>
+            lower_coerce(self, b, 取参数(1), sig.params[1], sig.params[0], meta)
+          _ => 取参数(1)
+        }
         let r = b.new_value(sig.ret)
-        b.emit(instr_int_bin(op, r, 取参数(0), 取参数(1)))
+        b.emit(instr_int_bin(op, r, 取参数(0), rhs))
         b.emit(instr_return(r))
         return true
       }

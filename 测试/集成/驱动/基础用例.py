@@ -42,14 +42,14 @@ LEGAL = [
         "浮点比较",
         "sun",
         FIXTURES / "浮点比较" / "主程序.sun",
-        "3.5\n真\n假\n真\n真\n假\n真\n真\n假\n假\n真\n真\n假\n真\n假\n假\n假\n假\n真\n真\n真\n真\n假\n真\n真\n",
+        "3.5\ntrue\nfalse\ntrue\ntrue\nfalse\ntrue\ntrue\nfalse\nfalse\ntrue\ntrue\nfalse\ntrue\nfalse\nfalse\nfalse\nfalse\ntrue\ntrue\ntrue\ntrue\nfalse\ntrue\ntrue\n",
         0,
     ),
     (
         "浮点比较",
         "mbt",
         FIXTURES / "浮点比较" / "主程序.mbt",
-        "3.5\n真\n假\n真\n真\n真\n真\n假\n真\n真\n假\n假\n真\n假\n真\n真\n假\n真\n假\n假\n假\n假\n真\n真\n真\n真\n假\n真\n真\n",
+        "3.5\ntrue\nfalse\ntrue\ntrue\ntrue\ntrue\nfalse\ntrue\ntrue\nfalse\nfalse\ntrue\nfalse\ntrue\ntrue\nfalse\ntrue\nfalse\nfalse\nfalse\nfalse\ntrue\ntrue\ntrue\ntrue\nfalse\ntrue\ntrue\n",
         0,
     )
 ]

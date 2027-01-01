@@ -188,6 +188,38 @@ fn LowerCtx::lower_trait_dispatch_core(
       candidates.push(receiver_short)
     }
   }
+  // 语义已检查的特质派发带归属特质名；同名方法跨特质共存（如 Show::output 与
+  // Leb128::output）时先按「特质::类型::方法」精确命中，避免取到同名的另一特质实现。
+  let trait_hint : String = match self.checked_calls.get(checked_meta_key(meta)) {
+    Some(res) => if res.trait_dispatch {
+      match res.trait_id {
+        Some(tid) => tid.display_name
+        None => ""
+      }
+    } else {
+      ""
+    }
+    None => ""
+  }
+  if trait_hint.length() > 0 {
+    for key in candidates {
+      match self.trait_impl_methods.get(
+        trait_hint + "::" + key + "::" + method_name,
+      ) {
+        Some(symbol) => match self.find_sig(symbol) {
+          Some(sig) => {
+            let (vals, tys) = self.lower_call_sig_arguments(
+              b, env, sig, rest_args, rest_labels, rest_optionals,
+              Some(receiver), meta,
+            )
+            return Some(self.call_named(b, sig.name, vals, tys, meta, expected))
+          }
+          None => ()
+        }
+        None => ()
+      }
+    }
+  }
   for key in candidates {
     match self.impl_methods.get(key + "::" + method_name) {
       Some(symbol) => match self.find_sig(symbol) {
@@ -249,10 +281,37 @@ fn LowerCtx::lower_trait_dispatch_core(
       }
       if linked_key.length() == 0 {
         let suffix = "::#impl:" + key + "::" + method_name
+        let matches : Array[String] = []
         for candidate in self.linked_signatures.keys() {
-          if linked_key.length() == 0 &&
-            @pub.text_ends_with(candidate, suffix) {
-            linked_key = candidate
+          if @pub.text_ends_with(candidate, suffix) {
+            matches.push(candidate)
+          }
+        }
+        if matches.length() > 0 {
+          // 按实参类型与候选形参类型筛选，要求唯一命中；多命中视为歧义，不任选。
+          let arg_tys : Array[Ty?] = [Some(receiver_ty)]
+          for item in rest_args {
+            arg_tys.push(self.infer_expr_type(env, item))
+          }
+          let chosen : Array[String] = []
+          for candidate in matches {
+            match self.linked_signatures.get(candidate) {
+              Some(decl) => if self.lower_linked_params_accept(decl, arg_tys) {
+                chosen.push(candidate)
+              } else {
+                ()
+              }
+              None => ()
+            }
+          }
+          if chosen.length() == 1 {
+            linked_key = chosen[0]
+          } else if chosen.length() > 1 {
+            self.report(
+              meta,
+              "特质方法“" + method_name + "”在该类型上存在多个同名实现（" +
+              chosen.join("、") + "），无法确定调用目标。",
+            )
           }
         }
       }
@@ -1001,4 +1060,47 @@ fn LowerCtx::lower_trait_object_function_call(
         None, meta,
   )
   self.call_named(b, sig.name, values, tys, meta, expected)
+}
+
+///|
+/// 判断链接签名形参是否接受给定的实参类型（逐位严格类型相等；实参类型未知处放行）。
+fn LowerCtx::lower_linked_params_accept(
+  self : LowerCtx,
+  decl : @sem.LinkedFunctionSignature,
+  arg_tys : Array[Ty?],
+) -> Bool {
+  for i in 0..<arg_tys.length() {
+    if i >= decl.params.length() {
+      return false
+    }
+    match arg_tys[i] {
+      Some(actual) => {
+        let expected = self.semantic_ty_to_ir(decl.params[i])
+        if !lower_linked_param_accepts(expected, actual) {
+          return false
+        }
+      }
+      None => ()
+    }
+  }
+  true
+}
+
+///|
+/// 形参类型是否可能接受实参类型：数值、字符与原始指针/任意值按可转换放行，
+/// 结构体/枚举等具名类型要求编号一致（如 `&Logger` 只接受记录器结构而非 `Buffer`）。
+fn lower_linked_param_accepts(expected : Ty, actual : Ty) -> Bool {
+  if ty_equal(expected, actual) || lower_ty_equal(expected, actual) {
+    return true
+  }
+  match (expected, actual) {
+    (@ir.TRawPtr, _) | (@ir.TAny, _) => true
+    (@ir.TInt(_, _), @ir.TInt(_, _)) => true
+    (@ir.TFloat(_), @ir.TFloat(_)) => true
+    (@ir.TInt(_, _), @ir.TFloat(_)) | (@ir.TFloat(_), @ir.TInt(_, _)) => true
+    (@ir.TInt(_, _), @ir.TChar) | (@ir.TChar, @ir.TInt(_, _)) => true
+    (@ir.TChar, @ir.TChar) => true
+    (@ir.TBool, @ir.TBool) => true
+    _ => false
+  }
 }

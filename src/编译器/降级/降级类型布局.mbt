@@ -13,21 +13,26 @@ fn LowerCtx::collect_types(self : LowerCtx, items : Array[@sem.TopItem]) -> Unit
           self.struct_ids[decl.name] = next_id
           next_id = next_id + 1
         }
-      @sem.TopItemKind::Enum(decl) => {
-        self.enum_ids[decl.name] = next_id
-        next_id = next_id + 1
-      }
+      @sem.TopItemKind::Enum(decl) =>
+        // 抽象 `type ArrayView[T]` 等内建视图名会以空枚举形态出现：按内建表示解析，不登记。
+        if !lower_is_builtin_container_name(decl.name) {
+          self.enum_ids[decl.name] = next_id
+          next_id = next_id + 1
+        }
       @sem.TopItemKind::ErrorType(decl) => {
         self.enum_ids[decl.name] = next_id
         self.error_ids[decl.name] = next_id
         next_id = next_id + 1
       }
-      @sem.TopItemKind::TypeAlias(decl) => {
-        self.aliases[decl.name] = decl.target
-      }
-      @sem.TopItemKind::RefinedType(decl) => {
-        self.aliases[decl.name] = decl.base_type
-      }
+      @sem.TopItemKind::TypeAlias(decl) =>
+        // 内建容器视图名按内建表示解析，不登记成别名。
+        if !lower_is_builtin_container_name(decl.name) {
+          self.aliases[decl.name] = decl.target
+        }
+      @sem.TopItemKind::RefinedType(decl) =>
+        if !lower_is_builtin_container_name(decl.name) {
+          self.aliases[decl.name] = decl.base_type
+        }
       @sem.TopItemKind::Using(decl) => {
         let alias_name = match decl.package_alias {
           Some(found) => found
@@ -102,6 +107,9 @@ fn LowerCtx::collect_types(self : LowerCtx, items : Array[@sem.TopItem]) -> Unit
         )
       }
       @sem.TopItemKind::Enum(decl) => {
+        if lower_is_builtin_container_name(decl.name) {
+          continue
+        }
         self.enum_decls[decl.name] = decl
         self.generic_params = Map([])
         for param in decl.type_params {
@@ -274,6 +282,10 @@ fn LowerCtx::specialize_struct_type(
   self.specialized_structs[key] = id
   self.specialized_type_base[id] = base
   self.specialized_type_args[id] = args
+  if base == "Iter" && args.length() > 0 {
+    // `Iter[E]` 的元素类型登记（不管该特化是从 `iter_value_ty` 还是类型解析创建的）。
+    self.iter_struct_elems[id] = args[0]
+  }
   ignore(self.module.add_type(struct_type_desc(
     self.module.layout, id, spec_name, [], "",
   )))
@@ -451,12 +463,25 @@ fn LowerCtx::ensure_imported_layout(
         ))
         return @ir.TypeId::from_int(0)
       }
-      let id = self.next_layout_type_id()
       let spec_name = if args.length() > 0 {
         self.spec_type_name(base, args)
       } else {
         base
       }
+      // 环境中已有同名结构布局（随源码或摘要登记）时直接复用，避免同名字类型重复分配编号。
+      match self.struct_ids.get(spec_name) {
+        Some(existing) => if existing.is_valid() &&
+          (match self.module.find_type(existing) {
+            Some(desc) => desc.name == spec_name
+            None => false
+          }) {
+          self.specialized_structs[key] = existing
+          self.struct_decls[base] = decl
+          return existing
+        }
+        None => ()
+      }
+      let id = self.next_layout_type_id()
       let saved_spec = self.specialization_types
       let saved_pkg = self.type_context_package
       let mapping : Map[String, Ty] = Map([])
@@ -906,7 +931,9 @@ fn LowerCtx::lower_value_type_key(self : LowerCtx, ty : Ty) -> String {
 
 fn lower_is_builtin_container_name(name : String) -> Bool {
   match name {
-    "Array" | "表" | "FixedArray" | "定长表" | "ArrayView" | "ReadOnlyArray" |
+    "Array" | "表" | "FixedArray" | "定长表" | "UninitializedArray" |
+    "Iter2" | "Iterator2" | "UnsafeMaybeUninit" |
+    "未初始化数组" | "ArrayView" | "ReadOnlyArray" |
     "只读表视图" | "ArrayViewMut" | "MutArrayView" | "可变表视图" | "可变数组视图" |
     "Map" | "映射" => true
     _ => false

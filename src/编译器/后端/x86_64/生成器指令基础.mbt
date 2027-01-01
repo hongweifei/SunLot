@@ -219,8 +219,55 @@ fn emit_instruction(
         }
         @ir.IntToFloat => {
           load_value(asm, value_offsets, src)
-          asm.cvtsi2sd(0, RAX)
-          asm.movq_reg_xmm(RAX, 0)
+          let src_ty = func.value_ty_at(src)
+          let dst_ty = func.value_ty_at(result)
+          let f32_dst = match dst_ty {
+            @ir.TFloat(@ir.F32) => true
+            _ => false
+          }
+          let src_signed = match src_ty {
+            @ir.TInt(_, sign) => @ir.is_signed(sign)
+            _ => true
+          }
+          let mut doubling = false
+          match src_ty {
+            @ir.TInt(@ir.I32, _) =>
+              // 无符号 32 位：零扩展到 64 位（< 2^32，在有符号 64 位正范围内）。
+              if !src_signed {
+                asm.movzx_rax_eax()
+              }
+            @ir.TInt(@ir.I64, _) =>
+              if !src_signed {
+                // 无符号 64 位：最高位为 1 时按有符号转换会得负值；
+                // 恒用「折半 + 低位 + 转换后加倍」保持正确（分支无关）。
+                asm.mov_reg_reg(RDX, RAX)
+                asm.mov_reg_imm32(RCX, 1)
+                asm.shift_reg_cl(5, RDX)
+                asm.mov_reg_imm64(RCX, 1UL)
+                asm.and_reg_reg(RAX, RCX)
+                asm.or_reg_reg(RAX, RDX)
+                doubling = true
+              }
+            _ => if !src_signed {
+              asm.movzx_rax_eax()
+            }
+          }
+          if f32_dst {
+            asm.cvtsi2ss(0, RAX)
+            if doubling {
+              asm.addss(0, 0)
+            }
+            asm.movq_reg_xmm(RAX, 0)
+            // cvtsi2ss 只写低 32 位；截断高半部使栈单元保存规范单精度位模式。
+            asm.mov_reg_imm64(RDX, 0xFFFFFFFFUL)
+            asm.and_reg_reg(RAX, RDX)
+          } else {
+            asm.cvtsi2sd(0, RAX)
+            if doubling {
+              asm.addsd(0, 0)
+            }
+            asm.movq_reg_xmm(RAX, 0)
+          }
           store_value(asm, value_offsets, result, RAX)
         }
         @ir.FloatToInt => {

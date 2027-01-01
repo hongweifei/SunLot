@@ -246,6 +246,16 @@ pub fn Assembler::ucomiss(self : Assembler, dst : Int, src : Int) -> Unit {
   self.emit_byte(0xC0 | ((dst & 7) << 3) | (src & 7))
 }
 
+/// 发出 cvtsi2ss xmm, reg（F3 0F 2A /r，64 位源）。
+pub fn Assembler::cvtsi2ss(self : Assembler, xmm : Int, reg : Reg) -> Unit {
+  let r = reg_code(reg)
+  self.emit_byte(0xF3)
+  self.emit_byte(rex(true, xmm >= 8, false, r >= 8))
+  self.emit_byte(0x0F)
+  self.emit_byte(0x2A)
+  self.emit_byte(0xC0 | ((xmm & 7) << 3) | (r & 7))
+}
+
 pub fn Assembler::cvtsi2sd(self : Assembler, xmm : Int, reg : Reg) -> Unit {
   let r = reg_code(reg)
   self.emit_byte(0xF2)

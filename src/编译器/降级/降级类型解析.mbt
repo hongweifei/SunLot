@@ -231,6 +231,17 @@ fn LowerCtx::resolve_type(self : LowerCtx, te : @sem.TypeExpr) -> Ty {
         let elem = if args.length() > 0 { self.resolve_type(args[0]) } else { @ir.TRawPtr }
         return @ir.TFixedArray(elem, 0)
       }
+      if name == "UnsafeMaybeUninit" {
+        // 抽象 `priv type UnsafeMaybeUninit[_]`：元素槽包装，IR 里按元素自身类型表示。
+        let elem = if args.length() > 0 { self.resolve_type(args[0]) } else { @ir.TRawPtr }
+        return elem
+      }
+      if name == "UninitializedArray" || name == "未初始化数组" {
+        // 源码里是 `struct UninitializedArray[T](FixedArray[UnsafeMaybeUninit[T]])` 的
+        // 单字段新类型，IR 里按定长数组表示（`%fixedarray.make_uninit` 的返回类型）。
+        let elem = if args.length() > 0 { self.resolve_type(args[0]) } else { @ir.TRawPtr }
+        return @ir.TFixedArray(elem, 0)
+      }
       if name == "映射" || name == "Map" {
         let key = if args.length() > 0 { self.resolve_type(args[0]) } else { @ir.TAny }
         let value = if args.length() > 1 { self.resolve_type(args[1]) } else { @ir.TAny }
@@ -245,7 +256,7 @@ fn LowerCtx::resolve_type(self : LowerCtx, te : @sem.TypeExpr) -> Ty {
       if name == "Iter2" || name == "Iterator2" {
         let idx = if args.length() > 0 { self.resolve_type(args[0]) } else { ty_i32() }
         let elem = if args.length() > 1 { self.resolve_type(args[1]) } else { @ir.TRawPtr }
-        return @ir.TFunc([], @ir.TOption(@ir.TTuple([idx, elem])), [])
+        return self.iter_value_ty(@ir.TTuple([idx, elem]))
       }
       if name == "选项" || name == "Option" {
         let elem = if args.length() > 0 { self.resolve_type(args[0]) } else { @ir.TAny }
@@ -277,8 +288,9 @@ fn LowerCtx::resolve_type(self : LowerCtx, te : @sem.TypeExpr) -> Ty {
         if name == "Debug" {
           return @ir.TRawPtr
         }
-        if name == "StringBuilder" || name == "Logger" {
-          return @ir.TStruct(self.ensure_string_builder_layout())
+        if name == "Logger" && self.string_builder_layout_id().is_valid() {
+          // 记录器接口以字符串构建器为具体表示。
+          return @ir.TStruct(self.string_builder_layout_id())
         }
         if name == "Hasher" {
           return @ir.TStruct(self.ensure_hasher_layout())
@@ -418,8 +430,8 @@ fn LowerCtx::resolve_type(self : LowerCtx, te : @sem.TypeExpr) -> Ty {
         Some(id) => return @ir.TEnum(id)
         None => ()
       }
-      if name == "StringBuilder" || name == "Logger" {
-        return @ir.TStruct(self.ensure_string_builder_layout())
+      if name == "Logger" && self.string_builder_layout_id().is_valid() {
+        return @ir.TStruct(self.string_builder_layout_id())
       }
       if name == "Hasher" {
         return @ir.TStruct(self.ensure_hasher_layout())

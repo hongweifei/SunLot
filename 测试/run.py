@@ -311,7 +311,14 @@ def _print_result(name: str, ok: bool, passed: int, failed: int, output: str) ->
     status = "通过" if ok else "失败"
     print(f"[{status}] {name}: 通过 {passed}，失败 {failed}")
     if not ok:
-        print(output[-4000:])
+        fail_lines = [ln for ln in output.splitlines() if ln.startswith("[FAIL]")]
+        if not fail_lines:
+            print(output[-4000:])
+            return
+        for ln in fail_lines[:10]:
+            print(ln)
+        if len(fail_lines) > 10:
+            print(f"…（其余 {len(fail_lines) - 10} 条失败省略）")
 
 
 def main() -> int:

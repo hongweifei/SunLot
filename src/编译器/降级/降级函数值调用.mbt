@@ -51,6 +51,13 @@ fn LowerCtx::bind_generic_type_expr(
               self.bind_generic_type_expr(args[0], elem, generics, bindings)
             _ => false
           }
+          "ArrayView" | "只读表视图" | "ReadOnlyArray" | "ArrayViewMut" |
+          "MutArrayView" | "可变表视图" | "可变数组视图" => match concrete {
+            @ir.TArrayView(elem, _) =>
+              args.length() == 1 &&
+              self.bind_generic_type_expr(args[0], elem, generics, bindings)
+            _ => false
+          }
           "FixedArray" | "定长表" => match concrete {
             @ir.TFixedArray(elem, _) =>
               args.length() == 1 &&

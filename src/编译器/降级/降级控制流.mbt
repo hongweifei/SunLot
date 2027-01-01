@@ -126,7 +126,9 @@ fn LowerCtx::lower_match_expr(
   if ty_equal(result_ty, @ir.TUnit) {
     let merge = b.add_block(b.fresh_label("匹配合"))
     for arm in match_expr.arms {
-      let (cond, binds) = self.lower_pattern_test(b, scrut, scrut_ty, arm.pattern, meta)
+      let (cond, binds) = self.lower_pattern_test(
+        b, scrut, scrut_ty, arm.pattern, meta, env=env,
+      )
       let arm_block = b.add_block(b.fresh_label("匹配臂"))
       let next_block = b.add_block(b.fresh_label("匹配下"))
       b.emit(instr_cond_jump(cond, arm_block, [], next_block, []))
@@ -158,7 +160,9 @@ fn LowerCtx::lower_match_expr(
   b.emit(instr_slot_write(slot, init))
   let merge = b.add_block(b.fresh_label("匹配合"))
   for arm in match_expr.arms {
-    let (cond, binds) = self.lower_pattern_test(b, scrut, scrut_ty, arm.pattern, meta)
+    let (cond, binds) = self.lower_pattern_test(
+      b, scrut, scrut_ty, arm.pattern, meta, env=env,
+    )
     let arm_block = b.add_block(b.fresh_label("匹配臂"))
     let next_block = b.add_block(b.fresh_label("匹配下"))
     b.emit(instr_cond_jump(cond, arm_block, [], next_block, []))

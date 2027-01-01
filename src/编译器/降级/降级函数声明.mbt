@@ -345,6 +345,19 @@ fn LowerCtx::collect_functions(
             self.impl_methods.get(method_key) is None {
             self.impl_methods[method_key] = symbol
           }
+          // 特质限定键：同一类型在不同特质下可能有同名方法（如 Show::output 与
+          // Leb128::output），按「特质::类型::方法」单独登记才能按语义归属区分。
+          match impl_decl.trait_type {
+            Some(trait_te) => match trait_te.kind {
+              @sem.TypeKind::Named(trait_name, _, _) => {
+                let trait_short = last_type_name_segment(trait_name)
+                self.trait_impl_methods[trait_short + "::" + method_key] = symbol
+                self.trait_impl_methods[trait_name + "::" + method_key] = symbol
+              }
+              _ => ()
+            }
+            None => ()
+          }
           let mut bound = lower_bind_impl_self(method, self_type_expr)
           match (inherent_target, impl_decl.trait_type) {
             (Some(_), _) => ()
@@ -389,11 +402,9 @@ fn LowerCtx::collect_functions(
       continue
     }
     let is_trait_object_function = self.function_has_trait_object_param(decl)
-    let required_as_symbol = self.required_link_symbols.get(
-      self.current_package_path + "::" + decl.name,
-    ) is Some(_)
-    if is_trait_object_function &&
-      !(required_as_symbol && self.function_trait_params_all_logger(decl)) {
+    // 只含 Logger 特质对象参数的函数：Logger 在中间表示中按字符串构建器具体化，可直接
+    // 生成源码符号；同包内其他函数引用它时无需依赖跨包「所需符号」清单，故一律生成。
+    if is_trait_object_function && !self.function_trait_params_all_logger(decl) {
       self.trait_function_decls[decl.name] = decl
       continue
     }

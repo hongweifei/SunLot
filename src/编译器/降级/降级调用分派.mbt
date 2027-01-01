@@ -477,13 +477,7 @@ fn LowerCtx::lower_call(
         self.find_sig(callee_name) is None &&
         self.struct_ids.get(callee_name) is None &&
         find_lower_var(env, callee_name) is None {
-        let layout_id = self.ensure_string_builder_layout()
-        let idx = self.module.add_constant(@ir.CText(""))
-        let initial = b.new_value(@ir.TText)
-        b.emit(instr_const_text(initial, idx))
-        let result = b.new_value(@ir.TStruct(layout_id))
-        b.emit(instr_struct_new(result, layout_id, [initial]))
-        return (result, @ir.TStruct(layout_id))
+        return self.lower_string_builder_new(b, meta)
       }
       if callee_name.contains("::") {
         let method_name = associated_last_segment(callee_name)
@@ -1559,6 +1553,7 @@ fn LowerCtx::lower_call(
         if has_generic_method {
           match self.infer_generic_method_call_args(
             generic_key, name, call.args, meta, expected,
+            receiver_ty=Some(rv_ty),
           ) {
             Some(type_args) => if !generic_type_args_unresolved(type_args) {
               let completed_args = self.complete_generic_method_type_args(
@@ -1784,6 +1779,11 @@ fn LowerCtx::lower_call(
     b.emit(instr_enum_new(r, owner, tag, vals))
     let _ = fields
     return (r, rty)
+  }
+  if (name == "Iter2" || name == "Iterator2") && call.args.length() == 1 {
+    // `Iter2[X, Y](Iter[(X, Y)])` 是单字段新类型，按内层 `Iter` 表示消解；
+    // 实参用调用点期望类型（`Iter[(X, Y)]` 结构体）定型，保证结构体字面量取同一特化 id。
+    return self.lower_expr(b, env, call.args[0], expected)
   }
   match self.struct_ids.get(name) {
     Some(id) => if self.find_sig(name) is None {

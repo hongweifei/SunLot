@@ -288,6 +288,8 @@ fn core_runtime_primitive_symbol(symbol : String) -> Bool {
     "moonbit_rt_get_random",
     "exit",
     "moonbit_rt_get_cli_args",
+    "moonbit_get_ms_since_epoch",
+    "moonbit_rt_get_current_dir",
   ] {
     if name == symbol {
       return true
@@ -1665,6 +1667,34 @@ fn LowerCtx::try_lower_primitive_body(
       }
     }
     None => ()
+  }
+  // `moonbit_get_ms_since_epoch`：core/env 的纪元时间原语，返回自 Unix 纪元的毫秒数。
+  if symbol == "moonbit_get_ms_since_epoch" {
+    let 毫秒 = self.runtime_call(b, "运行库_纪元毫秒", [], ty_i64(), meta)
+    let out = lower_coerce(self, b, 毫秒, ty_i64(), sig.ret, meta)
+    b.emit(instr_return(out))
+    return true
+  }
+  // `moonbit_rt_get_current_dir`：core/env 的当前目录原语，返回单字段结构体（OsString）。
+  if symbol == "moonbit_rt_get_current_dir" {
+    match sig.ret {
+      @ir.TStruct(elem_id) => {
+        let field_ty = self.struct_field_ty(elem_id, 0)
+        let text = self.runtime_call(b, "运行库_当前目录", [], @ir.TText, meta)
+        let item = if ty_equal(field_ty, @ir.TBytes) {
+          self.runtime_call(
+            b, "运行库_文本转字节串", [text], @ir.TBytes, meta,
+          )
+        } else {
+          text
+        }
+        let out = b.new_value(sig.ret)
+        b.emit(instr_struct_new(out, elem_id, [item]))
+        b.emit(instr_return(out))
+        return true
+      }
+      _ => ()
+    }
   }
   // `exit`：core/env 与 core/async 的进程退出原语，转运行库退出（不返回）。
   if symbol == "exit" {

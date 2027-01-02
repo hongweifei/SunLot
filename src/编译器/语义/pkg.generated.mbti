@@ -148,6 +148,8 @@ pub fn package_analysis_input(@语法树.PackageNode, String, String, Array[@语
 
 pub fn param_label(@语法树.Param) -> String?
 
+pub fn regex_fragment_single_char(String) -> Bool
+
 pub fn resolve_builtin_constructor(String) -> BuiltinConstructor?
 
 pub fn resolve_builtin_generic(String) -> BuiltinGeneric?

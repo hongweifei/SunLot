@@ -700,6 +700,7 @@ pub(all) enum CacheEntry {
 pub struct Decoder {
   bytes : Array[Byte]
   mut index : Int32
+  mut corrupt : Bool
 }
 pub fn[T] Decoder::array(Self, (Self) -> T) -> Array[T]
 pub fn Decoder::at_end(Self) -> Bool
@@ -707,11 +708,13 @@ pub fn Decoder::boolean(Self) -> Bool
 pub fn Decoder::byte(Self) -> Int32
 pub fn Decoder::bytes(Self) -> Array[Byte]
 pub fn Decoder::char(Self) -> Char
+pub fn Decoder::check_count(Self, Int32) -> Bool
 pub fn Decoder::double(Self) -> Double
 pub fn Decoder::int(Self) -> Int32
 pub fn Decoder::int64(Self) -> Int64
 pub fn Decoder::new(Array[Byte]) -> Self
 pub fn[T] Decoder::optional(Self, (Self) -> T) -> T?
+pub fn Decoder::remaining(Self) -> Int32
 pub fn Decoder::string(Self) -> String
 pub fn Decoder::string_array_map(Self) -> Map[String, Array[String]]
 pub fn Decoder::string_map(Self) -> Map[String, String]

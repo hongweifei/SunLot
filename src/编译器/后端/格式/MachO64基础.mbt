@@ -16,8 +16,8 @@ const MO_LC_LOAD_DYLINKER : Int = 0x0E
 const MO_LC_MAIN : Int = 0x80000028
 const MO_LC_BUILD_VERSION : Int = 0x32
 const MO_LC_CODE_SIGNATURE : Int = 0x1D
-const MO_STUB_SIZE_X86_64 : Int = 29
-const MO_STUB_SIZE_AARCH64 : Int = 36
+const MO_STUB_SIZE_X86_64 : Int = 34
+const MO_STUB_SIZE_AARCH64 : Int = 44
 
 fn mo_put_u32_be(out : Array[Byte], offset : Int, value : Int) -> Unit {
   out[offset] = ((value >> 24) & 0xFF).to_byte()

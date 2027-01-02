@@ -9,8 +9,8 @@ const PE_FILE_ALIGN : Int = 0x200
 const PE_SECTION_ALIGN : Int = 0x1000
 const PE_HEADERS_SIZE : Int = 0x200
 const PE_TEXT_RVA : Int = 0x1000
-const PE_ENTRY_STUB_SIZE_X86_64 : Int = 33
-const PE_ENTRY_STUB_SIZE_AARCH64 : Int = 28
+const PE_ENTRY_STUB_SIZE_X86_64 : Int = 35
+const PE_ENTRY_STUB_SIZE_AARCH64 : Int = 32
 
 fn pe_write_import_name(out : Array[Byte], offset : Int, name : String) -> Unit {
   out[offset] = (0).to_byte()
@@ -206,17 +206,20 @@ fn write_pe32plus_arch(
   let main_rva = PE_TEXT_RVA + stub_size + entry_offset_for_compiled(compiled)
   let exit_slot_va = PE_IMAGE_BASE + (data_rva + iat_slot_offsets[exit_index]).to_int64().reinterpret_as_uint64()
   if is_aarch64 {
+    // mov x2, #0（Windows 无入口环境表）
+    put_u32(stub, 0, 0xD2800002)
     // bl 入口函数
-    let bl_delta = stub_size + entry_offset_for_compiled(compiled)
+    let bl_delta = stub_size + entry_offset_for_compiled(compiled) - 4
     let bl_imm = (bl_delta >> 2) & 0x03FFFFFF
-    put_u32(stub, 0, 0x94000000 | bl_imm)
+    put_u32(stub, 4, 0x94000000 | bl_imm)
     // movz/movk x16, ExitProcess IAT 槽地址；ldr x16,[x16]；blr x16
-    pe_write_aarch64_mov64(stub, 4, exit_slot_va)
-    put_u32(stub, 20, 0xF9400210) // ldr x16, [x16]
-    put_u32(stub, 24, 0xD63F0200) // blr x16
+    pe_write_aarch64_mov64(stub, 8, exit_slot_va)
+    put_u32(stub, 24, 0xF9400210) // ldr x16, [x16]
+    put_u32(stub, 28, 0xD63F0200) // blr x16
   } else {
     let x86_stub : Array[Byte] = []
     append_bytes(x86_stub, [(0x48).to_byte(), (0x83).to_byte(), (0xE4).to_byte(), (0xF0).to_byte()])
+    append_bytes(x86_stub, [(0x31).to_byte(), (0xD2).to_byte()])
     let call_offset = x86_stub.length()
     x86_stub.push((0xE8).to_byte())
     for _ in 0..<4 {

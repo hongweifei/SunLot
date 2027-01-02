@@ -7,7 +7,7 @@
 const BASE_ADDR : UInt64 = 0x400000UL
 const PROGRAM_HEADER_COUNT : Int = 3
 
-/// 构造 x86_64 入口代码：读取初始栈 argc/argv，对齐栈后调用入口，退出并停机。
+/// 构造 x86_64 入口代码：读取初始栈 argc/argv/envp，对齐栈后调用入口，退出并停机。
 fn build_stub_x86_64(entry_vaddr : UInt64, entry_func_vaddr : UInt64) -> Array[Byte] {
   let stub : Array[Byte] = []
   // mov rdi, [rsp]（argc）
@@ -20,6 +20,12 @@ fn build_stub_x86_64(entry_vaddr : UInt64, entry_func_vaddr : UInt64) -> Array[B
   stub.push((0x8D).to_byte())
   stub.push((0x74).to_byte())
   stub.push((0x24).to_byte())
+  stub.push((0x08).to_byte())
+  // lea rdx, [rsi + rdi * 8 + 8]（envp）
+  stub.push((0x48).to_byte())
+  stub.push((0x8D).to_byte())
+  stub.push((0x54).to_byte())
+  stub.push((0xFD).to_byte())
   stub.push((0x08).to_byte())
   // and rsp, -16
   stub.push((0x48).to_byte())
@@ -42,10 +48,10 @@ fn build_stub_x86_64(entry_vaddr : UInt64, entry_func_vaddr : UInt64) -> Array[B
   stub.push((0x05).to_byte())
   stub.push((0x0F).to_byte())
   stub.push((0x0B).to_byte())
-  let stub_call_field_addr = entry_vaddr + 14UL
+  let stub_call_field_addr = entry_vaddr + 19UL
   let stub_rel = entry_func_vaddr.to_int64() - (stub_call_field_addr + 4UL).to_int64()
   for i in 0..<4 {
-    stub[14 + i] = ((stub_rel.to_int() >> (8 * i)) & 0xFF).to_byte()
+    stub[19 + i] = ((stub_rel.to_int() >> (8 * i)) & 0xFF).to_byte()
   }
   stub
 }
@@ -186,7 +192,7 @@ fn write_elf64_generic(
 
 /// 写出 x86_64 ELF64 可执行文件字节。
 pub fn write_elf64(compiled : @backend.CompiledCode, data : @backend.DataLayout) -> Array[Byte] {
-  write_elf64_generic(compiled, data, 62, 29, false, build_stub_x86_64)
+  write_elf64_generic(compiled, data, 62, 34, false, build_stub_x86_64)
 }
 
 /// 写出 AArch64 ELF64 可执行文件字节。

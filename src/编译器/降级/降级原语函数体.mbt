@@ -278,6 +278,26 @@ fn LowerCtx::emit_three_way_compare(
   self.lower_three_way(b, less, greater, meta)
 }
 
+///|
+/// 核心 C 运行原语符号：本仓库运行库实现了这些 native 目标的 C 侧 ABI 符号，
+/// 降级按原语函数体处理，不能登记为外部导入（否则链接时落到默认导入库而加载失败）。
+fn core_runtime_primitive_symbol(symbol : String) -> Bool {
+  for name in [
+    "$moonbit.unsafe_make_string",
+    "$moonbit.unsafe_bytes_sub_string",
+    "moonbit_rt_get_random",
+    "exit",
+    "moonbit_rt_get_cli_args",
+    "moonbit_get_ms_since_epoch",
+    "moonbit_rt_get_current_dir",
+  ] {
+    if name == symbol {
+      return true
+    }
+  }
+  false
+}
+
 fn LowerCtx::try_lower_primitive_body(
   self : LowerCtx,
   b : FuncBuilder,
@@ -292,14 +312,73 @@ fn LowerCtx::try_lower_primitive_body(
       None => return false
     }
   }
-  // `#intrinsic` 标注的函数以标注为准，源码函数体只是占位，不按普通函数降级。
-  if decl.body is Some(_) && decl.intrinsic is None {
+  // `#intrinsic` 标注的函数以标注为准，源码函数体只是占位，不按普通函数降级；
+  // 核心 C 运行原语的源码函数体同样只是符号占位。
+  let core_runtime = core_runtime_primitive_symbol(symbol)
+  if decl.body is Some(_) && decl.intrinsic is None && !core_runtime {
     return false
   }
-  if !symbol.starts_with("%") {
+  if !symbol.starts_with("%") && !core_runtime {
     return false
   }
   let meta = decl.meta
+  // `moonbit_rt_get_cli_args`：core/env 的命令行参数原语，按运行库命令行参数构造
+  // `FixedArray[OsString]`；元素字段按平台为文本（Windows）或字节串（Linux）。
+  if symbol == "moonbit_rt_get_cli_args" {
+    match sig.ret {
+      @ir.TFixedArray(@ir.TStruct(elem_id), _) => {
+        let field_ty = self.struct_field_ty(elem_id, 0)
+        let len = self.runtime_call(
+          b, "运行库_取命令行参数个数", [], ty_i64(), meta,
+        )
+        let out = b.new_value(sig.ret)
+        b.emit(instr_fixed_array_new(out, len))
+        let idx_slot = b.add_slot(self.fresh("参数索引"), ty_i64(), true, false)
+        b.emit(instr_slot_write(idx_slot, self.int_const(b, ty_i64(), 0L)))
+        let cond_block = b.add_block(b.fresh_label("参数条件"))
+        let body_block = b.add_block(b.fresh_label("参数体"))
+        let step_block = b.add_block(b.fresh_label("参数步"))
+        let exit_block = b.add_block(b.fresh_label("参数出"))
+        b.emit(instr_jump(cond_block, []))
+        b.set_block(cond_block)
+        let idx0 = b.new_value(ty_i64())
+        b.emit(instr_slot_read(idx0, idx_slot))
+        let cond = b.new_value(@ir.TBool)
+        b.emit(instr_int_cmp(@ir.PLess, cond, idx0, len))
+        b.emit(instr_cond_jump(cond, body_block, [], exit_block, []))
+        b.set_block(body_block)
+        let idx1 = b.new_value(ty_i64())
+        b.emit(instr_slot_read(idx1, idx_slot))
+        let text = self.runtime_call(
+          b, "运行库_取命令行参数", [idx1], @ir.TText, meta,
+        )
+        let item = if ty_equal(field_ty, @ir.TBytes) {
+          self.runtime_call(
+            b, "运行库_文本转字节串", [text], @ir.TBytes, meta,
+          )
+        } else {
+          text
+        }
+        let elem = b.new_value(@ir.TStruct(elem_id))
+        b.emit(instr_struct_new(elem, elem_id, [item]))
+        b.emit(instr_fixed_array_set(out, idx1, elem))
+        b.emit(instr_jump(step_block, []))
+        b.set_block(step_block)
+        let idx2 = b.new_value(ty_i64())
+        b.emit(instr_slot_read(idx2, idx_slot))
+        let next = b.new_value(ty_i64())
+        b.emit(
+          instr_int_bin(@ir.IntAdd, next, idx2, self.int_const(b, ty_i64(), 1L)),
+        )
+        b.emit(instr_slot_write(idx_slot, next))
+        b.emit(instr_jump(cond_block, []))
+        b.set_block(exit_block)
+        b.emit(instr_return(out))
+        return true
+      }
+      _ => ()
+    }
+  }
   if env.length() == 0 {
     if ty_equal(sig.ret, @ir.TUnit) {
       b.emit(instr_return_unit())
@@ -1589,7 +1668,42 @@ fn LowerCtx::try_lower_primitive_body(
     }
     None => ()
   }
-  // 核心运行时原语（native 目标的 C 侧符号）：映射到运行库实现，避免成为外部导入。
+  // `moonbit_get_ms_since_epoch`：core/env 的纪元时间原语，返回自 Unix 纪元的毫秒数。
+  if symbol == "moonbit_get_ms_since_epoch" {
+    let 毫秒 = self.runtime_call(b, "运行库_纪元毫秒", [], ty_i64(), meta)
+    let out = lower_coerce(self, b, 毫秒, ty_i64(), sig.ret, meta)
+    b.emit(instr_return(out))
+    return true
+  }
+  // `moonbit_rt_get_current_dir`：core/env 的当前目录原语，返回单字段结构体（OsString）。
+  if symbol == "moonbit_rt_get_current_dir" {
+    match sig.ret {
+      @ir.TStruct(elem_id) => {
+        let field_ty = self.struct_field_ty(elem_id, 0)
+        let text = self.runtime_call(b, "运行库_当前目录", [], @ir.TText, meta)
+        let item = if ty_equal(field_ty, @ir.TBytes) {
+          self.runtime_call(
+            b, "运行库_文本转字节串", [text], @ir.TBytes, meta,
+          )
+        } else {
+          text
+        }
+        let out = b.new_value(sig.ret)
+        b.emit(instr_struct_new(out, elem_id, [item]))
+        b.emit(instr_return(out))
+        return true
+      }
+      _ => ()
+    }
+  }
+  // `exit`：core/env 与 core/async 的进程退出原语，转运行库退出（不返回）。
+  if symbol == "exit" {
+    if decl.params.length() >= 1 {
+      ignore(self.runtime_call(b, "运行库_退出", [取参数(0)], @ir.TUnit, meta))
+      b.emit(instr_return_unit())
+      return true
+    }
+  }
   if symbol == "$moonbit.unsafe_make_string" {
     if decl.params.length() >= 2 {
       let len = 取参数(0)

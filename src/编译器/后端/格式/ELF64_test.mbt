@@ -31,14 +31,20 @@ test "ELF64：头部与程序头布局" {
   assert_true(elf[19].to_int() == 0)
   // e_phnum = 3
   assert_true(elf[56].to_int() == 3)
-  // 入口代码起始于偏移 240，读取 argc/argv 后代码起始于偏移 272。
+  // 入口代码起始于偏移 240（读取 argc/argv/envp，桩长 34），代码起始于偏移 288。
   assert_true(elf[240].to_int() == 0x48)
   assert_true(elf[241].to_int() == 0x8B)
   assert_true(elf[242].to_int() == 0x3C)
   assert_true(elf[243].to_int() == 0x24)
   assert_true(elf[244].to_int() == 0x48)
   assert_true(elf[245].to_int() == 0x8D)
-  assert_true(elf[272].to_int() == 0xC3)
+  // 入口桩第 9..13 字节为 lea rdx,[rsi+rdi*8+8]（envp）。
+  assert_true(elf[249].to_int() == 0x48)
+  assert_true(elf[250].to_int() == 0x8D)
+  assert_true(elf[251].to_int() == 0x54)
+  assert_true(elf[252].to_int() == 0xFD)
+  assert_true(elf[253].to_int() == 0x08)
+  assert_true(elf[288].to_int() == 0xC3)
   assert_true(elf[4096].to_int() == 1)
   assert_true(elf[4099].to_int() == 4)
 }

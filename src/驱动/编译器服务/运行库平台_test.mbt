@@ -90,7 +90,7 @@ test "运行库平台契约覆盖全部受支持原生目标" {
   )
   let contract_text = platform_test_read_text(contract_path)
   let required = platform_test_marked_lines(contract_text, "#必需：")
-  assert_eq(required.length(), 10)
+  assert_eq(required.length(), 13)
   let targets : Array[@pub.Target] = [
     @pub.Target::WindowsX86_64,
     @pub.Target::WindowsAarch64,

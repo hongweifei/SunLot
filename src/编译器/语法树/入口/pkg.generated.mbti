@@ -7,6 +7,8 @@ import {
 }
 
 // Values
+pub fn collect_package_declared_names(Array[String]) -> Array[String]
+
 pub fn default_parse_config() -> ParseConfig
 
 pub fn parse_package(String, Array[SourceFileInput], ParseConfig) -> ParseOutput
@@ -22,6 +24,7 @@ pub(all) struct ParseConfig {
   max_diagnostics_per_file : Int32
   continue_on_error : Bool
   include_tests : Bool
+  prescan_names : Array[String]
 }
 
 pub(all) struct ParseOutput {

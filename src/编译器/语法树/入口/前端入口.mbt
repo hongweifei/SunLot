@@ -20,6 +20,8 @@ pub(all) struct ParseConfig {
   max_diagnostics_per_file : Int
   continue_on_error : Bool
   include_tests : Bool
+  /// 逐文件解析时由调用方（驱动）带入的跨文件声明名，见 `collect_package_declared_names`。
+  prescan_names : Array[String]
 }
 
 ///|
@@ -28,6 +30,7 @@ pub fn default_parse_config() -> ParseConfig {
     max_diagnostics_per_file: 200,
     continue_on_error: true,
     include_tests: true,
+    prescan_names: [],
   }
 }
 
@@ -126,9 +129,10 @@ fn parse_source_with_tests(
   file : String,
   source : String,
   include_tests : Bool,
+  seed : Array[String],
 ) -> @ast.PackageNode raise @pub.CompileError {
   if path_has_suffix(file, ".sun") {
-    let package_node = @parse.parse_program(file, source)
+    let package_node = @parse.parse_program_with_seed(file, source, seed)
     if include_tests {
       package_node
     } else {
@@ -154,7 +158,12 @@ pub fn parse_source(
   file : String,
   source : String,
 ) -> @ast.PackageNode raise @pub.CompileError {
-  parse_source_with_tests(file, source, true)
+  let seed : Array[String] = if path_has_suffix(file, ".sun") {
+    @parse.collect_package_declared_names([source])
+  } else {
+    []
+  }
+  parse_source_with_tests(file, source, true, seed)
 }
 
 ///|
@@ -164,6 +173,13 @@ fn package_meta_placeholder(package_name : String) -> @ast.NodeMeta {
     lang: @ast.SourceLang::SunLot,
     span: @pub.span(1, 1, 1, 1),
   }
+}
+
+///|
+/// 汇总同包全部源文件的函数名，供驱动在「逐文件解析」时把跨文件声明名带进每个文件
+/// （`ParseConfig::prescan_names`）。只收集名称，切分规则不变。
+pub fn collect_package_declared_names(sources : Array[String]) -> Array[String] {
+  @parse.collect_package_declared_names(sources)
 }
 
 ///|
@@ -194,6 +210,18 @@ pub fn parse_package(
       ),
     )
   }
+  // 第一遍：跨同包全部「.sun」文件扫描声明位置（函数名、变量名），汇总成共享的
+  // 已登记名称集合；第二遍解析语句体时，调用位置的最长已登记名称即可整体命中，
+  // 不再因声明落在别的文件、或落在本文件更靠后的位置而退回关键字截断。
+  let package_names : Array[String] = []
+  for name in config.prescan_names {
+    package_names.push(name)
+  }
+  for name in @parse.collect_package_declared_names(
+    files.map(fn(input) { if path_has_suffix(input.file, ".sun") { input.source } else { "" } }),
+  ) {
+    package_names.push(name)
+  }
   let mut running = true
   for input in files {
     if !running {
@@ -210,7 +238,7 @@ pub fn parse_package(
       }
     }
     let result : Result[@ast.PackageNode, @pub.Diagnostic] = try {
-      Ok(parse_source_with_tests(input.file, input.source, config.include_tests))
+      Ok(parse_source_with_tests(input.file, input.source, config.include_tests, package_names))
     } catch {
       @pub.CompileError(diag) => Err(diag)
     }

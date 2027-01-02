@@ -35,6 +35,76 @@ pub fn is_chinese_numeral_char(ch : Char) -> Bool {
 }
 
 ///|
+fn push_declared_name(names : Array[String], name : String) -> Unit {
+  if name.length() == 0 || name == "无名" || name == "的" || name == "特质" {
+    return
+  }
+  for existing in names {
+    if existing == name {
+      return
+    }
+  }
+  names.push(name)
+}
+
+///|
+/// 从源文本预登记声明位置上的名称：函数名（`名函数`、`名由外部提供`）与
+/// 变量名（`名（类型）为…`，含 `固定名（类型）为…`）。跨同包全部文件汇总后
+/// 作为最长名称匹配的种子，使调用位置优先整体消费已登记名称；本函数只收集
+/// 名称，不参与任何切分判定。
+pub fn collect_declared_names(source : String) -> Array[String] {
+  let names = collect_registered_function_names(source)
+  let chars = source.to_array()
+  let marker = "）为".to_array()
+  let fixed = "固定".to_array()
+  let mut index = 0
+  while index + marker.length() <= chars.length() {
+    let mut matched = true
+    let mut offset = 0
+    while offset < marker.length() {
+      if chars[index + offset] != marker[offset] {
+        matched = false
+      }
+      offset = offset + 1
+    }
+    if matched {
+      let mut open = index
+      while open > 0 && chars[open] != '（' {
+        open = open - 1
+      }
+      if chars[open] == '（' {
+        let mut start = open
+        while start > 0 &&
+          (is_han(chars[start - 1]) || is_ascii_digit(chars[start - 1]) ||
+          chars[start - 1] == '_') {
+          start = start - 1
+        }
+        if start < open {
+          let run = chars[start:open]
+          push_declared_name(names, String::from_array(run))
+          // 「固定名（类型）为」里 `固定` 是关键字，名称从其后开始。
+          if run.length() > fixed.length() {
+            let mut is_fixed = true
+            let mut offset2 = 0
+            while offset2 < fixed.length() {
+              if run[offset2] != fixed[offset2] {
+                is_fixed = false
+              }
+              offset2 = offset2 + 1
+            }
+            if is_fixed {
+              push_declared_name(names, String::from_array(run[fixed.length():]))
+            }
+          }
+        }
+      }
+    }
+    index = index + 1
+  }
+  names
+}
+
+///|
 /// 从源文本预登记函数名，使名称中包含关键字用字的函数名按最长已登记名称切分。
 pub fn collect_registered_function_names(source : String) -> Array[String] {
   let chars = source.to_array()
@@ -186,6 +256,24 @@ pub fn Scanner::parse_identifier(
       }
     } else if !(is_han(ch) || is_ascii_digit(ch) || ch == '_') {
       running = false
+    }
+    if running && self.index > start && !self.stop_at_function_name {
+      // 已登记的最长名称优先整体消费：关键字子串（取/字/长/表/求/当 等）只在没有
+      // 更长已登记名称匹配时才作为终止词。工具句实参扫描（stop_at_function_name）
+      // 保留原有「函数名即边界」行为，避免把实参与被调函数名粘在一起。
+      let mut absorb = 0
+      for name in self.registered {
+        if name.length() > 0 {
+          let length = name.to_array().length()
+          if length > absorb && self.starts_text_at(self.index, name) {
+            absorb = length
+          }
+        }
+      }
+      if absorb > 0 {
+        ignore(self.advance_count(absorb))
+        continue
+      }
     }
     if running && self.index > start {
       if self.stop_at_function_name {

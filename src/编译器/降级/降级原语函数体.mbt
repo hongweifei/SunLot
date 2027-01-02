@@ -286,6 +286,7 @@ fn core_runtime_primitive_symbol(symbol : String) -> Bool {
     "$moonbit.unsafe_make_string",
     "$moonbit.unsafe_bytes_sub_string",
     "moonbit_rt_get_random",
+    "exit",
   ] {
     if name == symbol {
       return true
@@ -1608,6 +1609,14 @@ fn LowerCtx::try_lower_primitive_body(
     None => ()
   }
   // 核心运行时原语（native 目标的 C 侧符号）：映射到运行库实现，避免成为外部导入。
+  // `exit`：core/env 与 core/async 的进程退出原语，转运行库退出（不返回）。
+  if symbol == "exit" {
+    if decl.params.length() >= 1 {
+      ignore(self.runtime_call(b, "运行库_退出", [取参数(0)], @ir.TUnit, meta))
+      b.emit(instr_return_unit())
+      return true
+    }
+  }
   if symbol == "$moonbit.unsafe_make_string" {
     if decl.params.length() >= 2 {
       let len = 取参数(0)

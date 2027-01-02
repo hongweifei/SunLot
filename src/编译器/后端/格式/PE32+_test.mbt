@@ -70,17 +70,21 @@ test "PE32+：ARM64 机器类型、入口代码与导入表" {
   // COFF 机器类型 IMAGE_FILE_MACHINE_ARM64 = 0xAA64。
   assert_true(pe[0x44].to_int() == 0x64)
   assert_true(pe[0x45].to_int() == 0xAA)
-  // 入口代码起始于 0x200，首条为 bl 指令，偏移 20 为 ldr x16,[x16]，24 为 blr x16。
-  assert_true(pe[0x200].to_int() == 0x07)
-  assert_true(pe[0x203].to_int() == 0x94)
-  assert_true(pe[0x214].to_int() == 0x10)
-  assert_true(pe[0x215].to_int() == 0x02)
-  assert_true(pe[0x216].to_int() == 0x40)
-  assert_true(pe[0x217].to_int() == 0xF9)
-  assert_true(pe[0x218].to_int() == 0x00)
+  // 入口代码起始于 0x200：首条 mov x2,#0（第三参 envp 传 0），偏移 4 为 bl，
+  // 偏移 24 为 ldr x16,[x16]，28 为 blr x16。
+  assert_true(pe[0x200].to_int() == 0x02)
+  assert_true(pe[0x201].to_int() == 0x00)
+  assert_true(pe[0x202].to_int() == 0x80)
+  assert_true(pe[0x203].to_int() == 0xD2)
+  assert_true(pe[0x207].to_int() == 0x94)
+  assert_true(pe[0x218].to_int() == 0x10)
   assert_true(pe[0x219].to_int() == 0x02)
-  assert_true(pe[0x21A].to_int() == 0x3F)
-  assert_true(pe[0x21B].to_int() == 0xD6)
+  assert_true(pe[0x21A].to_int() == 0x40)
+  assert_true(pe[0x21B].to_int() == 0xF9)
+  assert_true(pe[0x21C].to_int() == 0x00)
+  assert_true(pe[0x21D].to_int() == 0x02)
+  assert_true(pe[0x21E].to_int() == 0x3F)
+  assert_true(pe[0x21F].to_int() == 0xD6)
 }
 
 fn pe_read_u32(bytes : Array[Byte], offset : Int) -> Int {

@@ -126,9 +126,10 @@ fn parse_source_with_tests(
   file : String,
   source : String,
   include_tests : Bool,
+  seed : Array[String],
 ) -> @ast.PackageNode raise @pub.CompileError {
   if path_has_suffix(file, ".sun") {
-    let package_node = @parse.parse_program(file, source)
+    let package_node = @parse.parse_program_with_seed(file, source, seed)
     if include_tests {
       package_node
     } else {
@@ -154,7 +155,12 @@ pub fn parse_source(
   file : String,
   source : String,
 ) -> @ast.PackageNode raise @pub.CompileError {
-  parse_source_with_tests(file, source, true)
+  let seed : Array[String] = if path_has_suffix(file, ".sun") {
+    @parse.collect_package_declared_names([source])
+  } else {
+    []
+  }
+  parse_source_with_tests(file, source, true, seed)
 }
 
 ///|
@@ -194,6 +200,12 @@ pub fn parse_package(
       ),
     )
   }
+  // 第一遍：跨同包全部「.sun」文件扫描声明位置（函数名、变量名），汇总成共享的
+  // 已登记名称集合；第二遍解析语句体时，调用位置的最长已登记名称即可整体命中，
+  // 不再因声明落在别的文件、或落在本文件更靠后的位置而退回关键字截断。
+  let package_names = @parse.collect_package_declared_names(
+    files.map(fn(input) { if path_has_suffix(input.file, ".sun") { input.source } else { "" } }),
+  )
   let mut running = true
   for input in files {
     if !running {
@@ -210,7 +222,7 @@ pub fn parse_package(
       }
     }
     let result : Result[@ast.PackageNode, @pub.Diagnostic] = try {
-      Ok(parse_source_with_tests(input.file, input.source, config.include_tests))
+      Ok(parse_source_with_tests(input.file, input.source, config.include_tests, package_names))
     } catch {
       @pub.CompileError(diag) => Err(diag)
     }

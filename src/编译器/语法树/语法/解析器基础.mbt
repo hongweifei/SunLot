@@ -238,11 +238,34 @@ fn Parser::parse_type_annotation_after_name(self : Parser) -> @ast.TypeExpr? rai
 }
 
 ///|
-pub fn parse_program(
+///|
+/// 汇总同包全部源文件的函数名，作为各文件解析时的共享登记集合：调用位置的
+/// 已登记长名称因此可以命中声明在别的文件里的同名函数。只登记函数名——变量名
+/// 只在声明它的文件内可见（由 `parse_program` 自登记），跨文件登记会让运行库里
+/// 大量单字局部名（如 `数`、`值`、`位`）在别的文件被当成调用名吞并。
+/// 只收集名称，切分规则不变。
+pub fn collect_package_declared_names(sources : Array[String]) -> Array[String] {
+  let names : Array[String] = []
+  for source in sources {
+    for name in @lex.collect_registered_function_names(source) {
+      names.push(name)
+    }
+  }
+  names
+}
+
+///|
+/// 以包级声明名集解析源文件：`seed` 只登记进已登记名称集合（不冒充函数名），
+/// 于是调用位置的最长已登记名称优先整体消费。
+pub fn parse_program_with_seed(
   file : String,
   source : String,
+  seed : Array[String],
 ) -> @ast.PackageNode raise @pub.CompileError {
   let parser = Parser::new(file, source)
+  for name in seed {
+    parser.scanner.register_name(name)
+  }
   let start : @pub.SourcePos = { line: 1, column: 1 }
   let items : Array[@ast.TopItem] = []
   while !parser.scanner.at_end_trivia() {
@@ -288,6 +311,14 @@ pub fn parse_program(
     items: items,
     meta: meta,
   }
+}
+
+///|
+pub fn parse_program(
+  file : String,
+  source : String,
+) -> @ast.PackageNode raise @pub.CompileError {
+  parse_program_with_seed(file, source, @lex.collect_declared_names(source))
 }
 
 ///|

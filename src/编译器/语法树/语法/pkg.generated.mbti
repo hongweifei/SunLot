@@ -7,7 +7,11 @@ import {
 }
 
 // Values
+pub fn collect_package_declared_names(Array[String]) -> Array[String]
+
 pub fn parse_program(String, String) -> @语法树.PackageNode raise @公共.CompileError
+
+pub fn parse_program_with_seed(String, String, Array[String]) -> @语法树.PackageNode raise @公共.CompileError
 
 // Errors
 

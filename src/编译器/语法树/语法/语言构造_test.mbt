@@ -340,3 +340,15 @@ test "「求」开头的已登记函数名整体作为调用目标" {
   let long_node = sun_parse_ok("长名称.sun", long_names)
   assert_eq(long_node.items.length() >= 3, true)
 }
+
+///|
+test "同一文件里后声明的变量名在调用位置整体识别" {
+  // 第一遍声明名登记也覆盖本文件：`平台_取环境变量表` 声明在返回语句之后，
+  // 调用位置仍须整体命中，不得在 `取` 处按关键字截断。
+  let source = "#语言 中文\n" +
+    "输出函数返回类型为整数：\n" +
+    "    返回平台_取环境变量表。\n" +
+    "平台_取环境变量表（整数）为1。\n"
+  let node = sun_parse_ok("后声明.sun", source)
+  assert_eq(node.items.length(), 2)
+}

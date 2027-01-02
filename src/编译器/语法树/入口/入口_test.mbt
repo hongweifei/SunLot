@@ -225,3 +225,21 @@ test "空包名与未知扩展名错误路径" {
     None => assert_true(false)
   }
 }
+
+///|
+test "调用位置的已登记函数名可命中别的文件里声明的同名函数" {
+  // 声明在「平台.sun」，调用在「主程序.sun」，且声明文件排在调用文件之后：
+  // 第一遍声明名登记必须跨文件生效，否则 `平台_取环境变量表` 会在 `取` 处被
+  // 截断并报「语句缺少分隔标点」。
+  let result = parse_package(
+    "环境",
+    [
+      { file: "主程序.sun", source: "#语言 中文\n输出函数返回类型为整数：\n    求平台_取环境变量表。\n" },
+      { file: "平台.sun", source: "#语言 中文\n求平台_取环境变量表函数返回类型为整数：\n    返回1。\n" },
+    ],
+    default_parse_config(),
+  )
+  assert_eq(result.success, true)
+  assert_eq(result.diagnostics.length(), 0)
+  assert_eq(result.package.items.length(), 2)
+}

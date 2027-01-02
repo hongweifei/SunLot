@@ -42,8 +42,14 @@ fn parse_package_node_with_options(
   let output = if files.length() > 1 {
     let items : Array[@ast.TopItem] = []
     let diagnostics : Array[@pub.Diagnostic] = []
+    // 逐文件解析时也要让调用位置命中别的文件里的声明名：先把整包的函数名汇总，
+    // 通过 `prescan_names` 带进每个文件的解析（第二遍解析语句体时生效）。
+    let prescan = @entry.collect_package_declared_names(
+      inputs.map(fn(input) { input.source }),
+    )
+    let per_file_config : @entry.ParseConfig = { ..config, prescan_names: prescan }
     for input in inputs {
-      let single = @entry.parse_package(@pub.path_last_segment(package_name), [input], config)
+      let single = @entry.parse_package(@pub.path_last_segment(package_name), [input], per_file_config)
       for item in single.package.items {
         items.push(item)
       }

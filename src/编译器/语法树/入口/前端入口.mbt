@@ -20,6 +20,8 @@ pub(all) struct ParseConfig {
   max_diagnostics_per_file : Int
   continue_on_error : Bool
   include_tests : Bool
+  /// 逐文件解析时由调用方（驱动）带入的跨文件声明名，见 `collect_package_declared_names`。
+  prescan_names : Array[String]
 }
 
 ///|
@@ -28,6 +30,7 @@ pub fn default_parse_config() -> ParseConfig {
     max_diagnostics_per_file: 200,
     continue_on_error: true,
     include_tests: true,
+    prescan_names: [],
   }
 }
 
@@ -173,6 +176,13 @@ fn package_meta_placeholder(package_name : String) -> @ast.NodeMeta {
 }
 
 ///|
+/// 汇总同包全部源文件的函数名，供驱动在「逐文件解析」时把跨文件声明名带进每个文件
+/// （`ParseConfig::prescan_names`）。只收集名称，切分规则不变。
+pub fn collect_package_declared_names(sources : Array[String]) -> Array[String] {
+  @parse.collect_package_declared_names(sources)
+}
+
+///|
 /// 包级统一解析入口：按清单顺序解析源文件，汇总统一语法树并收集诊断。
 /// 词法或语法错误通过诊断列表返回，调用方接收诊断值。
 pub fn parse_package(
@@ -203,9 +213,15 @@ pub fn parse_package(
   // 第一遍：跨同包全部「.sun」文件扫描声明位置（函数名、变量名），汇总成共享的
   // 已登记名称集合；第二遍解析语句体时，调用位置的最长已登记名称即可整体命中，
   // 不再因声明落在别的文件、或落在本文件更靠后的位置而退回关键字截断。
-  let package_names = @parse.collect_package_declared_names(
+  let package_names : Array[String] = []
+  for name in config.prescan_names {
+    package_names.push(name)
+  }
+  for name in @parse.collect_package_declared_names(
     files.map(fn(input) { if path_has_suffix(input.file, ".sun") { input.source } else { "" } }),
-  )
+  ) {
+    package_names.push(name)
+  }
   let mut running = true
   for input in files {
     if !running {

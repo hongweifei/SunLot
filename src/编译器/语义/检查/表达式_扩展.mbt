@@ -440,7 +440,7 @@ fn Checker::check_lex_match(
     }
     for capture in case.captures {
       // 单字符捕获绑定为字符（MoonBit 规则），其余形态按文本/文本视图。
-      let capture_ty = if @ast.regex_fragment_single_char(capture.pattern) {
+      let capture_ty = if @sem.regex_fragment_single_char(capture.pattern) {
         Type::Char
       } else {
         binding_ty

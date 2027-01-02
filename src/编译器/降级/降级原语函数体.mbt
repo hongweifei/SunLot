@@ -290,12 +290,37 @@ fn core_runtime_primitive_symbol(symbol : String) -> Bool {
     "moonbit_rt_get_cli_args",
     "moonbit_get_ms_since_epoch",
     "moonbit_rt_get_current_dir",
+    "moonbit_rt_get_env_var",
+    "moonbit_rt_get_env_vars",
+    "moonbit_rt_set_env_var",
+    "moonbit_rt_unset_env_var",
   ] {
     if name == symbol {
       return true
     }
   }
   false
+}
+
+/// 取单字段 `OsString` 的载荷文本：Windows 侧字段即文本，其余原生平台为字节串对象。
+fn LowerCtx::os_string_text(
+  self : LowerCtx,
+  b : FuncBuilder,
+  value : @ir.ValueId,
+  ty : Ty,
+  meta : @sem.NodeMeta,
+) -> @ir.ValueId {
+  let field_ty = match ty {
+    @ir.TStruct(id) => self.struct_field_ty(id, 0)
+    _ => @ir.TText
+  }
+  let raw = b.new_value(field_ty)
+  b.emit(instr_struct_get(raw, value, 0))
+  if ty_equal(field_ty, @ir.TBytes) {
+    self.runtime_call(b, "运行库_字节对象转文本", [raw], @ir.TText, meta)
+  } else {
+    raw
+  }
 }
 
 fn LowerCtx::try_lower_primitive_body(
@@ -379,6 +404,75 @@ fn LowerCtx::try_lower_primitive_body(
       _ => ()
     }
   }
+  // `moonbit_rt_get_env_vars`：core/env 的环境变量全量原语，按运行库环境表构造
+  // `FixedArray[OsString]`（键值交替两项一项）；元素字段按平台为文本或字节串。
+  if symbol == "moonbit_rt_get_env_vars" {
+    match sig.ret {
+      @ir.TFixedArray(@ir.TStruct(elem_id), _) => {
+        let field_ty = self.struct_field_ty(elem_id, 0)
+        let is_bytes = ty_equal(field_ty, @ir.TBytes)
+        let count = self.runtime_call(b, "运行库_环境项数", [], ty_i64(), meta)
+        let len = b.new_value(ty_i64())
+        b.emit(instr_int_bin(@ir.IntMul, len, count, self.int_const(b, ty_i64(), 2L)))
+        let out = b.new_value(sig.ret)
+        b.emit(instr_fixed_array_new(out, len))
+        let idx_slot = b.add_slot(self.fresh("环境索引"), ty_i64(), true, false)
+        b.emit(instr_slot_write(idx_slot, self.int_const(b, ty_i64(), 0L)))
+        let cond_block = b.add_block(b.fresh_label("环境条件"))
+        let body_block = b.add_block(b.fresh_label("环境体"))
+        let step_block = b.add_block(b.fresh_label("环境步"))
+        let exit_block = b.add_block(b.fresh_label("环境出"))
+        b.emit(instr_jump(cond_block, []))
+        b.set_block(cond_block)
+        let idx0 = b.new_value(ty_i64())
+        b.emit(instr_slot_read(idx0, idx_slot))
+        let cond = b.new_value(@ir.TBool)
+        b.emit(instr_int_cmp(@ir.PLess, cond, idx0, count))
+        b.emit(instr_cond_jump(cond, body_block, [], exit_block, []))
+        b.set_block(body_block)
+        let idx1 = b.new_value(ty_i64())
+        b.emit(instr_slot_read(idx1, idx_slot))
+        let key_text = self.runtime_call(b, "运行库_环境键", [idx1], @ir.TText, meta)
+        let value_text = self.runtime_call(b, "运行库_环境值", [idx1], @ir.TText, meta)
+        let key_item = if is_bytes {
+          self.runtime_call(b, "运行库_文本转字节串", [key_text], @ir.TBytes, meta)
+        } else {
+          key_text
+        }
+        let value_item = if is_bytes {
+          self.runtime_call(b, "运行库_文本转字节串", [value_text], @ir.TBytes, meta)
+        } else {
+          value_text
+        }
+        let key_elem = b.new_value(@ir.TStruct(elem_id))
+        b.emit(instr_struct_new(key_elem, elem_id, [key_item]))
+        let value_elem = b.new_value(@ir.TStruct(elem_id))
+        b.emit(instr_struct_new(value_elem, elem_id, [value_item]))
+        let key_idx = b.new_value(ty_i64())
+        b.emit(instr_int_bin(@ir.IntAdd, key_idx, idx1, idx1))
+        let value_idx = b.new_value(ty_i64())
+        b.emit(
+          instr_int_bin(@ir.IntAdd, value_idx, key_idx, self.int_const(b, ty_i64(), 1L)),
+        )
+        b.emit(instr_fixed_array_set(out, key_idx, key_elem))
+        b.emit(instr_fixed_array_set(out, value_idx, value_elem))
+        b.emit(instr_jump(step_block, []))
+        b.set_block(step_block)
+        let idx2 = b.new_value(ty_i64())
+        b.emit(instr_slot_read(idx2, idx_slot))
+        let next = b.new_value(ty_i64())
+        b.emit(
+          instr_int_bin(@ir.IntAdd, next, idx2, self.int_const(b, ty_i64(), 1L)),
+        )
+        b.emit(instr_slot_write(idx_slot, next))
+        b.emit(instr_jump(cond_block, []))
+        b.set_block(exit_block)
+        b.emit(instr_return(out))
+        return true
+      }
+      _ => ()
+    }
+  }
   if env.length() == 0 {
     if ty_equal(sig.ret, @ir.TUnit) {
       b.emit(instr_return_unit())
@@ -399,6 +493,57 @@ fn LowerCtx::try_lower_primitive_body(
   }
   let first = 取参数(0)
   let first_ty = sig.params[0]
+  // `moonbit_rt_get_env_var`：core/env 的环境变量读取原语。两侧 `OsString` 都是单字段
+  // 结构体，载荷按平台为文本或字节串；存在标记写入第二个参数（`Ref[Bool]`）。
+  if symbol == "moonbit_rt_get_env_var" {
+    if decl.params.length() >= 2 && sig.params.length() >= 2 {
+      let key_text = self.os_string_text(b, first, sig.params[0], meta)
+      let exists = self.runtime_call(b, "运行库_环境存在", [key_text], @ir.TBool, meta)
+      b.emit(instr_struct_set(取参数(1), 0, exists))
+      let empty_idx = self.module.add_constant(@ir.CText(""))
+      let empty = b.new_value(@ir.TText)
+      b.emit(instr_const_text(empty, empty_idx))
+      let value_text = self.runtime_call(
+        b, "运行库_环境读取", [key_text, empty], @ir.TText, meta,
+      )
+      match sig.ret {
+        @ir.TStruct(ret_id) => {
+          let field_ty = self.struct_field_ty(ret_id, 0)
+          let item = if ty_equal(field_ty, @ir.TBytes) {
+            self.runtime_call(b, "运行库_文本转字节串", [value_text], @ir.TBytes, meta)
+          } else {
+            value_text
+          }
+          let out = b.new_value(sig.ret)
+          b.emit(instr_struct_new(out, ret_id, [item]))
+          b.emit(instr_return(out))
+          return true
+        }
+        _ => ()
+      }
+    }
+  }
+  // `moonbit_rt_set_env_var`：core/env 的环境变量写入原语，转运行库环境写入。
+  if symbol == "moonbit_rt_set_env_var" {
+    if decl.params.length() >= 2 && sig.params.length() >= 2 {
+      let key_text = self.os_string_text(b, first, sig.params[0], meta)
+      let value_text = self.os_string_text(b, 取参数(1), sig.params[1], meta)
+      ignore(
+        self.runtime_call(b, "运行库_环境写入", [key_text, value_text], @ir.TUnit, meta),
+      )
+      b.emit(instr_return_unit())
+      return true
+    }
+  }
+  // `moonbit_rt_unset_env_var`：core/env 的环境变量删除原语，转运行库环境删除。
+  if symbol == "moonbit_rt_unset_env_var" {
+    if decl.params.length() >= 1 {
+      let key_text = self.os_string_text(b, first, sig.params[0], meta)
+      ignore(self.runtime_call(b, "运行库_环境删除", [key_text], @ir.TUnit, meta))
+      b.emit(instr_return_unit())
+      return true
+    }
+  }
   // 表的下标与长度原语：`Array` 的载荷按长度十六、缓冲二十四布局。
   if symbol == "%array.length" {
     let len = self.runtime_call(b, "运行库_数组长度", [first], ty_i32(), meta)

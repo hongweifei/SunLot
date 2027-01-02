@@ -582,7 +582,7 @@ fn LowerCtx::call_named(
     let result_ty = @ir.TErrorResult(sig.ret, sig.errors)
     let result = b.new_value(result_ty)
     b.emit(instr_call_fallible(sig.index, values, result))
-    if lower_call_effect_polymorphic_nonfallible(sig.errors, arg_tys) {
+    if self.call_effect_polymorphic_nonfallible(sig.errors, arg_tys, meta) {
       // 效应多态：所有函数实参都无错误效应时调用点不产生错误，直接取正常值。
       let ok = b.new_value(sig.ret)
       b.emit(instr_unwrap_normal(ok, result))
@@ -735,13 +735,20 @@ fn LowerCtx::global_symbol_name(self : LowerCtx, name : String) -> String {
 }
 
 ///|
-/// 效应多态：被调函数可失败且没有具体错误 ID（`raise?`），所有函数类型实参都没有
-/// 错误效应时，调用点不产生错误，结果按普通值处理。
-fn lower_call_effect_polymorphic_nonfallible(
+/// 效应多态：被调函数可失败且没有具体错误 ID（`raise?`）时，调用点是否确实不产生
+/// 错误。语义层已把可失败调用的错误效应实例化到调用点节点上（`raise?` 按函数体
+/// 推断出的错误集合），因此节点上有错误效应即调用点可失败；节点无效应且所有函数
+/// 类型实参都没有错误效应时，调用结果按普通值处理。
+fn LowerCtx::call_effect_polymorphic_nonfallible(
+  self : LowerCtx,
   sig_errors : Array[@ir.TypeId],
   arg_tys : Array[Ty],
+  meta : @sem.NodeMeta,
 ) -> Bool {
   if sig_errors.length() > 0 {
+    return false
+  }
+  if self.checked_semantic_errors.get(checked_meta_key(meta)) is Some(_) {
     return false
   }
   for ty in arg_tys {

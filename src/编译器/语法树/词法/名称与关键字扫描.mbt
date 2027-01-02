@@ -187,6 +187,24 @@ pub fn Scanner::parse_identifier(
     } else if !(is_han(ch) || is_ascii_digit(ch) || ch == '_') {
       running = false
     }
+    if running && self.index > start && !self.stop_at_function_name {
+      // 已登记的最长名称优先整体消费：关键字子串（取/字/长/表/求/当 等）只在没有
+      // 更长已登记名称匹配时才作为终止词。工具句实参扫描（stop_at_function_name）
+      // 保留原有「函数名即边界」行为，避免把实参与被调函数名粘在一起。
+      let mut absorb = 0
+      for name in self.registered {
+        if name.length() > 0 {
+          let length = name.to_array().length()
+          if length > absorb && self.starts_text_at(self.index, name) {
+            absorb = length
+          }
+        }
+      }
+      if absorb > 0 {
+        ignore(self.advance_count(absorb))
+        continue
+      }
+    }
     if running && self.index > start {
       if self.stop_at_function_name {
         for name in self.function_names {

@@ -327,4 +327,16 @@ test "「求」开头的已登记函数名整体作为调用目标" {
     "    求平台_号_取当前目录。\n"
   let other = sun_parse_ok("求前缀取.sun", contains_take)
   assert_eq(other.items.length() >= 2, true)
+  // 长名称含「取」「字」「长」等关键字子串：调用位置与形参位置都必须整体识别，
+  // 只在没有更长已登记名称匹配时才把关键字子串当终止词。
+  let long_names = "#语言 中文\n" +
+    "求平台_取环境变量表函数返回类型为整数：\n" +
+    "    返回1。\n" +
+    "辅助函数接受缓冲字节（字节串）、源长度（整数）、首位置（地址），返回类型为整数：\n" +
+    "    返回源长度。\n" +
+    "输出函数返回类型为空：\n" +
+    "    求平台_取环境变量表。\n" +
+    "    以缓冲字节、源长度、首位置求辅助。\n"
+  let long_node = sun_parse_ok("长名称.sun", long_names)
+  assert_eq(long_node.items.length() >= 3, true)
 }

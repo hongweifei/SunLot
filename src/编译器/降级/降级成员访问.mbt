@@ -822,7 +822,59 @@ fn LowerCtx::lower_member(
               )
               return (r, rty)
             }
-            None => ()
+            None => {
+              // 再导出只列出类型而未列出构造子（`@mid.Green`）：节点已检查类型给出
+              // 拥有该构造子的导入枚举，按类型名定位声明后构造无载荷变体。
+              match self.checked_type_of(meta) {
+                Some(@ir.TEnum(owner)) => {
+                  if !self.is_error_owner(owner) {
+                    let owner_name = self.enum_name_of(owner)
+                    let mut matched : (String, @sem.EnumDecl, Int)? = None
+                    let mut ambiguous = false
+                    for key in self.imported_types.keys() {
+                      match self.imported_types.get(key) {
+                        Some(item) => match item.kind {
+                          @sem.TopItemKind::Enum(decl) |
+                          @sem.TopItemKind::ErrorType(decl) => {
+                            let type_matches = owner_name.length() > 0 &&
+                              (key == owner_name || decl.name == owner_name)
+                            if type_matches {
+                              for i in 0..<decl.variants.length() {
+                                if variant_matches_member(
+                                     decl.variants[i].name, member.member_name,
+                                   ) {
+                                  match decl.variants[i].payload {
+                                    @sem.EnumPayload::Unit => {
+                                      if matched is Some(_) {
+                                        ambiguous = true
+                                      }
+                                      matched = Some((key, decl, i))
+                                    }
+                                    _ => ()
+                                  }
+                                }
+                              }
+                            }
+                          }
+                          _ => ()
+                        }
+                        None => ()
+                      }
+                    }
+                    match matched {
+                      Some((base, decl, variant_index)) => if !ambiguous {
+                        let (r, rty) = self.lower_imported_variant_construct(
+                          b, env, base, decl, variant_index, [], [], meta, expected,
+                        )
+                        return (r, rty)
+                      }
+                      None => ()
+                    }
+                  }
+                }
+                _ => ()
+              }
+            }
           }
           let func_ty : Ty? = match expected {
             Some(@ir.TFunc(_, _, _) as found) => Some(found)

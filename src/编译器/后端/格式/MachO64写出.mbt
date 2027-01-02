@@ -304,27 +304,30 @@ fn write_macho64_arch(
     }
     apply_fixup_to_code(code, fixup, target_base, code_vaddr, is_aarch64, "Mach-O 写出器")
   }
-  // 入口代码：读取初始栈 argc/argv 并调用运行库入口。
+  // 入口代码：读取初始栈 argc/argv/envp 并调用运行库入口。
   let entry_addr = code_vaddr +
     entry_offset_for_compiled(compiled).to_int64().reinterpret_as_uint64()
   let stub : Array[Byte] = Array::make(stub_size, (0).to_byte())
   if is_aarch64 {
     put_u32(stub, 0, 0xF94003E0) // ldr x0, [sp]
     put_u32(stub, 4, 0x910023E1) // add x1, sp, #8
-    let delta = entry_addr.to_int64() - (stub_vaddr + 8UL).to_int64()
+    put_u32(stub, 8, 0x8B000C22) // add x2, x1, x0, lsl #3
+    put_u32(stub, 12, 0x91002042) // add x2, x2, #8（envp）
+    let delta = entry_addr.to_int64() - (stub_vaddr + 16UL).to_int64()
     let imm26 = (delta >> 2).to_int() & 0x03FFFFFF
-    put_u32(stub, 8, 0x94000000 | imm26)
+    put_u32(stub, 16, 0x94000000 | imm26)
     let syscall_num = 0x02000001UL
-    put_u32(stub, 12, 0xD2800000 | ((syscall_num & 0xFFFFUL).to_int() << 5) | 16)
-    put_u32(stub, 16, 0xF2A00000 | (((syscall_num >> 16) & 0xFFFFUL).to_int() << 5) | 16)
-    put_u32(stub, 20, 0xF2C00000 | (((syscall_num >> 32) & 0xFFFFUL).to_int() << 5) | 16)
-    put_u32(stub, 24, 0xF2E00000 | (((syscall_num >> 48) & 0xFFFFUL).to_int() << 5) | 16)
-    put_u32(stub, 28, 0xD4000001) // svc #0x80
-    put_u32(stub, 32, 0x14000000) // b .
+    put_u32(stub, 20, 0xD2800000 | ((syscall_num & 0xFFFFUL).to_int() << 5) | 16)
+    put_u32(stub, 24, 0xF2A00000 | (((syscall_num >> 16) & 0xFFFFUL).to_int() << 5) | 16)
+    put_u32(stub, 28, 0xF2C00000 | (((syscall_num >> 32) & 0xFFFFUL).to_int() << 5) | 16)
+    put_u32(stub, 32, 0xF2E00000 | (((syscall_num >> 48) & 0xFFFFUL).to_int() << 5) | 16)
+    put_u32(stub, 36, 0xD4000001) // svc #0x80
+    put_u32(stub, 40, 0x14000000) // b .
   } else {
     let bytes : Array[Byte] = [
       (0x48).to_byte(), (0x8B).to_byte(), (0x3C).to_byte(), (0x24).to_byte(),
       (0x48).to_byte(), (0x8D).to_byte(), (0x74).to_byte(), (0x24).to_byte(), (0x08).to_byte(),
+      (0x48).to_byte(), (0x8D).to_byte(), (0x54).to_byte(), (0xFD).to_byte(), (0x08).to_byte(),
       (0x48).to_byte(), (0x83).to_byte(), (0xE4).to_byte(), (0xF0).to_byte(),
       (0xE8).to_byte(), (0).to_byte(), (0).to_byte(), (0).to_byte(), (0).to_byte(),
       (0x89).to_byte(), (0xC7).to_byte(),
@@ -334,8 +337,8 @@ fn write_macho64_arch(
     for i in 0..<stub_size {
       stub[i] = bytes[i]
     }
-    let rel = entry_addr.to_int64() - (stub_vaddr + 18UL).to_int64()
-    put_u32(stub, 14, rel.to_int())
+    let rel = entry_addr.to_int64() - (stub_vaddr + 23UL).to_int64()
+    put_u32(stub, 19, rel.to_int())
   }
   for i in 0..<stub_size {
     out[text_offset + i] = stub[i]

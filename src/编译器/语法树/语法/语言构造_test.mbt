@@ -308,3 +308,23 @@ test "函数、泛型、外部函数、特质、实现与闭包" {
     _ => assert_true(false)
   }
 }
+
+///|
+test "「求」开头的已登记函数名整体作为调用目标" {
+  // 名称含终止词「当」：整名登记后，调用位置不得在「当」处切断。
+  let contains_when = "#语言 中文\n" +
+    "求平台_当前目录函数返回类型为文本：\n" +
+    "    返回“A”。\n" +
+    "输出函数返回类型为空：\n" +
+    "    求平台_当前目录。\n"
+  let node = sun_parse_ok("求前缀当.sun", contains_when)
+  assert_eq(node.items.length() >= 2, true)
+  // 名称含终止词「取」，同一规则。
+  let contains_take = "#语言 中文\n" +
+    "求平台_号_取当前目录函数返回类型为文本：\n" +
+    "    返回“A”。\n" +
+    "输出函数返回类型为空：\n" +
+    "    求平台_号_取当前目录。\n"
+  let other = sun_parse_ok("求前缀取.sun", contains_take)
+  assert_eq(other.items.length() >= 2, true)
+}

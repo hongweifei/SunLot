@@ -80,8 +80,19 @@ fn Parser::parse_statement(self : Parser) -> @ast.Stmt raise @pub.CompileError {
     return self.finish_tool_statement(expr, start)
   }
   if self.scanner.at_text("求") {
-    ignore(self.scanner.consume_text("求"))
-    let inner = self.parse_expression()
+    // 已登记函数名可能以「求」开头（如「求平台_当前目录」）：按最长已登记名称
+    // 整体作为被调用函数，否则名称会在「当」「取」等终止词处被切断。
+    let name = match self.scanner.registered_prefix() {
+      Some(found) if found.to_array().length() > 1 => found
+      _ => "求"
+    }
+    ignore(self.scanner.consume_text(name))
+    let inner = if name == "求" {
+      self.parse_expression()
+    } else {
+      let meta = self.meta_from(start)
+      make_expr_var(name, meta)
+    }
     let expr = self.ensure_evaluation_call(inner)
     let meta = self.meta_from(start)
     let stmt : @ast.Stmt = {

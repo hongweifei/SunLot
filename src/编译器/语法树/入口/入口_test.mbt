@@ -172,6 +172,7 @@ test "配置控制出错停止与诊断上限" {
       max_diagnostics_per_file: 200,
       continue_on_error: false,
       include_tests: true,
+      prescan_names: [],
     },
   )
   assert_eq(stopped.success, false)
@@ -189,6 +190,7 @@ test "配置控制出错停止与诊断上限" {
       max_diagnostics_per_file: 1,
       continue_on_error: true,
       include_tests: true,
+      prescan_names: [],
     },
   )
   assert_eq(limited.success, false)
@@ -207,6 +209,7 @@ test "空包名与未知扩展名错误路径" {
     max_diagnostics_per_file: 0,
     continue_on_error: true,
     include_tests: true,
+    prescan_names: [],
   }
   let many = parse_package(
     "无上限包",

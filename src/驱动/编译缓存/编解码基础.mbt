@@ -112,12 +112,14 @@ pub fn Encoder::bytes(self : Encoder, value : Array[Byte]) -> Unit {
 pub struct Decoder {
   bytes : Array[Byte]
   mut index : Int
+  /// 读取越界标记：条目被截断时置真，由各读取器的上层按未命中处理。
+  mut corrupt : Bool
 }
 
 ///|
 /// 由字节数组构造读取器。
 pub fn Decoder::new(bytes : Array[Byte]) -> Decoder {
-  { bytes, index: 0 }
+  { bytes, index: 0, corrupt: false }
 }
 
 ///|
@@ -127,14 +129,31 @@ pub fn Decoder::at_end(self : Decoder) -> Bool {
 }
 
 ///|
-/// 读取一个字节。
+/// 剩余可读字节数。
+pub fn Decoder::remaining(self : Decoder) -> Int {
+  self.bytes.length() - self.index
+}
+
+///|
+/// 读取一个字节；越界时置损坏标记并返回零，由上层按未命中处理。
 pub fn Decoder::byte(self : Decoder) -> Int {
   if self.index >= self.bytes.length() {
-    abort("编译缓存损坏：读取字节越界。")
+    self.corrupt = true
+    return 0
   }
   let value = self.bytes[self.index].to_uint().to_int()
   self.index = self.index + 1
   value
+}
+
+///|
+/// 校验长度前缀：计数为负或超过剩余字节数即视为损坏。
+pub fn Decoder::check_count(self : Decoder, count : Int) -> Bool {
+  if count < 0 || count > self.remaining() {
+    self.corrupt = true
+    return false
+  }
+  true
 }
 
 ///|
@@ -213,6 +232,9 @@ pub fn Decoder::char(self : Decoder) -> Char {
 /// 读取文本。
 pub fn Decoder::string(self : Decoder) -> String {
   let count = self.varint().reinterpret_as_int64().to_int()
+  if !self.check_count(count) {
+    return ""
+  }
   let chars : Array[Char] = []
   let mut index = 0
   while index < count {
@@ -226,6 +248,9 @@ pub fn Decoder::string(self : Decoder) -> String {
 /// 读取字节串。
 pub fn Decoder::bytes(self : Decoder) -> Array[Byte] {
   let count = self.varint().reinterpret_as_int64().to_int()
+  if !self.check_count(count) {
+    return []
+  }
   let result : Array[Byte] = []
   let mut index = 0
   while index < count {
@@ -248,6 +273,9 @@ pub fn[T] Encoder::array(self : Encoder, values : Array[T], write_item : (Encode
 /// 读取长度前缀的数组。
 pub fn[T] Decoder::array(self : Decoder, read_item : (Decoder) -> T) -> Array[T] {
   let count = self.varint().reinterpret_as_int64().to_int()
+  if !self.check_count(count) {
+    return []
+  }
   let result : Array[T] = []
   let mut index = 0
   while index < count {

@@ -191,6 +191,9 @@ pub fn decode_entry(bytes : Bytes) -> Result[CacheEntry, String] {
   let expected_digest = decoder.string()
   let tag = decoder.byte()
   let payload = decoder.bytes()
+  if decoder.corrupt {
+    return Err("编译缓存条目不完整。")
+  }
   if digest_bytes(payload) != expected_digest {
     return Err("编译缓存条目负载摘要不符。")
   }
@@ -201,6 +204,10 @@ pub fn decode_entry(bytes : Bytes) -> Result[CacheEntry, String] {
     Ok(Semantic(Bytes::from_array(payload)))
   } else {
     let failure_decoder = Decoder::new(payload)
-    Ok(Failure(failure_decoder.array(decode_diagnostic)))
+    let diagnostics = failure_decoder.array(decode_diagnostic)
+    if failure_decoder.corrupt {
+      return Err("编译缓存条目负载不完整。")
+    }
+    Ok(Failure(diagnostics))
   }
 }

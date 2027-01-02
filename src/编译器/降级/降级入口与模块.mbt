@@ -258,16 +258,17 @@ fn LowerCtx::collect_test_entry_stmts(
 /// 解析 `using` 声明指向的包路径；声明里保存的是别名或包路径。
 fn LowerCtx::resolve_using_target(
   self : LowerCtx,
-  decl : @ast.UsingDecl,
+  package_alias : String?,
+  path : String,
 ) -> String? {
-  let alias = match decl.package_alias {
+  let alias = match package_alias {
     Some(found) => found
-    None => decl.path
+    None => path
   }
   match self.lookup_package_alias(alias) {
     Some(found) => Some(found)
-    None => if decl.path.contains("/") {
-      Some(decl.path)
+    None => if path.contains("/") {
+      Some(path)
     } else {
       None
     }
@@ -284,7 +285,8 @@ fn LowerCtx::lower_value_reexports(
   let init_calls : Array[@sem.Stmt] = []
   for item in items {
     match item.kind {
-      @sem.TopItemKind::Using(decl) => match self.resolve_using_target(decl) {
+      @sem.TopItemKind::Using(decl) =>
+        match self.resolve_using_target(decl.package_alias, decl.path) {
         Some(target) => {
           for name in decl.values {
             let canonical = target + "::" + name

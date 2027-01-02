@@ -141,7 +141,7 @@ fn LowerCtx::lower_lex_case_body(
       b, "运行库_引擎正则结果取片段",
       [subject, result, group], @ir.TText, meta,
     )
-    let capture_ty = if @ast.regex_fragment_single_char(capture.pattern) {
+    let capture_ty = if @sem.regex_fragment_single_char(capture.pattern) {
       @ir.TChar
     } else {
       binding_ty

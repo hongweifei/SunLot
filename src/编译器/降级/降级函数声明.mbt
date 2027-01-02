@@ -33,18 +33,17 @@ fn LowerCtx::lower_function_impl(
   let primitive_symbol : String? = match decl.intrinsic {
     // `#intrinsic("%符号")` 标注的函数以标注为准，函数体只是占位。
     Some(found) if self.honor_intrinsic && (found.has_prefix("%") ||
-      found.has_prefix("$moonbit.") || found == "moonbit_rt_get_random") => Some(found)
+      core_runtime_primitive_symbol(found)) => Some(found)
     _ => match decl.extern_name {
     Some(found) if found.symbol.has_prefix("%") ||
-      found.symbol.has_prefix("$moonbit.") || found.symbol == "moonbit_rt_get_random" =>
-      Some(found.symbol)
+      core_runtime_primitive_symbol(found.symbol) => Some(found.symbol)
     _ => match decl.body {
       Some(block) if block.stmts.length() == 0 =>
         match block.tail {
           Some(expr) => match expr.kind {
             @sem.ExprKind::Literal(@sem.Literal::String(symbol)) =>
               if symbol.length() > 0 && (symbol.has_prefix("%") ||
-                symbol.has_prefix("$moonbit.") || symbol == "moonbit_rt_get_random") {
+                core_runtime_primitive_symbol(symbol)) {
                 Some(symbol)
               } else {
                 None
@@ -477,10 +476,9 @@ fn LowerCtx::collect_functions(
         Some(found) => found
         None => ("", decl.name)
       }
-      // `$moonbit.*` 与 `moonbit_rt_get_random` 是 core 的 C 侧运行原语：按原语函数体降级到
-      // 本仓库运行库实现，不能登记成外部导入（否则链接时落到默认导入库）。
-      if symbol.starts_with("%") || symbol.has_prefix("$moonbit.") ||
-        symbol == "moonbit_rt_get_random" {
+      // 核心 C 运行原语按原语函数体降级到本仓库运行库实现，不能登记成外部导入
+      // （否则链接时落到默认导入库）。
+      if symbol.starts_with("%") || core_runtime_primitive_symbol(symbol) {
         let ir_ret = if fallible { @ir.TErrorResult(ret, errors) } else { ret }
         let stub = { ..new_function(decl.name, "sunlot_" + decl.name, @ir.CInternal), ret_ty: ir_ret, error_types: errors }
         for i in 0..<params.length() {

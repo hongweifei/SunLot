@@ -278,6 +278,22 @@ fn LowerCtx::emit_three_way_compare(
   self.lower_three_way(b, less, greater, meta)
 }
 
+///|
+/// 核心 C 运行原语符号：本仓库运行库实现了这些 native 目标的 C 侧 ABI 符号，
+/// 降级按原语函数体处理，不能登记为外部导入（否则链接时落到默认导入库而加载失败）。
+fn core_runtime_primitive_symbol(symbol : String) -> Bool {
+  for name in [
+    "$moonbit.unsafe_make_string",
+    "$moonbit.unsafe_bytes_sub_string",
+    "moonbit_rt_get_random",
+  ] {
+    if name == symbol {
+      return true
+    }
+  }
+  false
+}
+
 fn LowerCtx::try_lower_primitive_body(
   self : LowerCtx,
   b : FuncBuilder,
@@ -292,11 +308,13 @@ fn LowerCtx::try_lower_primitive_body(
       None => return false
     }
   }
-  // `#intrinsic` 标注的函数以标注为准，源码函数体只是占位，不按普通函数降级。
-  if decl.body is Some(_) && decl.intrinsic is None {
+  // `#intrinsic` 标注的函数以标注为准，源码函数体只是占位，不按普通函数降级；
+  // 核心 C 运行原语的源码函数体同样只是符号占位。
+  let core_runtime = core_runtime_primitive_symbol(symbol)
+  if decl.body is Some(_) && decl.intrinsic is None && !core_runtime {
     return false
   }
-  if !symbol.starts_with("%") {
+  if !symbol.starts_with("%") && !core_runtime {
     return false
   }
   let meta = decl.meta
